@@ -1,0 +1,139 @@
+.tenaoshi-canvas-resize {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  outline: 1px solid var(--canvas-selection);
+  outline-offset: -1px;
+}
+/* The page outlines the selection while it scrolls; this chrome would trail the content. */
+.tenaoshi-canvas-resize[data-scrolling='true'] { visibility: hidden; }
+
+.tenaoshi-canvas-resize-handle {
+  --handle-offset-x: 0px;
+  --handle-offset-y: 0px;
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  transform: translate(calc(-50% + var(--handle-offset-x)), calc(-50% + var(--handle-offset-y)));
+  touch-action: none;
+  pointer-events: auto;
+}
+
+.tenaoshi-canvas-resize-handle::after {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  width: 6px;
+  height: 6px;
+  box-sizing: border-box;
+  border: 1px solid var(--canvas-selection);
+  border-radius: 1px;
+  background: var(--editor-artboard);
+  transform: translate(calc(-50% - var(--handle-offset-x)), calc(-50% - var(--handle-offset-y)));
+  content: '';
+  pointer-events: none;
+}
+
+.tenaoshi-canvas-resize-handle:is([data-resize-side="top"], [data-resize-side="right"],
+  [data-resize-side="bottom"], [data-resize-side="left"]):not(:hover, :focus-visible, :active)::after { content: none; }
+.tenaoshi-canvas-resize-handle:is(:hover, :focus-visible, :active)::after { background: var(--canvas-selection); }
+.tenaoshi-canvas-resize-handle:disabled { pointer-events: none; }
+
+.tenaoshi-canvas-resize-handle[data-resize-side^="top"] { --handle-offset-y: -7px; inset-block-start: 0; }
+.tenaoshi-canvas-resize-handle[data-resize-side^="bottom"] { --handle-offset-y: 7px; inset-block-start: 100%; }
+.tenaoshi-canvas-resize-handle[data-resize-side$="left"] { --handle-offset-x: -7px; inset-inline-start: 0; }
+.tenaoshi-canvas-resize-handle[data-resize-side$="right"] { --handle-offset-x: 7px; inset-inline-start: 100%; }
+.tenaoshi-canvas-resize-handle:is([data-resize-side="top"], [data-resize-side="bottom"]) { cursor: ns-resize; }
+.tenaoshi-canvas-resize-handle:is([data-resize-side="left"], [data-resize-side="right"]) { cursor: ew-resize; }
+.tenaoshi-canvas-resize-handle:is([data-resize-side="top-left"], [data-resize-side="bottom-right"]) { cursor: nwse-resize; }
+.tenaoshi-canvas-resize-handle:is([data-resize-side="top-right"], [data-resize-side="bottom-left"]) { cursor: nesw-resize; }
+
+.canvas-selection-size {
+  position: absolute;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  inset-block-start: calc(100% + 9px);
+  min-inline-size: max-content;
+  padding: 2px 6px;
+  border-radius: 3px;
+  color: white;
+  background: var(--canvas-selection-label);
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
+.canvas-selection-size[data-placement='above'] { inset-block: auto calc(100% + 32px); }
+.canvas-selection-size[data-placement='inside'] { inset-block: auto 7px; }
+
+.tenaoshi-canvas-move-border {
+  position: absolute;
+  inset: -3px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+  /* Leave the iframe reachable through the center of the frame. */
+  clip-path: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0,
+    6px 6px, 6px calc(100% - 6px), calc(100% - 6px) calc(100% - 6px),
+    calc(100% - 6px) 6px, 6px 6px);
+}
+.tenaoshi-canvas-move-border:active { cursor: grabbing; }
+.tenaoshi-canvas-move-border:disabled { pointer-events: none; }
+.workbench .tenaoshi-canvas-move-border:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--canvas-selection);
+}
+
+.tenaoshi-canvas-snap-guide {
+  position: absolute;
+  z-index: 2;
+  background: var(--canvas-selection);
+  pointer-events: none;
+}
+
+.tenaoshi-canvas-snap-guide[data-axis="x"] { inset-block: 0; width: 1px; }
+.tenaoshi-canvas-snap-guide[data-axis="y"] { inset-inline: 0; height: 1px; }
+
+.canvas-drop-frame, .canvas-drop-line {
+  position: absolute;
+  z-index: 3;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+.canvas-drop-frame {
+  border: 1px dashed var(--canvas-selection);
+}
+.canvas-drop-frame[data-insertion='true'] {
+  border-style: solid;
+  background: color-mix(in srgb, var(--canvas-selection) 8%, transparent);
+}
+.canvas-drop-line { border-radius: 2px; background: var(--canvas-selection); }
+.canvas-drop-line[data-axis='x'] { min-width: 3px; transform: translateX(-50%); }
+.canvas-drop-line[data-axis='y'] { min-height: 3px; transform: translateY(-50%); }
+
+.tenaoshi-canvas-insert {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.tenaoshi-canvas-insert-box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--canvas-selection);
+  background: color-mix(in srgb, var(--canvas-selection) 12%, transparent);
+  pointer-events: none;
+}

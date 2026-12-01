@@ -1,0 +1,141 @@
+import { describe, expect, test, afterEach } from 'vitest';
+import { TenaoshiServer } from '../../packages/server/src/ws-server.js';
+import WebSocket from 'ws';
+import { connectLocal } from './ws-client.js';
+import type { StagedPatch, StagedEditSet, BatchEditMessage } from '../../packages/core/src/staged-edits.js';
+
+describe('Staged Edits & Batch Protocol', () => {
+  let server: TenaoshiServer | null = null;
+  const testPort = 7891;
+
+  afterEach(async () => {
+    if (server) {
+      await server.stop();
+      server = null;
+    }
+  });
+
+  test('should buffer and serialize staged edits correctly', () => {
+    const staged = new Map<string, StagedPatch[]>();
+    const source1 = 'src/App.tsx:14:5';
+    const source2 = 'src/App.tsx:28:9';
+
+    const patch1: StagedPatch = {
+      sourceId: source1,
+      property: 'backgroundColor',
+      value: '#38bdf8',
+      previousValue: '#ffffff',
+      timestamp: Date.now()
+    };
+    const patch2: StagedPatch = {
+      sourceId: source1,
+      property: 'paddingTop',
+      value: '24px',
+      timestamp: Date.now()
+    };
+    const patch3: StagedPatch = {
+      sourceId: source2,
+      property: 'fontSize',
+      value: '18px',
+      timestamp: Date.now()
+    };
+
+    staged.set(source1, [patch1, patch2]);
+    staged.set(source2, [patch3]);
+
+    let totalCount = 0;
+    const batchEdits: BatchEditMessage['edits'] = [];
+
+    staged.forEach((patches) => {
+      totalCount += patches.length;
+      for (const p of patches) {
+        const parts = p.sourceId.split(':');
+        batchEdits.push({
+          file: parts[0],
+          line: parseInt(parts[1], 10),
+          column: parseInt(parts[2], 10),
+          change: {
+            type: 'class',
+            property: p.property,
+            value: p.value
+          }
+        });
+      }
+    });
+
+    expect(totalCount).toBe(3);
+    expect(batchEdits).toHaveLength(3);
+    expect(batchEdits[0].file).toBe('src/App.tsx');
+    expect(batchEdits[0].line).toBe(14);
+    expect(batchEdits[0].change.property).toBe('backgroundColor');
+    expect(batchEdits[2].line).toBe(28);
+    expect(batchEdits[2].change.property).toBe('fontSize');
+  });
+
+  test('server rejects a batch without file digests before callbacks run', async () => {
+    server = new TenaoshiServer(testPort);
+    await server.start();
+
+    const receivedEdits: any[] = [];
+    server.onEdit((file, line, column, change) => {
+      receivedEdits.push({ file, line, column, change });
+    });
+
+    const client = await connectLocal(testPort);
+
+    const batchMsg: BatchEditMessage = {
+      type: 'batch-edit',
+      batchId: 'batch-test-123',
+      edits: [
+        {
+          file: 'src/App.tsx',
+          line: 10,
+          column: 2,
+          change: { type: 'class', property: 'backgroundColor', value: '#ff0000' }
+        },
+        {
+          file: 'src/App.tsx',
+          line: 15,
+          column: 4,
+          change: { type: 'class', property: 'color', value: '#00ff00' }
+        }
+      ]
+    };
+
+    client.send(JSON.stringify(batchMsg));
+
+    const statusResponse = await new Promise<string>((resolve) => {
+      client.on('message', (data) => {
+        const msg = JSON.parse(data.toString());
+        if (msg.type === 'status') resolve(data.toString());
+      });
+    });
+
+    const statusObj = JSON.parse(statusResponse);
+    expect(statusObj.success).toBe(false);
+    expect(statusObj.action).toBe('batch-edit');
+    expect(statusObj.count).toBe(0);
+    expect(receivedEdits).toHaveLength(0);
+
+    client.close();
+  });
+
+  test('server rejects empty batch-edit payload cleanly', async () => {
+    server = new TenaoshiServer(testPort);
+    await server.start();
+
+    const client = await connectLocal(testPort);
+
+    client.send(JSON.stringify({ type: 'batch-edit', edits: [] }));
+
+    const response = await new Promise<string>((resolve) => {
+      client.on('message', (data) => resolve(data.toString()));
+    });
+
+    const parsed = JSON.parse(response);
+    expect(parsed.success).toBe(false);
+    expect(parsed.error).toContain('Empty');
+
+    client.close();
+  });
+});

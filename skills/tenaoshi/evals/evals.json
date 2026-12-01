@@ -1,0 +1,31 @@
+{
+  "skill_name": "tenaoshi",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I need to change the primary button background color in my React app to dark blue using Tenaoshi. How should I locate the button and edit its Tailwind class without breaking existing classes?",
+      "expected_output": "Agent reads tenaoshi-components.json, finds the Button bucket, targets the button element ID, and applies surgical Tailwind token rewrite replacing bg-* utility with bg-blue-900 or bg-[#1e3a8a] while preserving other classes.",
+      "files": [
+        "tenaoshi-components.json"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "We have two cards rendered in App.tsx. I want to drag an element from the first card into the second card container. How does Tenaoshi handle this visual reparenting in the source code?",
+      "expected_output": "Agent explains that a cross-parent canvas drop is a reparent operation: the server runs it as one transaction that moves the JSX child from the source parent to the target container in the source file. Agent notes that structural edits are JSX/TSX only and are refused when the move crosses lexical scopes or the destination's children are controlled by props.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "Why doesn't Tenaoshi reload the page or iframe when I edit code in VS Code while Tenaoshi is running?",
+      "expected_output": "Agent explains code-to-canvas sync: the server's file watcher sees the saved file, ignores Tenaoshi's own writes by digest, and for JSX/TSX broadcasts scene_update and tree messages with a new generation. The editor then requests fresh geometry from the page; Vite HMR renders the change, so the iframe does not reload.",
+      "files": []
+    },
+    {
+      "id": 4,
+      "prompt": "I changed a file in VS Code while I had an element selected in Tenaoshi, and my next edit in Tenaoshi failed. How does Tenaoshi prevent one write from overwriting the other?",
+      "expected_output": "Agent explains that each transaction carries a SHA-256 digest of the file. If the file changed, the server refuses with STALE_DIGEST (or STALE_NODE for a changed JSX element) and writes nothing; a failed transaction is rolled back in all files. The user selects the element again and repeats the edit. Agent does not describe a per-property LWW queue.",
+      "files": []
+    }
+  ]
+}

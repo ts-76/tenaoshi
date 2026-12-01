@@ -1,0 +1,130 @@
+{
+  "name": "tenaoshi",
+  "version": "0.1.0",
+  "description": "Tenaoshi — Code-native visual design tool. Edit your React/Vue/Svelte/Astro app visually and write back to source.",
+  "license": "Apache-2.0",
+  "author": "ts-76 (https://github.com/ts-76)",
+  "contributors": ["Srivarsan Kannan (https://github.com/SrivarsanK)"],
+  "homepage": "https://github.com/ts-76/tenaoshi#readme",
+  "bugs": {
+    "url": "https://github.com/ts-76/tenaoshi/issues"
+  },
+  "keywords": [
+    "tenaoshi",
+    "visual-editor",
+    "code-native",
+    "react",
+    "vue",
+    "svelte",
+    "astro",
+    "vite",
+    "ast",
+    "wysiwyg",
+    "design-mode",
+    "devtools"
+  ],
+  "workspaces": [
+    "packages/*",
+    "packages/adapters/*"
+  ],
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ts-76/tenaoshi.git"
+  },
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=8.0.0"
+  },
+  "files": [
+    "dist",
+    "skills",
+    "NOTICE"
+  ],
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./vite-plugin": {
+      "types": "./dist/vite-plugin.d.ts",
+      "default": "./dist/vite-plugin.js"
+    },
+    "./babel-plugin": {
+      "types": "./dist/babel-plugin.d.ts",
+      "default": "./dist/babel-plugin.js"
+    }
+  },
+  "bin": {
+    "tenaoshi": "dist/cli.js"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-single-package.js",
+    "typecheck": "node scripts/typecheck.mjs",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:artifact": "node scripts/check-editor-artifact.mjs",
+    "test:consumer": "node scripts/consumer-acceptance.mjs",
+    "test:hosted": "node scripts/hosted-acceptance.mjs",
+    "verify:release": "npm run build && npm run typecheck && npm test && npm run test:artifact && npm run test:consumer && npm run test:hosted",
+    "publish:npm": "npm publish --access public --registry https://registry.npmjs.org/",
+    "release": "npm run publish:npm"
+  },
+  "dependencies": {
+    "@babel/generator": "^7.24.0",
+    "@babel/parser": "^7.24.0",
+    "@babel/traverse": "^7.24.0",
+    "@babel/types": "^7.24.0",
+    "@hono/node-server": "2.1.11",
+    "@modelcontextprotocol/server": "2.4.0",
+    "@vue/compiler-sfc": "^3.4.21",
+    "chokidar": "^3.6.0",
+    "hono": "4.13.23",
+    "html-dom-parser": "^8.0.0",
+    "magic-string": "^0.30.21",
+    "picocolors": "^1.0.0",
+    "postcss": "^8.4.0",
+    "postcss-scss": "4.0.9",
+    "recast": "^0.23.12",
+    "svelte": "^5.56.4",
+    "vite": "^6.4.3",
+    "ws": "^8.16.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@astryxdesign/core": "^0.7.17",
+    "@astryxdesign/theme-neutral": "^0.7.17",
+    "@jridgewell/trace-mapping": "^0.3.31",
+    "@stylexjs/stylex": "^0.19.2",
+    "@types/babel__core": "^7.20.5",
+    "@types/node": "^20.11.28",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.5.10",
+    "esbuild": "^0.25.0",
+    "lucide-react": "^1.81.0",
+    "playwright": "1.62.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "rollup": "^4.68.7",
+    "rollup-plugin-dts": "^6.5.1",
+    "typescript": "^5.4.2",
+    "vitest": "^3.0.0"
+  },
+  "overrides": {
+    "esbuild": "^0.25.0",
+    "svelte": "^5.56.4",
+    "vite": "^6.4.3",
+    "vitest": "^3.0.0"
+  },
+  "allowScripts": {
+    "esbuild": true
+  }
+}

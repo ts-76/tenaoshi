@@ -1,0 +1,23 @@
+{
+  "name": "@tenaoshi/adapter-svelte",
+  "version": "1.0.1",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch"
+  },
+  "dependencies": {
+    "svelte": "^5.56.4"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ts-76/tenaoshi.git",
+    "directory": "packages/adapters/svelte"
+  },
+  "private": true
+}

@@ -1,0 +1,133 @@
+import { afterEach, expect, test } from 'vitest';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import * as os from 'node:os';
+import { MutationService, contentDigest, type MutationOperation } from '../../packages/server/src/mutation-service.js';
+import { HistoryStore } from '../../packages/server/src/history-manager.js';
+import { stampHTMLTemplate } from '../../packages/core/src/utils.js';
+
+const roots: string[] = [];
+afterEach(() => { for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true }); });
+
+const source = [
+  '---',
+  "import Card from './Card.astro';",
+  'const label = "Hi";',
+  'const html = "<main class=\\"fake\\">";',
+  '---',
+  '<!-- <main class="comment"> -->',
+  '<main class="p-2" data-x={label > "a" ? "}" : `>`}><button disabled>Save</button><span>{label}</span><i class:list={["x"]}>i</i><Card {...Astro.props}>c</Card><b {...Astro.props}>b</b></main>',
+  '<style>main { color: red; }</style>',
+  '',
+].join('\n');
+const line = 7;
+const column = (tag: string) => source.split('\n')[line - 1].indexOf(tag) + 1;
+
+function fixture() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tenaoshi-astro-'));
+  roots.push(root);
+  fs.writeFileSync(path.join(root, 'Page.astro'), source);
+  const store = new HistoryStore();
+  const service = new MutationService(root, { onPersist: diffs => store.push({ description: 'Edit', diffs }) });
+  const operation = (id: string, tag: string, change: MutationOperation['change']): MutationOperation => ({
+    operationId: id, filePath: 'Page.astro', expectedDigest: contentDigest(source), line, column: column(tag), change });
+  return { root, service, store, operation, read: () => fs.readFileSync(path.join(root, 'Page.astro'), 'utf8') };
+}
+
+test('class, style and text edits save to an Astro template and keep the rest of the file', async () => {
+  const f = fixture();
+  const result = await f.service.execute('astro-1', [
+    f.operation('a', '<main', { type: 'class', property: 'padding', value: 16 }),
+    f.operation('b', '<button', { type: 'text', value: 'Send' }),
+    f.operation('c', '<button', { type: 'style', authoringRepresentation: 'tailwind', value: { opacity: '0.5' } }),
+  ]);
+  expect(result.error).toBeUndefined();
+  const after = f.read().split('\n');
+  expect(after[line - 1]).toContain('<main class="p-4" data-x={label > "a" ? "}" : `>`}>');
+  expect(after[line - 1]).toContain('<button class="opacity-[0.5]" disabled>Send</button>');
+  expect(after.filter((_, index) => index !== line - 1)).toEqual(source.split('\n').filter((_, index) => index !== line - 1));
+  // Elements after an edit on the same line move; the editor gets their new positions.
+  const span = result.selectionRemaps.find(item => item.oldSourceId.endsWith(`Page.astro:${line}:${column('<span')}`))!;
+  expect(after[line - 1].indexOf('<span') + 1).toBe(span.newCoordinates.column);
+});
+
+test('the positions Tenaoshi edits are the positions the stamp gives', () => {
+  const stamped = stampHTMLTemplate(source, 'Page.astro');
+  for (const tag of ['<main', '<button', '<span']) {
+    expect(stamped).toContain(`${tag} data-gl-source="Page.astro:${line}:${column(tag)}"`);
+  }
+});
+
+test('undo restores the Astro file', async () => {
+  const f = fixture();
+  await f.service.execute('astro-2', [f.operation('a', '<main', { type: 'class', property: 'padding', value: 16 })]);
+  expect((await f.service.restoreHistory('undo-1', f.store, 'undo')).success).toBe(true);
+  expect(f.read()).toBe(source);
+});
+
+test('unsupported Astro edits are refused and write nothing', async () => {
+  const f = fixture();
+  const refused = async (id: string, tag: string, change: MutationOperation['change'], reason: string) => {
+    const result = await f.service.execute(id, [f.operation('a', tag, change)]);
+    expect(result.success).toBe(false);
+    expect(result.error).toContain(reason);
+  };
+  await refused('astro-3', '<button', { type: 'delete' }, 'UNSUPPORTED_OPERATION');
+  await refused('astro-4', '<span', { type: 'text', value: 'x' }, 'only literal text');
+  await refused('astro-5', '<i', { type: 'class', property: 'padding', value: 16 }, 'class directive');
+  await refused('astro-6', '<Card', { type: 'class', property: 'padding', value: 16 }, 'Components');
+  await refused('astro-7', '<b {', { type: 'class', property: 'padding', value: 16 }, 'spread');
+  await refused('astro-8', '<main', { type: 'text', value: 'x' }, 'only literal text');
+  const missing = await f.service.execute('astro-9', [{ ...f.operation('a', '<main', { type: 'text', value: 'x' }), line: 4, column: 15 }]);
+  expect(missing.error).toContain('NODE_NOT_FOUND');
+  expect(f.read()).toBe(source);
+});
+
+test('the dev server puts the bridge into the Astro file that has the <head>, after stamping', async () => {
+  const { tenaoshiSourceStamping } = await import('../../packages/vite-plugin/src/index.js');
+  const plugin = tenaoshiSourceStamping({ editor: false }) as any;
+  plugin.configResolved({ command: 'serve', root: '/project' });
+  const page = '---\nconst a = 1;\n---\n<html>\n  <head><title>T</title></head>\n  <body><main class="p-2">Hi</main></body>\n</html>\n';
+  const out: string = plugin.transform.handler(page, '/project/src/pages/index.astro').code;
+  expect(out).toContain('<head><script is:inline>');
+  expect(out).toContain('__tenaoshi_initialized__');
+  // The stamp holds the position in the file on disk, not in the file with the bridge in it.
+  expect(out).toContain('<main data-gl-source="src/pages/index.astro:6:9" class="p-2">');
+  expect(out).not.toMatch(/<(html|head|body|title) data-gl-source/);
+  const component: string = plugin.transform.handler('<article class="p-2">x</article>\n', '/project/src/components/Card.astro').code;
+  expect(component).not.toContain('<script');
+});
+
+test('inspects and moves a static style into one authored class and restores the template', async () => {
+  const f = fixture();
+  const original = source.replace('<button', '<button class="current" style="margin-left: 12px; color: red"');
+  fs.writeFileSync(path.join(f.root, f.operation('read', '<button', { type: 'text' }).filePath), original);
+  const edit = { ...f.operation('read', '<button', { type: 'text' }), expectedDigest: contentDigest(original) };
+  const inline = f.service.inspectInlineStyles(edit.filePath, edit);
+  expect(inline).toMatchObject({ digest: edit.expectedDigest, declarations: { marginLeft: '12px', color: 'red' }, staticClasses: ['current'] });
+  const css = '/* authored */';
+  const sheet = path.join(f.root, 'page.css');
+  fs.writeFileSync(sheet, css);
+  const moved = await f.service.execute('move-inline', [
+    { ...edit, operationId: 'remove', change: { type: 'remove-style', value: ['marginLeft', 'color'], removeEmptyAttribute: true } },
+    { ...edit, operationId: 'append', change: { type: 'append-class', value: 'app-button' } },
+    { ...edit, operationId: 'rule', filePath: 'page.css', expectedDigest: contentDigest(css), column: 1, line: 1,
+      change: { type: 'css-rule', value: { selector: '.app-button', media: null, property: 'color', value: 'red', createBase: true } } },
+  ]);
+  expect(moved.success, moved.error).toBe(true);
+  expect(f.read()).toContain('<button class="current app-button"');
+  expect(f.read()).not.toContain('style="margin-left:');
+  expect(await f.service.restoreHistory('undo-inline', f.store, 'undo')).toMatchObject({ success: true });
+  expect(f.read()).toBe(original);
+  expect(fs.readFileSync(sheet, 'utf8')).toBe(css);
+});
+
+test('refuses to inspect or remove a dynamic style binding', async () => {
+  const f = fixture();
+  const original = source.replace('<button', '<button style={label}');
+  const edit = { ...f.operation('remove', '<button', { type: 'remove-style', value: ['color'] }), expectedDigest: contentDigest(original) };
+  fs.writeFileSync(path.join(f.root, edit.filePath), original);
+  expect(() => f.service.inspectInlineStyles(edit.filePath, edit)).toThrow(/^UNSUPPORTED_OPERATION:/);
+  expect(await f.service.execute('remove-dynamic', [edit])).toMatchObject({ success: false, error: expect.stringMatching(/^UNSUPPORTED_OPERATION:/) });
+  expect(f.read()).toBe(original);
+});

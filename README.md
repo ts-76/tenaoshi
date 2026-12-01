@@ -1,0 +1,354 @@
+<p align="center">
+  <img src=".github/assets/docs/hero.svg" alt="Tenaoshi. Design visually. Ship real source code. Works with React, Vue, Svelte, Astro and HTML." width="100%">
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/tenaoshi"><img alt="npm version" src="https://img.shields.io/npm/v/tenaoshi?style=for-the-badge&label=npm&logo=npm&logoColor=eef1f5&labelColor=161b26&color=7dd3fc"></a>
+  <a href="https://github.com/ts-76/tenaoshi/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/ts-76/tenaoshi?style=for-the-badge&label=stars&logo=github&logoColor=eef1f5&labelColor=161b26&color=273042"></a>
+  <a href="https://github.com/ts-76/tenaoshi/actions/workflows/ci.yml"><img alt="CI status" src="https://img.shields.io/github/actions/workflow/status/ts-76/tenaoshi/ci.yml?branch=main&style=for-the-badge&label=ci&logo=githubactions&logoColor=eef1f5&labelColor=161b26&color=273042"></a>
+  <img alt="Node.js 20 or later" src="https://img.shields.io/badge/node-%E2%89%A5%2020-273042?style=for-the-badge&logo=nodedotjs&logoColor=eef1f5&labelColor=161b26">
+  <a href="LICENSE"><img alt="Apache 2.0 license" src="https://img.shields.io/badge/license-Apache%202.0-273042?style=for-the-badge&labelColor=161b26"></a>
+  <br>
+  <a href="#quick-start"><img alt="Supports React" src="https://img.shields.io/badge/React-161b26?style=for-the-badge&logo=react&logoColor=eef1f5"></a>
+  <a href="#quick-start"><img alt="Supports Vue" src="https://img.shields.io/badge/Vue-161b26?style=for-the-badge&logo=vuedotjs&logoColor=eef1f5"></a>
+  <a href="#quick-start"><img alt="Supports Svelte" src="https://img.shields.io/badge/Svelte-161b26?style=for-the-badge&logo=svelte&logoColor=eef1f5"></a>
+  <a href="#quick-start"><img alt="Supports Astro" src="https://img.shields.io/badge/Astro-161b26?style=for-the-badge&logo=astro&logoColor=eef1f5"></a>
+  <a href="#quick-start"><img alt="Supports plain HTML" src="https://img.shields.io/badge/HTML-161b26?style=for-the-badge&logo=html5&logoColor=eef1f5"></a>
+</p>
+
+<p align="center">
+  <a href="#quick-start"><b>Quick start</b></a>
+  &nbsp;·&nbsp;
+  <a href="#how-it-works"><b>How it works</b></a>
+  &nbsp;·&nbsp;
+  <a href="#edits-you-can-review"><b>Safe edits</b></a>
+  &nbsp;·&nbsp;
+  <a href="#features"><b>Features</b></a>
+  &nbsp;·&nbsp;
+  <a href="#ai-agent-skills"><b>Agent skills</b></a>
+  &nbsp;·&nbsp;
+  <a href="CONTRIBUTING.md"><b>Contributing</b></a>
+</p>
+
+<br>
+
+Tenaoshi is a visual editor for the app you already run. Open it on your dev server, select an element on the live page, and change it the way you would in a design tool. Tenaoshi writes each change into the JSX, Vue, Svelte, Astro or HTML that renders the element, so every edit ends up as an ordinary diff that you review and commit.
+
+There is no design file to keep in sync and no export step. Your source files are the design.
+
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=itpLGY9rQKU"><img src=".github/assets/docs/demo-video.png" alt="Watch the Tenaoshi demo on YouTube (2 minutes 22 seconds). A still from the video shows the editor beside App.tsx, with the new text-brand-500 class highlighted in the source." width="100%"></a>
+  <br>
+  <sub>Two minutes: install Tenaoshi, edit the page, and watch each change land in the source.</sub>
+</p>
+
+<p align="center">
+  <img src=".github/assets/docs/editor.png" alt="The Tenaoshi editor with a React and Tailwind landing page on the canvas. The page headline is selected, the layers panel lists the elements of Hero.tsx, and the properties panel shows the headline's className from source." width="100%">
+  <br>
+  <sub>The headline is selected. The <code>className</code> in the properties panel is read from <code>Hero.tsx</code>.</sub>
+</p>
+
+## Quick start
+
+Tenaoshi works with Vite projects and needs Node.js 20 or later.
+
+**1. Install it as a dev dependency.**
+
+```bash
+npm install -D tenaoshi
+```
+
+**2. Add the plugin to your Vite config.** In development it marks each element with the file, line and column that rendered it.
+
+```ts
+// vite.config.ts
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import { tenaoshiSourceStamping } from 'tenaoshi/vite-plugin';
+
+export default defineConfig({
+  plugins: [react(), tenaoshiSourceStamping()],
+});
+```
+
+<details>
+<summary><b>Vue, Svelte, Astro and plain HTML</b></summary>
+
+<br>
+
+**Vue** (`vite.config.ts`)
+
+```ts
+import { defineConfig } from 'vite';
+import vue from '@vitejs/plugin-vue';
+import { tenaoshiSourceStamping } from 'tenaoshi/vite-plugin';
+
+export default defineConfig({
+  plugins: [vue(), tenaoshiSourceStamping()],
+});
+```
+
+**Svelte** (`vite.config.ts`)
+
+```ts
+import { defineConfig } from 'vite';
+import { svelte } from '@sveltejs/vite-plugin-svelte';
+import { tenaoshiSourceStamping } from 'tenaoshi/vite-plugin';
+
+export default defineConfig({
+  plugins: [svelte(), tenaoshiSourceStamping()],
+});
+```
+
+**Astro** (`astro.config.mjs`)
+
+```ts
+import { defineConfig } from 'astro/config';
+import { tenaoshiSourceStamping } from 'tenaoshi/vite-plugin';
+
+export default defineConfig({
+  vite: {
+    plugins: [tenaoshiSourceStamping()],
+  },
+});
+```
+
+**Plain HTML** (`vite.config.ts`, no framework plugin needed)
+
+```ts
+import { defineConfig } from 'vite';
+import { tenaoshiSourceStamping } from 'tenaoshi/vite-plugin';
+
+export default defineConfig({
+  plugins: [tenaoshiSourceStamping()],
+});
+```
+
+</details>
+
+**3. Run your dev server as usual and open the editor** at the address it prints, such as `http://127.0.0.1:5173/__tenaoshi/`.
+
+```bash
+npm run dev
+```
+
+Vite serves the editor itself, so the preview loads your app directly and hot module replacement works as it does without Tenaoshi.
+
+<details>
+<summary><b>Run the editor as a separate command instead</b></summary>
+
+<br>
+
+Start your app, then start Tenaoshi in a second terminal and open `http://127.0.0.1:7777`. With no port, Tenaoshi looks for your dev server.
+
+```bash
+npx tenaoshi          # or: npx tenaoshi 5173
+```
+
+To keep it with your other scripts, add `"tenaoshi": "tenaoshi"` to the `scripts` in `package.json`. In this mode Tenaoshi shows your app through a proxy. Keep the plugin in your Vite config so elements can be selected; to turn off the editor at `/__tenaoshi/`, pass `tenaoshiSourceStamping({ editor: false })`. Set `PORT` to change the editor port. Other settings are read from `tenaoshi.config.json`; see the [installation guide](docs/INSTALL.md).
+
+</details>
+
+> [!NOTE]
+> The editor page uses the loopback address (`127.0.0.1`) and the preview loads your app from `localhost`. The browser treats these as different origins, so scripts in your app cannot read the editor page or send edits. If you open `http://localhost:5173/__tenaoshi/`, Tenaoshi sends you to the IP address.
+
+## How it works
+
+<p align="center">
+  <img src=".github/assets/docs/edit-loop.svg" alt="The edit loop. Vite stamps your source files and serves a live preview to the Tenaoshi editor. The editor sends each edit as a transaction to the Tenaoshi server, which writes it atomically back to the source file." width="100%">
+</p>
+
+1. **Stamp.** The Vite plugin marks each element with its source location while your app compiles.
+2. **Edit.** The editor shows your running app. Each change you make is sent as one transaction to a local server, with a digest of every file it touches.
+3. **Write.** The server checks the transaction, edits only the affected text, and writes the file. Vite's hot reload updates the canvas without reloading the page.
+
+Edits you make in your code editor go around the same loop, from your files through Vite to the canvas, so the two stay in sync.
+
+### What Tenaoshi can save
+
+| File type | Class, inline style, text, drag and resize | Structural edits (insert, delete, move, group) |
+|---|:---:|:---:|
+| JSX / TSX | Yes | Yes |
+| Vue, Svelte, Astro | Yes | No |
+| HTML | Yes, in projects with no UI framework | No |
+
+Tenaoshi refuses an edit that it cannot make exactly, such as one inside a dynamic `:class` binding or a `{...spread}`. The message gives the reason, and the file stays unchanged.
+
+For JSX and TSX, select a frame and draw inside it to add a child layer. Use **Properties → Tag** to give a frame or text layer an HTML tag such as `section`, `nav`, `p`, or `h2`. Tenaoshi checks the authored content and shows a reason when it cannot apply the change.
+
+**Properties → Edit in → Auto** uses an existing CSS media rule that matches the preview width for both Properties edits and canvas moves or resizes. If multiple matching rules use the same selector, Tenaoshi picks the last one in stylesheet order. When different selectors match, choose a rule from **Edit in**. You can also choose **This layer (inline)** to apply the change to the layer across widths.
+
+For a JSX layer with static inline styles, use **Move inline styles…** in Properties to choose declarations and an existing base CSS rule. Review the JSX and stylesheet diffs, then apply the move as one undoable change.
+
+## Edits you can review
+
+<p align="center">
+  <img src=".github/assets/docs/one-diff.svg" alt="Setting a button's fill to #38BDF8 in the properties panel changes only bg-slate-800 to bg-sky-400 in Button.tsx. The padding classes, the hover variant and the comment stay as written." width="100%">
+</p>
+
+Tenaoshi changes the text of the edit and nothing else. Formatting, comments and quotes stay as you wrote them. With Tailwind, it replaces only the classes for the property you changed, keeps responsive and state variants such as `md:` and `hover:`, and writes values that match your theme as theme tokens.
+
+<p align="center">
+  <img src=".github/assets/docs/write-path.svg" alt="The write path. A transaction must come from a trusted request, find its source unchanged, and be an edit Tenaoshi can make exactly. If any check fails, the edit is refused with a code such as STALE_DIGEST and the file is left as it was. If all pass, Tenaoshi writes every file through a temp file and a rename." width="100%">
+</p>
+
+- **Exact targeting.** Each element is found by its file, line and column. JSX elements also carry a content hash, so an edit to an element that changed since you selected it is refused (`STALE_NODE`).
+- **Stale-file checks.** Each transaction carries a SHA-256 digest of every file it touches. If a file changed since you selected the element, the edit is refused (`STALE_DIGEST`).
+- **All or nothing.** A transaction writes all of its files or none of them, each through a temp file and a rename.
+- **Class expressions.** In JSX, Tenaoshi edits classes inside `cn(...)`, `clsx(...)`, `cva(...)` and template literals. It refuses an edit that a condition or a shared definition would override.
+- **Instant or staged.** Write each edit as you make it, or stage many edits, preview them, and apply them in one transaction.
+- **Layout-safe drag and resize.** Results are written as layout styles. Elements in normal flow get `position: relative`, so flex and grid layout keeps working.
+- **Local only.** The server listens on `127.0.0.1`, checks the `Host` and `Origin` of each request, and accepts a socket only after a session token handshake.
+
+## Design annotations
+
+1. Set a stable, randomly generated `TENAOSHI_MCP_TOKEN` when launching the editor. Connect your coding agent to Tenaoshi’s Streamable HTTP endpoint at `/__tenaoshi/mcp` using that value as its Bearer token.
+2. In **Annotations**, pin a note, annotate a selected layer, or choose **Find inline styles…** to scan the project for explicit JSX `style` attributes. Select the items you want to include and choose **Copy agent prompt**. Tenaoshi records them as one batch and copies a prompt that names it.
+3. Paste the prompt into the connected coding agent. The agent reads the batch and its source through MCP and returns results with `report_annotation_results`. Until it starts, **Copy again** copies the same prompt.
+4. In Tenaoshi, choose **Review changes** to see the diff, then **Apply changes** to accept it. The editor checks the source digests and records the changes as one Undo step.
+
+An agent can also list queued batches with `list_annotation_batches`. Proposals target existing files and use the digest returned by `read_annotation_source`. Tenaoshi stores annotation data per project under `$XDG_STATE_HOME/tenaoshi/annotations` (default `~/.local/state/tenaoshi/annotations`).
+
+## Features
+
+<table>
+<tr>
+<th align="left" width="33%">On the canvas</th>
+<th align="left" width="33%">In your source</th>
+<th align="left" width="33%">Around your workflow</th>
+</tr>
+<tr>
+<td valign="top">
+
+- Select, move and resize on the live page, with guides from the rulers
+- Zoom at the pointer and pan the canvas, or use the page as a visitor in Preview
+- Layers panel with a filter, drag to reorder and move into another layer
+- Properties for size (Fixed, Hug, Fill, locked ratio), auto layout, position, spacing, type, fill, borders and shadows
+- Frame, rectangle and text tools
+- Device presets and custom frame widths
+
+</td>
+<td valign="top">
+
+- Class, inline style, text and layout edits in five file types
+- Edit an inline style or the CSS rule that sets the value
+- `cn`, `clsx`, `cva` and template-literal classes
+- Insert, delete, duplicate, copy and paste, group, ungroup and move in JSX
+- Double-click text on the canvas to edit it
+
+</td>
+<td valign="top">
+
+- Instant writes, or staged edits reviewed as a source diff
+- Undo and redo for every write, structural edits included
+- Canvas updates when you edit code, without a reload
+- Annotations sent to an AI agent over MCP
+- A component registry and skills for AI coding agents
+
+</td>
+</tr>
+</table>
+
+<details>
+<summary><b>Keyboard shortcuts</b></summary>
+
+<br>
+
+`⌘` is `Ctrl` on Windows and Linux.
+
+| Tools | | Editing | | View | |
+|---|---|---|---|---|---|
+| `V` | Select | `⌘ Z` | Undo | `⌘` + wheel or pinch | Zoom at the pointer |
+| `H` | Hand | `⌘ Shift Z` or `Ctrl Y` | Redo | `⌘ +` / `⌘ -` | Zoom in / out |
+| `F` | Frame | `⌘ C` / `⌘ V` | Copy / paste into the selection | `Shift 0` | Zoom to 100% |
+| `R` | Rectangle | `⌘ D` | Duplicate | `Shift 1` | Fit the frame |
+| `T` | Text | `⌘ G` / `⌘ Shift G` | Group / ungroup | `Shift 2` | Zoom to the selection |
+| `Esc` | Leave the tool | `Delete` or `Backspace` | Delete | `Space` + drag | Pan |
+| | | `Shift A` | Add auto layout | | |
+
+</details>
+
+## AI agent skills
+
+Tenaoshi ships three skills that teach AI coding agents to work in a project that uses Tenaoshi. Install them from your project root:
+
+```bash
+npx tenaoshi install-skills
+```
+
+This copies the skills into `.agents/skills/`. If the project uses Claude Code (it has a `.claude` folder or a `CLAUDE.md`), it also copies them into `.claude/skills/`. Add `--agent claude`, `--agent agents` or `--agent all` to choose the place yourself. With Cursor, the installer also creates `.cursor/rules/tenaoshi.mdc`.
+
+| Skill | Teaches the agent to |
+|---|---|
+| `tenaoshi` | find an element, edit source so the canvas keeps working, and explain a refused edit |
+| `tenaoshi-component-segregator` | find a component by name through `tenaoshi-components.json` |
+| `tenaoshi-setup` | install and configure Tenaoshi, and fix a setup that does not work |
+
+Tenaoshi never installs skills by itself. When they are missing, the `tenaoshi` command prints a one-line tip.
+
+<details>
+<summary><b>The component registry, <code>tenaoshi-components.json</code></b></summary>
+
+<br>
+
+When Tenaoshi starts, it indexes every component in your project into `tenaoshi-components.json`, so agents can find a component by name instead of searching the file tree. Both the `tenaoshi` command and the editor at `/__tenaoshi/` write this file, and it updates within 300 ms when you create, rename or delete a component.
+
+```json
+{
+  "buckets": [
+    {
+      "name": "Card",
+      "file": "/src/components/Card.tsx",
+      "exportType": "named",
+      "line": 12,
+      "elements": [
+        { "id": "src/Card.tsx:13:4", "tagName": "div", "isRoot": true, "classNames": ["card"] },
+        { "id": "src/Card.tsx:14:6", "tagName": "h2", "isRoot": false }
+      ],
+      "cssFiles": ["/src/components/Card.module.css"]
+    }
+  ]
+}
+```
+
+An agent that changes a component visually:
+
+1. reads `tenaoshi-components.json`;
+2. finds the bucket for the component, such as `Card`;
+3. picks the target `data-gl-source` id by tag name, root element or classes;
+4. opens the file in `cssFiles` for a CSS module change;
+5. makes the edit and checks it on the canvas.
+
+Add the registry to your `.gitignore`:
+
+```gitignore
+tenaoshi-components.json
+```
+
+</details>
+
+## Contributing
+
+Contributions are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers setting up a checkout, the package map, the checks to run and how to open a pull request.
+
+- The [documentation index](docs/README.md) separates current guides from historical specifications.
+- [`skills/tenaoshi/references/`](skills/tenaoshi/references/) describes the architecture, the WebSocket protocol, and the write-back rules for each file type.
+- Report security problems privately, as described in [SECURITY.md](SECURITY.md).
+
+## Credits
+
+Tenaoshi started as a fork of [Glide](https://github.com/SrivarsanK/Glide) by Srivarsan Kannan, licensed under Apache-2.0.
+
+## License
+
+[Apache License 2.0](LICENSE)
+
+## Star history
+
+<a href="https://www.star-history.com/?repos=ts-76%2Ftenaoshi&type=date&legend=bottom-right">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=ts-76/tenaoshi&type=date&theme=dark&legend=bottom-right" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=ts-76/tenaoshi&type=date&legend=bottom-right" />
+    <img alt="Star history chart for ts-76/tenaoshi" src="https://api.star-history.com/chart?repos=ts-76/tenaoshi&type=date&legend=bottom-right" />
+  </picture>
+</a>

@@ -1,0 +1,28 @@
+#!/usr/bin/env node
+import packageInfo from '../../../package.json' with { type: 'json' };
+const VERSION = packageInfo.version;
+
+export { promptOrInstallSkills, installSkills, detectAIEnvironments, getSkillsSourceDir } from './installer.js';
+export type { AIEnvironmentInfo, InstallOptions, InstallResult } from './installer.js';
+
+const args = process.argv.slice(2);
+if (args.includes('--help') || args.includes('-h')) {
+  console.log(`Tenaoshi ${VERSION} — Code-native visual editor
+
+Usage: tenaoshi [target-port]            Start the editor for the dev server on that port.
+                                      With no port, Tenaoshi looks for the dev server.
+       tenaoshi install-skills [options] Copy the Tenaoshi skills for AI coding agents into this project.
+
+Options:
+  -h, --help        Show this help and exit
+  -v, --version     Show the package version and exit
+  --agent <name>    With install-skills: agents (.agents/skills), claude (.claude/skills) or all.
+                    Default: .agents/skills, and .claude/skills when the project uses Claude Code.
+  --no-skills       Do not print the skills tip at start
+
+PORT sets the editor port. Project settings are read from tenaoshi.config.json.`);
+} else if (args.includes('--version') || args.includes('-v')) {
+  console.log(VERSION);
+} else {
+  await import('./start.js');
+}
