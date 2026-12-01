@@ -12,11 +12,10 @@ description: >
 # Tenaoshi component registry
 
 Tenaoshi scans the project and writes `tenaoshi-components.json` in the project root. Each component is
-one entry with its file and the elements it renders. Reading this file is faster and more exact
-than a search through the source tree, because each element already has its line and column.
+one entry with its file and detected elements. Use the index to find candidates and check them in source. JSX entries can have line and column positions. Template entries can have zero coordinates.
 
 Tenaoshi writes the file when the editor server starts (the dev server with the Tenaoshi plugin, or the
-`tenaoshi` command) and again within 300 ms of a source change. Treat it as read-only: Tenaoshi
+`tenaoshi` command) and rebuilds it after watched source changes with a 300 ms debounce. Treat it as read-only: Tenaoshi
 overwrites manual changes.
 
 ## The file
@@ -40,7 +39,7 @@ interface ComponentBucket {
 }
 
 interface RegistryElement {
-  id: string;                          // "file:line:col", the same value as the element's data-gl-source
+  id: string;                          // "file:line:col", a source-position ID in JSX, or a template-derived ID
   tagName: string;                     // "div", "button", or a component such as "Card.Header"
   line: number;
   column: number;
@@ -65,14 +64,12 @@ Or read the JSON directly. Then:
 2. **Pick the element.**
    - For background, outer padding or size, use the element with `isRoot: true`.
    - For a part inside, match on `tagName`, `classNames` or `text`.
-3. **Edit at `element.line` and `element.column`** in `bucket.file`. That position is the `<` of the
-   opening tag.
-4. **For a CSS Modules component**, the styles are in `bucket.cssFiles[0]`, not in the markup.
+3. **Check `bucket.file`**. For JSX, use nonzero `element.line` and `element.column` to locate the opening tag. For templates, match the tag and text in the file.
+4. **For CSS Modules**, follow the component’s import and class binding. `bucket.cssFiles` lists same-stem files next to the component.
 5. **For a capitalized `tagName`** (`<Button>`), the element is another component. To change what it
    renders, find the entry with that name. To change only this one use of it, edit here.
 
-After you add or rename a component, wait a moment and read the file again; the scan runs 300 ms
-after the change.
+After you add or rename a component, wait a moment and read the file again; the watcher rebuilds the index after its debounce.
 
 ## Limits to keep in mind
 
@@ -87,7 +84,7 @@ after the change.
 
 | Problem | Cause | What to do |
 |:---|:---|:---|
-| No `tenaoshi-components.json` | Tenaoshi has not run in this project | Start the dev server (with the Tenaoshi plugin) or run `npx tenaoshi`. Until then, read the source files |
-| A new component is not listed | The scan runs 300 ms after a change, and only while Tenaoshi runs | Read the file again; check `generatedAt` |
+| No `tenaoshi-components.json` | The registry is unavailable | Start the dev server (with the Tenaoshi plugin) or run `npx tenaoshi`. Until then, read the source files |
+| A new component is not listed | The watcher is still rebuilding the index or is inactive | Read the file again; check `generatedAt` |
 | A component has no elements | The file did not parse, or it returns no markup | Open the file and check it for a syntax error |
 | The user's canvas edit was refused after your change | You changed a file they had selected | Normal. Tell them to select the element again |

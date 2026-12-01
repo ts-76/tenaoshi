@@ -1,58 +1,12 @@
-# Tenaoshi Test Suite Architecture
+# Tenaoshi tests
 
-Tenaoshi maintains a centralized test suite under `src/__tests__/` executing across all workspace packages (`@tenaoshi/*`) with Vitest.
+`npm test` runs Vitest suites under this directory. Workspace aliases in [vitest.config.ts](../../vitest.config.ts) point to source.
 
-## Why Centralized Tests?
+| Area | Representative tests |
+| --- | --- |
+| Style routing | [Style destinations](style-destinations.test.ts), [StyleX](stylex.test.ts), [style sources](style-sources.test.ts) |
+| Writes and history | [Mutation service](mutation-service.test.ts), [source layout](layout-source.test.ts), [structural edits](transaction-structures.test.ts), [history](history.test.ts) |
+| Template writes | [Vue](vue-transactions.test.ts), [Svelte](svelte-transactions.test.ts), [Astro](astro-transactions.test.ts), [plain HTML](html-transactions.test.ts) |
+| Editor and server | [Staged edits](staged-edits.test.ts), [source mapping](source-mapping.test.ts), [plugin](plugin.test.ts), [server security](server-security.test.ts) |
 
-1. **Clean Distribution Bundles**: Keeping tests in `src/__tests__/` ensures `tsc` compilation inside `packages/*/src/` outputs only production code and types to `packages/*/dist/`, preventing test utilities or mock files from leaking into published npm artifacts.
-2. **End-to-End & Cross-Package Integration**: Tenaoshi's visual editing involves complex interaction between browser runtime (`overlay`), Vite development server plugin (`vite-plugin`), WebSocket transaction manager (`server`), and code modding AST engines (`ast-writer`, `core`, `adapters`). Centralized tests exercise these interdependent contracts without cyclic monorepo dependencies.
-3. **Workspace Aliasing**: `vitest.config.ts` maps `@tenaoshi/<pkg>` directly to active development source under `packages/<pkg>/src/index.ts`, ensuring test runs always validate live changes rather than stale dist builds.
-
----
-
-## Test Suites by Package Domain
-
-This is a guide to representative suites. Run `npm test` for the current complete
-file and test counts; the Vitest include pattern is `src/__tests__/**/*.test.ts`.
-
-### 1. Core (`packages/core`)
-- `component-registry.test.ts` — Component discovery, project metadata, and file watching.
-- `meta.test.ts` — Framework, style dialect, and project meta detection.
-- `mutation-scope.test.ts` — Responsive breakpoint and pseudo-state mutation scopes.
-- `tree.test.ts` — Component hierarchy and nesting paths.
-- `universal-tree.test.ts` — Universal component tree model across frameworks.
-
-### 2. AST & CST Writer (`packages/ast-writer`)
-- `layout-source.test.ts` — Persisting drag/resize gestures directly to source AST without sidecars.
-- `parse-jsx-elements.test.ts` — JSX element tokenization and coordinate extraction.
-- `props.test.ts` — Typed component prop inspections and literal updates.
-- `text-safety.test.ts` — Text updates preserving mixed children, markup, and expressions.
-- `transaction-structures.test.ts` — JSX structural operations (delete, duplicate, paste, arrange).
-- `writer.test.ts` & `writer-safety.test.ts` — Exact node targeting, dynamic expression preservation, and atomic batch mutations.
-
-### 3. Server & Storage (`packages/server`)
-- `assets.test.ts` — Local asset handling and uploads.
-- `history.test.ts` — Undo/redo stack and transaction digest verification.
-- `mutation-service.test.ts` — Atomic transaction lifecycle, digest gates, and rollbacks.
-- `project-paths.test.ts` — Path canonicalization, junction protection, and allow-lists.
-- `server.test.ts` — WebSocket server lifecycles, messages, and broadcast handlers.
-- `server-security.test.ts` — Localhost binding, origin checks, and escape attempts.
-- `stress.test.ts` — Concurrency, burst requests, and revision-checked write stress tests.
-- *Test Helpers*: `server-fixture.ts`, `ws-client.ts`.
-
-### 4. Overlay & Browser Runtime (`packages/overlay`)
-- `bridge.test.ts` — The two injected bridge scripts parse and run.
-- `frame-queries.test.ts` — Page queries shared by the editor and the bridge.
-- `mutation-transport.test.ts` — Serialized mutation queue, transaction tracking, and ACK remapping.
-- `source-mapping.test.ts` — `data-gl-source` parsing and coordinate remapping after AST writes.
-- `staged-edits.test.ts` — Staging buffer, review workflow, and multi-element batches.
-- `window-messages.test.ts` — Safe window message schemas and origin verification.
-
-### 5. Framework Adapters (`packages/adapters/*`)
-
-### 6. Integration, CLI & Acceptance
-- `index.test.ts` — Root exports, versions, and public library contract.
-- `plugin.test.ts` — Vite plugin injection, dev bridge script, and absence of legacy position sidecars.
-- `installer.test.ts` — CLI skill installation and bootstrap logic.
-- `scripts/check-editor-artifact.mjs` — The served editor page loads the bundled React editor, which parses.
-- `scripts/consumer-acceptance.mjs` — Headless Chromium real-browser end-to-end acceptance from packaged tarball.
+After `npm run build`, `npm run test:artifact` checks the bundled editor. The [consumer](../../scripts/consumer-acceptance.mjs) and [hosted](../../scripts/hosted-acceptance.mjs) acceptance scripts exercise the editor in Chromium. The [annotation acceptance script](../../scripts/annotation-acceptance.mjs) exercises the notes and MCP workflow.

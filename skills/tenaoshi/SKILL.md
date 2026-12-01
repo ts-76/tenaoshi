@@ -22,8 +22,8 @@ that Tenaoshi and the user can keep working with, and (3) explain Tenaoshi's beh
 
 ## Find the element
 
-Do not guess file paths. If `tenaoshi-components.json` is in the project root, it lists every
-component with its file and its elements, each with a line and column.
+Do not guess file paths. If `tenaoshi-components.json` is in the project root, use it as an index of detected
+components and elements. Verify the result in the source, especially for templates.
 
 ```bash
 node <this skill folder>/scripts/query-components.mjs --list          # all components
@@ -35,12 +35,11 @@ outer padding and size. A capitalized `tagName` (`<UserAvatar>`) is another comp
 own entry to change what it renders. For the file format and edge cases, read the
 `tenaoshi-component-segregator` skill.
 
-If the file is missing, Tenaoshi is not running. Read the source files directly; do not create the
-file by hand, because Tenaoshi overwrites it.
+If the file is missing, read the source directly. Tenaoshi generates the index when the editor starts.
 
 ## Edit so that Tenaoshi can keep working
 
-The user may have the editor open while you work. Four rules keep your edits and theirs compatible.
+The user may have the editor open while you work. These rules keep your edits and theirs compatible.
 
 **Change one thing, keep the rest.** For a Tailwind change, replace only the class for that
 property and keep the others. `md:`, `hover:` and similar classes are separate decisions the user
@@ -48,9 +47,7 @@ made; an edit to the base padding must not remove `md:p-8`. Keep arbitrary value
 `w-[420px]`, and prefer the project's theme tokens over raw values. Details and the prefix table:
 [references/tailwind-rewriting.md](references/tailwind-rewriting.md).
 
-**Keep static things static.** Tenaoshi can only save an edit when it can point at one literal in the
-source. If you turn `class="p-4"` into a computed value, the user can no longer edit that element
-on the canvas. Use a dynamic class only where the behavior needs it.
+**Keep static things static.** Keep direct class literals when they are sufficient. The editor can edit some JSX class expressions and refuses those it cannot target safely. Use a dynamic class only where the behavior needs it.
 
 **Leave the pasteboard alone.** A block like
 `{false && <div data-gl-workspace-id="..." data-gl-workspace-x="..." ...>}` is an element the user
@@ -62,16 +59,12 @@ nothing is written. This is the safety working. Tell the user to select the elem
 
 ## What Tenaoshi can save
 
-| File type | Class, inline style, text, drag and resize | Insert, delete, move, group |
-|:---|:---|:---|
-| JSX / TSX | Yes | Yes |
-| Vue, Svelte, Astro | Yes | No |
-| HTML | Yes, in projects with no UI framework | No |
+Use authored classes or a supported rule for style changes. The editor can move eligible declarations out of a style attribute. JSX/TSX supports structural edits. Vue, Svelte, Astro and plain HTML support class and literal text edits, with supported Tailwind layout edits.
 
 Tenaoshi refuses an edit that it cannot make exactly, and says why. This is intended: a wrong guess in
 source code is worse than a refusal. The common causes:
 
-- The class or style is computed: `:class`, `class={...}`, `class:list`, a `{...spread}`.
+- The class or style uses an unsupported expression such as `:class`, `class={...}`, `class:list`, a `{...spread}`.
 - The text has an expression (`{count}`, `{{ count }}`) or child elements.
 - A condition, or a `cva` definition that other code also uses, would override the new class.
 - The element is a component (`<Card>`) in a Vue, Svelte or Astro template.

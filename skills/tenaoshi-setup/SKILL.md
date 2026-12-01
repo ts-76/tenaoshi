@@ -18,8 +18,8 @@ which looks like a broken install.
 ## Before you start
 
 - **Node.js 20 or later.** Check with `node -v`.
-- **A Vite-based project**: Vite, Astro, SvelteKit, or another tool that takes Vite plugins. Look
-  for `vite` or `astro` in `package.json`. Tenaoshi does not support Webpack or Next.js projects.
+- **A Vite-based project**: a Vite app or an Astro project. Look
+  for `vite` or `astro` in `package.json`. Check the config that starts the development server.
 - **The package manager**: use the one whose lockfile is present (`package-lock.json` → npm,
   `pnpm-lock.yaml` → pnpm, `yarn.lock` → yarn, `bun.lockb` → bun).
 
@@ -27,9 +27,7 @@ which looks like a broken install.
 
 ### 1. Install the package
 
-```bash
-npm install -D tenaoshi
-```
+If the app does not already have Tenaoshi, build a tarball from the Tenaoshi checkout using `npm ci`, `npm run build`, and `npm pack`. Install it in the app with `npm install -D /path/to/tenaoshi-0.1.0.tgz`, using the actual path printed by `npm pack`. Use the app’s package manager to add the tarball.
 
 ### 2. Add the plugin
 
@@ -88,7 +86,7 @@ active properties panel, and a change in the panel changes the source file.
   `--agent claude`, `--agent agents` or `--agent all` to choose. Nothing is installed unless this
   command is run.
 - **The separate command.** `npx tenaoshi` starts the editor on its own port
-  (`http://localhost:7777`) and shows the app through a proxy. With no port argument it looks for
+  (`http://127.0.0.1:7777`) and shows the app through a proxy. With no port argument it looks for
   the dev server on the common ports; `npx tenaoshi 4321` names one. Use this when the
   editor cannot be served from the dev server. Pass `tenaoshiSourceStamping({ editor: false })` to
   turn off the editor at `/__tenaoshi/` and keep only the stamps.
@@ -97,11 +95,7 @@ active properties panel, and a change in the panel changes the source file.
 
 ## What works after setup
 
-| File type | Class, inline style, text, drag and resize | Insert, delete, move, group |
-|:---|:---|:---|
-| JSX / TSX | Yes | Yes |
-| Vue, Svelte, Astro | Yes | No |
-| HTML | Yes, in projects with no UI framework | No |
+React JSX/TSX supports eligible structural edits. Vue, Svelte, Astro and plain HTML support authored class and literal text editing, including supported Tailwind drag and resize edits. Style edits need an eligible authored destination. The editor can migrate existing static inline declarations to a stylesheet rule.
 
 ## When it does not work
 

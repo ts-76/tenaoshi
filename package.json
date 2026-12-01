@@ -43,7 +43,8 @@
   "files": [
     "dist",
     "skills",
-    "NOTICE"
+    "NOTICE",
+    "README.ja.md"
   ],
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

@@ -1,52 +1,15 @@
-# Framework Adapters & Write-Back Guide
+# Framework support and source writes
 
-Tenaoshi saves edits to five file types. JSX/TSX has full support. Template files (Vue, Svelte, Astro, HTML) support class, inline style and text edits only.
+Tenaoshi reads dev-time source stamps to identify authored elements. A source stamp can be missing on elements rendered entirely at runtime. The editor refuses writes it cannot target safely.
 
-A writer **refuses** an edit that it cannot make exactly (`UNSUPPORTED_OPERATION`). In that case, edit the file in source.
+| Markup | Source edits |
+| --- | --- |
+| React JSX/TSX | Supported class expressions, literal text and props, and eligible structural edits such as insert, reorder and reparent. |
+| Vue, Svelte, Astro | Supported static class and literal text edits, including Tailwind-backed layout edits. Dynamic bindings, spread attributes, and structural edits have restrictions. |
+| Plain HTML | Supported static class and literal text edits, including Tailwind-backed layout edits. The dev plugin stamps body content in projects without a detected framework. |
 
----
+CSS routing is separate from template parsing. Use the inspector's destination picker to see which authored rules and writable stylesheets are available. StyleX writes and new CSS Module keys require a supported JSX binding. The editor can migrate supported static inline declarations. Adding or setting a style attribute through the mutation service is refused with `INLINE_STYLE_DISABLED`.
 
-## 1. React / JSX / TSX (`packages/ast-writer`)
+React JSX is parsed with Babel and written through the JSX writer. Vue uses `@vue/compiler-sfc`, Svelte uses `svelte/compiler`, and Astro and HTML use a position-based tag scanner. Always check the source after a canvas save, especially for a component shared by multiple instances.
 
-- **Engine**: `recast` with `@babel/parser` (TypeScript and JSX). Changed text is spliced into the original source, so formatting, comments and quotes stay as written.
-- **Entry point**: `transformJSXBatch(source, operations, { theme })`.
-- **Supported**:
-  - Class edits on a static `className`, and on `cn` / `clsx` / `cva` / template-literal class expressions.
-  - Inline `style={{ ... }}` edits.
-  - Text edits that keep child elements and expressions.
-  - Literal prop edits.
-  - Structural edits: insert, delete, duplicate, paste, reorder, reparent, group, ungroup, arrange, detach, attach.
-- **Refused**: `className` from a spread; a class that a condition or shared `cva` definition would override; moves across lexical scopes; copies of dynamic bindings.
-
----
-
-## 2. Vue Single File Components (`packages/adapters/vue`)
-
-- **Engine**: `@vue/compiler-sfc`. The element is found by the exact position of its tag in the template.
-- **Supported**: static `class`, static `style`, one literal text segment. `<script>` and `<style>` blocks stay untouched.
-- **Refused**: `:class` / `:style` / `v-bind`; text controlled by `v-text` or `v-html`; template preprocessors such as Pug; structural edits.
-
----
-
-## 3. Svelte Components (`packages/adapters/svelte`)
-
-- **Engine**: `svelte/compiler` (`parse`). The result is parsed again after each edit.
-- **Supported**: static `class`, static `style`, one literal text segment.
-- **Refused**: `class="a {b}"` and other dynamic values; elements with `{...spread}`; components such as `<Card>`; structural edits.
-
----
-
-## 4. Astro Components (`packages/adapters/astro`)
-
-- **Engine**: a tag scanner that reads the opening tag at the exact stamped position. Frontmatter, comments, `<script>` and `<style>` are ignored.
-- **Supported**: static `class`, static `style`, text of an element that holds only literal text.
-- **Refused**: `class:list`, `class={...}`, `style={{...}}`, `set:html`, `set:text`, `{...spread}`; text with expressions or child elements; components; structural edits.
-
----
-
-## 5. Static HTML (`.html`)
-
-- **Engine**: the same tag scanner as Astro.
-- **Stamping**: HTML pages are stamped only in projects with no UI framework. In a React, Vue or Svelte project, `index.html` is a mount point and is not editable in Tenaoshi. `<html>`, `<head>` and `<body>` are never stamped; only the elements inside `<body>` are editable.
-- **Supported**: `class`, `style`, text of an element that holds only text.
-- **Refused**: text of an element with child tags; void tags such as `<img>`; structural edits.
+If a class is conditional, text is computed, or the operation crosses component or lexical boundaries, inspect the source and explain the refusal before suggesting a manual edit.

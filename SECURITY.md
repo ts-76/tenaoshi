@@ -8,7 +8,7 @@ Security fixes go into the latest released version of `tenaoshi`.
 
 Do not open a public issue for a security problem.
 
-Use GitHub's private report form: open the repository's **Security** tab and select **Report a vulnerability**.
+Use the [private vulnerability report form for ts-76/tenaoshi](https://github.com/ts-76/tenaoshi/security/advisories/new).
 
 Include:
 - the Tenaoshi version and how you run it (the `tenaoshi` command, or the Vite plugin at `/__tenaoshi/`);

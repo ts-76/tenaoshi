@@ -1,130 +1,62 @@
-# Tenaoshi — Installation & Integration Guide
+# Install Tenaoshi
 
-Add **Tenaoshi** (`tenaoshi`) — a local code-native visual editor — to any React, Vue, Svelte, Astro, or HTML Vite project.
+Use Node.js 20 or newer, npm 8 or newer, and a Vite or Astro development project.
 
-> **For AI Agents**: See the comprehensive setup skill at `skills/tenaoshi-setup/SKILL.md` for autonomous 1-prompt installation with prerequisite checks, troubleshooting, and verification.
+Build a package from the repository.
 
----
-
-## Quick Start (3 Steps)
-
-### 1. Install
-
-```bash
-npm install -D tenaoshi
+```sh
+git clone https://github.com/ts-76/tenaoshi.git
+cd tenaoshi
+npm ci
+npm run build
+npm pack
 ```
 
-### 2. Add Vite Plugin
+Then run `npm install -D /path/to/tenaoshi-0.1.0.tgz` in your app, using the actual path to the file printed by `npm pack`.
 
-> ⚠️ The export name is **`tenaoshiSourceStamping`** — not `tenaoshi`.
+Add Tenaoshi to the existing plugin list. Keep the framework plugins in place.
 
 ```ts
 // vite.config.ts
 import { defineConfig } from 'vite';
-import react from '@vitejs/plugin-react';              // ← your framework plugin
 import { tenaoshiSourceStamping } from 'tenaoshi/vite-plugin';
 
 export default defineConfig({
-  plugins: [
-    react(),              // your existing framework plugin
-    tenaoshiSourceStamping() // ← add this
-  ],
+  plugins: [/* existing plugins */ tenaoshiSourceStamping()],
 });
 ```
 
-<details>
-<summary><strong>Vue / Svelte / Astro / HTML examples</strong></summary>
+In Astro, add it to `vite.plugins` in `astro.config.mjs`.
 
-**Vue**:
-```ts
-import vue from '@vitejs/plugin-vue';
+```js
+import { defineConfig } from 'astro/config';
 import { tenaoshiSourceStamping } from 'tenaoshi/vite-plugin';
-export default defineConfig({ plugins: [vue(), tenaoshiSourceStamping()] });
+
+export default defineConfig({
+  vite: { plugins: [tenaoshiSourceStamping()] },
+});
 ```
 
-**Svelte**:
-```ts
-import { svelte } from '@sveltejs/vite-plugin-svelte';
-import { tenaoshiSourceStamping } from 'tenaoshi/vite-plugin';
-export default defineConfig({ plugins: [svelte(), tenaoshiSourceStamping()] });
-```
+Start the development server and open the URL printed after `[Tenaoshi] Editor:`. The usual Vite address is `http://127.0.0.1:5173/__tenaoshi/`. In the default local setup, the editor uses a loopback IP and the preview uses `localhost` so they have separate browser origins. The plugin runs during development. Add the generated `tenaoshi-components.json` index to `.gitignore` if you want to keep it local.
 
-**Astro** (`astro.config.mjs`):
-```ts
-import { tenaoshiSourceStamping } from 'tenaoshi/vite-plugin';
-export default defineConfig({ vite: { plugins: [tenaoshiSourceStamping()] } });
-```
+## Separate editor process
 
-**Plain HTML** (no framework plugin needed):
-```ts
-import { tenaoshiSourceStamping } from 'tenaoshi/vite-plugin';
-export default defineConfig({ plugins: [tenaoshiSourceStamping()] });
-```
+With the dev server running, run `npx tenaoshi` from the app directory. This starts the editor on `http://127.0.0.1:7777` by default and proxies the app. It tries the configured app port and then common local ports. Use `npx tenaoshi 4321` to select an app port explicitly. Set `PORT` to change the editor port. Use `tenaoshiSourceStamping({ editor: false })` to keep source stamping and disable the editor on the Vite server.
 
-</details>
+Both entry points read project settings from `tenaoshi.config.json` or a default export in `tenaoshi.config.ts`, `tenaoshi.config.js` or `tenaoshi.config.mjs`. The CLI uses `port` and `targetPort`. The editor uses settings such as `defaultViewport`.
 
-### 3. Launch
+If the preview is blank, check that the app URL works directly. If you can select elements but the editor cannot locate their source, check that the dev server loaded the plugin and restart it after changing the config. If a source change makes a selection stale, select the element again.
 
-```bash
-# Terminal 1 — Start your app
-npm run dev
+## Coding agents
 
-# Terminal 2 — Start Tenaoshi editor
-npx tenaoshi
-```
+Run `npx tenaoshi install-skills` to install the bundled [editing](../skills/tenaoshi/SKILL.md), [setup](../skills/tenaoshi-setup/SKILL.md) and [component registry](../skills/tenaoshi-component-segregator/SKILL.md) skills. The installer uses `.agents/skills/` by default and also copies to `.claude/skills/` when it detects Claude Code. Use `--agent agents`, `--agent claude` or `--agent all` to choose.
 
-Open **http://127.0.0.1:7777** → visually edit your app and write changes directly to source code.
+To connect an MCP client, supply a value for `TENAOSHI_MCP_TOKEN` in the environment of the editor process. Configure the client for HTTP at the editor origin plus `/__tenaoshi/mcp`, with that value as its bearer token. Use **Copy agent prompt** in **Annotations** to queue the selected notes and copy their request.
 
----
+1. `list_annotation_batches` lists queued batches when the request does not include a batch ID.
+2. `get_annotation_batch` reads the notes and their anchors. `begin_annotation_batch` marks them in progress.
+3. `read_annotation_source` returns a project source file and its digest.
+4. `report_annotation_results` records per-note results and can propose replacement contents for existing source files.
+5. Use **Review changes** in Tenaoshi to inspect and apply a proposal.
 
-## Configuration (Optional)
-
-Create `tenaoshi.config.json` in your project root:
-
-```json
-{
-  "port": 7777,
-  "targetPort": 5173,
-  "historyLimit": 100,
-  "snapThresholdPx": 4
-}
-```
-
-Also supports `tenaoshi.config.ts`, `tenaoshi.config.js`, and `tenaoshi.config.mjs`.
-
-If your dev server runs on a non-standard port:
-```bash
-npx tenaoshi 3000
-```
-
----
-
-## Auto-Generated Files
-
-| File | Purpose | Commit to Git? |
-|---|---|---|
-| `tenaoshi-positions.json` | Zero-flicker drag positions (CSS injected via HMR) | Optional — commit to share, `.gitignore` if temporary |
-| `tenaoshi-components.json` | Component registry for layer panel | Usually `.gitignore` |
-
----
-
-## Package Exports
-
-| Import Path | Export | Purpose |
-|---|---|---|
-| `tenaoshi` | `TenaoshiServer`, adapters, AST writers | Programmatic API |
-| `tenaoshi/vite-plugin` | `tenaoshiSourceStamping()` | Vite plugin (source stamping + bridge injection) |
-| `tenaoshi/babel-plugin` | default export | Babel plugin for JSX `data-gl-source` stamping |
-
----
-
-## Troubleshooting
-
-| Problem | Solution |
-|---|---|
-| `{ tenaoshi } is not exported` | Use `{ tenaoshiSourceStamping }` — that's the actual export name |
-| Blank canvas | Start `npm run dev` first, then `npx tenaoshi` |
-| Elements not selectable | Ensure `tenaoshiSourceStamping()` is in your Vite plugins |
-| Port conflict on 7777 | Set `PORT=8888 npx tenaoshi` or use `tenaoshi.config.json` |
-| Edits not writing back | Check target port matches your dev server: `npx tenaoshi 3000` |
-| 502 Bad Gateway / Infinite Loading | Handled automatically in v1.0.30 via dual-stack (`localhost` / `127.0.0.1`) proxy fallback |
+**Find inline styles…** in **Annotations** scans JSX source files and can queue selected findings for a coding agent. **Move inline styles…** in the properties panel handles eligible declarations on the selected layer in the editor itself.

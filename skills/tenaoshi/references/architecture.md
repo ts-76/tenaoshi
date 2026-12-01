@@ -30,7 +30,7 @@ Editor sends one `batch-edit` with the file digest (one at a time)
 Server checks the session, the path and the digest
             │
             ▼
-Writer changes the source in memory (JSX: AST; templates: exact tag position)
+Writer changes markup or authored styles in memory
             │
             ▼
 Temp file → check file is unchanged → rename → history entry
@@ -67,8 +67,10 @@ Editor requests fresh geometry from the page (no iframe reload)
 - **Idempotent.** A repeated transaction ID returns the first result. The same ID with different content gives `TRANSACTION_CONFLICT`.
 - **Digest gate.** Each operation has `expectedDigest` (SHA-256 of the file). A mismatch gives `STALE_DIGEST`.
 - **Element gate (JSX).** An optional hash on the element gives `STALE_NODE` if the element changed.
-- **Atomic write.** Each file is written to a temp file, checked again, then renamed. A failure restores the files already written.
+- **Atomic write.** Each file is written to a temp file, checked again, then renamed. If a later write fails, the server attempts to restore earlier replacements and reports a recovery conflict if an external edit prevents it.
 - **Path safety.** Files must be in the project, not in `.git` or `node_modules`, and not a symlink escape or a hard link.
+
+Direct inline style writes fail with `INLINE_STYLE_DISABLED`. The editor can read and remove existing inline declarations during a migration.
 
 Common error codes: `STALE_DIGEST`, `STALE_NODE`, `NODE_NOT_FOUND`, `INVALID_TARGET`, `INVALID_OPERATION`, `UNSUPPORTED_OPERATION`, `INVALID_PATH`.
 

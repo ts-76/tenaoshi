@@ -95,27 +95,15 @@ Never output all changes in one block and leave sequencing to the user.
 - State any assumption you made that wasn't verified.
 - If proposing a CST mutation, state exactly which node type/field you're targeting and how you confirmed that's the correct target.
 
-## Design Context (from PRODUCT.md)
+## Design Context
 
-- **Register**: `product` (visual editor UI).
-- **Users**: Frontend developers and UI designers editing React/Vue/Svelte apps visually and writing directly to source code.
-- **Brand Personality**: Editorial, confident, playful yet precise (Figma-like monochrome frame + bold pastel blocks).
-- **Design Principles**:
-  1. *Source Code Integrity First*: AST transformations must be clean, minimal, and preserve developer formatting.
-  2. *Predictable Precision*: Snapping, resizing, and dragging must behave exactly as predicted, using Kd-Trees and smart guides.
-  3. *Clean Chrome, Rich Canvas*: The editor interface is a clear, high-contrast frame so the user's application stands out.
-  4. *Unified Component Tree*: Locally resolve custom component definitions in parsed ASTs to render nested sub-components under their instantiation node, preventing duplicate floating root nodes in the layers panel.
-- **Anti-references**: SaaS cliches (heavy shadows, gradient card borders, low-contrast gray text on tinted white surfaces).
-- **Accessibility & Inclusion**: WCAG AA contrast (>= 4.5:1) for controls, distinct focus states, and support for reduced motion.
-
----
+See [PRODUCT.md](../PRODUCT.md) for the editor’s product and design guidance.
 
 ## Release Workflow Automation
 
 Whenever requested to publish or release a new version:
 1. **Auto-Bump Version**: Automatically increment the patch version in `package.json` (or minor/major if specified).
-2. **Update README Badge**: Update version badge in `README.md` to match `vX.Y.Z`.
-3. **Build**: Execute `npm run build` to generate compiled ESM and TypeScript declaration bundles.
-4. **Commit, Tag & Push**: Commit version bump with `chore: bump version to X.Y.Z`, create git tag (`git tag vX.Y.Z`), and push `main` & tags to GitHub (`git push origin main --tags`).
-5. **Create GitHub Release**: Create release via `gh release create vX.Y.Z` (bypass invalid `GITHUB_TOKEN` env var using `$env:GITHUB_TOKEN=""` so keyring auth is used).
-6. **Publish**: Run `npm publish` to deploy the package to npm.
+2. **Build**: Execute `npm run build` to generate compiled ESM and TypeScript declaration bundles.
+3. **Commit, Tag & Push**: Commit version bump with `chore: bump version to X.Y.Z`, create git tag (`git tag vX.Y.Z`), and push `main` & tags to GitHub (`git push origin main --tags`).
+4. **Create GitHub Release**: Create release via `gh release create vX.Y.Z` (bypass invalid `GITHUB_TOKEN` env var using `$env:GITHUB_TOKEN=""` so keyring auth is used).
+5. **Publish**: Run `npm publish` to deploy the package to npm.

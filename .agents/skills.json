@@ -1,7 +1,7 @@
 {
   "entries": [
+    { "path": "skills/tenaoshi" },
     { "path": "skills/tenaoshi-setup" },
-    { "path": "skills/tenaoshi-component-segregator" },
-    { "path": "skills/caveman" }
+    { "path": "skills/tenaoshi-component-segregator" }
   ]
 }
