@@ -1,5 +1,11 @@
 # Workspace Rules: Tenaoshi
 
+## Tooling
+
+- Node.js 24 (see `.node-version`) and npm. Install with `npm ci`, which also enables the Vite+ Git hooks.
+- Format with `npm run fmt` and lint with `npm run lint` (Oxfmt and Oxlint through Vite+, configured in `vite.config.ts`). Do not hand-format, and do not commit lint warnings.
+- Before a pull request, run `npm run fmt:check`, `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` then `npm run test:artifact`. See CONTRIBUTING.md for the full conventions.
+
 ## Atomic Commits & Version Control Discipline
 
 You must produce atomic commits where each commit represents exactly one logical change, is independently deployable, and leaves the codebase in a working state.
