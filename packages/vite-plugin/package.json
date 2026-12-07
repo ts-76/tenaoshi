@@ -19,7 +19,7 @@
     "@babel/types": "^7.24.0",
     "@tenaoshi/core": "workspace:^",
     "@tenaoshi/server": "workspace:^",
-    "magic-string": "^0.30.21"
+    "magic-string": "^1.4.5"
   },
   "devDependencies": {
     "typescript": "^5.4.2"
