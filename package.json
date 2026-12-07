@@ -95,8 +95,8 @@
     "postcss-scss": "4.0.9",
     "recast": "^0.23.12",
     "svelte": "^5.56.4",
-    "vite": "^6.4.3",
-    "ws": "^8.16.0",
+    "vite": "^6.4.6",
+    "ws": "^8.23.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -117,13 +117,13 @@
     "rollup": "^4.68.7",
     "rollup-plugin-dts": "^6.5.1",
     "typescript": "^5.4.2",
-    "vitest": "^3.0.0"
+    "vitest": "^4.1.12"
   },
   "overrides": {
     "esbuild": "^0.25.0",
     "svelte": "^5.56.4",
-    "vite": "^6.4.3",
-    "vitest": "^3.0.0"
+    "vite": "^6.4.6",
+    "vitest": "^4.1.12"
   },
   "allowScripts": {
     "esbuild": true
