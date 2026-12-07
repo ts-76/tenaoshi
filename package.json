@@ -79,7 +79,7 @@
     "release": "npm run publish:npm"
   },
   "dependencies": {
-    "@babel/generator": "^7.24.0",
+    "@babel/generator": "^8.1.4",
     "@babel/parser": "^7.24.0",
     "@babel/traverse": "^7.24.0",
     "@babel/types": "^7.24.0",
