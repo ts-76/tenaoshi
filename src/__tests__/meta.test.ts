@@ -12,8 +12,8 @@ vi.mock('fs', () => ({
 
 describe('Project Metadata & IDE Configuration', () => {
   test('should detect Next.js React project structure', () => {
-    const existsSpy = vi.spyOn(fs, 'existsSync').mockReturnValue(true);
-    const readSpy = vi.spyOn(fs, 'readFileSync').mockReturnValue(
+    vi.spyOn(fs, 'existsSync').mockReturnValue(true);
+    vi.spyOn(fs, 'readFileSync').mockReturnValue(
       JSON.stringify({
         dependencies: {
           react: '^18.0.0',
@@ -30,8 +30,8 @@ describe('Project Metadata & IDE Configuration', () => {
   });
 
   test('should detect Nuxt Vue project structure', () => {
-    const existsSpy = vi.spyOn(fs, 'existsSync').mockReturnValueOnce(true).mockReturnValueOnce(false);
-    const readSpy = vi.spyOn(fs, 'readFileSync').mockReturnValue(
+    vi.spyOn(fs, 'existsSync').mockReturnValueOnce(true).mockReturnValueOnce(false);
+    vi.spyOn(fs, 'readFileSync').mockReturnValue(
       JSON.stringify({
         dependencies: {
           vue: '^3.0.0',

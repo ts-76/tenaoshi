@@ -13,14 +13,6 @@ import { HistoryStore } from '../../packages/server/src/history-manager.js';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-function r(left: number, top: number, w: number, h: number): SceneRect {
-  return { left, top, right: left + w, bottom: top + h, width: w, height: h };
-}
-
-function node(id: string, rect: SceneRect, children: SceneNodeData[] = []): SceneNodeData {
-  return { id, tag: 'div', rect, children };
-}
-
 /** Open a WS client and wait for the 'open' event. */
 async function openClient(port: number): Promise<WebSocket> {
   const ws = await connectLocal(port);
@@ -161,9 +153,7 @@ describe('[Stress] HistoryStore: beyond maxHistory cap', () => {
 describe('[Unit] HistoryStore: squash window collapses rapid edits', () => {
   test('multiple rapid edits with same squashKey collapse into one entry', () => {
     const store = new HistoryStore();
-    const BASE_TS = Date.now();
-
-    const push = (i: number, overrideTs?: number) => {
+    const push = (i: number) => {
       // We monkey-patch the clock by using squashWindowMs large enough
       store.push({
         description: `Width drag ${i}`,

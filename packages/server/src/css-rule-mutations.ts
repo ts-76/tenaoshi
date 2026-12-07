@@ -283,7 +283,7 @@ const newSelector = new RegExp(`^((?:\\.[a-zA-Z_][\\w-]*)+)(?::(?:${styleStates.
 
 export function isTailwindEntry(root: Root): boolean {
   return root.nodes.some(node => node.type === 'atrule' && (node.name === 'tailwind'
-    || (node.name === 'import' && /^(['"])tailwindcss(?:[\/'"])/.test(node.params))));
+    || (node.name === 'import' && /^(['"])tailwindcss(?:[/'"])/.test(node.params))));
 }
 
 export function stylesheetClassNames(root: Root, file: string): Set<string> {

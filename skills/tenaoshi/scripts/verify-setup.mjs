@@ -13,7 +13,7 @@ if (!fs.existsSync(pkgJsonPath)) {
 }
 
 const pkg = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf-8'));
-const deps = { ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) };
+const deps = { ...pkg.dependencies, ...pkg.devDependencies };
 
 // Check Vite
 if (deps['vite']) {

@@ -2,7 +2,6 @@ import { afterEach, expect, test } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import * as vm from 'node:vm';
 import { createSourceMapping } from '../../packages/overlay/src/source-mapping.js';
 import { computeNodeHash, updateClassName, updateJSXStyleProp, updateJSXText } from '../../packages/ast-writer/src/writer.js';
 import { MutationService, contentDigest } from '../../packages/server/src/mutation-service.js';

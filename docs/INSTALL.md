@@ -1,6 +1,6 @@
 # Install Tenaoshi
 
-Use Node.js 20 or newer, npm 8 or newer, and a Vite or Astro development project.
+Use Node.js 24.11 or newer, npm 11 or newer, and a Vite or Astro development project.
 
 Build a package from the repository.
 

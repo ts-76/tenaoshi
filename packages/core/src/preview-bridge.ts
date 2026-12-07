@@ -107,7 +107,7 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
       if (classes.length > 0 && parent.querySelectorAll(classSel).length === 1) {
         return getCSSPath(parent) + ' > ' + classSel;
       }
-    } catch(e) { /* malformed class, fall through */ }
+    } catch(_e) { /* malformed class, fall through */ }
     // Fall back to nth-child index — always unique
     var siblings = parent.children;
     var idx = 1;
@@ -220,7 +220,7 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
           var cleanSrc = src.split('?')[0].split('#')[0];
           var lastSlash = Math.max(cleanSrc.lastIndexOf('/'), cleanSrc.lastIndexOf(String.fromCharCode(92)));
           imgName = (lastSlash >= 0) ? cleanSrc.substring(lastSlash + 1) : cleanSrc;
-        } catch(e) {}
+        } catch(_e) {}
       }
       imageLabel = alt || imgName || 'Image';
     }
@@ -378,7 +378,7 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
         });
         owners.push({ name: tenaoshiComponentName(fiber.type), source: stamp, props: simple, root: root === el });
       }
-    } catch (e) { /* Owner data is optional; selection works without it. */ }
+    } catch (_e) { /* Owner data is optional; selection works without it. */ }
     return owners;
   }
 
@@ -569,7 +569,6 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
     if (target.nodeType === 3) target = target.parentNode;
     var el = target && target.closest && target.closest('[__TENAOSHI_SOURCE_ATTR__]');
     if (!el) el = resolveElementAtPoint(e.clientX, e.clientY, false);
-    var isShift = e.shiftKey || e.ctrlKey || e.metaKey;
     if (el) {
       e.preventDefault();
       e.stopPropagation();
@@ -811,13 +810,13 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
       if (selected && selected.isConnected && selected.getAttribute('__TENAOSHI_SOURCE_ATTR__') === targetId) return selected;
       var pcst = '__tenaoshi_cst_';
       if (targetId.indexOf(pcst) === 0) {
-        try { return document.querySelector(targetId.slice(pcst.length)); } catch(err) {}
+        try { return document.querySelector(targetId.slice(pcst.length)); } catch(_err) {}
       }
       // 1. Exact data-gl-source match
       try {
         var exact = document.querySelector('[__TENAOSHI_SOURCE_ATTR__="' + targetId.replace(/"/g, '\\"') + '"]');
         if (exact) return exact;
-      } catch(err) {}
+      } catch(_err) {}
       // 2. Normalized path match (casing, backslashes vs forward slashes)
       var normTarget = targetId.replace(/\\/g, '/').toLowerCase();
       var allStamped = document.querySelectorAll('[__TENAOSHI_SOURCE_ATTR__]');
@@ -885,7 +884,7 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
     e.preventDefault();
   }, true);
 
-  document.addEventListener('pointerleave', function(e) {
+  document.addEventListener('pointerleave', function() {
     if (interactionMode) return;
     if (hovered) {
       hovered.removeAttribute('__TENAOSHI_HOVER_ATTR__');

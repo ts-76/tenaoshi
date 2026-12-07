@@ -1,6 +1,6 @@
 # Contributing to Tenaoshi
 
-Use Node.js 20 or newer and npm 8 or newer.
+Use Node.js 24.11 or newer and npm 11 or newer. The repository pins the major version in `.node-version`.
 
 ```sh
 git clone https://github.com/ts-76/tenaoshi.git

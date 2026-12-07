@@ -76,7 +76,7 @@ describe('style source inspection and writes', () => {
       "import './old.sass';",
       "import './missing.css';",
       'const Nav = () => <aside className="app-div" />;',
-      'const App = () => <div className={cx("base border", `quasi \${dynamic} end`, active && "highlight")} />;',
+      'const App = () => <div className={cx("base border", `quasi ${dynamic} end`, active && "highlight")} />;',
     ].join('\n'));
     project.write('tailwind.css', '@tailwind utilities;');
     project.write('plain.scss', '.app { &-div-2 { color: red; } &-div-4 { color: red; } }');

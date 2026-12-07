@@ -233,6 +233,8 @@ function encodeValue(property: string, value: string): string {
   let encoded = '', quote = '';
   for (let i = 0; i < value.length; i++) {
     const char = value[i];
+    // Control characters cannot appear in a Tailwind arbitrary value, so they are rejected on purpose.
+    // oxlint-disable-next-line no-control-regex
     if (char === '\\' || /[\x00-\x1f\x7f{}]/.test(char)) unsupportedValue(property, value);
     if (quote) {
       if (char === quote) quote = '';
@@ -293,7 +295,7 @@ function getNewClass(property: string, value: unknown, theme: TailwindTheme, exi
       : property === 'overflow' ? /^(?:auto|visible|hidden|clip|scroll) (?:auto|visible|hidden|clip|scroll)$/
       : property === 'display' ? /^(?:block|inline) (?:flow|flow-root|flex|grid|table)$/
       : /^(?!)$/;
-    if (extra.test(clean) || /^var\(/.test(clean)) return declaration();
+    if (extra.test(clean) || clean.startsWith('var(')) return declaration();
     unsupportedValue(property, clean);
   }
   const scale = utilityScale(property, prefix, theme);
@@ -325,10 +327,10 @@ function getNewClass(property: string, value: unknown, theme: TailwindTheme, exi
     const validKeyword = /^(?:w-|h-|m(?:in|ax)-[wh]-|basis-)$/.test(prefix)
       && /^(?:min-content|max-content|fit-content(?:\(.*\))?|stretch|content)$/.test(length)
       || (negative || /^(?:[wh]-|min-[wh]-|basis-)$/.test(prefix)) && length === 'auto'
-      || /^gap-/.test(prefix) && length === 'normal'
+      || prefix.startsWith('gap-') && length === 'normal'
       || /^max-[wh]-$/.test(prefix) && length === 'none';
     if (!LENGTH.test(length) && !FUNCTION.test(length) && !validKeyword
-      || !negative && /^-/.test(length)) unsupportedValue(property, clean);
+      || !negative && length.startsWith('-')) unsupportedValue(property, clean);
     const px = lengthToPx(length);
     const customSpacing = theme.version === 4 && matchingScaleValue(theme.spacing, length);
     if (customSpacing) return prefix + customSpacing;
@@ -348,7 +350,7 @@ function getNewClass(property: string, value: unknown, theme: TailwindTheme, exi
     unsupportedValue(property, clean);
   }
   if (property === 'fontFamily') {
-    if (/^var\(/.test(clean)) return declaration();
+    if (clean.startsWith('var(')) return declaration();
     if (!/^(?:[a-z_-]|['"])/i.test(clean)) unsupportedValue(property, clean);
     return prefix + '[family-name:' + arbitrary() + ']';
   }
@@ -368,7 +370,7 @@ function getNewClass(property: string, value: unknown, theme: TailwindTheme, exi
   if (property === 'backgroundImage') {
     if (clean === 'none') return 'bg-none';
     if (IMAGE.test(clean)) return prefix + '[' + arbitrary() + ']';
-    if (/^var\(/.test(clean)) return declaration();
+    if (clean.startsWith('var(')) return declaration();
     unsupportedValue(property, clean);
   }
   if (property === 'boxShadow') {

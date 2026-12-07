@@ -186,7 +186,7 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
         // Stamp before the bridge goes in: the bridge script would move every later line.
         const page = stampPages && ctx?.filename ? stampPage(html, normalizePath(ctx.filename, rootDir)) : html;
         // A replacer function inserts the script literally; a replacement string would expand `$'` and `$&`.
-        return page.replace(/<head(\s[^>]*)?>/, tag => `${tag}<script>${bridgeScript}<\/script>`);
+        return page.replace(/<head(\s[^>]*)?>/, tag => `${tag}<script>${bridgeScript}</script>`);
       },
     },
 
@@ -210,10 +210,10 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
         }
 
         const isJSX = /\.[jt]sx$/.test(cleanId);
-        const isHTML = /\.html$/.test(cleanId);
-        const isVue = /\.vue$/.test(cleanId);
-        const isSvelte = /\.svelte$/.test(cleanId);
-        const isAstro = /\.astro$/.test(cleanId);
+        const isHTML = cleanId.endsWith('.html');
+        const isVue = cleanId.endsWith('.vue');
+        const isSvelte = cleanId.endsWith('.svelte');
+        const isAstro = cleanId.endsWith('.astro');
 
         if (!isJSX && !isHTML && !isVue && !isSvelte && !isAstro) {
           return null;
@@ -261,7 +261,7 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
           // into the page or layout that has the <head>. It is added after stamping: the stamps
           // hold positions in the file on disk. `is:inline` keeps Astro from processing the script.
           if (isAstro) {
-            stampedCode = stampedCode.replace(/<head(\s[^>]*)?>/, tag => `${tag}<script is:inline>${bridgeScript}<\/script>`);
+            stampedCode = stampedCode.replace(/<head(\s[^>]*)?>/, tag => `${tag}<script is:inline>${bridgeScript}</script>`);
           }
           return {
             code: stampedCode,

@@ -77,11 +77,11 @@ export function resolveConfig(overrides?: DeepPartial<TenaoshiConfig>): Tenaoshi
     ...overrides,
     editorTheme: {
       ...DEFAULT_CONFIG.editorTheme,
-      ...(overrides.editorTheme ?? {}),
+      ...overrides.editorTheme,
     },
     defaultViewport: {
       ...DEFAULT_CONFIG.defaultViewport,
-      ...(overrides.defaultViewport ?? {}),
+      ...overrides.defaultViewport,
     },
   };
 }

@@ -17,7 +17,7 @@ which looks like a broken install.
 
 ## Before you start
 
-- **Node.js 20 or later.** Check with `node -v`.
+- **Node.js 24.11 or later.** Check with `node -v`.
 - **A Vite-based project**: a Vite app or an Astro project. Look
   for `vite` or `astro` in `package.json`. Check the config that starts the development server.
 - **The package manager**: use the one whose lockfile is present (`package-lock.json` → npm,

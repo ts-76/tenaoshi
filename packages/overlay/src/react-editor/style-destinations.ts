@@ -94,7 +94,7 @@ export function stylexCondition(source: StylexStyleSource, property: string, wid
 const selectorStates = (selector: string) => [...selector.matchAll(styleStatePattern)].map(match => match[1]);
 function targetsState(selector: string, state: StyleState) {
   // Functional and attribute selectors can mention a state without targeting it.
-  if (/[()\[\]]/.test(selector)) return false;
+  if (/[()[\]]/.test(selector)) return false;
   return selector.split(',').every(part => {
     const states = selectorStates(part);
     return states.length === 1 && states[0] === state;

@@ -38,7 +38,7 @@ body:
     attributes:
       label: Environment Info
       description: Tenaoshi and Node.js versions, OS, browser, framework, and editor entry point (Vite plugin or CLI).
-      placeholder: "Node 20.x, Windows 11, Chrome 124, React 19 + Vite 6"
+      placeholder: "Node 24.x, Windows 11, Chrome 124, React 19 + Vite 6"
     validations:
       required: true
   - type: textarea

@@ -18,7 +18,10 @@ function functions(script: string, names: string[]): string {
   const walk = (node: any) => {
     if (!node || typeof node !== 'object') return;
     if (node.type === 'FunctionDeclaration' && names.includes(node.id?.name)) found.push(script.slice(node.start, node.end));
-    for (const value of Object.values(node)) Array.isArray(value) ? value.forEach(walk) : walk(value);
+    for (const value of Object.values(node)) {
+      if (Array.isArray(value)) value.forEach(walk);
+      else walk(value);
+    }
   };
   walk(ast);
   expect(found).toHaveLength(names.length);

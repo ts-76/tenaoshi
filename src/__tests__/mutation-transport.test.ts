@@ -1,7 +1,6 @@
 import { expect, test } from 'vitest';
 import { createMutationTransport } from '../../packages/overlay/src/mutation-transport.js';
 import { createSourceMapping } from '../../packages/overlay/src/source-mapping.js';
-import * as vm from 'node:vm';
 
 function fixture() {
   const sent: any[] = [], errors: string[] = [], rejected: string[] = [];

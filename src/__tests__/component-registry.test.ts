@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { buildRegistry, collectSourceFiles } from '../../packages/core/src/component-registry.js';
-import type { ComponentRegistry, ComponentBucket, RegistryElement } from '../../packages/core/src/component-registry.js';
+import type { ComponentRegistry, ComponentBucket } from '../../packages/core/src/component-registry.js';
 
 // ── Test helpers ──────────────────────────────────────────────────────────────
 

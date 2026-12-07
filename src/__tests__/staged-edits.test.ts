@@ -1,8 +1,7 @@
 import { describe, expect, test, afterEach } from 'vitest';
 import { TenaoshiServer } from '../../packages/server/src/ws-server.js';
-import WebSocket from 'ws';
 import { connectLocal } from './ws-client.js';
-import type { StagedPatch, StagedEditSet, BatchEditMessage } from '../../packages/core/src/staged-edits.js';
+import type { StagedPatch, BatchEditMessage } from '../../packages/core/src/staged-edits.js';
 
 describe('Staged Edits & Batch Protocol', () => {
   let server: TenaoshiServer | null = null;

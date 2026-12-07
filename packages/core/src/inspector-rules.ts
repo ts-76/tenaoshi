@@ -41,7 +41,7 @@ export function inspectorRules(win: Window, element: Element, stylesheets?: stri
   }
 
   function authoredTailwindSelectors(text: string, file: string): Set<string> | undefined {
-    const tailwind = /@import\s+["']tailwindcss(?:[\/"'])|@tailwind\s+[\w-]+/;
+    const tailwind = /@import\s+["']tailwindcss(?:[/"'])|@tailwind\s+[\w-]+/;
     const encodedMap = text.match(/\/\*# sourceMappingURL=data:application\/json(?:;charset=[^;,]+)?;base64,([\w+/=]+)\s*\*\//)?.[1];
     let source = text;
     if (encodedMap) {

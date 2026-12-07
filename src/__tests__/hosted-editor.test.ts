@@ -17,7 +17,8 @@ async function devServer() {
   let tenaoshiMiddleware: ((req: any, res: any, next: () => void) => void) | null = null;
   const http: Server = createServer((req, res) => {
     const app = () => { res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end('app'); };
-    tenaoshiMiddleware ? tenaoshiMiddleware(req, res, app) : app();
+    if (tenaoshiMiddleware) tenaoshiMiddleware(req, res, app);
+    else app();
   });
   const hmr = new WebSocketServer({ noServer: true });
   hmr.on('connection', ws => ws.send('hmr-connected'));
