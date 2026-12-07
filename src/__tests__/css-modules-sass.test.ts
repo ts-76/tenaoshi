@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vite-plus/test';
 import { inspectorRules } from '../../packages/core/src/inspector-rules.js';
 import { cssModuleSources } from '../../packages/ast-writer/src/css-modules.js';
 import { inspectCssRule, transformCssRules } from '../../packages/server/src/css-rule-mutations.js';

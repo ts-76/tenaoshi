@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test } from 'vite-plus/test';
 import { AnnotationStore } from '../../packages/server/src/annotation-store.js';
 import { HistoryStore } from '../../packages/server/src/history-manager.js';
 import { MutationService } from '../../packages/server/src/mutation-service.js';

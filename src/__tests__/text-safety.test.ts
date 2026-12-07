@@ -1,5 +1,5 @@
 import { parse } from '@babel/parser';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vite-plus/test';
 import { updateJSXText } from '../../packages/ast-writer/src/writer.js';
 
 describe('Literal text isolation', () => {

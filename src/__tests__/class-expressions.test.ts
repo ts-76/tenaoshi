@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test } from 'vite-plus/test';
 import { transformJSXBatch } from '../../packages/ast-writer/src/writer.js';
 
 /** Apply one change to the element starting at `marker` and return the printed file. */

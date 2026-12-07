@@ -1,7 +1,7 @@
 // Regressions found by driving the editor in the five tenaoshi-test-apps.
 import vm from 'node:vm';
 import * as os from 'node:os';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vite-plus/test';
 import { buildBridgeScript } from '../../packages/vite-plugin/src/index.js';
 import { buildTenaoshiBridgeInlineScript } from '../../packages/server/src/ws-server.js';
 import { transformTemplateBatch } from '../../packages/server/src/template-mutations.js';

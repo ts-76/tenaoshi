@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test } from 'vite-plus/test';
 import { trustedWindowMessage } from '../../packages/core/src/window-messages.js';
 import { buildBridgeScript } from '../../packages/vite-plugin/src/index.js';
 import { buildTenaoshiBridgeInlineScript } from '../../packages/server/src/ws-server.js';

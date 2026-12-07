@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test } from 'vite-plus/test';
 import { inspectJSXProps } from '../../packages/ast-writer/src/props.js';
 import { transformJSXBatch } from '../../packages/ast-writer/src/writer.js';
 

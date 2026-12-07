@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test } from 'vite-plus/test';
 import { createMutationTransport } from '../../packages/overlay/src/mutation-transport.js';
 import { createSourceMapping } from '../../packages/overlay/src/source-mapping.js';
 

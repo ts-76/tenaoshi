@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { isGeneratedStylesheet } from '../../packages/core/src/style-sources.js';
 import { contentDigest } from '../../packages/server/src/mutation-service.js';
 import { closeTestProjects, request, startTestProject } from './server-fixture.js';

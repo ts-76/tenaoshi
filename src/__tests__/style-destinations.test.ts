@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import postcss from 'postcss';
 import { HistoryStore } from '../../packages/server/src/history-manager.js';
 import { MutationService, contentDigest } from '../../packages/server/src/mutation-service.js';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { inspectorRules } from '../../packages/core/src/inspector-rules.js';
 import type { StyleSources } from '../../packages/core/src/style-sources.js';
 import { createEditorSession } from '../../packages/overlay/src/react-editor/session.js';

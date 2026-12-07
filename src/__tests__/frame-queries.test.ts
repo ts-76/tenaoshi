@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test } from 'vite-plus/test';
 import vm from 'node:vm';
 import { createFrameQueries } from '../../packages/core/src/frame-queries.js';
 import { buildBridgeScript } from '../../packages/vite-plugin/src/index.js';

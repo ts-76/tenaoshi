@@ -1,4 +1,4 @@
-import { describe, test, expect } from 'vitest';
+import { describe, test, expect } from 'vite-plus/test';
 import { parseJSXElements } from '../../packages/ast-writer/src/reorder.js';
 
 const FILE = '/src/App.tsx';

@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test } from 'vite-plus/test';
 import WebSocket from 'ws';
 import * as fs from 'node:fs';
 import * as os from 'node:os';

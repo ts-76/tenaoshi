@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test } from 'vite-plus/test';
 import { activeVariants, forwardsClassName } from '../../packages/ast-writer/src/edit-scope.js';
 import { transformJSXBatch } from '../../packages/ast-writer/src/writer.js';
 

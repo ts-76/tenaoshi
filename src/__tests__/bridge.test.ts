@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vite-plus/test';
 import vm from 'vm';
 import { buildBridgeScript } from '../../packages/vite-plugin/src/index.js';
 import { buildTenaoshiBridgeInlineScript } from '../../packages/server/src/ws-server.js';

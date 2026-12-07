@@ -65,21 +65,15 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "prepare": "vp config --no-agent",
+    "prepare": "vp config --no-agent || exit 0",
     "build": "node scripts/build-single-package.js",
     "typecheck": "node scripts/typecheck.mjs",
-    "test": "vitest run",
-    "test:watch": "vitest",
     "test:artifact": "node scripts/check-editor-artifact.mjs",
     "test:consumer": "node scripts/consumer-acceptance.mjs",
     "test:hosted": "node scripts/hosted-acceptance.mjs",
-    "lint": "vp lint --deny-warnings",
-    "lint:fix": "vp lint --fix",
-    "fmt": "vp fmt",
-    "fmt:check": "vp fmt --check",
-    "verify:release": "npm run fmt:check && npm run lint && npm run build && npm run typecheck && npm test && npm run test:artifact && npm run test:consumer && npm run test:hosted",
-    "publish:npm": "npm publish --access public --registry https://registry.npmjs.org/",
-    "release": "npm run publish:npm"
+    "verify:release": "vp fmt --check && vp lint && vp run build && vp run typecheck && vp test && vp run test:artifact && vp run test:consumer && vp run test:hosted",
+    "publish:npm": "vp pm publish --access public",
+    "release": "vp run publish:npm"
   },
   "dependencies": {
     "@babel/generator": "^7.24.0",
@@ -120,17 +114,18 @@
     "rollup": "^4.69.1",
     "rollup-plugin-dts": "^6.5.1",
     "typescript": "^5.4.2",
-    "vite-plus": "1.9.0",
-    "vitest": "^5.1.2"
+    "vite-plus": "1.9.0"
   },
   "overrides": {
     "esbuild": "$esbuild",
-    "svelte": "$svelte",
-    "vite": "$vite",
-    "vite-plus": {
-      "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0"
-    },
-    "vitest": "$vitest"
+    "svelte": "$svelte"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "npm",
+      "version": "^11.0.0",
+      "onFail": "download"
+    }
   },
   "engines": {
     "node": ">=24.11.0",

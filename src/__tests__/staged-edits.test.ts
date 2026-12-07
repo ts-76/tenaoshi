@@ -1,4 +1,4 @@
-import { describe, expect, test, afterEach } from 'vitest';
+import { describe, expect, test, afterEach } from 'vite-plus/test';
 import { TenaoshiServer } from '../../packages/server/src/ws-server.js';
 import { connectLocal } from './ws-client.js';
 import type { StagedPatch, BatchEditMessage } from '../../packages/core/src/staged-edits.js';

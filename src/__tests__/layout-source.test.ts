@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test } from 'vite-plus/test';
 import * as fs from 'node:fs';
 import { closeTestProjects, startTestProject, request } from './server-fixture.js';
 

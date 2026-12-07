@@ -1,4 +1,4 @@
-import { describe, expect, test, beforeEach } from 'vitest';
+import { describe, expect, test, beforeEach } from 'vite-plus/test';
 import { HistoryStore } from '../../packages/server/src/history-manager.js';
 
 describe('HistoryStore Undo/Redo System', () => {

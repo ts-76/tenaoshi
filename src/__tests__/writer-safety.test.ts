@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vite-plus/test';
 import { updateClassName, updateJSXStyleProp } from '../../packages/ast-writer/src/writer.js';
 
 describe('Dynamic source protection', () => {

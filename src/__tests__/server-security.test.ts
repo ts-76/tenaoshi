@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test } from 'vite-plus/test';
 import WebSocket from 'ws';
 import { TenaoshiServer } from '../../packages/server/src/ws-server.js';
 import { connectLocal } from './ws-client.js';

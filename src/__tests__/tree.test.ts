@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vite-plus/test';
 import { buildComponentTree, getNestingPath } from '../../packages/core/src/tree.js';
 
 describe('JSX Component Tree Parser', () => {

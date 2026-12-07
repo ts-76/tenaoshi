@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test } from 'vite-plus/test';
 import { updateClassString, transformJSXBatch } from '../../packages/ast-writer/src/writer.js';
 import { closeTestProjects, startTestProject, request } from './server-fixture.js';
 

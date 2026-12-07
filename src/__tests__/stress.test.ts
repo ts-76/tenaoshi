@@ -3,7 +3,7 @@
  * history limits, broadcast to many clients, and unknown messages.
  */
 
-import { describe, test, expect, beforeEach, afterEach } from 'vitest';
+import { describe, test, expect, beforeEach, afterEach } from 'vite-plus/test';
 import WebSocket from 'ws';
 import { connectLocal } from './ws-client.js';
 import { startTestProject, closeTestProjects, request } from './server-fixture.js';

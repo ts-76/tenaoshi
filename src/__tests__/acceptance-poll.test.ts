@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test } from 'vite-plus/test';
 import { pollPreview } from '../../scripts/acceptance-poll.mjs';
 
 test('preview polling survives navigation and waits for the persisted rendering', async () => {
