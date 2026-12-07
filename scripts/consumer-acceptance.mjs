@@ -768,8 +768,18 @@ document.body.append(<section className="legacy-layout-fixture">
   const edgeTarget = edgeFixture.getByRole('button', { name: 'Select behind the border', exact: true });
   const edgeLayer = layersPanel.getByRole('button', { name: 'Select behind the border', exact: true });
   const containerLayer = layersPanel.getByRole('button', { name: 'edge-selection-fixture', exact: true });
-  await containerLayer.click();
-  await edgeFixture.and(reactFrame.locator('[data-tenaoshi-workbench-draggable]')).waitFor();
+  await edgeFixture.waitFor();
+  // The appended fixture arrives by HMR, and a reload that lands right after the click drops the selection.
+  const edgeDraggable = edgeFixture.and(reactFrame.locator('[data-tenaoshi-workbench-draggable]'));
+  for (let attempt = 1; ; attempt += 1) {
+    await containerLayer.click();
+    try {
+      await edgeDraggable.waitFor({ timeout: 5000 });
+      break;
+    } catch (error) {
+      if (attempt === 3) throw error;
+    }
+  }
   const edgeBefore = fs.readFileSync(appFile, 'utf8');
   const edgeBox = await edgeTarget.boundingBox();
   assert.ok(edgeBox);
