@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@tenaoshi/core": "workspace:^",
-    "svelte": "^5.56.4"
+    "svelte": "^5.59.2"
   },
   "devDependencies": {
     "typescript": "^5.4.2"
