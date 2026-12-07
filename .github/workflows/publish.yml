@@ -9,6 +9,10 @@ permissions:
   contents: read
   id-token: write
 
+env:
+  # npm ci runs `vp config` from prepare; runners do not need Git hooks.
+  VP_GIT_HOOKS: 0
+
 jobs:
   verify-release:
     name: Verify release tarball

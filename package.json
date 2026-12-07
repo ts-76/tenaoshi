@@ -65,6 +65,7 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
+    "prepare": "vp config --no-agent",
     "build": "node scripts/build-single-package.js",
     "typecheck": "node scripts/typecheck.mjs",
     "test": "vitest run",

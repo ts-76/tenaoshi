@@ -10,6 +10,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # npm ci runs `vp config` from prepare; runners do not need Git hooks.
+  VP_GIT_HOOKS: 0
+
 jobs:
   validate:
     name: Test & Build
@@ -26,6 +30,12 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Check formatting
+        run: npm run fmt:check
+
+      - name: Lint
+        run: npm run lint
 
       - name: Build bundle
         run: npm run build

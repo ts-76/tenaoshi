@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite-plus';
 
-// Vite+ reads only the lint and fmt blocks here. Tests keep their own vitest.config.ts,
+// Vite+ reads only the fmt, staged and lint blocks here. Tests keep their own vitest.config.ts,
 // and Tenaoshi's own Vite plugin is built by scripts/build-single-package.js.
 const ignorePatterns = [
   'dist/**',
@@ -16,6 +16,11 @@ export default defineConfig({
   fmt: {
     ignorePatterns,
     singleQuote: true,
+  },
+  // Run by .vite-hooks/pre-commit through `vp staged`, on the staged files only.
+  staged: {
+    '*.{ts,tsx,js,mjs,cjs}': ['vp fmt', 'vp lint --fix --deny-warnings'],
+    '*.{json,md,yml,yaml,css}': 'vp fmt',
   },
   lint: {
     ignorePatterns,

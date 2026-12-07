@@ -1,0 +1,4 @@
+# Bulk formatting commits. Use: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# style: format the repository with oxfmt
+3acc0ddda2434c8b688e36738748d78f72c72d47
