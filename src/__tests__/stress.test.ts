@@ -3,7 +3,7 @@
  * history limits, broadcast to many clients, and unknown messages.
  */
 
-import { describe, test, expect, beforeEach, afterEach } from 'vitest';
+import { describe, test, expect, beforeEach, afterEach } from 'vite-plus/test';
 import WebSocket from 'ws';
 import { connectLocal } from './ws-client.js';
 import { startTestProject, closeTestProjects, request } from './server-fixture.js';
@@ -12,14 +12,6 @@ import { TenaoshiServer } from '../../packages/server/src/ws-server.js';
 import { HistoryStore } from '../../packages/server/src/history-manager.js';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
-
-function r(left: number, top: number, w: number, h: number): SceneRect {
-  return { left, top, right: left + w, bottom: top + h, width: w, height: h };
-}
-
-function node(id: string, rect: SceneRect, children: SceneNodeData[] = []): SceneNodeData {
-  return { id, tag: 'div', rect, children };
-}
 
 /** Open a WS client and wait for the 'open' event. */
 async function openClient(port: number): Promise<WebSocket> {
@@ -37,7 +29,9 @@ async function sendAndAwait(ws: WebSocket, payload: object): Promise<any> {
 
 const BASE_PORT = 7900;
 let portCounter = BASE_PORT;
-function nextPort() { return portCounter++; }
+function nextPort() {
+  return portCounter++;
+}
 
 // ─── 1. Concurrent connections ────────────────────────────────────────────────
 
@@ -45,17 +39,21 @@ describe('[Stress] Revision-checked source writes', () => {
   test('50 clients commit edits to distinct source files', async () => {
     const f = await startTestProject();
     const clients = await Promise.all(Array.from({ length: 50 }, () => f.connect()));
-    const results = await Promise.all(clients.map((client, index) => {
-      const file = 'Component' + index + '.tsx';
-      f.write(file, f.read());
-      return request(client, f.edit({ type: 'text', value: 'Client ' + index }, '<button', file));
-    }));
-    expect(results.every(result => result.success)).toBe(true);
-    for (let i = 0; i < clients.length; i++) expect(f.read('Component' + i + '.tsx')).toContain('Client ' + i);
+    const results = await Promise.all(
+      clients.map((client, index) => {
+        const file = 'Component' + index + '.tsx';
+        f.write(file, f.read());
+        return request(client, f.edit({ type: 'text', value: 'Client ' + index }, '<button', file));
+      }),
+    );
+    expect(results.every((result) => result.success)).toBe(true);
+    for (let i = 0; i < clients.length; i++)
+      expect(f.read('Component' + i + '.tsx')).toContain('Client ' + i);
   }, 30000);
 
   test('500 sequential writes advance the actual file revision', async () => {
-    const f = await startTestProject(), client = await f.connect();
+    const f = await startTestProject(),
+      client = await f.connect();
     for (let i = 0; i < 500; i++) {
       const result = await request(client, f.edit({ type: 'text', value: 'Revision ' + i }));
       expect(result.success, result.error).toBe(true);
@@ -68,17 +66,21 @@ describe('[Stress] Revision-checked source writes', () => {
     const clients = await Promise.all(Array.from({ length: 10 }, () => f.connect()));
     clients.forEach((_, i) => f.write('File' + i + '.tsx', f.read()));
     for (let revision = 0; revision < 100; revision++) {
-      const results = await Promise.all(clients.map((client, i) => request(client,
-        f.edit({ type: 'text', value: 'Revision ' + revision }, '<button', 'File' + i + '.tsx'))));
-      expect(results.every(result => result.success)).toBe(true);
+      const results = await Promise.all(
+        clients.map((client, i) =>
+          request(
+            client,
+            f.edit({ type: 'text', value: 'Revision ' + revision }, '<button', 'File' + i + '.tsx'),
+          ),
+        ),
+      );
+      expect(results.every((result) => result.success)).toBe(true);
     }
     clients.forEach((_, i) => expect(f.read('File' + i + '.tsx')).toContain('Revision 99'));
   }, 30000);
 });
 
-
 // ─── 5. SceneGraph deep nesting (depth 20) ───────────────────────────────────
-
 
 // ─── 6. Path traversal security regression ───────────────────────────────────
 
@@ -93,13 +95,17 @@ describe('[Security] Path traversal blocked in server', () => {
     await server.start();
   });
 
-  afterEach(async () => { await server.stop(); });
+  afterEach(async () => {
+    await server.stop();
+  });
 
   test('../../etc/passwd path traversal payload does NOT write and returns error', async () => {
     const ws = await openClient(port);
     try {
       const resp = await sendAndAwait(ws, {
-        type: 'edit', transactionId: 'invalid-path', expectedDigest: 'unused',
+        type: 'edit',
+        transactionId: 'invalid-path',
+        expectedDigest: 'unused',
         file: '../../etc/passwd',
         line: 1,
         column: 1,
@@ -117,7 +123,9 @@ describe('[Security] Path traversal blocked in server', () => {
     const ws = await openClient(port);
     try {
       const resp = await sendAndAwait(ws, {
-        type: 'edit', transactionId: 'invalid-path', expectedDigest: 'unused',
+        type: 'edit',
+        transactionId: 'invalid-path',
+        expectedDigest: 'unused',
         file: '..\\..\\Windows\\System32\\calc.exe',
         line: 1,
         column: 1,
@@ -161,9 +169,7 @@ describe('[Stress] HistoryStore: beyond maxHistory cap', () => {
 describe('[Unit] HistoryStore: squash window collapses rapid edits', () => {
   test('multiple rapid edits with same squashKey collapse into one entry', () => {
     const store = new HistoryStore();
-    const BASE_TS = Date.now();
-
-    const push = (i: number, overrideTs?: number) => {
+    const push = (i: number) => {
       // We monkey-patch the clock by using squashWindowMs large enough
       store.push({
         description: `Width drag ${i}`,
@@ -187,8 +193,18 @@ describe('[Unit] HistoryStore: squash window collapses rapid edits', () => {
   test('different squashKeys produce distinct entries', () => {
     const store = new HistoryStore();
 
-    store.push({ description: 'Width', squashKey: 'node::width', squashWindowMs: 60_000, diffs: [] });
-    store.push({ description: 'Height', squashKey: 'node::height', squashWindowMs: 60_000, diffs: [] });
+    store.push({
+      description: 'Width',
+      squashKey: 'node::width',
+      squashWindowMs: 60_000,
+      diffs: [],
+    });
+    store.push({
+      description: 'Height',
+      squashKey: 'node::height',
+      squashWindowMs: 60_000,
+      diffs: [],
+    });
 
     const state = store.getState();
     expect(state.stack.length).toBe(2);
@@ -197,26 +213,29 @@ describe('[Unit] HistoryStore: squash window collapses rapid edits', () => {
 
 // ─── 9. DeltaQueue: concurrent race — same prop, two clients ─────────────────
 
-
 // ─── 10. DeltaQueue: deferred queue drains in order ─────────────────────────
-
 
 // ─── 11. Server: burst 200 rapid edits without hang ─────────────────────────
 
 describe('[Stress] Concurrent edits from one base revision', () => {
   test('200 burst requests yield one commit and 199 stale-revision rejections', async () => {
-    const f = await startTestProject(), client = await f.connect();
-    const payloads = Array.from({ length: 200 }, (_, i) => f.edit({ type: 'text', value: 'Change ' + i }));
+    const f = await startTestProject(),
+      client = await f.connect();
+    const payloads = Array.from({ length: 200 }, (_, i) =>
+      f.edit({ type: 'text', value: 'Change ' + i }),
+    );
     const responses: any[] = [];
-    const complete = new Promise<void>(resolve => client.on('message', data => {
-      const message = JSON.parse(String(data));
-      if (message.type === 'status') responses.push(message);
-      if (responses.length === 200) resolve();
-    }));
-    payloads.forEach(payload => client.send(JSON.stringify(payload)));
+    const complete = new Promise<void>((resolve) =>
+      client.on('message', (data) => {
+        const message = JSON.parse(String(data));
+        if (message.type === 'status') responses.push(message);
+        if (responses.length === 200) resolve();
+      }),
+    );
+    payloads.forEach((payload) => client.send(JSON.stringify(payload)));
     await complete;
-    expect(responses.filter(item => item.success)).toHaveLength(1);
-    expect(responses.filter(item => item.error?.includes('STALE_DIGEST'))).toHaveLength(199);
+    expect(responses.filter((item) => item.success)).toHaveLength(1);
+    expect(responses.filter((item) => item.error?.includes('STALE_DIGEST'))).toHaveLength(199);
     expect(f.read()).toContain('Change 0');
   }, 30000);
 });
@@ -232,19 +251,22 @@ describe('[Stress] Server: broadcast reaches all 50 clients', () => {
     await server.start();
   });
 
-  afterEach(async () => { await server.stop(); });
+  afterEach(async () => {
+    await server.stop();
+  });
 
   test('scene_update broadcast received by all 50 connected clients', async () => {
     const N = 50;
     const clients = await Promise.all(Array.from({ length: N }, () => openClient(port)));
 
     const received: Promise<any>[] = clients.map(
-      (ws) => new Promise<any>((res) => {
-        ws.on('message', (d) => {
-          const msg = JSON.parse(d.toString());
-          if (msg.type === 'scene_update') res(msg);
-        });
-      })
+      (ws) =>
+        new Promise<any>((res) => {
+          ws.on('message', (d) => {
+            const msg = JSON.parse(d.toString());
+            if (msg.type === 'scene_update') res(msg);
+          });
+        }),
     );
 
     server.broadcast({
@@ -264,18 +286,23 @@ describe('[Stress] Server: broadcast reaches all 50 clients', () => {
       expect(m.generation).toBe(99);
     }
 
-    await Promise.all(clients.map((ws) => new Promise<void>((res) => { ws.close(); ws.on('close', res); })));
+    await Promise.all(
+      clients.map(
+        (ws) =>
+          new Promise<void>((res) => {
+            ws.close();
+            ws.on('close', res);
+          }),
+      ),
+    );
   }, 10_000);
 });
 
 // ─── 13. SceneGraph: patchMany 500 updates under 5 ms ───────────────────────
 
-
 // ─── 14. DeltaQueue: 1 000 independent properties never collide ──────────────
 
-
 // ─── 15. Empty/null edge cases in SceneGraph ─────────────────────────────────
-
 
 // ─── 16. HistoryStore: jumpTo out-of-bounds safety ──────────────────────────
 
@@ -317,7 +344,9 @@ describe('[Bug] Server: unknown message type', () => {
     await server.start();
   });
 
-  afterEach(async () => { await server.stop(); });
+  afterEach(async () => {
+    await server.stop();
+  });
 
   test('unknown message type does not crash server', async () => {
     const ws = await openClient(port);

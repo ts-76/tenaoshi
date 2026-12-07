@@ -1,37 +1,48 @@
 # Contributing to Tenaoshi
 
-Use Node.js 20 or newer and npm 8 or newer.
+Development runs through [Vite+](https://viteplus.dev) (`vp`). Install the global `vp`, which also selects Node.js 24 from `.node-version` and pnpm 12 from `packageManager` in `package.json`. The workspace is defined in `pnpm-workspace.yaml`, which also lists the only dependencies allowed to run install scripts.
 
 ```sh
 git clone https://github.com/ts-76/tenaoshi.git
 cd tenaoshi
-npm ci
-npm run build
+vp install
+vp run build
 ```
+
+`vp install` also enables the Git hooks (`vp config` in `prepare`). Before each commit, `vp staged` formats and lints the staged files with the rules in `vite.config.ts`. Use `vp hooks disable` to turn the hooks off in one clone. Add dependencies with `vp add` (`vp add -D` for development; add `-w` at the workspace root), and run package scripts with `vp run <name>`. Note that `vp build` is Vite's own build: Tenaoshi's build is `vp run build`. To keep `git blame` on the authored lines, run `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
 
 ## Package map
 
-| Package | Responsibility |
-| --- | --- |
-| `packages/cli` | Starts the separate editor and installs agent skills. |
-| `packages/vite-plugin` | Dev-server integration, source stamps and preview bridge injection. |
-| `packages/babel-plugin` | JSX source stamping. |
-| `packages/overlay` | Browser editor, canvas, inspector and mutation requests. |
-| `packages/server` | Editor hosting, WebSocket requests, file writes, history and annotation MCP. |
-| `packages/ast-writer` | JSX mutations, structural edits and StyleX source writes. |
-| `packages/adapters/{vue,svelte,astro}` | Template parsing and source edits. The Astro scanner also handles plain HTML. |
-| `packages/core` | Configuration, shared types, style utilities, component registry and preview bridge. |
+| Package                                | Responsibility                                                                       |
+| -------------------------------------- | ------------------------------------------------------------------------------------ |
+| `packages/cli`                         | Starts the separate editor and installs agent skills.                                |
+| `packages/vite-plugin`                 | Dev-server integration, source stamps and preview bridge injection.                  |
+| `packages/babel-plugin`                | JSX source stamping.                                                                 |
+| `packages/overlay`                     | Browser editor, canvas, inspector and mutation requests.                             |
+| `packages/server`                      | Editor hosting, WebSocket requests, file writes, history and annotation MCP.         |
+| `packages/ast-writer`                  | JSX mutations, structural edits and StyleX source writes.                            |
+| `packages/adapters/{vue,svelte,astro}` | Template parsing and source edits. The Astro scanner also handles plain HTML.        |
+| `packages/core`                        | Configuration, shared types, style utilities, component registry and preview bridge. |
 
-`npm run build` produces the root `dist/` package, including the CLI, editor assets and declarations.
+`vp run build` produces the root `dist/` package, including the CLI, editor assets and declarations.
 
 ## Verify a change
 
 ```sh
-npm run typecheck
-npm test
-npm run test:artifact
+vp fmt --check
+vp lint
+vp run typecheck
+vp test
+vp run test:artifact
 ```
 
-Run the artifact check after building. The [test guide](src/__tests__/README.md) points to the suites for source mutation, framework templates and browser integration. `npm run verify:release` also runs the packed consumer and hosted browser checks. Those checks use Playwright Chromium.
+Run the artifact check after building. The [test guide](src/__tests__/README.md) points to the suites for source mutation, framework templates and browser integration. `vp run verify:release` also runs the packed consumer and hosted browser checks. Those checks use Playwright Chromium.
+
+## Conventions
+
+- Formatting belongs to Oxfmt through `vp fmt` (100 columns, single quotes; settings in `vite.config.ts`). Do not hand-format around it.
+- `vp lint` runs Oxlint and fails on any finding. Start a binding with `_` when it is unused on purpose. An `oxlint-disable` comment needs a line that says why.
+- Write commit messages as `type(scope): summary`, with the types listed in [.agents/AGENTS.md](.agents/AGENTS.md). Keep formatting-only changes in their own commit, and add a bulk formatting commit to `.git-blame-ignore-revs`.
+- Dependabot opens weekly updates. Major upgrades are handled as planned migrations rather than merged one package at a time.
 
 Open issues and pull requests at [ts-76/tenaoshi](https://github.com/ts-76/tenaoshi). Include the app framework, styles involved, editor entry point, expected behavior, and checks you ran. See the [security policy](SECURITY.md) for private reports.

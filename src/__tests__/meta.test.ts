@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, test, vi } from 'vite-plus/test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { detectProjectMeta } from '../../packages/core/src/detect.js';
@@ -12,14 +12,14 @@ vi.mock('fs', () => ({
 
 describe('Project Metadata & IDE Configuration', () => {
   test('should detect Next.js React project structure', () => {
-    const existsSpy = vi.spyOn(fs, 'existsSync').mockReturnValue(true);
-    const readSpy = vi.spyOn(fs, 'readFileSync').mockReturnValue(
+    vi.spyOn(fs, 'existsSync').mockReturnValue(true);
+    vi.spyOn(fs, 'readFileSync').mockReturnValue(
       JSON.stringify({
         dependencies: {
           react: '^18.0.0',
           next: '^14.0.0',
         },
-      })
+      }),
     );
 
     const meta = detectProjectMeta('/projects/app');
@@ -30,14 +30,14 @@ describe('Project Metadata & IDE Configuration', () => {
   });
 
   test('should detect Nuxt Vue project structure', () => {
-    const existsSpy = vi.spyOn(fs, 'existsSync').mockReturnValueOnce(true).mockReturnValueOnce(false);
-    const readSpy = vi.spyOn(fs, 'readFileSync').mockReturnValue(
+    vi.spyOn(fs, 'existsSync').mockReturnValueOnce(true).mockReturnValueOnce(false);
+    vi.spyOn(fs, 'readFileSync').mockReturnValue(
       JSON.stringify({
         dependencies: {
           vue: '^3.0.0',
           nuxt: '^3.0.0',
         },
-      })
+      }),
     );
 
     const meta = detectProjectMeta('/projects/vue-app');
@@ -46,5 +46,4 @@ describe('Project Metadata & IDE Configuration', () => {
     expect(meta.metaFramework).toBe('nuxt');
     expect(meta.srcDir).toBe('/projects/vue-app'); // no src folder simulated
   });
-
 });

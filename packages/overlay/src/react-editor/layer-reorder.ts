@@ -1,5 +1,13 @@
 import type { CanvasLanding } from '@tenaoshi/core';
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+  type RefObject,
+} from 'react';
 import { createSourceMapping, type SourceReference } from '../source-mapping.js';
 import type { EditorSession } from './session.js';
 import type { Layer, LayerDropPosition, LayerMove } from './editor-model.js';
@@ -7,8 +15,27 @@ import type { Layer, LayerDropPosition, LayerMove } from './editor-model.js';
 const { parse } = createSourceMapping();
 
 // Use containers with an unambiguous child model for visual reparenting.
-const flowContainers = new Set(['article', 'aside', 'blockquote', 'dd', 'details', 'dialog', 'div',
-  'fieldset', 'figcaption', 'figure', 'footer', 'form', 'header', 'li', 'main', 'nav', 'section', 'td', 'th']);
+const flowContainers = new Set([
+  'article',
+  'aside',
+  'blockquote',
+  'dd',
+  'details',
+  'dialog',
+  'div',
+  'fieldset',
+  'figcaption',
+  'figure',
+  'footer',
+  'form',
+  'header',
+  'li',
+  'main',
+  'nav',
+  'section',
+  'td',
+  'th',
+]);
 const requiredParents = new Map([
   ['li', ['ul', 'ol', 'menu']],
   ['dd', ['dl']],
@@ -85,10 +112,22 @@ export function layerMoveTargets(layers: Layer[]): Map<string, LayerMoveTarget> 
 
 type Drop = { id: string; position: LayerDropPosition };
 
-export function findLayerDrop(targets: ReturnType<typeof layerMoveTargets>, from: string, id: string, offset: number): Drop | null {
+export function findLayerDrop(
+  targets: ReturnType<typeof layerMoveTargets>,
+  from: string,
+  id: string,
+  offset: number,
+): Drop | null {
   const source = targets.get(from);
   const anchor = targets.get(id);
-  if (!source || !anchor || from === id || source.file !== anchor.file || anchor.ancestors.includes(from)) return null;
+  if (
+    !source ||
+    !anchor ||
+    from === id ||
+    source.file !== anchor.file ||
+    anchor.ancestors.includes(from)
+  )
+    return null;
 
   if (offset >= 0.25 && offset < 0.75 && canReparentLayer(source.tag, anchor.tag)) {
     return { id, position: 'inside' };
@@ -101,22 +140,39 @@ export function findLayerDrop(targets: ReturnType<typeof layerMoveTargets>, from
   return { id, position: offset < 0.5 ? 'before' : 'after' };
 }
 
-export function chooseCanvasLanding(targets: ReturnType<typeof layerMoveTargets>, from: string,
-  candidates: CanvasLanding[]): CanvasLanding | null {
+export function chooseCanvasLanding(
+  targets: ReturnType<typeof layerMoveTargets>,
+  from: string,
+  candidates: CanvasLanding[],
+): CanvasLanding | null {
   const source = targets.get(from);
   if (!source?.parent) return null;
   let firstFrame: CanvasLanding | null = null;
   let flexInsertion: CanvasLanding | null = null;
   for (const candidate of candidates) {
     const container = targets.get(candidate.id);
-    if (!container || container.file !== source.file || candidate.id === from || container.ancestors.includes(from)
-        || (source.parent !== candidate.id && !canReparentLayer(source.tag, container.tag))) continue;
+    if (
+      !container ||
+      container.file !== source.file ||
+      candidate.id === from ||
+      container.ancestors.includes(from) ||
+      (source.parent !== candidate.id && !canReparentLayer(source.tag, container.tag))
+    )
+      continue;
     const insertion = candidate.insertion;
     const anchor = insertion && targets.get(insertion.id);
-    const adjacent = insertion && insertion.position !== 'inside' && insertion.id !== from
-      && anchor?.parent === candidate.id && anchor.file === source.file;
-    if (candidate.layout === 'block' && source.parent === candidate.id && adjacent) return candidate;
-    if (candidate.layout === 'flex' && (adjacent || (insertion?.position === 'inside' && insertion.id === candidate.id))) {
+    const adjacent =
+      insertion &&
+      insertion.position !== 'inside' &&
+      insertion.id !== from &&
+      anchor?.parent === candidate.id &&
+      anchor.file === source.file;
+    if (candidate.layout === 'block' && source.parent === candidate.id && adjacent)
+      return candidate;
+    if (
+      candidate.layout === 'flex' &&
+      (adjacent || (insertion?.position === 'inside' && insertion.id === candidate.id))
+    ) {
       flexInsertion ??= candidate;
     }
     if (!firstFrame || (firstFrame.layout !== 'flex' && candidate.layout === 'flex')) {
@@ -138,8 +194,12 @@ type Gesture = {
   scrollFrame?: number;
 };
 
-export function useLayerReorder(editor: EditorSession, scroll: RefObject<HTMLDivElement | null>, enabled: boolean,
-  targets: ReturnType<typeof layerMoveTargets>) {
+export function useLayerReorder(
+  editor: EditorSession,
+  scroll: RefObject<HTMLDivElement | null>,
+  enabled: boolean,
+  targets: ReturnType<typeof layerMoveTargets>,
+) {
   const gesture = useRef<Gesture | null>(null);
   const [dragged, setDragged] = useState<string | null>(null);
   const [drop, setDrop] = useState<Drop | null>(null);
@@ -149,7 +209,8 @@ export function useLayerReorder(editor: EditorSession, scroll: RefObject<HTMLDiv
     if (!current) return;
     gesture.current = null;
     if (current.scrollFrame) cancelAnimationFrame(current.scrollFrame);
-    if (current.handle.hasPointerCapture(current.pointerId)) current.handle.releasePointerCapture(current.pointerId);
+    if (current.handle.hasPointerCapture(current.pointerId))
+      current.handle.releasePointerCapture(current.pointerId);
     setDragged(null);
     setDrop(null);
   }, []);
@@ -172,7 +233,9 @@ export function useLayerReorder(editor: EditorSession, scroll: RefObject<HTMLDiv
   }, [clear, enabled]);
 
   function hit(current: Gesture): Drop | null {
-    const row = document.elementFromPoint(current.x, current.y)?.closest<HTMLElement>('[data-layer-id]');
+    const row = document
+      .elementFromPoint(current.x, current.y)
+      ?.closest<HTMLElement>('[data-layer-id]');
     const id = row?.dataset.layerId;
     if (!row || !id || !scroll.current?.contains(row)) return null;
     const { top, height } = row.getBoundingClientRect();
@@ -181,7 +244,9 @@ export function useLayerReorder(editor: EditorSession, scroll: RefObject<HTMLDiv
 
   function mark(current: Gesture) {
     const target = hit(current);
-    setDrop(previous => previous?.id === target?.id && previous?.position === target?.position ? previous : target);
+    setDrop((previous) =>
+      previous?.id === target?.id && previous?.position === target?.position ? previous : target,
+    );
   }
 
   function scrollAtEdge() {
@@ -202,9 +267,11 @@ export function useLayerReorder(editor: EditorSession, scroll: RefObject<HTMLDiv
   }
 
   return {
-    dragged, drop,
+    dragged,
+    drop,
     start(event: PointerEvent<HTMLElement>, id: string) {
-      if (!enabled || !targets.has(id) || !event.isPrimary || event.button !== 0 || gesture.current) return;
+      if (!enabled || !targets.has(id) || !event.isPrimary || event.button !== 0 || gesture.current)
+        return;
       event.preventDefault();
       const { pointerId, clientX: x, clientY: y, currentTarget: handle } = event;
       gesture.current = { id, pointerId, handle, startX: x, startY: y, x, y };
@@ -218,7 +285,10 @@ export function useLayerReorder(editor: EditorSession, scroll: RefObject<HTMLDiv
       if (!current.move) {
         if (Math.hypot(current.x - current.startX, current.y - current.startY) < 4) return;
         const move = editor.prepareLayerMove(current.id);
-        if (!move) { clear(); return; }
+        if (!move) {
+          clear();
+          return;
+        }
         current.move = move;
         setDragged(current.id);
         editor.hover();
@@ -233,14 +303,22 @@ export function useLayerReorder(editor: EditorSession, scroll: RefObject<HTMLDiv
       current.y = event.clientY;
       const target = current.move && hit(current);
       clear();
-      if (current.move && target) void editor.reorderLayer(current.move, target.id, target.position);
+      if (current.move && target)
+        void editor.reorderLayer(current.move, target.id, target.position);
     },
     cancel(event: PointerEvent<HTMLElement>) {
       if (gesture.current?.pointerId === event.pointerId) clear();
     },
     keyboard(event: KeyboardEvent<HTMLButtonElement>, id: string, peers: string[]) {
-      if (!enabled || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
-          || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+      if (
+        !enabled ||
+        !event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')
+      )
+        return;
       event.preventDefault();
       const up = event.key === 'ArrowUp';
       const adjacent = peers[peers.indexOf(id) + (up ? -1 : 1)];

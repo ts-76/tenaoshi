@@ -84,9 +84,7 @@ const CSS_EXTS = ['.css', '.module.css', '.scss', '.module.scss', '.less'];
 function findColocatedCss(filePath: string): string[] {
   const dir = path.dirname(filePath);
   const stem = path.basename(filePath, path.extname(filePath));
-  return CSS_EXTS
-    .map(ext => path.join(dir, stem + ext))
-    .filter(p => fs.existsSync(p));
+  return CSS_EXTS.map((ext) => path.join(dir, stem + ext)).filter((p) => fs.existsSync(p));
 }
 
 function trimText(raw: string): string | undefined {
@@ -98,13 +96,28 @@ function trimText(raw: string): string | undefined {
 // ── Source file discovery ─────────────────────────────────────────────────────
 
 const SOURCE_EXTS = new Set(['.jsx', '.tsx', '.vue', '.svelte', '.astro', '.html', '.js', '.ts']);
-const IGNORE_DIRS = new Set(['node_modules', '.git', 'dist', 'build', '.next', '.nuxt', 'coverage', '__tests__', 'test', 'tests']);
+const IGNORE_DIRS = new Set([
+  'node_modules',
+  '.git',
+  'dist',
+  'build',
+  '.next',
+  '.nuxt',
+  'coverage',
+  '__tests__',
+  'test',
+  'tests',
+]);
 
 export function collectSourceFiles(dir: string): string[] {
   const results: string[] = [];
   function walk(current: string) {
     let entries: fs.Dirent[];
-    try { entries = fs.readdirSync(current, { withFileTypes: true }); } catch { return; }
+    try {
+      entries = fs.readdirSync(current, { withFileTypes: true });
+    } catch {
+      return;
+    }
     for (const entry of entries) {
       if (entry.isDirectory()) {
         if (IGNORE_DIRS.has(entry.name) || entry.name.startsWith('.')) continue;
@@ -137,7 +150,9 @@ function extractJsxComponents(ast: ParseResult<File>): RawComponent[] {
       const decl = p.node.declaration;
       const loc = (decl.loc ?? p.node.loc)?.start;
       if (!loc) return;
-      if (['FunctionDeclaration', 'ArrowFunctionExpression', 'FunctionExpression'].includes(decl.type)) {
+      if (
+        ['FunctionDeclaration', 'ArrowFunctionExpression', 'FunctionExpression'].includes(decl.type)
+      ) {
         components.push({
           name: decl.id?.name ?? 'Default',
           exportType: 'default',
@@ -157,13 +172,20 @@ function extractJsxComponents(ast: ParseResult<File>): RawComponent[] {
         if (!name || !/^[A-Z]/.test(name)) return;
         const loc = decl.loc?.start;
         if (!loc) return;
-        components.push({ name, exportType: 'named', line: loc.line, column: loc.column, functionPath: p.get('declaration') });
+        components.push({
+          name,
+          exportType: 'named',
+          line: loc.line,
+          column: loc.column,
+          functionPath: p.get('declaration'),
+        });
       } else if (decl.type === 'VariableDeclaration') {
         decl.declarations.forEach((declarator: any, i: number) => {
           const name = declarator.id?.name;
           if (!name || !/^[A-Z]/.test(name)) return;
           const init = declarator.init;
-          if (!init || !['ArrowFunctionExpression', 'FunctionExpression'].includes(init.type)) return;
+          if (!init || !['ArrowFunctionExpression', 'FunctionExpression'].includes(init.type))
+            return;
           const loc = declarator.loc?.start;
           if (!loc) return;
           components.push({
@@ -179,12 +201,19 @@ function extractJsxComponents(ast: ParseResult<File>): RawComponent[] {
 
     // Non-exported PascalCase function declarations
     FunctionDeclaration(p: any) {
-      if (p.parentPath.isExportDefaultDeclaration() || p.parentPath.isExportNamedDeclaration()) return;
+      if (p.parentPath.isExportDefaultDeclaration() || p.parentPath.isExportNamedDeclaration())
+        return;
       const name = p.node.id?.name;
       if (!name || !/^[A-Z]/.test(name)) return;
       const loc = p.node.loc?.start;
       if (!loc) return;
-      components.push({ name, exportType: 'named', line: loc.line, column: loc.column, functionPath: p });
+      components.push({
+        name,
+        exportType: 'named',
+        line: loc.line,
+        column: loc.column,
+        functionPath: p,
+      });
     },
 
     // Non-exported PascalCase arrow/fn expressions: const MyComp = () => {}
@@ -196,7 +225,13 @@ function extractJsxComponents(ast: ParseResult<File>): RawComponent[] {
       if (!init || !['ArrowFunctionExpression', 'FunctionExpression'].includes(init.type)) return;
       const loc = p.node.loc?.start;
       if (!loc) return;
-      components.push({ name, exportType: 'named', line: loc.line, column: loc.column, functionPath: p.get('init') });
+      components.push({
+        name,
+        exportType: 'named',
+        line: loc.line,
+        column: loc.column,
+        functionPath: p.get('init'),
+      });
     },
   });
 
@@ -204,10 +239,7 @@ function extractJsxComponents(ast: ParseResult<File>): RawComponent[] {
 }
 
 /** Collect all JSX elements inside a function path; mark root element. */
-function collectJsxFromFunction(
-  functionPath: any,
-  filePath: string,
-): RegistryElement[] {
+function collectJsxFromFunction(functionPath: any, filePath: string): RegistryElement[] {
   const elements: RegistryElement[] = [];
   let rootNode: any = null;
 
@@ -226,7 +258,9 @@ function collectJsxFromFunction(
         }
       },
     });
-  } catch { /* traverse errors are non-fatal */ }
+  } catch {
+    /* traverse errors are non-fatal */
+  }
 
   // Arrow fn with JSX body (no block statement)
   if (!rootNode) {
@@ -252,20 +286,23 @@ function collectJsxFromFunction(
         } else if (nameNode.type === 'JSXMemberExpression') {
           const parts: string[] = [];
           let cur = nameNode;
-          while (cur.type === 'JSXMemberExpression') { parts.unshift(cur.property.name); cur = cur.object; }
+          while (cur.type === 'JSXMemberExpression') {
+            parts.unshift(cur.property.name);
+            cur = cur.object;
+          }
           parts.unshift(cur.name);
           tagName = parts.join('.');
         }
 
         let id = `${filePath}:${line}:${column}`;
         const glAttr = opening.attributes?.find(
-          (a: any) => a.type === 'JSXAttribute' && a.name?.name === 'data-gl-source'
+          (a: any) => a.type === 'JSXAttribute' && a.name?.name === 'data-gl-source',
         );
         if (glAttr?.value?.type === 'StringLiteral') id = glAttr.value.value;
 
         let classNames: string[] = [];
         const clsAttr = opening.attributes?.find(
-          (a: any) => a.type === 'JSXAttribute' && a.name?.name === 'className'
+          (a: any) => a.type === 'JSXAttribute' && a.name?.name === 'className',
         );
         if (clsAttr?.value?.type === 'StringLiteral') {
           classNames = clsAttr.value.value.split(/\s+/).filter(Boolean);
@@ -273,33 +310,51 @@ function collectJsxFromFunction(
 
         let rawText = '';
         for (const child of jsxPath.node.children ?? []) {
-          if (child.type === 'JSXText') { rawText = child.value; break; }
-          if (child.type === 'JSXExpressionContainer' && child.expression.type === 'StringLiteral') {
-            rawText = child.expression.value; break;
+          if (child.type === 'JSXText') {
+            rawText = child.value;
+            break;
+          }
+          if (
+            child.type === 'JSXExpressionContainer' &&
+            child.expression.type === 'StringLiteral'
+          ) {
+            rawText = child.expression.value;
+            break;
           }
         }
 
         elements.push({
-          id, tagName, line, column,
+          id,
+          tagName,
+          line,
+          column,
           isRoot: jsxPath.node === rootNode,
           classNames,
           text: trimText(rawText),
         });
       },
     });
-  } catch { /* non-fatal */ }
+  } catch {
+    /* non-fatal */
+  }
 
   return elements;
 }
 
 function scanJsxFile(filePath: string): ComponentBucket[] {
   let code: string;
-  try { code = fs.readFileSync(filePath, 'utf-8'); } catch { return []; }
+  try {
+    code = fs.readFileSync(filePath, 'utf-8');
+  } catch {
+    return [];
+  }
 
   let ast: ParseResult<File>;
   try {
     ast = parseBabel(code, { sourceType: 'module', plugins: ['jsx', 'typescript'] });
-  } catch { return []; }
+  } catch {
+    return [];
+  }
 
   const cssFiles = findColocatedCss(filePath);
   const rawComponents = extractJsxComponents(ast);
@@ -316,22 +371,53 @@ function scanJsxFile(filePath: string): ComponentBucket[] {
         let tagName = 'unknown';
         if (nameNode.type === 'JSXIdentifier') tagName = nameNode.name;
         let id = `${filePath}:${loc.start.line}:${loc.start.column + 1}`;
-        const glAttr = opening.attributes?.find((a: any) => a.type === 'JSXAttribute' && a.name?.name === 'data-gl-source');
+        const glAttr = opening.attributes?.find(
+          (a: any) => a.type === 'JSXAttribute' && a.name?.name === 'data-gl-source',
+        );
         if (glAttr?.value?.type === 'StringLiteral') id = glAttr.value.value;
-        elements.push({ id, tagName, line: loc.start.line, column: loc.start.column + 1, isRoot: false, classNames: [] });
+        elements.push({
+          id,
+          tagName,
+          line: loc.start.line,
+          column: loc.start.column + 1,
+          isRoot: false,
+          classNames: [],
+        });
       },
     });
     if (elements.length === 0) return [];
     elements[0].isRoot = true;
-    return [{ name: path.basename(filePath, path.extname(filePath)), file: filePath, exportType: 'anonymous', line: 1, column: 0, elements, cssFiles }];
+    return [
+      {
+        name: path.basename(filePath, path.extname(filePath)),
+        file: filePath,
+        exportType: 'anonymous',
+        line: 1,
+        column: 0,
+        elements,
+        cssFiles,
+      },
+    ];
   }
 
-  return rawComponents.flatMap(comp => {
+  return rawComponents.flatMap((comp) => {
     try {
       const elements = collectJsxFromFunction(comp.functionPath, filePath);
       if (elements.length === 0) return [];
-      return [{ name: comp.name, file: filePath, exportType: comp.exportType, line: comp.line, column: comp.column, elements, cssFiles }];
-    } catch { return []; }
+      return [
+        {
+          name: comp.name,
+          file: filePath,
+          exportType: comp.exportType,
+          line: comp.line,
+          column: comp.column,
+          elements,
+          cssFiles,
+        },
+      ];
+    } catch {
+      return [];
+    }
   });
 }
 
@@ -339,9 +425,17 @@ function scanJsxFile(filePath: string): ComponentBucket[] {
 
 function scanVueFile(filePath: string): ComponentBucket[] {
   let code: string;
-  try { code = fs.readFileSync(filePath, 'utf-8'); } catch { return []; }
+  try {
+    code = fs.readFileSync(filePath, 'utf-8');
+  } catch {
+    return [];
+  }
   let templateContent = '';
-  try { templateContent = parseVueSFC(code).descriptor.template?.content ?? ''; } catch { return []; }
+  try {
+    templateContent = parseVueSFC(code).descriptor.template?.content ?? '';
+  } catch {
+    return [];
+  }
   if (!templateContent.trim()) return [];
 
   const dom = parseDOM(templateContent);
@@ -350,28 +444,58 @@ function scanVueFile(filePath: string): ComponentBucket[] {
 
   function walk(nodes: any[], depth = 0) {
     for (const node of nodes) {
-      if (node.type !== 'tag') { if (node.children) walk(node.children, depth); continue; }
+      if (node.type !== 'tag') {
+        if (node.children) walk(node.children, depth);
+        continue;
+      }
       if (['script', 'style'].includes(node.name?.toLowerCase() ?? '')) continue;
       const id = node.attribs?.['data-gl-source'] ?? `${filePath}:${node.startIndex ?? 0}:0`;
       const className = (node.attribs?.['class'] ?? '').split(/\s+/).filter(Boolean);
       let rawText = '';
-      for (const c of node.children ?? []) { if (c.type === 'text') { rawText = c.data; break; } }
+      for (const c of node.children ?? []) {
+        if (c.type === 'text') {
+          rawText = c.data;
+          break;
+        }
+      }
       const isRoot = !rootFound && depth === 0;
       if (isRoot) rootFound = true;
-      elements.push({ id, tagName: node.name, line: 0, column: 0, isRoot, classNames: className, text: trimText(rawText) });
+      elements.push({
+        id,
+        tagName: node.name,
+        line: 0,
+        column: 0,
+        isRoot,
+        classNames: className,
+        text: trimText(rawText),
+      });
       if (node.children) walk(node.children, depth + 1);
     }
   }
   walk(dom);
   if (elements.length === 0) return [];
-  return [{ name: path.basename(filePath, '.vue'), file: filePath, exportType: 'sfc', line: 1, column: 0, elements, cssFiles: findColocatedCss(filePath) }];
+  return [
+    {
+      name: path.basename(filePath, '.vue'),
+      file: filePath,
+      exportType: 'sfc',
+      line: 1,
+      column: 0,
+      elements,
+      cssFiles: findColocatedCss(filePath),
+    },
+  ];
 }
 
 // ── Svelte file scanner ───────────────────────────────────────────────────────
 
 function scanSvelteFile(filePath: string): ComponentBucket[] {
   let code: string;
-  try { code = fs.readFileSync(filePath, 'utf-8'); } catch { return []; }
+  try {
+    code = fs.readFileSync(filePath, 'utf-8');
+  } catch {
+    return [];
+  }
   const stripped = code
     .replace(/<script[\s\S]*?<\/script>/gi, '')
     .replace(/<style[\s\S]*?<\/style>/gi, '');
@@ -383,27 +507,57 @@ function scanSvelteFile(filePath: string): ComponentBucket[] {
 
   function walk(nodes: any[], depth = 0) {
     for (const node of nodes) {
-      if (node.type !== 'tag') { if (node.children) walk(node.children, depth); continue; }
+      if (node.type !== 'tag') {
+        if (node.children) walk(node.children, depth);
+        continue;
+      }
       const id = node.attribs?.['data-gl-source'] ?? `${filePath}:${node.startIndex ?? 0}:0`;
       const className = (node.attribs?.['class'] ?? '').split(/\s+/).filter(Boolean);
       let rawText = '';
-      for (const c of node.children ?? []) { if (c.type === 'text') { rawText = c.data; break; } }
+      for (const c of node.children ?? []) {
+        if (c.type === 'text') {
+          rawText = c.data;
+          break;
+        }
+      }
       const isRoot = !rootFound && depth === 0;
       if (isRoot) rootFound = true;
-      elements.push({ id, tagName: node.name, line: 0, column: 0, isRoot, classNames: className, text: trimText(rawText) });
+      elements.push({
+        id,
+        tagName: node.name,
+        line: 0,
+        column: 0,
+        isRoot,
+        classNames: className,
+        text: trimText(rawText),
+      });
       if (node.children) walk(node.children, depth + 1);
     }
   }
   walk(dom);
   if (elements.length === 0) return [];
-  return [{ name: path.basename(filePath, '.svelte'), file: filePath, exportType: 'sfc', line: 1, column: 0, elements, cssFiles: findColocatedCss(filePath) }];
+  return [
+    {
+      name: path.basename(filePath, '.svelte'),
+      file: filePath,
+      exportType: 'sfc',
+      line: 1,
+      column: 0,
+      elements,
+      cssFiles: findColocatedCss(filePath),
+    },
+  ];
 }
 
 // ── Astro file scanner ─────────────────────────────────────────────────────────
 
 function scanAstroFile(filePath: string): ComponentBucket[] {
   let code: string;
-  try { code = fs.readFileSync(filePath, 'utf-8'); } catch { return []; }
+  try {
+    code = fs.readFileSync(filePath, 'utf-8');
+  } catch {
+    return [];
+  }
 
   let templateCode = code;
   const parts = code.split('---');
@@ -417,49 +571,105 @@ function scanAstroFile(filePath: string): ComponentBucket[] {
 
   function walk(nodes: any[], depth = 0) {
     for (const node of nodes) {
-      if (node.type !== 'tag') { if (node.children) walk(node.children, depth); continue; }
+      if (node.type !== 'tag') {
+        if (node.children) walk(node.children, depth);
+        continue;
+      }
       if (['script', 'style', 'head'].includes(node.name?.toLowerCase() ?? '')) continue;
       const id = node.attribs?.['data-gl-source'] ?? `${filePath}:${node.startIndex ?? 0}:0`;
       const className = (node.attribs?.['class'] ?? '').split(/\s+/).filter(Boolean);
       let rawText = '';
-      for (const c of node.children ?? []) { if (c.type === 'text') { rawText = c.data; break; } }
+      for (const c of node.children ?? []) {
+        if (c.type === 'text') {
+          rawText = c.data;
+          break;
+        }
+      }
       const isRoot = !rootFound && depth === 0;
       if (isRoot) rootFound = true;
-      elements.push({ id, tagName: node.name, line: 0, column: 0, isRoot, classNames: className, text: trimText(rawText) });
+      elements.push({
+        id,
+        tagName: node.name,
+        line: 0,
+        column: 0,
+        isRoot,
+        classNames: className,
+        text: trimText(rawText),
+      });
       if (node.children) walk(node.children, depth + 1);
     }
   }
   walk(dom);
   if (elements.length === 0) return [];
-  return [{ name: path.basename(filePath, '.astro'), file: filePath, exportType: 'sfc', line: 1, column: 0, elements, cssFiles: findColocatedCss(filePath) }];
+  return [
+    {
+      name: path.basename(filePath, '.astro'),
+      file: filePath,
+      exportType: 'sfc',
+      line: 1,
+      column: 0,
+      elements,
+      cssFiles: findColocatedCss(filePath),
+    },
+  ];
 }
 
 // ── HTML file scanner ─────────────────────────────────────────────────────────
 
 function scanHtmlFile(filePath: string): ComponentBucket[] {
   let code: string;
-  try { code = fs.readFileSync(filePath, 'utf-8'); } catch { return []; }
+  try {
+    code = fs.readFileSync(filePath, 'utf-8');
+  } catch {
+    return [];
+  }
   const dom = parseDOM(code);
   const elements: RegistryElement[] = [];
   let rootFound = false;
 
   function walk(nodes: any[], depth = 0) {
     for (const node of nodes) {
-      if (node.type !== 'tag') { if (node.children) walk(node.children, depth); continue; }
+      if (node.type !== 'tag') {
+        if (node.children) walk(node.children, depth);
+        continue;
+      }
       if (['script', 'style', 'head'].includes(node.name?.toLowerCase() ?? '')) continue;
       const id = node.attribs?.['data-gl-source'] ?? `${filePath}:${node.startIndex ?? 0}:0`;
       const className = (node.attribs?.['class'] ?? '').split(/\s+/).filter(Boolean);
       let rawText = '';
-      for (const c of node.children ?? []) { if (c.type === 'text') { rawText = c.data; break; } }
+      for (const c of node.children ?? []) {
+        if (c.type === 'text') {
+          rawText = c.data;
+          break;
+        }
+      }
       const isRoot = !rootFound && depth === 0;
       if (isRoot) rootFound = true;
-      elements.push({ id, tagName: node.name, line: 0, column: 0, isRoot, classNames: className, text: trimText(rawText) });
+      elements.push({
+        id,
+        tagName: node.name,
+        line: 0,
+        column: 0,
+        isRoot,
+        classNames: className,
+        text: trimText(rawText),
+      });
       if (node.children) walk(node.children, depth + 1);
     }
   }
   walk(dom);
   if (elements.length === 0) return [];
-  return [{ name: path.basename(filePath, '.html'), file: filePath, exportType: 'html', line: 1, column: 0, elements, cssFiles: findColocatedCss(filePath) }];
+  return [
+    {
+      name: path.basename(filePath, '.html'),
+      file: filePath,
+      exportType: 'html',
+      line: 1,
+      column: 0,
+      elements,
+      cssFiles: findColocatedCss(filePath),
+    },
+  ];
 }
 
 // ── Dispatch ──────────────────────────────────────────────────────────────────
@@ -516,7 +726,9 @@ export function watchRegistry(
   function scheduleRebuild() {
     if (debounceTimer) clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => {
-      try { onUpdate(buildRegistry({ projectRoot })); } catch (e) {
+      try {
+        onUpdate(buildRegistry({ projectRoot }));
+      } catch (e) {
         console.warn('[Tenaoshi registry] Rebuild failed:', e);
       }
     }, 300);
@@ -530,9 +742,15 @@ export function watchRegistry(
     ignoreInitial: true,
   });
 
-  watcher.on('add',    (p: string) => { if (WATCH_EXTS.test(p)) scheduleRebuild(); });
-  watcher.on('change', (p: string) => { if (WATCH_EXTS.test(p)) scheduleRebuild(); });
-  watcher.on('unlink', (p: string) => { if (WATCH_EXTS.test(p)) scheduleRebuild(); });
+  watcher.on('add', (p: string) => {
+    if (WATCH_EXTS.test(p)) scheduleRebuild();
+  });
+  watcher.on('change', (p: string) => {
+    if (WATCH_EXTS.test(p)) scheduleRebuild();
+  });
+  watcher.on('unlink', (p: string) => {
+    if (WATCH_EXTS.test(p)) scheduleRebuild();
+  });
 
   return watcher;
 }

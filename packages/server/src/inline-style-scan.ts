@@ -32,7 +32,11 @@ export function readInlineStyleFile(paths: ProjectPaths, file: string, byteBudge
   const code = bytes.toString('utf8');
   const digest = contentDigest(code);
   const locations = code.includes('style') ? findInlineStyleLocations(code) : [];
-  return { bytes: bytes.length, digest, items: locations.map(location => ({ file, digest, ...location })) };
+  return {
+    bytes: bytes.length,
+    digest,
+    items: locations.map((location) => ({ file, digest, ...location })),
+  };
 }
 
 export function scanInlineStyles(paths: ProjectPaths): InlineStyleScan {
@@ -48,8 +52,12 @@ export function scanInlineStyles(paths: ProjectPaths): InlineStyleScan {
   while (pending.length) {
     const folder = pending.pop()!;
     let dir: fs.Dir;
-    try { dir = fs.opendirSync(path.join(paths.root, folder)); }
-    catch { skipped++; continue; }
+    try {
+      dir = fs.opendirSync(path.join(paths.root, folder));
+    } catch {
+      skipped++;
+      continue;
+    }
     try {
       for (let entry = dir.readSync(); entry; entry = dir.readSync()) {
         if (++entries > maxEntries) return result(true);
@@ -63,9 +71,13 @@ export function scanInlineStyles(paths: ProjectPaths): InlineStyleScan {
           remaining -= source.bytes;
           items.push(...source.items.slice(0, maxFindings - items.length));
           if (items.length >= maxFindings) return result(true);
-        } catch { skipped++; }
+        } catch {
+          skipped++;
+        }
       }
-    } finally { dir.closeSync(); }
+    } finally {
+      dir.closeSync();
+    }
   }
   return result(false);
 }

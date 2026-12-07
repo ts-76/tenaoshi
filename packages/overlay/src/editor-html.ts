@@ -11,7 +11,7 @@ export interface EditorConfig {
 export function getEditorHTML(
   config: TenaoshiConfig,
   token: string,
-  options: { hosted: boolean; previewOrigin?: string; annotationsUrl?: string }
+  options: { hosted: boolean; previewOrigin?: string; annotationsUrl?: string },
 ) {
   const data: EditorConfig = {
     token,

@@ -1,8 +1,7 @@
-import { describe, expect, test, afterEach } from 'vitest';
+import { describe, expect, test, afterEach } from 'vite-plus/test';
 import { TenaoshiServer } from '../../packages/server/src/ws-server.js';
-import WebSocket from 'ws';
 import { connectLocal } from './ws-client.js';
-import type { StagedPatch, StagedEditSet, BatchEditMessage } from '../../packages/core/src/staged-edits.js';
+import type { StagedPatch, BatchEditMessage } from '../../packages/core/src/staged-edits.js';
 
 describe('Staged Edits & Batch Protocol', () => {
   let server: TenaoshiServer | null = null;
@@ -25,19 +24,19 @@ describe('Staged Edits & Batch Protocol', () => {
       property: 'backgroundColor',
       value: '#38bdf8',
       previousValue: '#ffffff',
-      timestamp: Date.now()
+      timestamp: Date.now(),
     };
     const patch2: StagedPatch = {
       sourceId: source1,
       property: 'paddingTop',
       value: '24px',
-      timestamp: Date.now()
+      timestamp: Date.now(),
     };
     const patch3: StagedPatch = {
       sourceId: source2,
       property: 'fontSize',
       value: '18px',
-      timestamp: Date.now()
+      timestamp: Date.now(),
     };
 
     staged.set(source1, [patch1, patch2]);
@@ -57,8 +56,8 @@ describe('Staged Edits & Batch Protocol', () => {
           change: {
             type: 'class',
             property: p.property,
-            value: p.value
-          }
+            value: p.value,
+          },
         });
       }
     });
@@ -91,15 +90,15 @@ describe('Staged Edits & Batch Protocol', () => {
           file: 'src/App.tsx',
           line: 10,
           column: 2,
-          change: { type: 'class', property: 'backgroundColor', value: '#ff0000' }
+          change: { type: 'class', property: 'backgroundColor', value: '#ff0000' },
         },
         {
           file: 'src/App.tsx',
           line: 15,
           column: 4,
-          change: { type: 'class', property: 'color', value: '#00ff00' }
-        }
-      ]
+          change: { type: 'class', property: 'color', value: '#00ff00' },
+        },
+      ],
     };
 
     client.send(JSON.stringify(batchMsg));

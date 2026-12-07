@@ -9,5 +9,5 @@ export const tsxParser = {
     babelOptions.plugins = babelOptions.plugins.filter((p: string) => p !== 'flow');
     babelOptions.plugins.push('jsx', 'typescript', 'decoratorAutoAccessors');
     return babelParser.parser.parse(source, babelOptions);
-  }
+  },
 };

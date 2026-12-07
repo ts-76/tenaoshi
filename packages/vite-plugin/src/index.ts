@@ -1,6 +1,13 @@
 import { Plugin } from 'vite';
 import * as path from 'path';
-import { loadConfigFromDisk, detectProjectMeta, DEFAULT_CONFIG, buildBridgeScript, stampHTMLTemplate as stampTemplate, type TenaoshiConfig } from '@tenaoshi/core';
+import {
+  loadConfigFromDisk,
+  detectProjectMeta,
+  DEFAULT_CONFIG,
+  buildBridgeScript,
+  stampHTMLTemplate as stampTemplate,
+  type TenaoshiConfig,
+} from '@tenaoshi/core';
 import { TenaoshiServer } from '@tenaoshi/server';
 import { stampJSX } from './stamp-jsx.js';
 
@@ -10,7 +17,6 @@ function normalizePath(filePath: string, rootDir: string): string {
 }
 
 export { buildBridgeScript } from '@tenaoshi/core';
-
 
 /**
  * `editor: false` skips serving the editor at /__tenaoshi/, for projects that run
@@ -28,10 +34,11 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
     DEFAULT_CONFIG.sourceAttribute,
     DEFAULT_CONFIG.hoverAttribute,
     DEFAULT_CONFIG.selectedAttribute,
-    DEFAULT_CONFIG.snapThresholdPx
+    DEFAULT_CONFIG.snapThresholdPx,
   );
 
-  const stampHTMLTemplate = (code: string, filepath: string) => stampTemplate(code, filepath, tenaoshiConfig.sourceAttribute);
+  const stampHTMLTemplate = (code: string, filepath: string) =>
+    stampTemplate(code, filepath, tenaoshiConfig.sourceAttribute);
 
   /**
    * Stamp the authored elements of a page, but not <html>, <head> or <body>. Scripts add
@@ -40,9 +47,15 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
    */
   function stampPage(html: string, filepath: string): string {
     const stamped = stampHTMLTemplate(html, filepath);
-    const end = (pattern: RegExp) => { const match = pattern.exec(stamped); return match ? match.index + match[0].length : 0; };
+    const end = (pattern: RegExp) => {
+      const match = pattern.exec(stamped);
+      return match ? match.index + match[0].length : 0;
+    };
     const scaffold = end(/<body\b[^>]*>/i) || end(/<\/head\s*>/i) || end(/<html\b[^>]*>/i);
-    const stamp = new RegExp(` ${tenaoshiConfig.sourceAttribute.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}="[^"]*"`, 'g');
+    const stamp = new RegExp(
+      ` ${tenaoshiConfig.sourceAttribute.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}="[^"]*"`,
+      'g',
+    );
     return stamped.slice(0, scaffold).replace(stamp, '') + stamped.slice(scaffold);
   }
 
@@ -56,8 +69,8 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
       return {
         server: {
           headers: {
-            'X-Frame-Options': '',          // empty = header not sent
-            'Content-Security-Policy': '',  // Tenaoshi doesn't need CSP on dev server
+            'X-Frame-Options': '', // empty = header not sent
+            'Content-Security-Policy': '', // Tenaoshi doesn't need CSP on dev server
           },
           // Vite's default CORS policy already admits localhost origins such as the editor on port 7777.
           // `cors: true` would let any website read the project's source from the dev server.
@@ -70,20 +83,30 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
       rootDir = config.root || process.cwd();
       // In a project with no UI framework the HTML pages are the source, so their elements get stamps.
       // With a framework, index.html is only a mount point and stays unmapped.
-      try { stampPages = detectProjectMeta(rootDir).framework === 'unknown'; } catch { stampPages = false; }
+      try {
+        stampPages = detectProjectMeta(rootDir).framework === 'unknown';
+      } catch {
+        stampPages = false;
+      }
       // Load tenaoshi.config.ts from the user's project root synchronously.
       // jiti is used under the hood by loadConfigFromDisk — no await needed at plugin init time.
       try {
-        configReady = loadConfigFromDisk(rootDir).then(cfg => {
-          tenaoshiConfig = cfg;
-          bridgeScript = buildBridgeScript(
-            cfg.sourceAttribute,
-            cfg.hoverAttribute,
-            cfg.selectedAttribute,
-            cfg.snapThresholdPx
-          );
-        }).catch(() => { /* use defaults */ });
-      } catch { /* use defaults */ }
+        configReady = loadConfigFromDisk(rootDir)
+          .then((cfg) => {
+            tenaoshiConfig = cfg;
+            bridgeScript = buildBridgeScript(
+              cfg.sourceAttribute,
+              cfg.hoverAttribute,
+              cfg.selectedAttribute,
+              cfg.snapThresholdPx,
+            );
+          })
+          .catch(() => {
+            /* use defaults */
+          });
+      } catch {
+        /* use defaults */
+      }
     },
 
     configureServer(server) {
@@ -98,22 +121,38 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
           const port = Number(server.config.server.port) || 5173;
           return new TenaoshiServer(port, port, tenaoshiConfig, rootDir);
         });
-        tenaoshi.then(instance => instance.attach(httpServer)).then(middleware => { handle = middleware; })
-          .catch(error => server.config.logger.error(`[Tenaoshi] Editor failed to start: ${error?.message ?? error}`));
-        server.middlewares.use((req, res, next) => handle ? handle(req, res, next) : next());
+        tenaoshi
+          .then((instance) => instance.attach(httpServer))
+          .then((middleware) => {
+            handle = middleware;
+          })
+          .catch((error) =>
+            server.config.logger.error(
+              `[Tenaoshi] Editor failed to start: ${error?.message ?? error}`,
+            ),
+          );
+        server.middlewares.use((req, res, next) => (handle ? handle(req, res, next) : next()));
         httpServer.once('listening', () => {
           const address = httpServer.address();
-          const port = address && typeof address === 'object' ? address.port : server.config.server.port;
+          const port =
+            address && typeof address === 'object' ? address.port : server.config.server.port;
           // The editor answers on the loopback IP, a different origin than the app on "localhost".
-          const host = tenaoshiConfig.remoteAccess ? 'localhost' : address && typeof address === 'object' && address.address === '::1' ? '[::1]' : '127.0.0.1';
+          const host = tenaoshiConfig.remoteAccess
+            ? 'localhost'
+            : address && typeof address === 'object' && address.address === '::1'
+              ? '[::1]'
+              : '127.0.0.1';
           const scheme = server.config.server.https ? 'https' : 'http';
           server.config.logger.info(`  [Tenaoshi] Editor: ${scheme}://${host}:${port}/__tenaoshi/`);
         });
         // Vite's server.close() does not always emit 'close' on the HTTP server (for example
         // when it never listened), so closeBundle below stops the editor as well.
         let stopped: Promise<void> | null = null;
-        stopEditor = () => stopped ??= tenaoshi.then(instance => instance.stop()).catch(() => {});
-        httpServer.once('close', () => { stopEditor?.(); });
+        stopEditor = () =>
+          (stopped ??= tenaoshi.then((instance) => instance.stop()).catch(() => {}));
+        httpServer.once('close', () => {
+          stopEditor?.();
+        });
       }
 
       // ── IFRAME EMBEDDING FIX ─────────────────────────────────────────────
@@ -127,10 +166,13 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
         const originalWriteHead = res.writeHead.bind(res);
 
         // Intercept setHeader to strip framing-related headers
-        res.setHeader = function(name: string, value: any) {
+        res.setHeader = function (name: string, value: any) {
           const lower = name.toLowerCase();
           if (lower === 'x-frame-options') return res; // drop
-          if (lower === 'content-security-policy' || lower === 'content-security-policy-report-only') {
+          if (
+            lower === 'content-security-policy' ||
+            lower === 'content-security-policy-report-only'
+          ) {
             // Strip frame-ancestors directive only, preserve rest of CSP
             if (typeof value === 'string') {
               value = value
@@ -144,9 +186,13 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
         } as typeof res.setHeader;
 
         // Also intercept writeHead (some middleware sets headers there)
-        res.writeHead = function(statusCode: number, ...args: any[]) {
+        res.writeHead = function (statusCode: number, ...args: any[]) {
           // Remove x-frame-options from the headers object if provided
-          if (args.length > 0 && typeof args[args.length - 1] === 'object' && args[args.length - 1] !== null) {
+          if (
+            args.length > 0 &&
+            typeof args[args.length - 1] === 'object' &&
+            args[args.length - 1] !== null
+          ) {
             const headers = args[args.length - 1] as Record<string, any>;
             delete headers['x-frame-options'];
             delete headers['X-Frame-Options'];
@@ -163,9 +209,7 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
 
         next();
       });
-
     },
-
 
     /**
      * Inject the development bridge. Layout is persisted in authored source.
@@ -184,9 +228,12 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
       handler(html: string, ctx?: { filename?: string }) {
         if (!isDev) return html;
         // Stamp before the bridge goes in: the bridge script would move every later line.
-        const page = stampPages && ctx?.filename ? stampPage(html, normalizePath(ctx.filename, rootDir)) : html;
+        const page =
+          stampPages && ctx?.filename
+            ? stampPage(html, normalizePath(ctx.filename, rootDir))
+            : html;
         // A replacer function inserts the script literally; a replacement string would expand `$'` and `$&`.
-        return page.replace(/<head(\s[^>]*)?>/, tag => `${tag}<script>${bridgeScript}<\/script>`);
+        return page.replace(/<head(\s[^>]*)?>/, (tag) => `${tag}<script>${bridgeScript}</script>`);
       },
     },
 
@@ -210,10 +257,10 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
         }
 
         const isJSX = /\.[jt]sx$/.test(cleanId);
-        const isHTML = /\.html$/.test(cleanId);
-        const isVue = /\.vue$/.test(cleanId);
-        const isSvelte = /\.svelte$/.test(cleanId);
-        const isAstro = /\.astro$/.test(cleanId);
+        const isHTML = cleanId.endsWith('.html');
+        const isVue = cleanId.endsWith('.vue');
+        const isSvelte = cleanId.endsWith('.svelte');
+        const isAstro = cleanId.endsWith('.astro');
 
         if (!isJSX && !isHTML && !isVue && !isSvelte && !isAstro) {
           return null;
@@ -261,14 +308,17 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
           // into the page or layout that has the <head>. It is added after stamping: the stamps
           // hold positions in the file on disk. `is:inline` keeps Astro from processing the script.
           if (isAstro) {
-            stampedCode = stampedCode.replace(/<head(\s[^>]*)?>/, tag => `${tag}<script is:inline>${bridgeScript}<\/script>`);
+            stampedCode = stampedCode.replace(
+              /<head(\s[^>]*)?>/,
+              (tag) => `${tag}<script is:inline>${bridgeScript}</script>`,
+            );
           }
           return {
             code: stampedCode,
-            map: null
+            map: null,
           };
         }
-      return null;
+        return null;
       },
     },
   };

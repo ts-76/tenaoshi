@@ -1,8 +1,17 @@
-import { expect, test } from 'vitest';
-import { findLayerDrop, layerMoveTargets } from '../../packages/overlay/src/react-editor/layer-reorder.js';
+import { expect, test } from 'vite-plus/test';
+import {
+  findLayerDrop,
+  layerMoveTargets,
+} from '../../packages/overlay/src/react-editor/layer-reorder.js';
 import type { Layer } from '../../packages/overlay/src/react-editor/editor-model.js';
 
-function layer(instanceId: string, name: string, line: number, children: Layer[] = [], file = 'App.tsx'): Layer {
+function layer(
+  instanceId: string,
+  name: string,
+  line: number,
+  children: Layer[] = [],
+  file = 'App.tsx',
+): Layer {
   return { id: `${file}:${line}:1`, instanceId, name, children };
 }
 
@@ -16,13 +25,22 @@ const targets = layerMoveTargets([layer('main', 'main', 1, [origin, destination,
 test('moves an only child inside an empty container and around another parent’s children', () => {
   expect(targets.get('move')?.peers).toEqual(['move']);
   expect(findLayerDrop(targets, 'move', 'empty', 0.5)).toEqual({ id: 'empty', position: 'inside' });
-  expect(findLayerDrop(targets, 'move', 'anchor', 0.1)).toEqual({ id: 'anchor', position: 'before' });
-  expect(findLayerDrop(targets, 'move', 'anchor', 0.9)).toEqual({ id: 'anchor', position: 'after' });
+  expect(findLayerDrop(targets, 'move', 'anchor', 0.1)).toEqual({
+    id: 'anchor',
+    position: 'before',
+  });
+  expect(findLayerDrop(targets, 'move', 'anchor', 0.9)).toEqual({
+    id: 'anchor',
+    position: 'after',
+  });
 });
 
 test('keeps sibling order controls and prevents moving a layer into or beside its descendants', () => {
   expect(targets.get('origin')?.peers).toEqual(['origin', 'destination', 'empty']);
-  expect(findLayerDrop(targets, 'origin', 'destination', 0.9)).toEqual({ id: 'destination', position: 'after' });
+  expect(findLayerDrop(targets, 'origin', 'destination', 0.9)).toEqual({
+    id: 'destination',
+    position: 'after',
+  });
   expect(findLayerDrop(targets, 'move', 'move', 0.5)).toBeNull();
   expect(findLayerDrop(targets, 'move', 'grandchild', 0.5)).toBeNull();
   expect(findLayerDrop(targets, 'origin', 'grandchild', 0.9)).toBeNull();

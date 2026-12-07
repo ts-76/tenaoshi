@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test } from 'vite-plus/test';
 import { VERSION, tenaoshiSourceStamping, TenaoshiServer } from '../index.js';
 import packageInfo from '../../package.json';
 

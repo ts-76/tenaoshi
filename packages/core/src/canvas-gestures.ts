@@ -11,12 +11,28 @@ export type CanvasGesture =
   | { kind: 'key'; action: CanvasNavigationKey }
   | { kind: 'selection'; rect: CanvasRect | null };
 
-export type CanvasNavigationKey = 'hand' | 'select' | 'grab' | 'release' | 'actual' | 'fit' | 'selection' | 'in' | 'out';
+export type CanvasNavigationKey =
+  | 'hand'
+  | 'select'
+  | 'grab'
+  | 'release'
+  | 'actual'
+  | 'fit'
+  | 'selection'
+  | 'in'
+  | 'out';
 
 export function canvasNavigationKey(event: KeyboardEvent): CanvasNavigationKey | undefined {
   const target = event.target instanceof Element ? event.target : null;
-  if (event.defaultPrevented || event.isComposing || event.altKey
-    || target?.closest('input, textarea, select, [contenteditable], [role="combobox"], [role="textbox"], [aria-modal="true"]')) return;
+  if (
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.altKey ||
+    target?.closest(
+      'input, textarea, select, [contenteditable], [role="combobox"], [role="textbox"], [aria-modal="true"]',
+    )
+  )
+    return;
   const key = event.key.toLowerCase();
   if (event.ctrlKey || event.metaKey) {
     if (key === '=' || key === '+') return 'in';
@@ -28,7 +44,11 @@ export function canvasNavigationKey(event: KeyboardEvent): CanvasNavigationKey |
   } else {
     if (key === 'h') return 'hand';
     if (key === 'v') return 'select';
-    if ((event.code === 'Space' || key === ' ') && !target?.closest(':is(button, [role="button"]):focus-visible')) return 'grab';
+    if (
+      (event.code === 'Space' || key === ' ') &&
+      !target?.closest(':is(button, [role="button"]):focus-visible')
+    )
+      return 'grab';
   }
 }
 
@@ -57,35 +77,56 @@ export function installCanvasGestureForwarding(win: Window, options: CanvasForwa
   }
 
   function zoomOrigin(event: Event) {
-    if (!options.enabled() || event.defaultPrevented || doc.activeElement?.closest(
-      'input, textarea, select, [contenteditable], [role="combobox"], [role="textbox"]',
-    )) return;
+    if (
+      !options.enabled() ||
+      event.defaultPrevented ||
+      doc.activeElement?.closest(
+        'input, textarea, select, [contenteditable], [role="combobox"], [role="textbox"]',
+      )
+    )
+      return;
     return editorOrigin();
   }
 
-  win.addEventListener('wheel', event => {
-    if (!event.ctrlKey && !event.metaKey) return;
-    const origin = zoomOrigin(event);
-    if (!origin) return;
-    event.preventDefault();
-    const mode = event.deltaMode;
-    send({ kind: 'wheel', x: event.clientX, y: event.clientY, dy: event.deltaY, mode }, origin);
-  }, { passive: false });
+  win.addEventListener(
+    'wheel',
+    (event) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      const origin = zoomOrigin(event);
+      if (!origin) return;
+      event.preventDefault();
+      const mode = event.deltaMode;
+      send({ kind: 'wheel', x: event.clientX, y: event.clientY, dy: event.deltaY, mode }, origin);
+    },
+    { passive: false },
+  );
 
   let pinchScale = 1;
-  win.addEventListener('gesturestart', event => {
-    if (!zoomOrigin(event)) return;
-    event.preventDefault();
-    pinchScale = 1;
-  }, { passive: false });
-  win.addEventListener('gesturechange', event => {
-    const origin = zoomOrigin(event);
-    const { clientX, clientY, scale } = event as Event & { clientX: number; clientY: number; scale: number };
-    if (!origin || ![clientX, clientY, scale].every(Number.isFinite) || scale <= 0) return;
-    event.preventDefault();
-    send({ kind: 'pinch', x: clientX, y: clientY, factor: scale / pinchScale }, origin);
-    pinchScale = scale;
-  }, { passive: false });
+  win.addEventListener(
+    'gesturestart',
+    (event) => {
+      if (!zoomOrigin(event)) return;
+      event.preventDefault();
+      pinchScale = 1;
+    },
+    { passive: false },
+  );
+  win.addEventListener(
+    'gesturechange',
+    (event) => {
+      const origin = zoomOrigin(event);
+      const { clientX, clientY, scale } = event as Event & {
+        clientX: number;
+        clientY: number;
+        scale: number;
+      };
+      if (!origin || ![clientX, clientY, scale].every(Number.isFinite) || scale <= 0) return;
+      event.preventDefault();
+      send({ kind: 'pinch', x: clientX, y: clientY, factor: scale / pinchScale }, origin);
+      pinchScale = scale;
+    },
+    { passive: false },
+  );
 
   let spaceHeld = false;
   function releaseSpace() {
@@ -95,7 +136,7 @@ export function installCanvasGestureForwarding(win: Window, options: CanvasForwa
     if (origin) send({ kind: 'key', action: 'release' }, origin);
   }
 
-  win.addEventListener('keydown', event => {
+  win.addEventListener('keydown', (event) => {
     if (!options.enabled()) return;
     const action = options.navigationKey(event);
     const origin = action && editorOrigin();
@@ -105,13 +146,14 @@ export function installCanvasGestureForwarding(win: Window, options: CanvasForwa
     if (action === 'grab') spaceHeld = true;
     send({ kind: 'key', action }, origin);
   });
-  win.addEventListener('keyup', event => {
+  win.addEventListener('keyup', (event) => {
     if (event.code === 'Space' || event.key === ' ') releaseSpace();
   });
   win.addEventListener('blur', releaseSpace);
 
-  win.addEventListener('message', event => {
-    if (!options.enabled() || event.data?.type !== 'tenaoshi:canvas-selection-bounds-request') return;
+  win.addEventListener('message', (event) => {
+    if (!options.enabled() || event.data?.type !== 'tenaoshi:canvas-selection-bounds-request')
+      return;
     const origin = editorOrigin();
     if (!origin || !options.trustedMessage(event, win.parent, origin)) return;
     let left = Infinity;
@@ -126,7 +168,13 @@ export function installCanvasGestureForwarding(win: Window, options: CanvasForwa
       right = Math.max(right, rect.right);
       bottom = Math.max(bottom, rect.bottom);
     }
-    send({ kind: 'selection', rect: left === Infinity
-      ? null : { x: left, y: top, width: right - left, height: bottom - top } }, origin);
+    send(
+      {
+        kind: 'selection',
+        rect:
+          left === Infinity ? null : { x: left, y: top, width: right - left, height: bottom - top },
+      },
+      origin,
+    );
   });
 }

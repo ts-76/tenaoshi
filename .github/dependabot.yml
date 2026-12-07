@@ -10,9 +10,9 @@ updates:
       default-days: 7
     open-pull-requests-limit: 5
     ignore:
-      # recast 0.24 requires Node 22, and Tenaoshi still supports Node 20.
-      - dependency-name: recast
-        versions: [">=0.24.0"]
+      # Type definitions follow the supported Node.js major in .node-version.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]
@@ -25,4 +25,4 @@ updates:
       default-days: 7
     groups:
       actions:
-        patterns: ["*"]
+        patterns: ['*']

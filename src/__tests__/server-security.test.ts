@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test } from 'vite-plus/test';
 import WebSocket from 'ws';
 import { TenaoshiServer } from '../../packages/server/src/ws-server.js';
 import { connectLocal } from './ws-client.js';
@@ -8,7 +8,9 @@ import * as os from 'node:os';
 
 let server: TenaoshiServer;
 const port = 7983;
-afterEach(async () => { await server?.stop(); });
+afterEach(async () => {
+  await server?.stop();
+});
 
 test('rejects outside files on every structural mutation route before reading or writing', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tenaoshi-outside-'));
@@ -20,11 +22,28 @@ test('rejects outside files on every structural mutation route before reading or
     await server.start();
     const client = await connectLocal(port);
     for (const type of ['insert', 'reorder', 'reparent', 'group', 'ungroup', 'arrange']) {
-      const response = new Promise<any>(resolve => client.once('message', data => resolve(JSON.parse(String(data)))));
-      client.send(JSON.stringify({ type, file, transactionId: `escape-${type}`, expectedDigest: 'not-used',
-        targetId: `${file}:1:19`, sourceId: `${file}:1:19`, groupId: `${file}:1:19`, parentId: `${file}:1:19`,
-        elementType: 'rectangle', selectedIds: [`${file}:1:19`] }));
-      expect(await response).toMatchObject({ type: 'status', success: false, error: expect.stringContaining('INVALID_PATH') });
+      const response = new Promise<any>((resolve) =>
+        client.once('message', (data) => resolve(JSON.parse(String(data)))),
+      );
+      client.send(
+        JSON.stringify({
+          type,
+          file,
+          transactionId: `escape-${type}`,
+          expectedDigest: 'not-used',
+          targetId: `${file}:1:19`,
+          sourceId: `${file}:1:19`,
+          groupId: `${file}:1:19`,
+          parentId: `${file}:1:19`,
+          elementType: 'rectangle',
+          selectedIds: [`${file}:1:19`],
+        }),
+      );
+      expect(await response).toMatchObject({
+        type: 'status',
+        success: false,
+        error: expect.stringContaining('INVALID_PATH'),
+      });
       expect(fs.readFileSync(file, 'utf8')).toBe(source);
     }
     client.close();
@@ -37,8 +56,10 @@ test('binds only to loopback and rejects a foreign Host header', async () => {
   server = new TenaoshiServer(port);
   await server.start();
   expect((server as any).server.address().address).toBe('127.0.0.1');
-  const client = new WebSocket(`ws://127.0.0.1:${port}`, { headers: { Host: `untrusted.example:${port}` } });
-  const outcome = await new Promise<string>(resolve => {
+  const client = new WebSocket(`ws://127.0.0.1:${port}`, {
+    headers: { Host: `untrusted.example:${port}` },
+  });
+  const outcome = await new Promise<string>((resolve) => {
     client.on('open', () => resolve('open'));
     client.on('error', () => resolve('rejected'));
   });
@@ -49,10 +70,12 @@ test('binds only to loopback and rejects a foreign Host header', async () => {
 test('closes an oversized message without reaching callbacks', async () => {
   server = new TenaoshiServer(port);
   let calls = 0;
-  server.onEdit(() => { calls++; });
+  server.onEdit(() => {
+    calls++;
+  });
   await server.start();
   const client = await connectLocal(port);
-  const closed = new Promise<number>(resolve => client.once('close', resolve));
+  const closed = new Promise<number>((resolve) => client.once('close', resolve));
   client.send('x'.repeat(256 * 1024 + 1));
   expect(await closed).toBe(1009);
   expect(calls).toBe(0);
@@ -62,12 +85,12 @@ test('does not send broadcasts before authentication', async () => {
   server = new TenaoshiServer(port);
   await server.start();
   const client = new WebSocket(`ws://127.0.0.1:${port}`);
-  await new Promise<void>(resolve => client.once('open', resolve));
+  await new Promise<void>((resolve) => client.once('open', resolve));
   const received: unknown[] = [];
-  client.on('message', value => received.push(value));
+  client.on('message', (value) => received.push(value));
   server.broadcast({ type: 'tree', file: 'private.tsx' });
   client.send(JSON.stringify({ type: 'hello', token: 'wrong' }));
-  await new Promise<void>(resolve => client.once('close', () => resolve()));
+  await new Promise<void>((resolve) => client.once('close', () => resolve()));
   expect(received).toHaveLength(1);
   expect(String(received[0])).toContain('UNAUTHORIZED');
 });
@@ -76,7 +99,7 @@ test('rejects an untrusted browser origin during upgrade', async () => {
   server = new TenaoshiServer(port);
   await server.start();
   const client = new WebSocket(`ws://127.0.0.1:${port}`, { origin: 'https://untrusted.example' });
-  const outcome = await new Promise<string>(resolve => {
+  const outcome = await new Promise<string>((resolve) => {
     client.on('open', () => resolve('open'));
     client.on('error', () => resolve('rejected'));
   });
@@ -87,12 +110,24 @@ test('rejects an untrusted browser origin during upgrade', async () => {
 test('blocks mutation callbacks before a session handshake', async () => {
   server = new TenaoshiServer(port);
   let calls = 0;
-  server.onEdit(() => { calls++; });
+  server.onEdit(() => {
+    calls++;
+  });
   await server.start();
   const client = new WebSocket(`ws://127.0.0.1:${port}`);
-  await new Promise<void>(resolve => client.on('open', resolve));
-  const response = new Promise<any>(resolve => client.once('message', data => resolve(JSON.parse(String(data)))));
-  client.send(JSON.stringify({ type: 'edit', file: 'src/App.tsx', line: 1, column: 1, change: { type: 'text', value: 'Unsafe' } }));
+  await new Promise<void>((resolve) => client.on('open', resolve));
+  const response = new Promise<any>((resolve) =>
+    client.once('message', (data) => resolve(JSON.parse(String(data)))),
+  );
+  client.send(
+    JSON.stringify({
+      type: 'edit',
+      file: 'src/App.tsx',
+      line: 1,
+      column: 1,
+      change: { type: 'text', value: 'Unsafe' },
+    }),
+  );
   expect((await response).success).toBe(false);
   expect(calls).toBe(0);
   client.terminate();

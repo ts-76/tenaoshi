@@ -21,7 +21,7 @@ export class HistoryStore {
         last.description = entry.description;
         last.timestamp = now;
         for (const newDiff of entry.diffs) {
-          const existing = last.diffs.find(d => d.file === newDiff.file);
+          const existing = last.diffs.find((d) => d.file === newDiff.file);
           if (existing) {
             existing.after = newDiff.after;
           } else {
@@ -36,7 +36,7 @@ export class HistoryStore {
     const full: HistoryEntry = {
       id: crypto.randomUUID(),
       timestamp: now,
-      ...entry
+      ...entry,
     };
 
     this.stack.push(full);

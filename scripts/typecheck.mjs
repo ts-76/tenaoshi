@@ -7,11 +7,24 @@ import { spawnSync } from 'node:child_process';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const require = createRequire(import.meta.url);
 const compiler = require.resolve('typescript/bin/tsc');
-const manifest = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
 const projects = [];
 
-// Match the npm workspace patterns declared by this repository.
-for (const pattern of manifest.workspaces) {
+// The `packages:` list in pnpm-workspace.yaml holds one `- dir/*` pattern per line.
+const workspaceFile = readFileSync(path.join(root, 'pnpm-workspace.yaml'), 'utf8');
+const packagesBlock = /^packages:\n((?:[ \t]+-[^\n]*\n?)+)/m.exec(workspaceFile);
+if (!packagesBlock) throw new Error('pnpm-workspace.yaml has no packages list');
+const patterns = packagesBlock[1]
+  .split('\n')
+  .map((line) =>
+    line
+      .replace(/^\s*-\s*/, '')
+      .replace(/^['"]|['"]$/g, '')
+      .trim(),
+  )
+  .filter(Boolean);
+
+// Match the workspace patterns declared by this repository.
+for (const pattern of patterns) {
   if (!pattern.endsWith('/*') || pattern.slice(0, -2).includes('*')) {
     throw new Error(`Unsupported workspace pattern: ${pattern}`);
   }
@@ -29,25 +42,48 @@ projects.push(root);
 for (const project of projects) {
   const config = path.join(project, 'tsconfig.json');
   console.log(`Typechecking ${path.relative(root, project) || 'root'}...`);
-  const result = spawnSync(process.execPath, [compiler, '-p', config, '--noEmit',
-    '--noUnusedLocals', '--noUnusedParameters'], {
-    cwd: root,
-    stdio: 'inherit',
-    windowsHide: true,
-  });
+  const result = spawnSync(
+    process.execPath,
+    [compiler, '-p', config, '--noEmit', '--noUnusedLocals', '--noUnusedParameters'],
+    {
+      cwd: root,
+      stdio: 'inherit',
+      windowsHide: true,
+    },
+  );
   if (result.error) throw result.error;
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
 // The bundled typings are what consumers compile against. skipLibCheck stays off: with it on,
 // TypeScript checks no .d.ts file at all.
-const typings = ['index', 'cli', 'vite-plugin', 'babel-plugin'].map(name => path.join(root, 'dist', `${name}.d.ts`));
+const typings = ['index', 'cli', 'vite-plugin', 'babel-plugin'].map((name) =>
+  path.join(root, 'dist', `${name}.d.ts`),
+);
 console.log('Typechecking dist typings...');
-const typingsResult = spawnSync(process.execPath, [compiler, '--noEmit', '--strict', '--skipLibCheck', 'false',
-  '--module', 'nodenext', '--moduleResolution', 'nodenext', '--target', 'es2022', '--types', 'node', ...typings], {
-  cwd: root,
-  stdio: 'inherit',
-  windowsHide: true,
-});
+const typingsResult = spawnSync(
+  process.execPath,
+  [
+    compiler,
+    '--noEmit',
+    '--strict',
+    '--skipLibCheck',
+    'false',
+    '--module',
+    'nodenext',
+    '--moduleResolution',
+    'nodenext',
+    '--target',
+    'es2022',
+    '--types',
+    'node',
+    ...typings,
+  ],
+  {
+    cwd: root,
+    stdio: 'inherit',
+    windowsHide: true,
+  },
+);
 if (typingsResult.error) throw typingsResult.error;
 if (typingsResult.status !== 0) process.exit(typingsResult.status ?? 1);

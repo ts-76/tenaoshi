@@ -8,18 +8,26 @@ export interface CanvasGuide {
 
 export type MoveMode = 'auto' | 'absolute';
 
-export interface Point { x: number; y: number }
+export interface Point {
+  x: number;
+  y: number;
+}
 type CanvasRect = NonNullable<Selection['rect']>;
 
 export function parseTranslate(value?: string): Point | null {
   if (!value || value === 'none') return { x: 0, y: 0 };
   const parts = value.split(/\s+/);
-  if (parts.length > 2 || !parts.every(part => /^-?(?:\d+(?:\.\d+)?|\.\d+)px$/.test(part))) return null;
+  if (parts.length > 2 || !parts.every((part) => /^-?(?:\d+(?:\.\d+)?|\.\d+)px$/.test(part)))
+    return null;
   return { x: parseFloat(parts[0]), y: parts.length === 2 ? parseFloat(parts[1]) : 0 };
 }
 
 export function moveLayer(
-  rect: CanvasRect, origin: Point, delta: Point, guides: readonly CanvasGuide[], tolerance: number,
+  rect: CanvasRect,
+  origin: Point,
+  delta: Point,
+  guides: readonly CanvasGuide[],
+  tolerance: number,
 ) {
   const alignment: Partial<Point> = {};
   const adjusted = { ...delta };
@@ -29,7 +37,11 @@ export function moveLayer(
     for (const anchor of [rect[axis], rect[axis] + span / 2, rect[axis] + span]) {
       const offset = guide.position - anchor;
       const gap = Math.abs(offset - delta[axis]);
-      if (gap > tolerance || (alignment[axis] !== undefined && gap >= Math.abs(adjusted[axis] - delta[axis]))) continue;
+      if (
+        gap > tolerance ||
+        (alignment[axis] !== undefined && gap >= Math.abs(adjusted[axis] - delta[axis]))
+      )
+        continue;
       adjusted[axis] = offset;
       alignment[axis] = guide.position;
     }
@@ -49,13 +61,22 @@ export function absoluteMoveStyles(basis: CanvasAbsoluteBasis, destination: Poin
   const determinant = horizontal.x * vertical.y - horizontal.y * vertical.x;
   const dx = destination.x - origin.x;
   const dy = destination.y - origin.y;
-  if (!Number.isFinite(determinant) || Math.abs(determinant) < 1e-5 || !Number.isFinite(dx) || !Number.isFinite(dy)) return null;
+  if (
+    !Number.isFinite(determinant) ||
+    Math.abs(determinant) < 1e-5 ||
+    !Number.isFinite(dx) ||
+    !Number.isFinite(dy)
+  )
+    return null;
   const px = (value: number) => Math.round(value * 100) / 100 + 'px';
   return {
     position: 'absolute',
     left: px((dx * vertical.y - dy * vertical.x) / determinant),
     top: px((dy * horizontal.x - dx * horizontal.y) / determinant),
-    right: 'auto', bottom: 'auto', translate: 'none',
-    ...(width && { width }), ...(height && { height }),
+    right: 'auto',
+    bottom: 'auto',
+    translate: 'none',
+    ...(width && { width }),
+    ...(height && { height }),
   };
 }

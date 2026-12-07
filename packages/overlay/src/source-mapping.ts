@@ -24,15 +24,23 @@ export function createSourceMapping() {
     if (!file || !parts) return null;
     const line = Number(parts[1]);
     const column = Number(parts[2]) + (local ? 1 : 0);
-    if (!Number.isSafeInteger(line) || line < 1 || !Number.isSafeInteger(column) || column < 1) return null;
-    return { file: file.split(String.fromCharCode(92)).join('/'), line, column, hash: parts[3] || null };
+    if (!Number.isSafeInteger(line) || line < 1 || !Number.isSafeInteger(column) || column < 1)
+      return null;
+    return {
+      file: file.split(String.fromCharCode(92)).join('/'),
+      line,
+      column,
+      hash: parts[3] || null,
+    };
   }
 
   function remap(source: string, remaps: SelectionRemap[], currentFile?: string | null): string {
     const target = parse(source, currentFile);
     if (!target) return source;
     const id = `${target.file}:${target.line}:${target.column}`;
-    const match = remaps.find(item => item.oldSourceId === id && (!target.hash || target.hash === item.oldHash));
+    const match = remaps.find(
+      (item) => item.oldSourceId === id && (!target.hash || target.hash === item.oldHash),
+    );
     if (!match) return source;
     return `${target.file}:${match.newCoordinates.line}:${match.newCoordinates.column}:${match.newHash}`;
   }

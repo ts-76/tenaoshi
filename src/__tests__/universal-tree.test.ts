@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'vitest';
-import { buildComponentTree, getNestingPath } from '../../packages/core/src/tree.js';
+import { describe, expect, test } from 'vite-plus/test';
+import { buildComponentTree } from '../../packages/core/src/tree.js';
 
 describe('Universal Component Tree Parser', () => {
   test('should parse HTML file templates into tree structures', () => {

@@ -10,6 +10,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # `vp install` runs `vp config` from prepare; runners do not need Git hooks.
+  VP_GIT_HOOKS: 0
+
 jobs:
   validate:
     name: Test & Build
@@ -18,30 +22,35 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
+      # Installs Vite+, the Node.js version in .node-version and npm, then runs `vp install`.
+      - name: Set up Vite+
+        uses: voidzero-dev/setup-vp@v1.22.0
         with:
-          node-version: 20
-          cache: 'npm'
+          node-version-file: .node-version
+          cache: true
+          run-install: '{ args: ["--frozen-lockfile"] }'
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Check formatting
+        run: vp fmt --check
+
+      - name: Lint
+        run: vp lint
 
       - name: Build bundle
-        run: npm run build
+        run: vp run build
 
       - name: Typecheck
-        run: npm run typecheck
+        run: vp run typecheck
 
       - name: Run test suite
-        run: npm test
+        run: vp test
 
       - name: Verify bundled editor
-        run: npm run test:artifact
+        run: vp run test:artifact
 
       # The release gate runs these too; running them here keeps a browser failure out of release day.
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: vp exec playwright install --with-deps chromium
 
       - name: Browser acceptance checks
-        run: npm run test:consumer && npm run test:hosted
+        run: vp run test:consumer && vp run test:hosted

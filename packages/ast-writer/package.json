@@ -1,6 +1,12 @@
 {
   "name": "@tenaoshi/ast-writer",
   "version": "1.0.1",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ts-76/tenaoshi.git",
+    "directory": "packages/ast-writer"
+  },
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -19,16 +25,10 @@
     "@babel/parser": "^7.24.0",
     "@babel/traverse": "^7.24.0",
     "@babel/types": "^7.24.0",
-    "@tenaoshi/core": "^1.0.1",
-    "recast": "^0.23.21"
+    "@tenaoshi/core": "workspace:^",
+    "recast": "^0.24.3"
   },
   "devDependencies": {
     "typescript": "^5.4.2"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/ts-76/tenaoshi.git",
-    "directory": "packages/ast-writer"
-  },
-  "private": true
+  }
 }

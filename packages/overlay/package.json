@@ -1,6 +1,12 @@
 {
   "name": "@tenaoshi/overlay",
   "version": "1.0.1",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ts-76/tenaoshi.git",
+    "directory": "packages/overlay"
+  },
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -9,15 +15,9 @@
     "dev": "tsc --watch"
   },
   "dependencies": {
-    "@tenaoshi/core": "^1.0.1"
+    "@tenaoshi/core": "workspace:^"
   },
   "devDependencies": {
     "typescript": "^5.4.2"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/ts-76/tenaoshi.git",
-    "directory": "packages/overlay"
-  },
-  "private": true
+  }
 }

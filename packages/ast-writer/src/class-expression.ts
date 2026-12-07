@@ -8,10 +8,20 @@ import * as t from '@babel/types';
 import _generate from '@babel/generator';
 
 const generate = (_generate as any).default || _generate;
-export const CLASS_HELPERS = new Set(['cn', 'clsx', 'cx', 'classnames', 'classNames', 'twMerge', 'twJoin']);
+export const CLASS_HELPERS = new Set([
+  'cn',
+  'clsx',
+  'cx',
+  'classnames',
+  'classNames',
+  'twMerge',
+  'twJoin',
+]);
 
 /** The scope of the edited element, used to find cva definitions. */
-export interface BindingScope { getBinding(name: string): any }
+export interface BindingScope {
+  getBinding(name: string): any;
+}
 
 export interface ClassToken {
   name: string;
@@ -38,7 +48,10 @@ export interface ClassPiece {
   rewrite(keep: (name: string) => boolean, add?: string): void;
 }
 
-export interface VariantOption { group: string; option: string }
+export interface VariantOption {
+  group: string;
+  option: string;
+}
 
 export interface ClassExpression {
   pieces: ClassPiece[];
@@ -52,10 +65,15 @@ const source = (node: t.Node): string => {
 };
 
 /** Rewrite whitespace-separated classes in place, keeping the surrounding whitespace. */
-function rewriteText(text: string, keep: (name: string, index: number) => boolean, add?: string): { text: string; placed: boolean } {
+function rewriteText(
+  text: string,
+  keep: (name: string, index: number) => boolean,
+  add?: string,
+): { text: string; placed: boolean } {
   const parts = text.split(/(\s+)/);
   const out: string[] = [];
-  let placed = !add, index = 0;
+  let placed = !add,
+    index = 0;
   const lastIsSpace = () => out.length > 0 && /^\s+$/.test(out[out.length - 1]);
   parts.forEach((part, i) => {
     if (i % 2 === 1) {
@@ -65,18 +83,26 @@ function rewriteText(text: string, keep: (name: string, index: number) => boolea
     }
     if (!part) return;
     if (keep(part, index++)) out.push(part);
-    else if (!placed) { out.push(add!); placed = true; }
+    else if (!placed) {
+      out.push(add!);
+      placed = true;
+    }
   });
   if (!/\s$/.test(text) && lastIsSpace()) out.pop();
   return { text: out.join(''), placed };
 }
 
-function tokensOf(text: string, startsInExpression: boolean, endsInExpression: boolean): ClassToken[] {
+function tokensOf(
+  text: string,
+  startsInExpression: boolean,
+  endsInExpression: boolean,
+): ClassToken[] {
   const names = text.split(/\s+/).filter(Boolean);
   const startPartial = startsInExpression && !/^\s/.test(text);
   const endPartial = endsInExpression && !/\s$/.test(text);
   return names.map((name, index) => {
-    const first = index === 0 && startPartial, last = index === names.length - 1 && endPartial;
+    const first = index === 0 && startPartial,
+      last = index === names.length - 1 && endPartial;
     return { name, partial: first || last, ...(last && !first ? { prefix: name } : {}) };
   });
 }
@@ -87,11 +113,19 @@ function setString(node: t.StringLiteral, value: string): void {
 }
 
 /** Where a piece sits: under a condition, inside a cva definition, or in one that other code uses. */
-interface Origin { condition?: string; shared: boolean; lockedBy?: string; variant?: VariantOption; cvaVariant?: boolean }
+interface Origin {
+  condition?: string;
+  shared: boolean;
+  lockedBy?: string;
+  variant?: VariantOption;
+  cvaVariant?: boolean;
+}
 
 function literalPiece(node: t.StringLiteral, origin: Origin, list?: any[]): ClassPiece {
   return {
-    tokens: tokensOf(node.value, false, false), ...origin, canAdd: true,
+    tokens: tokensOf(node.value, false, false),
+    ...origin,
+    canAdd: true,
     rewrite(keep, add) {
       let { text, placed } = rewriteText(node.value, keep, add);
       if (!placed) text = text.trim() ? text.replace(/(\s*)$/, ` ${add}$1`) : add!;
@@ -105,47 +139,83 @@ function literalPiece(node: t.StringLiteral, origin: Origin, list?: any[]): Clas
 
 function quasiPiece(template: t.TemplateLiteral, index: number, origin: Origin): ClassPiece {
   const quasi = template.quasis[index];
-  const first = index === 0, last = index === template.quasis.length - 1;
+  const first = index === 0,
+    last = index === template.quasis.length - 1;
   const text = () => quasi.value.cooked ?? quasi.value.raw;
   return {
-    tokens: tokensOf(text(), !first, !last), ...origin, canAdd: first,
+    tokens: tokensOf(text(), !first, !last),
+    ...origin,
+    canAdd: first,
     rewrite(keep, add) {
       const tokens = tokensOf(text(), !first, !last);
-      let { text: next, placed } = rewriteText(text(), (name, i) => tokens[i].partial || keep(name), add);
-      if (!placed) next = add + (next === '' ? (last ? '' : ' ') : /^\s/.test(next) ? '' : ' ') + next;
+      let { text: next, placed } = rewriteText(
+        text(),
+        (name, i) => tokens[i].partial || keep(name),
+        add,
+      );
+      if (!placed)
+        next = add + (next === '' ? (last ? '' : ' ') : /^\s/.test(next) ? '' : ' ') + next;
       if (next === text()) return;
-      quasi.value = { cooked: next, raw: next.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$\{/g, '\\${') };
+      quasi.value = {
+        cooked: next,
+        raw: next.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$\{/g, '\\${'),
+      };
     },
   };
 }
 
 /** The `cva(base, config)` call a same-file constant is bound to, and whether other code also uses it. */
-export function cvaDefinition(name: string, scope?: BindingScope): { call: t.CallExpression; usedElsewhere: boolean } | null {
+export function cvaDefinition(
+  name: string,
+  scope?: BindingScope,
+): { call: t.CallExpression; usedElsewhere: boolean } | null {
   const binding = scope?.getBinding(name);
   const node = binding?.constant ? binding.path?.node : null;
-  if (!t.isVariableDeclarator(node) || !t.isCallExpression(node.init) || !t.isIdentifier(node.init.callee, { name: 'cva' })) return null;
+  if (
+    !t.isVariableDeclarator(node) ||
+    !t.isCallExpression(node.init) ||
+    !t.isIdentifier(node.init.callee, { name: 'cva' })
+  )
+    return null;
   // `VariantProps<typeof buttonVariants>` names the type only; every other reference, export included, uses the classes.
-  const uses = (binding.referencePaths ?? []).filter((ref: any) => !ref.parentPath?.isTSTypeQuery());
+  const uses = (binding.referencePaths ?? []).filter(
+    (ref: any) => !ref.parentPath?.isTSTypeQuery(),
+  );
   const exported = !!binding.path.parentPath?.parentPath?.isExportNamedDeclaration();
   return { call: node.init, usedElsewhere: exported || uses.length !== 1 };
 }
 
 export function propertyName(prop: t.ObjectProperty): string | null {
   if (prop.computed) return null;
-  return t.isIdentifier(prop.key) ? prop.key.name : t.isStringLiteral(prop.key) ? prop.key.value : null;
+  return t.isIdentifier(prop.key)
+    ? prop.key.name
+    : t.isStringLiteral(prop.key)
+      ? prop.key.value
+      : null;
 }
 
 /** Read the class lists of a className expression. Unreadable parts, such as `className`, are skipped. */
-export function readClassExpression(expression: t.Expression, scope?: BindingScope): ClassExpression {
+export function readClassExpression(
+  expression: t.Expression,
+  scope?: BindingScope,
+): ClassExpression {
   const result: ClassExpression = { pieces: [] };
   const seen = new Set<t.Node>();
 
-  const visitCva = ({ call, usedElsewhere }: { call: t.CallExpression; usedElsewhere: boolean }, name: string,
-    condition: string | undefined) => {
+  const visitCva = (
+    { call, usedElsewhere }: { call: t.CallExpression; usedElsewhere: boolean },
+    name: string,
+    condition: string | undefined,
+  ) => {
     if (seen.has(call)) return;
     seen.add(call);
-    const at = (when?: string, variant?: VariantOption, cvaVariant = false): Origin => ({ condition: when, shared: true, cvaVariant,
-      ...(usedElsewhere ? { lockedBy: name } : {}), ...(variant ? { variant } : {}) });
+    const at = (when?: string, variant?: VariantOption, cvaVariant = false): Origin => ({
+      condition: when,
+      shared: true,
+      cvaVariant,
+      ...(usedElsewhere ? { lockedBy: name } : {}),
+      ...(variant ? { variant } : {}),
+    });
     const [base, config] = call.arguments;
     if (base) visit(base, at(condition));
     if (!t.isObjectExpression(config)) return;
@@ -160,7 +230,14 @@ export function readClassExpression(expression: t.Expression, scope?: BindingSco
           for (const option of group.value.properties) {
             const optionName = t.isObjectProperty(option) ? propertyName(option) : null;
             if (t.isObjectProperty(option)) {
-              visit(option.value, at(label, optionName === null ? undefined : { group: groupName, option: optionName }, true));
+              visit(
+                option.value,
+                at(
+                  label,
+                  optionName === null ? undefined : { group: groupName, option: optionName },
+                  true,
+                ),
+              );
             }
           }
         }
@@ -168,7 +245,10 @@ export function readClassExpression(expression: t.Expression, scope?: BindingSco
         for (const entry of prop.value.elements) {
           if (!t.isObjectExpression(entry)) continue;
           for (const field of entry.properties) {
-            if (t.isObjectProperty(field) && ['class', 'className'].includes(propertyName(field) ?? '')) {
+            if (
+              t.isObjectProperty(field) &&
+              ['class', 'className'].includes(propertyName(field) ?? '')
+            ) {
               visit(field.value, at(condition ?? 'by a compound variant', undefined, true));
             }
           }
@@ -178,27 +258,46 @@ export function readClassExpression(expression: t.Expression, scope?: BindingSco
   };
 
   const visit = (node: t.Node | null | undefined, origin: Origin, list?: any[]): void => {
-    while (t.isTSAsExpression(node) || t.isTSNonNullExpression(node) || t.isParenthesizedExpression(node)) node = node.expression;
+    while (
+      t.isTSAsExpression(node) ||
+      t.isTSNonNullExpression(node) ||
+      t.isParenthesizedExpression(node)
+    )
+      node = node.expression;
     if (!node) return;
-    const when = (test: t.Node): Origin => ({ ...origin, condition: origin.condition ?? `when \`${source(test)}\`` });
+    const when = (test: t.Node): Origin => ({
+      ...origin,
+      condition: origin.condition ?? `when \`${source(test)}\``,
+    });
     if (t.isStringLiteral(node)) {
       result.pieces.push(literalPiece(node, origin, list));
     } else if (t.isTemplateLiteral(node)) {
-      node.quasis.forEach((_, index) => result.pieces.push(quasiPiece(node as t.TemplateLiteral, index, origin)));
+      node.quasis.forEach((_, index) =>
+        result.pieces.push(quasiPiece(node as t.TemplateLiteral, index, origin)),
+      );
       node.expressions.forEach((inner, index) => {
         const before = node.quasis[index].value.cooked ?? node.quasis[index].value.raw;
         const after = node.quasis[index + 1].value.cooked ?? node.quasis[index + 1].value.raw;
-        if ((index === 0 && !before || /\s$/.test(before))
-          && (index === node.expressions.length - 1 && !after || /^\s/.test(after))) visit(inner, origin);
+        if (
+          ((index === 0 && !before) || /\s$/.test(before)) &&
+          ((index === node.expressions.length - 1 && !after) || /^\s/.test(after))
+        )
+          visit(inner, origin);
       });
-    } else if (t.isCallExpression(node) && t.isIdentifier(node.callee) && CLASS_HELPERS.has(node.callee.name)) {
+    } else if (
+      t.isCallExpression(node) &&
+      t.isIdentifier(node.callee) &&
+      CLASS_HELPERS.has(node.callee.name)
+    ) {
       const args = node.arguments;
       if (!origin.condition && !origin.shared && !result.prepend) {
-        result.prepend = classes => { args.unshift(t.stringLiteral(classes)); };
+        result.prepend = (classes) => {
+          args.unshift(t.stringLiteral(classes));
+        };
       }
-      args.forEach(arg => visit(arg, origin, args));
+      args.forEach((arg) => visit(arg, origin, args));
     } else if (t.isArrayExpression(node)) {
-      node.elements.forEach(element => visit(element, origin, node.elements as any[]));
+      node.elements.forEach((element) => visit(element, origin, node.elements as any[]));
     } else if (t.isLogicalExpression(node)) {
       if (node.operator !== '&&') visit(node.left, when(node.left));
       visit(node.right, when(node.left));

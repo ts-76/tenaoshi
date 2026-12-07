@@ -5,21 +5,57 @@
  */
 import { formattingWhitespace, mergeInlineStyle } from '@tenaoshi/core';
 
-interface Attribute { name: string; start: number; end: number; value: string | null; dynamic: boolean }
-interface Tag { name: string; start: number; end: number; selfClosing: boolean; attributes: Attribute[]; spread: boolean }
+interface Attribute {
+  name: string;
+  start: number;
+  end: number;
+  value: string | null;
+  dynamic: boolean;
+}
+interface Tag {
+  name: string;
+  start: number;
+  end: number;
+  selfClosing: boolean;
+  attributes: Attribute[];
+  spread: boolean;
+}
 
-const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
-const invalid = (): never => { throw new Error('UNSUPPORTED_OPERATION: This tag has a form Tenaoshi cannot read safely. Edit it in source.'); };
+const VOID = new Set([
+  'area',
+  'base',
+  'br',
+  'col',
+  'embed',
+  'hr',
+  'img',
+  'input',
+  'link',
+  'meta',
+  'param',
+  'source',
+  'track',
+  'wbr',
+]);
+const invalid = (): never => {
+  throw new Error(
+    'UNSUPPORTED_OPERATION: This tag has a form Tenaoshi cannot read safely. Edit it in source.',
+  );
+};
 
 /** Frontmatter, comments, scripts and styles blanked out, with every offset kept. */
 function mask(code: string): string {
   const blank = (match: string) => match.replace(/[^\n]/g, ' ');
-  return code.replace(/^\s*---[\s\S]*?\n---/, blank).replace(/<!--[\s\S]*?-->/g, blank)
-    .replace(/<script[\s\S]*?<\/script>/gi, blank).replace(/<style[\s\S]*?<\/style>/gi, blank);
+  return code
+    .replace(/^\s*---[\s\S]*?\n---/, blank)
+    .replace(/<!--[\s\S]*?-->/g, blank)
+    .replace(/<script[\s\S]*?<\/script>/gi, blank)
+    .replace(/<style[\s\S]*?<\/style>/gi, blank);
 }
 
 function tagStarts(code: string): number[] {
-  const clean = mask(code), starts: number[] = [];
+  const clean = mask(code),
+    starts: number[] = [];
   const pattern = /<([a-zA-Z][a-zA-Z0-9.-]*)/g;
   for (let match; (match = pattern.exec(clean));) {
     if (['template', 'script', 'style'].includes(match[1].toLowerCase())) continue;
@@ -49,20 +85,30 @@ function closeBrace(code: string, open: number): number {
 
 function readTag(code: string, start: number): Tag {
   const name = /^<([a-zA-Z][a-zA-Z0-9.-]*)/.exec(code.slice(start, start + 80))?.[1] ?? invalid();
-  if (!/^[a-z][a-z0-9-]*$/.test(name)) throw new Error('UNSUPPORTED_OPERATION: Components are edited where they are defined. Select an HTML element.');
+  if (!/^[a-z][a-z0-9-]*$/.test(name))
+    throw new Error(
+      'UNSUPPORTED_OPERATION: Components are edited where they are defined. Select an HTML element.',
+    );
   const attributes: Attribute[] = [];
-  let spread = false, i = start + 1 + name.length;
+  let spread = false,
+    i = start + 1 + name.length;
   for (;;) {
     while (/\s/.test(code[i] ?? '')) i++;
     if (i >= code.length) invalid();
     if (code[i] === '>') return { name, start, end: i + 1, selfClosing: false, attributes, spread };
-    if (code.startsWith('/>', i)) return { name, start, end: i + 2, selfClosing: true, attributes, spread };
-    if (code[i] === '{') { spread = true; i = closeBrace(code, i); continue; }
+    if (code.startsWith('/>', i))
+      return { name, start, end: i + 2, selfClosing: true, attributes, spread };
+    if (code[i] === '{') {
+      spread = true;
+      i = closeBrace(code, i);
+      continue;
+    }
     const attributeStart = i;
     while (i < code.length && !/[\s=>]/.test(code[i]) && !code.startsWith('/>', i)) i++;
     const attributeName = code.slice(attributeStart, i);
     if (!attributeName) invalid();
-    let value: string | null = null, dynamic = false;
+    let value: string | null = null,
+      dynamic = false;
     if (code[i] === '=') {
       i++;
       const quote = code[i];
@@ -71,9 +117,13 @@ function readTag(code: string, start: number): Tag {
         if (close < 0) invalid();
         value = code.slice(i + 1, close);
         i = close + 1;
-      } else if (quote === '{') { dynamic = true; i = closeBrace(code, i); }
-      else if (quote === '`') { dynamic = true; i = code.indexOf('`', i + 1) + 1 || invalid(); }
-      else {
+      } else if (quote === '{') {
+        dynamic = true;
+        i = closeBrace(code, i);
+      } else if (quote === '`') {
+        dynamic = true;
+        i = code.indexOf('`', i + 1) + 1 || invalid();
+      } else {
         const valueStart = i;
         while (i < code.length && !/[\s>]/.test(code[i])) i++;
         value = code.slice(valueStart, i);
@@ -84,7 +134,7 @@ function readTag(code: string, start: number): Tag {
 }
 
 function target(code: string, line: number, column: number): Tag | null {
-  const start = tagStarts(code).find(offset => {
+  const start = tagStarts(code).find((offset) => {
     const at = position(code, offset);
     return at.line === line && at.column === column;
   });
@@ -92,30 +142,44 @@ function target(code: string, line: number, column: number): Tag | null {
 }
 
 function staticAttribute(tag: Tag, name: string): Attribute | null {
-  if (tag.spread) throw new Error(`UNSUPPORTED_OPERATION: ${name} may come from a spread attribute.`);
-  if (tag.attributes.some(item => item.name.startsWith(name + ':'))) {
-    throw new Error(`UNSUPPORTED_OPERATION: Preserve the dynamic Astro ${name} directive in source.`);
+  if (tag.spread)
+    throw new Error(`UNSUPPORTED_OPERATION: ${name} may come from a spread attribute.`);
+  if (tag.attributes.some((item) => item.name.startsWith(name + ':'))) {
+    throw new Error(
+      `UNSUPPORTED_OPERATION: Preserve the dynamic Astro ${name} directive in source.`,
+    );
   }
-  const matches = tag.attributes.filter(item => item.name === name);
-  if (matches.length > 1) throw new Error('UNSUPPORTED_OPERATION: Duplicate attributes are ambiguous.');
-  if (matches[0]?.dynamic) throw new Error(`UNSUPPORTED_OPERATION: Preserve the dynamic Astro ${name} in source.`);
+  const matches = tag.attributes.filter((item) => item.name === name);
+  if (matches.length > 1)
+    throw new Error('UNSUPPORTED_OPERATION: Duplicate attributes are ambiguous.');
+  if (matches[0]?.dynamic)
+    throw new Error(`UNSUPPORTED_OPERATION: Preserve the dynamic Astro ${name} in source.`);
   return matches[0] ?? null;
 }
 
 function checked(before: string, after: string): string {
-  if (tagStarts(after).length !== tagStarts(before).length) throw new Error('INVALID_OUTPUT: The edit changed the template structure.');
+  if (tagStarts(after).length !== tagStarts(before).length)
+    throw new Error('INVALID_OUTPUT: The edit changed the template structure.');
   return after;
 }
 
-function setAttribute(code: string, line: number, column: number, name: string, next: (current: string) => string | null): string {
+function setAttribute(
+  code: string,
+  line: number,
+  column: number,
+  name: string,
+  next: (current: string) => string | null,
+): string {
   const tag = target(code, line, column);
   if (!tag) throw new Error(`NODE_NOT_FOUND: No template element exists at ${line}:${column}.`);
   const current = staticAttribute(tag, name);
   const previous = current?.value ?? '';
   const value = next(previous);
   if (value === previous) return code;
-  if (value === null) return current
-    ? checked(code, code.slice(0, current.start).trimEnd() + code.slice(current.end)) : code;
+  if (value === null)
+    return current
+      ? checked(code, code.slice(0, current.start).trimEnd() + code.slice(current.end))
+      : code;
   const text = `${name}="${value.replace(/"/g, '&quot;')}"`;
   if (current) return checked(code, code.slice(0, current.start) + text + code.slice(current.end));
   const offset = tag.start + 1 + tag.name.length;
@@ -124,43 +188,76 @@ function setAttribute(code: string, line: number, column: number, name: string, 
 
 /** Every stamped template element in document order, with the one-based position of its opening tag. */
 export function listAstroElements(code: string): { line: number; column: number }[] {
-  return tagStarts(code).map(offset => position(code, offset));
+  return tagStarts(code).map((offset) => position(code, offset));
 }
 
 /** The static class of the element at line:column, or null when no such element exists. */
 export function readAstroClassAt(code: string, line: number, column: number): string | null {
   const tag = target(code, line, column);
-  return tag ? staticAttribute(tag, 'class')?.value ?? '' : null;
+  return tag ? (staticAttribute(tag, 'class')?.value ?? '') : null;
 }
 
-export function setAstroClassAt(code: string, line: number, column: number, classes: string): string {
+export function setAstroClassAt(
+  code: string,
+  line: number,
+  column: number,
+  classes: string,
+): string {
   return setAttribute(code, line, column, 'class', () => classes);
 }
 
 export function readAstroStyleAt(code: string, line: number, column: number): string | null {
   const node = target(code, line, column);
-  return node ? staticAttribute(node, 'style')?.value ?? '' : null;
+  return node ? (staticAttribute(node, 'style')?.value ?? '') : null;
 }
 
-export function editAstroStyleAt(code: string, line: number, column: number, edit: (style: string) => string | null): string {
+export function editAstroStyleAt(
+  code: string,
+  line: number,
+  column: number,
+  edit: (style: string) => string | null,
+): string {
   return setAttribute(code, line, column, 'style', edit);
 }
 
-export function setAstroStyleAt(code: string, line: number, column: number, styles: Record<string, string>): string {
-  return setAttribute(code, line, column, 'style', current => mergeInlineStyle(current, styles));
+export function setAstroStyleAt(
+  code: string,
+  line: number,
+  column: number,
+  styles: Record<string, string>,
+): string {
+  return setAttribute(code, line, column, 'style', (current) => mergeInlineStyle(current, styles));
 }
 
 /** Replace the text of an element whose only content is literal text. In plain HTML, braces are literal text. */
-export function setAstroTextAt(code: string, line: number, column: number, text: string, literalBraces = false): string {
+export function setAstroTextAt(
+  code: string,
+  line: number,
+  column: number,
+  text: string,
+  literalBraces = false,
+): string {
   const tag = target(code, line, column);
   if (!tag) throw new Error(`NODE_NOT_FOUND: No template element exists at ${line}:${column}.`);
-  if (tag.attributes.some(item => item.name.startsWith('set:'))) throw new Error('UNSUPPORTED_OPERATION: Text is controlled by a directive.');
+  if (tag.attributes.some((item) => item.name.startsWith('set:')))
+    throw new Error('UNSUPPORTED_OPERATION: Text is controlled by a directive.');
   const close = code.indexOf('<', tag.end);
   const raw = close < 0 ? '' : code.slice(tag.end, close);
-  if (tag.selfClosing || VOID.has(tag.name) || !code.startsWith(`</${tag.name}`, close) || !raw.trim() || (!literalBraces && /[{}]/.test(raw))) {
+  if (
+    tag.selfClosing ||
+    VOID.has(tag.name) ||
+    !code.startsWith(`</${tag.name}`, close) ||
+    !raw.trim() ||
+    (!literalBraces && /[{}]/.test(raw))
+  ) {
     throw new Error('UNSUPPORTED_OPERATION: Select an element that holds only literal text.');
   }
-  const escaped = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/{/g, '&#123;').replace(/}/g, '&#125;');
+  const escaped = text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/{/g, '&#123;')
+    .replace(/}/g, '&#125;');
   const [lead, trail] = formattingWhitespace(raw);
   return checked(code, code.slice(0, tag.end) + lead + escaped + trail + code.slice(close));
 }

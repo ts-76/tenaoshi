@@ -76,21 +76,21 @@ source edit that does what they wanted. The limits for each file type are in
 
 ## When something does not work
 
-| The user sees | Likely cause | What to do |
-|:---|:---|:---|
-| Elements select, but the properties panel is inactive | No source stamps | Add `tenaoshiSourceStamping()` to the Vite config and restart the dev server (see the `tenaoshi-setup` skill) |
-| "Could not reach dev server" on port 7777 | The `tenaoshi` command points at the wrong port | Type the app's address in the editor's URL field, or start with `npx tenaoshi <port>` |
-| `STALE_DIGEST` or `STALE_NODE` | The file changed after selection | Select the element again |
-| `UNSUPPORTED_OPERATION` | See the list above | Edit in source |
-| Editor says "Disconnected" | Opened from a host that is not allowed | Use the address in the `[Tenaoshi] Editor:` line of the terminal |
+| The user sees                                         | Likely cause                                    | What to do                                                                                                    |
+| :---------------------------------------------------- | :---------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
+| Elements select, but the properties panel is inactive | No source stamps                                | Add `tenaoshiSourceStamping()` to the Vite config and restart the dev server (see the `tenaoshi-setup` skill) |
+| "Could not reach dev server" on port 7777             | The `tenaoshi` command points at the wrong port | Type the app's address in the editor's URL field, or start with `npx tenaoshi <port>`                         |
+| `STALE_DIGEST` or `STALE_NODE`                        | The file changed after selection                | Select the element again                                                                                      |
+| `UNSUPPORTED_OPERATION`                               | See the list above                              | Edit in source                                                                                                |
+| Editor says "Disconnected"                            | Opened from a host that is not allowed          | Use the address in the `[Tenaoshi] Editor:` line of the terminal                                              |
 
 ## Reference files
 
 Read these only when the task needs them.
 
-| File | Read it when |
-|:---|:---|
-| [references/framework-adapters.md](references/framework-adapters.md) | You need the exact support and refusal rules for one file type |
-| [references/tailwind-rewriting.md](references/tailwind-rewriting.md) | You change Tailwind classes, scoped variants, or `cn` / `cva` expressions |
-| [references/staged-edits.md](references/staged-edits.md) | The user asks about Instant and Staged mode, or how a drag is saved |
-| [references/architecture.md](references/architecture.md) | You debug Tenaoshi itself: transactions, the file watcher, the socket messages |
+| File                                                                 | Read it when                                                                   |
+| :------------------------------------------------------------------- | :----------------------------------------------------------------------------- |
+| [references/framework-adapters.md](references/framework-adapters.md) | You need the exact support and refusal rules for one file type                 |
+| [references/tailwind-rewriting.md](references/tailwind-rewriting.md) | You change Tailwind classes, scoped variants, or `cn` / `cva` expressions      |
+| [references/staged-edits.md](references/staged-edits.md)             | The user asks about Instant and Staged mode, or how a drag is saved            |
+| [references/architecture.md](references/architecture.md)             | You debug Tenaoshi itself: transactions, the file watcher, the socket messages |

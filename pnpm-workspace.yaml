@@ -1,0 +1,8 @@
+packages:
+  - packages/*
+  - packages/adapters/*
+
+# Install scripts are opt-in. esbuild fetches its native binary; @astryxdesign/core only prints a setup hint.
+allowBuilds:
+  esbuild: true
+  '@astryxdesign/core': false

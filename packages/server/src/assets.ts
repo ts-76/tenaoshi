@@ -5,9 +5,15 @@ import { ProjectPaths } from './project-paths.js';
 export function saveUploadedAsset(
   projectRoot: string,
   sourcePath: string,
-  fileName: string
+  fileName: string,
 ): string {
-  if (!fileName || fileName === '.' || fileName === '..' || /[\\/:<>"|?*\0]/.test(fileName) || /[. ]$/.test(fileName)) {
+  if (
+    !fileName ||
+    fileName === '.' ||
+    fileName === '..' ||
+    /[\\/:<>"|?*\0]/.test(fileName) ||
+    /[. ]$/.test(fileName)
+  ) {
     throw new Error('INVALID_PATH: Asset names must be plain filenames.');
   }
   const paths = new ProjectPaths(projectRoot);

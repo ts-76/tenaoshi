@@ -1,6 +1,12 @@
 {
   "name": "@tenaoshi/server",
   "version": "1.0.1",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ts-76/tenaoshi.git",
+    "directory": "packages/server"
+  },
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -11,11 +17,12 @@
   "dependencies": {
     "@hono/node-server": "2.1.11",
     "@modelcontextprotocol/server": "2.4.0",
-    "@tenaoshi/adapter-astro": "^1.0.0",
-    "@tenaoshi/adapter-svelte": "^1.0.1",
-    "@tenaoshi/adapter-vue": "^1.0.1",
-    "@tenaoshi/ast-writer": "^1.0.1",
-    "@tenaoshi/core": "^1.0.1",
+    "@tenaoshi/adapter-astro": "workspace:^",
+    "@tenaoshi/adapter-svelte": "workspace:^",
+    "@tenaoshi/adapter-vue": "workspace:^",
+    "@tenaoshi/ast-writer": "workspace:^",
+    "@tenaoshi/core": "workspace:^",
+    "@tenaoshi/overlay": "workspace:^",
     "chokidar": "^3.6.0",
     "hono": "4.13.23",
     "postcss": "^8.5.34",
@@ -25,11 +32,5 @@
   "devDependencies": {
     "@types/ws": "^8.18.2",
     "typescript": "^5.4.2"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/ts-76/tenaoshi.git",
-    "directory": "packages/server"
-  },
-  "private": true
+  }
 }

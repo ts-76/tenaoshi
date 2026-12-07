@@ -21,39 +21,106 @@ export interface TailwindTheme {
   breakpoints: Map<string, string>;
 }
 
-const PALETTE = ['slate', 'gray', 'zinc', 'neutral', 'stone', 'red', 'orange', 'amber', 'yellow', 'lime', 'green',
-  'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'fuchsia', 'pink', 'rose'];
+const PALETTE = [
+  'slate',
+  'gray',
+  'zinc',
+  'neutral',
+  'stone',
+  'red',
+  'orange',
+  'amber',
+  'yellow',
+  'lime',
+  'green',
+  'emerald',
+  'teal',
+  'cyan',
+  'sky',
+  'blue',
+  'indigo',
+  'violet',
+  'purple',
+  'fuchsia',
+  'pink',
+  'rose',
+];
 const SHADES = ['50', '100', '200', '300', '400', '500', '600', '700', '800', '900', '950'];
-const FONT_SIZES: [string, string][] = [['xs', '0.75rem'], ['sm', '0.875rem'], ['base', '1rem'], ['lg', '1.125rem'],
-  ['xl', '1.25rem'], ['2xl', '1.5rem'], ['3xl', '1.875rem'], ['4xl', '2.25rem'], ['5xl', '3rem'], ['6xl', '3.75rem'],
-  ['7xl', '4.5rem'], ['8xl', '6rem'], ['9xl', '8rem']];
+const FONT_SIZES: [string, string][] = [
+  ['xs', '0.75rem'],
+  ['sm', '0.875rem'],
+  ['base', '1rem'],
+  ['lg', '1.125rem'],
+  ['xl', '1.25rem'],
+  ['2xl', '1.5rem'],
+  ['3xl', '1.875rem'],
+  ['4xl', '2.25rem'],
+  ['5xl', '3rem'],
+  ['6xl', '3.75rem'],
+  ['7xl', '4.5rem'],
+  ['8xl', '6rem'],
+  ['9xl', '8rem'],
+];
 // Keys shared by the v3 scale and v4 multiples, so either version accepts them.
-const SPACING_STEPS = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 20, 24, 28, 32, 36, 40,
-  44, 48, 52, 56, 60, 64, 72, 80, 96];
-const BREAKPOINTS: [string, string][] = [['sm', '40rem'], ['md', '48rem'], ['lg', '64rem'], ['xl', '80rem'], ['2xl', '96rem']];
+const SPACING_STEPS = [
+  0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 20, 24, 28, 32, 36, 40, 44, 48,
+  52, 56, 60, 64, 72, 80, 96,
+];
+const BREAKPOINTS: [string, string][] = [
+  ['sm', '40rem'],
+  ['md', '48rem'],
+  ['lg', '64rem'],
+  ['xl', '80rem'],
+  ['2xl', '96rem'],
+];
 
 /** Tailwind's default token names. Colors carry no values, so they classify but never match. */
 export function defaultTailwindTheme(): TailwindTheme {
-  const colors = new Map<string, string>([['inherit', ''], ['current', ''], ['transparent', 'transparent'],
-    ['black', '#000'], ['white', '#fff']]);
+  const colors = new Map<string, string>([
+    ['inherit', ''],
+    ['current', ''],
+    ['transparent', 'transparent'],
+    ['black', '#000'],
+    ['white', '#fff'],
+  ]);
   for (const family of PALETTE) for (const shade of SHADES) colors.set(`${family}-${shade}`, '');
   return {
     version: null,
     colors,
     projectColors: new Set(),
     fontSizes: new Map(FONT_SIZES),
-    spacing: new Map([['0', '0px'], ['px', '1px'], ...SPACING_STEPS.map(step => [String(step), `${step * 0.25}rem`] as [string, string])]),
+    spacing: new Map([
+      ['0', '0px'],
+      ['px', '1px'],
+      ...SPACING_STEPS.map((step) => [String(step), `${step * 0.25}rem`] as [string, string]),
+    ]),
     breakpoints: new Map(BREAKPOINTS),
   };
 }
 
-export interface RGBA { r: number; g: number; b: number; a: number }
+export interface RGBA {
+  r: number;
+  g: number;
+  b: number;
+  a: number;
+}
 
-const NAMED_COLORS: Record<string, string> = { black: '#000', white: '#fff', transparent: '#0000', red: '#f00',
-  green: '#008000', blue: '#00f', yellow: '#ff0', orange: '#ffa500', purple: '#800080', gray: '#808080', grey: '#808080' };
+const NAMED_COLORS: Record<string, string> = {
+  black: '#000',
+  white: '#fff',
+  transparent: '#0000',
+  red: '#f00',
+  green: '#008000',
+  blue: '#00f',
+  yellow: '#ff0',
+  orange: '#ffa500',
+  purple: '#800080',
+  gray: '#808080',
+  grey: '#808080',
+};
 
 function channel(raw: string, scale: number): number {
-  return raw.endsWith('%') ? parseFloat(raw) / 100 * scale : parseFloat(raw);
+  return raw.endsWith('%') ? (parseFloat(raw) / 100) * scale : parseFloat(raw);
 }
 
 function alpha(raw?: string): number {
@@ -68,8 +135,9 @@ function linearToSrgb(x: number): number {
 
 function hslToRgb(h: number, s: number, l: number): [number, number, number] {
   const k = (n: number) => (n + h / 30) % 12;
-  const f = (n: number) => l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
-  return [f(0), f(8), f(4)].map(v => Math.round(v * 255)) as [number, number, number];
+  const f = (n: number) =>
+    l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+  return [f(0), f(8), f(4)].map((v) => Math.round(v * 255)) as [number, number, number];
 }
 
 /** Parse the CSS color forms Tailwind themes use: hex, rgb(), hsl(), oklch(). */
@@ -79,10 +147,15 @@ export function parseColor(input: string): RGBA | null {
   const hex = value.match(/^#([0-9a-f]{3,8})$/);
   if (hex) {
     let digits = hex[1];
-    if (digits.length === 3 || digits.length === 4) digits = [...digits].map(d => d + d).join('');
+    if (digits.length === 3 || digits.length === 4) digits = [...digits].map((d) => d + d).join('');
     if (digits.length !== 6 && digits.length !== 8) return null;
     const n = (i: number) => parseInt(digits.slice(i, i + 2), 16);
-    return { r: n(0), g: n(2), b: n(4), a: digits.length === 8 ? Math.round(n(6) / 255 * 100) / 100 : 1 };
+    return {
+      r: n(0),
+      g: n(2),
+      b: n(4),
+      a: digits.length === 8 ? Math.round((n(6) / 255) * 100) / 100 : 1,
+    };
   }
   const fn = value.match(/^(rgba?|hsla?|oklch)\((.*)\)$/);
   if (!fn) return null;
@@ -90,10 +163,15 @@ export function parseColor(input: string): RGBA | null {
   const slash = parts.indexOf('/');
   const [c1, c2, c3, legacyAlpha] = slash >= 0 ? parts.slice(0, slash) : parts;
   const a = alpha(slash >= 0 ? parts[slash + 1] : legacyAlpha);
-  if ([c1, c2, c3].some(part => part === undefined || Number.isNaN(parseFloat(part === 'none' ? '0' : part)))) return null;
+  if (
+    [c1, c2, c3].some(
+      (part) => part === undefined || Number.isNaN(parseFloat(part === 'none' ? '0' : part)),
+    )
+  )
+    return null;
   const num = (part: string) => parseFloat(part === 'none' ? '0' : part);
   if (fn[1].startsWith('rgb')) {
-    const [r, g, b] = [c1, c2, c3].map(part => Math.round(channel(part, 255)));
+    const [r, g, b] = [c1, c2, c3].map((part) => Math.round(channel(part, 255)));
     return { r, g, b, a };
   }
   if (fn[1].startsWith('hsl')) {
@@ -101,16 +179,17 @@ export function parseColor(input: string): RGBA | null {
     return { r, g, b, a };
   }
   const L = c1.endsWith('%') ? num(c1) / 100 : num(c1);
-  const C = c2.endsWith('%') ? num(c2) / 100 * 0.4 : num(c2);
-  const h = num(c3) * Math.PI / 180;
-  const A = C * Math.cos(h), B = C * Math.sin(h);
+  const C = c2.endsWith('%') ? (num(c2) / 100) * 0.4 : num(c2);
+  const h = (num(c3) * Math.PI) / 180;
+  const A = C * Math.cos(h),
+    B = C * Math.sin(h);
   const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3;
   const m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3;
-  const s = (L - 0.0894841775 * A - 1.2914855480 * B) ** 3;
+  const s = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
   return {
     r: linearToSrgb(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
     g: linearToSrgb(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
-    b: linearToSrgb(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s),
+    b: linearToSrgb(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s),
     a,
   };
 }
@@ -127,7 +206,9 @@ export function lengthToPx(input: string | number): number | null {
 /** Strip a trailing `/opacity` or `/line-height` modifier outside brackets. */
 function baseValue(suffix: string): string {
   const slash = suffix.lastIndexOf('/');
-  return slash > 0 && !suffix.slice(slash).includes(']') && !suffix.slice(slash).includes(')') ? suffix.slice(0, slash) : suffix;
+  return slash > 0 && !suffix.slice(slash).includes(']') && !suffix.slice(slash).includes(')')
+    ? suffix.slice(0, slash)
+    : suffix;
 }
 
 function arbitrary(suffix: string): string | null {
@@ -185,7 +266,11 @@ export function fontSizeToken(px: number, theme: TailwindTheme): string | null {
  * this scope win, then project tokens, then Tailwind's palette. Exact matches
  * only, within one 8-bit channel step to absorb color-space rounding.
  */
-export function colorToken(value: string, theme: TailwindTheme, preferred: string[] = []): string | null {
+export function colorToken(
+  value: string,
+  theme: TailwindTheme,
+  preferred: string[] = [],
+): string | null {
   const target = parseColor(value);
   if (!target) return null;
   const order = [...new Set([...preferred, ...theme.projectColors, ...theme.colors.keys()])];
@@ -194,11 +279,15 @@ export function colorToken(value: string, theme: TailwindTheme, preferred: strin
     const raw = theme.colors.get(name);
     const color = raw ? parseColor(raw) : null;
     if (!color || ['current', 'inherit'].includes(name)) continue;
-    const sameRgb = Math.abs(color.r - target.r) <= 1 && Math.abs(color.g - target.g) <= 1 && Math.abs(color.b - target.b) <= 1;
+    const sameRgb =
+      Math.abs(color.r - target.r) <= 1 &&
+      Math.abs(color.g - target.g) <= 1 &&
+      Math.abs(color.b - target.b) <= 1;
     if (!sameRgb && !(color.a === 0 && target.a === 0)) continue;
     if (Math.abs(color.a - target.a) <= 0.01) return name;
     const percent = Math.round(target.a * 100);
-    if (!withOpacity && color.a === 1 && Math.abs(percent - target.a * 100) < 0.01) withOpacity = `${name}/${percent}`;
+    if (!withOpacity && color.a === 1 && Math.abs(percent - target.a * 100) < 0.01)
+      withOpacity = `${name}/${percent}`;
   }
   return withOpacity;
 }

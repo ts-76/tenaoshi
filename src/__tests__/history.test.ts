@@ -1,4 +1,4 @@
-import { describe, expect, test, beforeEach } from 'vitest';
+import { describe, expect, test, beforeEach } from 'vite-plus/test';
 import { HistoryStore } from '../../packages/server/src/history-manager.js';
 
 describe('HistoryStore Undo/Redo System', () => {
@@ -11,7 +11,7 @@ describe('HistoryStore Undo/Redo System', () => {
   test('should record changes and support undo/redo', () => {
     store.push({
       description: 'First edit',
-      diffs: [{ file: 'src/App.tsx', before: 'Initial content', after: 'First edit' }]
+      diffs: [{ file: 'src/App.tsx', before: 'Initial content', after: 'First edit' }],
     });
 
     const state1 = store.getState();
@@ -36,14 +36,14 @@ describe('HistoryStore Undo/Redo System', () => {
   test('should clear redo stack when recording a new change', () => {
     store.push({
       description: 'First edit',
-      diffs: [{ file: 'src/App.tsx', before: 'Initial content', after: 'First edit' }]
+      diffs: [{ file: 'src/App.tsx', before: 'Initial content', after: 'First edit' }],
     });
     store.undo();
     expect(store.getState().currentIndex).toBe(-1);
 
     store.push({
       description: 'New branch edit',
-      diffs: [{ file: 'src/App.tsx', before: 'Initial content', after: 'New branch edit' }]
+      diffs: [{ file: 'src/App.tsx', before: 'Initial content', after: 'New branch edit' }],
     });
     expect(store.getState().stack.length).toBe(1);
     expect(store.getState().currentIndex).toBe(0);
@@ -52,15 +52,15 @@ describe('HistoryStore Undo/Redo System', () => {
   test('should support sequential undos and redos', () => {
     store.push({
       description: 'V1',
-      diffs: [{ file: 'src/App.tsx', before: 'Initial content', after: 'V1' }]
+      diffs: [{ file: 'src/App.tsx', before: 'Initial content', after: 'V1' }],
     });
     store.push({
       description: 'V2',
-      diffs: [{ file: 'src/App.tsx', before: 'V1', after: 'V2' }]
+      diffs: [{ file: 'src/App.tsx', before: 'V1', after: 'V2' }],
     });
     store.push({
       description: 'V3',
-      diffs: [{ file: 'src/App.tsx', before: 'V2', after: 'V3' }]
+      diffs: [{ file: 'src/App.tsx', before: 'V2', after: 'V3' }],
     });
 
     expect(store.getState().stack.length).toBe(3);

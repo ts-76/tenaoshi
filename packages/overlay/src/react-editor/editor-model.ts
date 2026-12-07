@@ -3,15 +3,63 @@ import type { SizeAxis } from './sizing.js';
 
 /** Editor state and layer types shared by the session and the panels, with pure helpers over them. */
 
-export type StyleProperty = 'width' | 'height' | 'paddingTop' | 'paddingRight' | 'paddingBottom' | 'paddingLeft'
-  | 'marginTop' | 'marginRight' | 'marginBottom' | 'marginLeft'
-  | 'display' | 'flexDirection' | 'flexWrap' | 'justifyContent' | 'alignItems' | 'rowGap' | 'columnGap'
-  | 'flexGrow' | 'flexShrink' | 'flexBasis'
-  | 'gridTemplateColumns' | 'gridTemplateRows' | 'gridAutoFlow' | 'minWidth' | 'maxWidth' | 'minHeight' | 'maxHeight'
-  | 'alignSelf' | 'overflow' | 'borderColor' | 'borderWidth' | 'borderStyle'
-  | 'borderTopLeftRadius' | 'borderTopRightRadius' | 'borderBottomRightRadius' | 'borderBottomLeftRadius'
-  | 'boxShadow' | 'backgroundImage' | 'fontFamily' | 'letterSpacing' | 'fontStyle' | 'textDecorationLine'
-  | 'translate' | 'position' | 'top' | 'right' | 'bottom' | 'left' | 'fontSize' | 'fontWeight' | 'lineHeight' | 'textAlign' | 'color' | 'backgroundColor' | 'borderRadius' | 'opacity';
+export type StyleProperty =
+  | 'width'
+  | 'height'
+  | 'paddingTop'
+  | 'paddingRight'
+  | 'paddingBottom'
+  | 'paddingLeft'
+  | 'marginTop'
+  | 'marginRight'
+  | 'marginBottom'
+  | 'marginLeft'
+  | 'display'
+  | 'flexDirection'
+  | 'flexWrap'
+  | 'justifyContent'
+  | 'alignItems'
+  | 'rowGap'
+  | 'columnGap'
+  | 'flexGrow'
+  | 'flexShrink'
+  | 'flexBasis'
+  | 'gridTemplateColumns'
+  | 'gridTemplateRows'
+  | 'gridAutoFlow'
+  | 'minWidth'
+  | 'maxWidth'
+  | 'minHeight'
+  | 'maxHeight'
+  | 'alignSelf'
+  | 'overflow'
+  | 'borderColor'
+  | 'borderWidth'
+  | 'borderStyle'
+  | 'borderTopLeftRadius'
+  | 'borderTopRightRadius'
+  | 'borderBottomRightRadius'
+  | 'borderBottomLeftRadius'
+  | 'boxShadow'
+  | 'backgroundImage'
+  | 'fontFamily'
+  | 'letterSpacing'
+  | 'fontStyle'
+  | 'textDecorationLine'
+  | 'translate'
+  | 'position'
+  | 'top'
+  | 'right'
+  | 'bottom'
+  | 'left'
+  | 'fontSize'
+  | 'fontWeight'
+  | 'lineHeight'
+  | 'textAlign'
+  | 'color'
+  | 'backgroundColor'
+  | 'borderRadius'
+  | 'opacity';
 
 export interface Layer {
   id: string;
@@ -67,13 +115,26 @@ export interface EditorSnapshot {
   actionError: string | null;
 }
 
-export const structureActions = ['delete', 'duplicate', 'group', 'ungroup', 'copy', 'paste'] as const;
+export const structureActions = [
+  'delete',
+  'duplicate',
+  'group',
+  'ungroup',
+  'copy',
+  'paste',
+] as const;
 export const insertTools = ['frame', 'rectangle', 'text'] as const;
-export type StructureAction = typeof structureActions[number];
-export type InsertTool = typeof insertTools[number];
+export type StructureAction = (typeof structureActions)[number];
+export type InsertTool = (typeof insertTools)[number];
 
 export function canInsert(snapshot: EditorSnapshot) {
-  return snapshot.previewReady && snapshot.connection === 'ready' && !snapshot.saving && !snapshot.interacting && !snapshot.hasDraft;
+  return (
+    snapshot.previewReady &&
+    snapshot.connection === 'ready' &&
+    !snapshot.saving &&
+    !snapshot.interacting &&
+    !snapshot.hasDraft
+  );
 }
 
 export interface InspectorSource {
@@ -94,7 +155,8 @@ export interface CssDestination {
   source: InspectorSource;
 }
 
-export type InlineMigrationDestination = { kind: 'existing'; rule: InspectorRule }
+export type InlineMigrationDestination =
+  | { kind: 'existing'; rule: InspectorRule }
   | { kind: 'new'; file: string; selector?: string };
 
 export type LayerDropPosition = 'before' | 'after' | 'inside';
@@ -106,11 +168,22 @@ export interface LayerMove {
   revision: Promise<string | undefined>;
 }
 
-export function canEditCanvasSelection(snapshot: EditorSnapshot, target: Selection | null): target is Selection {
-  return !!target && snapshot.previewReady && snapshot.connection === 'ready'
-    && snapshot.sourceReady && !snapshot.saving && !snapshot.interacting
-    && snapshot.selectedIds.length === 1 && snapshot.selection?.sharedInstances === 1
-    && snapshot.selection.instanceId === target.instanceId && snapshot.selection.source === target.source;
+export function canEditCanvasSelection(
+  snapshot: EditorSnapshot,
+  target: Selection | null,
+): target is Selection {
+  return (
+    !!target &&
+    snapshot.previewReady &&
+    snapshot.connection === 'ready' &&
+    snapshot.sourceReady &&
+    !snapshot.saving &&
+    !snapshot.interacting &&
+    snapshot.selectedIds.length === 1 &&
+    snapshot.selection?.sharedInstances === 1 &&
+    snapshot.selection.instanceId === target.instanceId &&
+    snapshot.selection.source === target.source
+  );
 }
 
 export function layerPath(layers: Layer[], id: string): Layer[] | null {
@@ -124,5 +197,5 @@ export function layerPath(layers: Layer[], id: string): Layer[] | null {
 
 /** The tag tree of a layer list: changes when a structural edit has rendered. */
 export function layerShape(layers: Layer[]): string {
-  return layers.map(layer => layer.name + '(' + layerShape(layer.children) + ')').join(',');
+  return layers.map((layer) => layer.name + '(' + layerShape(layer.children) + ')').join(',');
 }

@@ -1,10 +1,16 @@
 {
   "name": "@tenaoshi/cli",
   "version": "1.0.1",
-  "type": "module",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ts-76/tenaoshi.git",
+    "directory": "packages/cli"
+  },
   "bin": {
     "tenaoshi": "dist/index.js"
   },
+  "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
@@ -12,16 +18,10 @@
     "dev": "tsc --watch"
   },
   "dependencies": {
-    "@tenaoshi/core": "^1.0.1",
-    "@tenaoshi/server": "^1.0.1"
+    "@tenaoshi/core": "workspace:^",
+    "@tenaoshi/server": "workspace:^"
   },
   "devDependencies": {
     "typescript": "^5.4.2"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/ts-76/tenaoshi.git",
-    "directory": "packages/cli"
-  },
-  "private": true
+  }
 }

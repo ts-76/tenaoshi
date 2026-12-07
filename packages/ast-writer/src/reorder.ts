@@ -15,10 +15,7 @@ export interface JSXElementRecord {
   col: number;
 }
 
-export function parseJSXElements(
-  source: string,
-  filePath: string,
-): JSXElementRecord[] {
+export function parseJSXElements(source: string, filePath: string): JSXElementRecord[] {
   const results: JSXElementRecord[] = [];
 
   let ast: any;
@@ -51,4 +48,3 @@ export function parseJSXElements(
 
   return results;
 }
-

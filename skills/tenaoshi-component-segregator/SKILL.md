@@ -23,29 +23,29 @@ overwrites manual changes.
 ```ts
 interface ComponentRegistry {
   projectRoot: string;
-  generatedAt: string;                 // ISO time of the last scan
+  generatedAt: string; // ISO time of the last scan
   framework: 'react' | 'vue' | 'svelte' | 'astro' | 'html' | 'unknown';
-  buckets: ComponentBucket[];          // one per component
+  buckets: ComponentBucket[]; // one per component
 }
 
 interface ComponentBucket {
-  name: string;                        // "Card", "Header"; "Anonymous" for an unnamed default export
-  file: string;                        // absolute path
+  name: string; // "Card", "Header"; "Anonymous" for an unnamed default export
+  file: string; // absolute path
   exportType: 'default' | 'named' | 'anonymous' | 'sfc' | 'html';
-  line: number;                        // where the component is declared
+  line: number; // where the component is declared
   column: number;
   elements: RegistryElement[];
-  cssFiles: string[];                  // stylesheets next to the file with the same name
+  cssFiles: string[]; // stylesheets next to the file with the same name
 }
 
 interface RegistryElement {
-  id: string;                          // "file:line:col", a source-position ID in JSX, or a template-derived ID
-  tagName: string;                     // "div", "button", or a component such as "Card.Header"
+  id: string; // "file:line:col", a source-position ID in JSX, or a template-derived ID
+  tagName: string; // "div", "button", or a component such as "Card.Header"
   line: number;
   column: number;
-  isRoot: boolean;                     // the outer element that the component returns
-  classNames: string[];                // static classes only; empty when the class is computed
-  text?: string;                       // the first 25 characters of direct text
+  isRoot: boolean; // the outer element that the component returns
+  classNames: string[]; // static classes only; empty when the class is computed
+  text?: string; // the first 25 characters of direct text
 }
 ```
 
@@ -82,9 +82,9 @@ After you add or rename a component, wait a moment and read the file again; the 
 
 ## When the file is missing or wrong
 
-| Problem | Cause | What to do |
-|:---|:---|:---|
-| No `tenaoshi-components.json` | The registry is unavailable | Start the dev server (with the Tenaoshi plugin) or run `npx tenaoshi`. Until then, read the source files |
-| A new component is not listed | The watcher is still rebuilding the index or is inactive | Read the file again; check `generatedAt` |
-| A component has no elements | The file did not parse, or it returns no markup | Open the file and check it for a syntax error |
-| The user's canvas edit was refused after your change | You changed a file they had selected | Normal. Tell them to select the element again |
+| Problem                                              | Cause                                                    | What to do                                                                                               |
+| :--------------------------------------------------- | :------------------------------------------------------- | :------------------------------------------------------------------------------------------------------- |
+| No `tenaoshi-components.json`                        | The registry is unavailable                              | Start the dev server (with the Tenaoshi plugin) or run `npx tenaoshi`. Until then, read the source files |
+| A new component is not listed                        | The watcher is still rebuilding the index or is inactive | Read the file again; check `generatedAt`                                                                 |
+| A component has no elements                          | The file did not parse, or it returns no markup          | Open the file and check it for a syntax error                                                            |
+| The user's canvas edit was refused after your change | You changed a file they had selected                     | Normal. Tell them to select the element again                                                            |

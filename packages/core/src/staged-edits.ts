@@ -61,28 +61,42 @@ export interface SourcePreviewFile {
   }[];
 }
 
-export type SourcePreviewResult = { success: true; files: SourcePreviewFile[] }
+export type SourcePreviewResult =
+  | { success: true; files: SourcePreviewFile[] }
   | { success: false; error: string };
 
-export type SourcePreviewMessage = SourcePreviewResult & { type: 'source-preview'; requestId: string };
+export type SourcePreviewMessage = SourcePreviewResult & {
+  type: 'source-preview';
+  requestId: string;
+};
 
 /** Serialized into both preview bridges. A draft and a live drag own separate overrides. */
 export function createPreviewOverrides() {
   type Value = { value: string; priority: string };
-  const overrides = new WeakMap<Element, Map<string, Map<string, { before: Value; applied: Value }>>>();
+  const overrides = new WeakMap<
+    Element,
+    Map<string, Map<string, { before: Value; applied: Value }>>
+  >();
   const read = (style: CSSStyleDeclaration, property: string): Value => ({
-    value: style.getPropertyValue(property), priority: style.getPropertyPriority(property),
+    value: style.getPropertyValue(property),
+    priority: style.getPropertyPriority(property),
   });
   const same = (a: Value, b: Value) => a.value === b.value && a.priority === b.priority;
 
-  function applyStyle(element: HTMLElement | SVGElement, styles: Record<string, string>, channel = 'transient') {
+  function applyStyle(
+    element: HTMLElement | SVGElement,
+    styles: Record<string, string>,
+    channel = 'transient',
+  ) {
     if (!element.style) return;
     const groups = overrides.get(element) ?? new Map();
     const properties = groups.get(channel) ?? new Map();
     overrides.set(element, groups);
     groups.set(channel, properties);
     for (const [name, value] of Object.entries(styles)) {
-      const property = name.startsWith('--') ? name : name.replace(/[A-Z]/g, letter => '-' + letter.toLowerCase());
+      const property = name.startsWith('--')
+        ? name
+        : name.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
       const current = read(element.style, property);
       const previous = properties.get(property);
       // Hot reload or application code may have changed the declaration since our last preview.
@@ -97,9 +111,11 @@ export function createPreviewOverrides() {
     const properties = groups?.get(channel);
     if (!groups || !properties) return;
     const style = (element as HTMLElement | SVGElement).style;
-    if (!keep) for (const [property, { before, applied }] of [...properties].reverse()) {
-      if (same(read(style, property), applied)) style.setProperty(property, before.value, before.priority);
-    }
+    if (!keep)
+      for (const [property, { before, applied }] of [...properties].reverse()) {
+        if (same(read(style, property), applied))
+          style.setProperty(property, before.value, before.priority);
+      }
     groups.delete(channel);
     if (!groups.size) overrides.delete(element);
   }
@@ -108,7 +124,9 @@ export function createPreviewOverrides() {
 
   function textInput(element: Element) {
     const tag = element.tagName.toLowerCase();
-    return tag === 'input' || tag === 'textarea' ? element as HTMLInputElement | HTMLTextAreaElement : null;
+    return tag === 'input' || tag === 'textarea'
+      ? (element as HTMLInputElement | HTMLTextAreaElement)
+      : null;
   }
 
   function readText(element: Element) {
@@ -119,7 +137,8 @@ export function createPreviewOverrides() {
     const input = textInput(element);
     if (input) input.value = value;
     else if (element.children.length === 0 && element.textContent !== value) {
-      if (element.childNodes.length === 1 && element.firstChild?.nodeType === 3) element.firstChild.nodeValue = value;
+      if (element.childNodes.length === 1 && element.firstChild?.nodeType === 3)
+        element.firstChild.nodeValue = value;
       else element.textContent = value;
     }
   }
@@ -135,9 +154,10 @@ export function createPreviewOverrides() {
   }
 
   function clearText(keep = false) {
-    if (!keep) for (const [element, { before, applied }] of texts) {
-      if (element.isConnected && readText(element) === applied) writeText(element, before);
-    }
+    if (!keep)
+      for (const [element, { before, applied }] of texts) {
+        if (element.isConnected && readText(element) === applied) writeText(element, before);
+      }
     texts.clear();
   }
 

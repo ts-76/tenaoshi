@@ -38,4 +38,6 @@
   pointer-events: none;
 }
 
-.canvas-scroll[data-panning='true'] { cursor: grabbing; }
+.canvas-scroll[data-panning='true'] {
+  cursor: grabbing;
+}

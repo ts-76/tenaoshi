@@ -1,5 +1,10 @@
 // @ts-nocheck
-import { trustedWindowMessage, editorShortcut, previewSizing, isPreviewAutoLayoutWrapper } from './window-messages.js';
+import {
+  trustedWindowMessage,
+  editorShortcut,
+  previewSizing,
+  isPreviewAutoLayoutWrapper,
+} from './window-messages.js';
 import { createFrameQueries } from './frame-queries.js';
 import { createElementInstances } from './element-instances.js';
 import { createPreviewOverrides } from './staged-edits.js';
@@ -14,13 +19,22 @@ import { installCanvasGestureForwarding, canvasNavigationKey } from './canvas-ge
  * head, and the server proxy injects it into pages it serves; both send the same code.
  * __TENAOSHI_*_ATTR__ placeholders become the configured attribute names.
  */
-export function buildBridgeScript(sourceAttr: string, hoverAttr: string, selectedAttr: string, snapThresholdPx: number): string {
+export function buildBridgeScript(
+  sourceAttr: string,
+  hoverAttr: string,
+  selectedAttr: string,
+  snapThresholdPx: number,
+): string {
   const call = `(${tenaoshiBridge.toString()})(${snapThresholdPx}, ${trustedWindowMessage.toString()}, ${createFrameQueries.toString()}, ${createElementInstances.toString()}, ${editorShortcut.toString()}, ${previewSizing.toString()}, ${isPreviewAutoLayoutWrapper.toString()}, ${createPreviewOverrides.toString()}, ${createWorkbenchDrag.toString()}, ${canvasLandings.toString()}, ${canvasAbsoluteBasis.toString()}, ${inspectorRules.toString()}, ${getAnnotationPoint.toString()}, ${installCanvasGestureForwarding.toString()}, ${canvasNavigationKey.toString()});`;
   // Replacer functions insert the names literally; a replacement string would expand `$&`.
-  return '\n' + call
-    .replace(/__TENAOSHI_SOURCE_ATTR__/g, () => sourceAttr)
-    .replace(/__TENAOSHI_HOVER_ATTR__/g, () => hoverAttr)
-    .replace(/__TENAOSHI_SELECTED_ATTR__/g, () => selectedAttr) + '\n';
+  return (
+    '\n' +
+    call
+      .replace(/__TENAOSHI_SOURCE_ATTR__/g, () => sourceAttr)
+      .replace(/__TENAOSHI_HOVER_ATTR__/g, () => hoverAttr)
+      .replace(/__TENAOSHI_SELECTED_ATTR__/g, () => selectedAttr) +
+    '\n'
+  );
 }
 
 /**
@@ -28,7 +42,23 @@ export function buildBridgeScript(sourceAttr: string, hoverAttr: string, selecte
  * function's source text, so the body must not use imports or anything declared outside it.
  * __TENAOSHI_*_ATTR__ strings are replaced with the configured attribute names.
  */
-export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFrameQueries, createElementInstances, editorShortcut, previewSizing, isPreviewAutoLayoutWrapper, createPreviewOverrides, createWorkbenchDrag, canvasLandings, canvasAbsoluteBasis, inspectorRules, getAnnotationPoint, installCanvasGestureForwarding, canvasNavigationKey) {
+export function tenaoshiBridge(
+  snapThresholdPx,
+  trustedWindowMessage,
+  createFrameQueries,
+  createElementInstances,
+  editorShortcut,
+  previewSizing,
+  isPreviewAutoLayoutWrapper,
+  createPreviewOverrides,
+  createWorkbenchDrag,
+  canvasLandings,
+  canvasAbsoluteBasis,
+  inspectorRules,
+  getAnnotationPoint,
+  installCanvasGestureForwarding,
+  canvasNavigationKey,
+) {
   // ── GUARD: Only activate inside the Tenaoshi editor iframe ──────────────
   // When accessed directly in a browser tab (localhost:5173), window === window.top.
   // We bail out immediately so end-users see a normal, uneditable page.
@@ -49,7 +79,7 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
     // Editing must preserve authored layout, typography and gradient paint.
     'html[data-tenaoshi-design-mode] *, html[data-tenaoshi-design-mode] *::before, html[data-tenaoshi-design-mode] *::after { animation: none !important; transition: none !important; caret-color: transparent; }',
     'html[data-tenaoshi-design-mode] [contenteditable]:not([contenteditable="false"]) { caret-color: auto; }',
-    'html[data-tenaoshi-design-mode] :is([data-tenaoshi-workbench-draggable], [data-tenaoshi-workbench-draggable] *):not([contenteditable], [contenteditable] *){cursor:grab!important;} html[data-tenaoshi-design-mode] [data-tenaoshi-workbench-draggable]{touch-action:none;} html[data-tenaoshi-workbench-dragging] :is([data-tenaoshi-workbench-draggable], [data-tenaoshi-workbench-draggable] *){cursor:grabbing!important;}'
+    'html[data-tenaoshi-design-mode] :is([data-tenaoshi-workbench-draggable], [data-tenaoshi-workbench-draggable] *):not([contenteditable], [contenteditable] *){cursor:grab!important;} html[data-tenaoshi-design-mode] [data-tenaoshi-workbench-draggable]{touch-action:none;} html[data-tenaoshi-workbench-dragging] :is([data-tenaoshi-workbench-draggable], [data-tenaoshi-workbench-draggable] *){cursor:grabbing!important;}',
   ].join(' ');
   document.head.appendChild(style);
   var interactionMode = false;
@@ -73,7 +103,14 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
   function deselectElement(el) {
     el.removeAttribute('__TENAOSHI_SELECTED_ATTR__');
     if (selected === el) selected = document.querySelector('[__TENAOSHI_SELECTED_ATTR__]');
-    window.parent.postMessage({ type: 'tenaoshi:element-deselected', source: getElId(el), instanceId: elementInstances.identify(el) }, '*');
+    window.parent.postMessage(
+      {
+        type: 'tenaoshi:element-deselected',
+        source: getElId(el),
+        instanceId: elementInstances.identify(el),
+      },
+      '*',
+    );
     if (selected) sendMsg('tenaoshi:element-selected', selected, false, true);
   }
   var readyStateSent = false;
@@ -107,7 +144,9 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
       if (classes.length > 0 && parent.querySelectorAll(classSel).length === 1) {
         return getCSSPath(parent) + ' > ' + classSel;
       }
-    } catch(e) { /* malformed class, fall through */ }
+    } catch (_e) {
+      /* malformed class, fall through */
+    }
     // Fall back to nth-child index — always unique
     var siblings = parent.children;
     var idx = 1;
@@ -157,7 +196,7 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
 
     // Direct text node children
     var directText = '';
-    el.childNodes.forEach(function(n) {
+    el.childNodes.forEach(function (n) {
       if (n.nodeType === 3) directText += n.textContent;
     });
     directText = directText.trim();
@@ -170,7 +209,23 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
       return directText;
     }
 
-    var inlineTags = { span:1, b:1, strong:1, em:1, i:1, code:1, a:1, small:1, sub:1, sup:1, mark:1, u:1, s:1, abbr:1, label:1 };
+    var inlineTags = {
+      span: 1,
+      b: 1,
+      strong: 1,
+      em: 1,
+      i: 1,
+      code: 1,
+      a: 1,
+      small: 1,
+      sub: 1,
+      sup: 1,
+      mark: 1,
+      u: 1,
+      s: 1,
+      abbr: 1,
+      label: 1,
+    };
     var isInlineOnly = true;
     for (var i = 0; i < el.children.length; i++) {
       if (!inlineTags[el.children[i].tagName.toLowerCase()]) {
@@ -189,7 +244,7 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
   // ── DOM tree serializer ─────────────────────────────────────────────────
   // Builds a lightweight node tree from live DOM for the Layers panel.
   // Skips script/style/noscript/template and Tenaoshi-injected nodes.
-  var SKIP_TAGS = { SCRIPT:1, STYLE:1, NOSCRIPT:1, TEMPLATE:1, META:1, LINK:1, TITLE:1 };
+  var SKIP_TAGS = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEMPLATE: 1, META: 1, LINK: 1, TITLE: 1 };
   var MAX_DEPTH = 12;
   function serializeDOMNode(el, depth) {
     if (!el || el.nodeType !== 1) return null;
@@ -198,10 +253,14 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
     if (el.id === '__tenaoshi_styles__') return null;
     var id = getElId(el);
     var tag = el.tagName.toLowerCase();
-    var cls = (typeof el.className === 'string' ? el.className : (el.getAttribute('class') || '')).trim();
+    var cls = (
+      typeof el.className === 'string' ? el.className : el.getAttribute('class') || ''
+    ).trim();
     // Gather direct text content
     var text = '';
-    el.childNodes.forEach(function(n) { if (n.nodeType === 3) text += n.textContent; });
+    el.childNodes.forEach(function (n) {
+      if (n.nodeType === 3) text += n.textContent;
+    });
     text = text.trim().replace(/\s+/g, ' ');
     if (!text && (!el.children || el.children.length === 0)) {
       text = (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ');
@@ -218,9 +277,12 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
       if (src) {
         try {
           var cleanSrc = src.split('?')[0].split('#')[0];
-          var lastSlash = Math.max(cleanSrc.lastIndexOf('/'), cleanSrc.lastIndexOf(String.fromCharCode(92)));
-          imgName = (lastSlash >= 0) ? cleanSrc.substring(lastSlash + 1) : cleanSrc;
-        } catch(e) {}
+          var lastSlash = Math.max(
+            cleanSrc.lastIndexOf('/'),
+            cleanSrc.lastIndexOf(String.fromCharCode(92)),
+          );
+          imgName = lastSlash >= 0 ? cleanSrc.substring(lastSlash + 1) : cleanSrc;
+        } catch (_e) {}
       }
       imageLabel = alt || imgName || 'Image';
     }
@@ -241,8 +303,14 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
       alt: alt || undefined,
       src: src || undefined,
       imageLabel: imageLabel || undefined,
-      autoLayout: isPreviewAutoLayoutWrapper(el, '__TENAOSHI_SOURCE_ATTR__', '__TENAOSHI_HOVER_ATTR__', '__TENAOSHI_SELECTED_ATTR__') || undefined,
-      children: children
+      autoLayout:
+        isPreviewAutoLayoutWrapper(
+          el,
+          '__TENAOSHI_SOURCE_ATTR__',
+          '__TENAOSHI_HOVER_ATTR__',
+          '__TENAOSHI_SELECTED_ATTR__',
+        ) || undefined,
+      children: children,
     };
   }
 
@@ -254,10 +322,21 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
     var signature = JSON.stringify(position);
     if (!force && signature === lastAnnotationViewport) return;
     lastAnnotationViewport = signature;
-    window.parent.postMessage({ type: 'tenaoshi:annotation-viewport', path: position[0], x: position[1], y: position[2] }, '*');
+    window.parent.postMessage(
+      { type: 'tenaoshi:annotation-viewport', path: position[0], x: position[1], y: position[2] },
+      '*',
+    );
   }
-  window.addEventListener('scroll', function() { sendAnnotationViewport(false); }, { passive: true });
-  window.addEventListener('popstate', function() { sendAnnotationViewport(true); });
+  window.addEventListener(
+    'scroll',
+    function () {
+      sendAnnotationViewport(false);
+    },
+    { passive: true },
+  );
+  window.addEventListener('popstate', function () {
+    sendAnnotationViewport(true);
+  });
 
   function sendDOMTree(rendered) {
     var body = document.body;
@@ -275,29 +354,40 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
   function sendReadyState() {
     if (readyStateSent) return;
     // Try sourceAttr element first; fall back to any visible element in body
-    var el = document.querySelector('[__TENAOSHI_SOURCE_ATTR__]') || (document.body && document.body.firstElementChild);
+    var el =
+      document.querySelector('[__TENAOSHI_SOURCE_ATTR__]') ||
+      (document.body && document.body.firstElementChild);
     if (el) {
       var src = (el.getAttribute && el.getAttribute('__TENAOSHI_SOURCE_ATTR__')) || getElId(el);
-      window.parent.postMessage({ type: 'tenaoshi:ready', source: src, title: document.title }, '*');
+      window.parent.postMessage(
+        { type: 'tenaoshi:ready', source: src, title: document.title },
+        '*',
+      );
       sendDOMTree(true);
       readyStateSent = true;
-      if (readyInterval) { clearInterval(readyInterval); readyInterval = null; }
+      if (readyInterval) {
+        clearInterval(readyInterval);
+        readyInterval = null;
+      }
     }
   }
 
-  window.__tenaoshi_refresh_selection__ = function() {
+  window.__tenaoshi_refresh_selection__ = function () {
     if (selected) {
       sendMsg('tenaoshi:element-selected', selected, false, true);
     }
   };
 
-  window.__tenaoshi_update_selection_node__ = function() {
+  window.__tenaoshi_update_selection_node__ = function () {
     var all = document.querySelectorAll('[__TENAOSHI_SOURCE_ATTR__]');
     if (selected && selected.isConnected === false) {
       var src = selected.getAttribute('__TENAOSHI_SOURCE_ATTR__');
       // A remount after a save can move every stamp, so another element may now carry the old one.
       // With the same stamped elements, the selection is the element in its place.
-      var replacement = selectedSlot && selectedSlot.index >= 0 && selectedSlot.count === all.length ? all[selectedSlot.index] : null;
+      var replacement =
+        selectedSlot && selectedSlot.index >= 0 && selectedSlot.count === all.length
+          ? all[selectedSlot.index]
+          : null;
       if (!replacement && src) {
         for (var i = 0; i < all.length; i++) {
           if (all[i].getAttribute('__TENAOSHI_SOURCE_ATTR__') === src) {
@@ -331,7 +421,10 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
   function tenaoshiComponentName(type) {
     if (!type) return 'Component';
     for (var depth = 0; type && depth < 8; type = type.type, depth++) {
-      var name = type.displayName || type.name || (type.render && (type.render.displayName || type.render.name));
+      var name =
+        type.displayName ||
+        type.name ||
+        (type.render && (type.render.displayName || type.render.name));
       if (typeof name === 'string' && name) return name.slice(0, 128);
     }
     return 'Component';
@@ -345,40 +438,74 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
   function tenaoshiOwners(el) {
     var owners = [];
     try {
-      var key = Object.keys(el).find(function(name) { return name.indexOf('__reactFiber$') === 0; });
+      var key = Object.keys(el).find(function (name) {
+        return name.indexOf('__reactFiber$') === 0;
+      });
       if (!key) return owners;
       // React's development build records the component that created each element. The definition of
       // that component holds el, also when el is not its root, and also when el is passed to another
       // component as a child. A production build has no record: only a component whose root is el is found.
       var host = el[key];
       var propsKey = key.replace('__reactFiber$', '__reactProps$');
-      if (host.alternate && host.memoizedProps !== el[propsKey] && host.alternate.memoizedProps === el[propsKey]) {
+      if (
+        host.alternate &&
+        host.memoizedProps !== el[propsKey] &&
+        host.alternate.memoizedProps === el[propsKey]
+      ) {
         host = host.alternate;
       }
       var dev = '_debugOwner' in host;
       // A className reaches el through a further component only if that component has the same root.
       var anchor = el;
-      for (var fiber = dev ? host._debugOwner : host.return, depth = 0; fiber && depth < 50 && owners.length < 6;
-        fiber = dev ? fiber._debugOwner : fiber.return, depth++) {
+      for (
+        var fiber = dev ? host._debugOwner : host.return, depth = 0;
+        fiber && depth < 50 && owners.length < 6;
+        fiber = dev ? fiber._debugOwner : fiber.return, depth++
+      ) {
         if (!dev && typeof fiber.type === 'string') break;
         var props = fiber.memoizedProps;
-        if (!fiber.type || !props || typeof props !== 'object') { if (dev) break; continue; }
+        if (!fiber.type || !props || typeof props !== 'object') {
+          if (dev) break;
+          continue;
+        }
         var root = tenaoshiRootElement(fiber);
         if (root !== anchor && (owners.length || !dev)) break;
         var stamp = props['__TENAOSHI_SOURCE_ATTR__'];
         // A component that library code created has no usage in source to edit.
-        if (typeof stamp !== 'string') { if (dev) break; continue; }
+        if (typeof stamp !== 'string') {
+          if (dev) break;
+          continue;
+        }
         if (owners.length && owners[owners.length - 1].source === stamp) continue;
         anchor = root;
         var simple = Object.create(null);
-        Object.keys(props).slice(0, 100).forEach(function(name) {
-          var value = props[name];
-          if (name.length <= 128 && name !== 'children' && name !== 'className' && name !== '__TENAOSHI_SOURCE_ATTR__' && name.indexOf('data-gl-') !== 0
-            && ((typeof value === 'string' && value.length <= 256) || typeof value === 'number' || typeof value === 'boolean' || value === null)) simple[name] = value;
+        Object.keys(props)
+          .slice(0, 100)
+          .forEach(function (name) {
+            var value = props[name];
+            if (
+              name.length <= 128 &&
+              name !== 'children' &&
+              name !== 'className' &&
+              name !== '__TENAOSHI_SOURCE_ATTR__' &&
+              name.indexOf('data-gl-') !== 0 &&
+              ((typeof value === 'string' && value.length <= 256) ||
+                typeof value === 'number' ||
+                typeof value === 'boolean' ||
+                value === null)
+            )
+              simple[name] = value;
+          });
+        owners.push({
+          name: tenaoshiComponentName(fiber.type),
+          source: stamp,
+          props: simple,
+          root: root === el,
         });
-        owners.push({ name: tenaoshiComponentName(fiber.type), source: stamp, props: simple, root: root === el });
       }
-    } catch (e) { /* Owner data is optional; selection works without it. */ }
+    } catch (_e) {
+      /* Owner data is optional; selection works without it. */
+    }
     return owners;
   }
 
@@ -448,25 +575,32 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
       flex: cs.flex,
       flexGrow: cs.flexGrow,
       alignSelf: cs.alignSelf,
-      inlineStyle: el.getAttribute?.('style') ?? null
+      inlineStyle: el.getAttribute?.('style') ?? null,
     };
-    window.parent.postMessage({
-      type: 'tenaoshi:overlay',
-      source: getElId(el),
-      instanceId: elementInstances.identify(el),
-      isUnstamped: !el.hasAttribute('__TENAOSHI_SOURCE_ATTR__'),
-      isShift: !!isShift,
-      refresh: !!refresh,
-      rect: { x: r.left, y: r.top, width: r.width, height: r.height },
-      isHover: type === 'tenaoshi:element-hovered',
-      owners: type === 'tenaoshi:element-hovered' ? [] : tenaoshiOwners(el),
-      computedStyles: computedStyles,
-      sizing: type === 'tenaoshi:element-selected' ? previewSizing(el, cs) : null,
-      textEditable: el instanceof HTMLElement && !el.children.length
-        && !/^(input|textarea|select|script|style)$/.test(el.localName)
-        && Array.prototype.some.call(el.childNodes, function(node) { return node.nodeType === 3; }),
-      textContent: getElementTextContent(el)
-    }, '*');
+    window.parent.postMessage(
+      {
+        type: 'tenaoshi:overlay',
+        source: getElId(el),
+        instanceId: elementInstances.identify(el),
+        isUnstamped: !el.hasAttribute('__TENAOSHI_SOURCE_ATTR__'),
+        isShift: !!isShift,
+        refresh: !!refresh,
+        rect: { x: r.left, y: r.top, width: r.width, height: r.height },
+        isHover: type === 'tenaoshi:element-hovered',
+        owners: type === 'tenaoshi:element-hovered' ? [] : tenaoshiOwners(el),
+        computedStyles: computedStyles,
+        sizing: type === 'tenaoshi:element-selected' ? previewSizing(el, cs) : null,
+        textEditable:
+          el instanceof HTMLElement &&
+          !el.children.length &&
+          !/^(input|textarea|select|script|style)$/.test(el.localName) &&
+          Array.prototype.some.call(el.childNodes, function (node) {
+            return node.nodeType === 3;
+          }),
+        textContent: getElementTextContent(el),
+      },
+      '*',
+    );
   }
 
   function selectPointerElement(target, isShift) {
@@ -486,207 +620,280 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
     }
   }
 
-  document.addEventListener('pointerdown', function(e) {
-    if (interactionMode) return;
-    workbenchDrag.clearClick();
-    if (e.target.isContentEditable) return;
-    var selectTarget = resolveElementAtPoint(e.clientX, e.clientY);
-    if (!selectTarget || !e.isPrimary || e.button !== 0) return;
-    if (!workbenchDrag.begin(e, selectTarget, function() { selectPointerElement(selectTarget, false); })) {
-      selectPointerElement(selectTarget, !!e.shiftKey);
-    }
-    e.preventDefault();
-    e.stopPropagation();
-  }, true);
+  document.addEventListener(
+    'pointerdown',
+    function (e) {
+      if (interactionMode) return;
+      workbenchDrag.clearClick();
+      if (e.target.isContentEditable) return;
+      var selectTarget = resolveElementAtPoint(e.clientX, e.clientY);
+      if (!selectTarget || !e.isPrimary || e.button !== 0) return;
+      if (
+        !workbenchDrag.begin(e, selectTarget, function () {
+          selectPointerElement(selectTarget, false);
+        })
+      ) {
+        selectPointerElement(selectTarget, !!e.shiftKey);
+      }
+      e.preventDefault();
+      e.stopPropagation();
+    },
+    true,
+  );
 
-  document.addEventListener('pointermove', function(e) {
-    if (interactionMode) return;
-    if (workbenchDrag.move(e)) return;
-    var el = resolveElementAtPoint(e.clientX, e.clientY);
-    if (el) {
-      if (hovered !== el || hoveredFromLayer) {
-        if (hovered) hovered.removeAttribute('__TENAOSHI_HOVER_ATTR__');
-        hovered = el;
+  document.addEventListener(
+    'pointermove',
+    function (e) {
+      if (interactionMode) return;
+      if (workbenchDrag.move(e)) return;
+      var el = resolveElementAtPoint(e.clientX, e.clientY);
+      if (el) {
+        if (hovered !== el || hoveredFromLayer) {
+          if (hovered) hovered.removeAttribute('__TENAOSHI_HOVER_ATTR__');
+          hovered = el;
+          hoveredFromLayer = false;
+          el.setAttribute('__TENAOSHI_HOVER_ATTR__', '');
+          sendMsg('tenaoshi:element-hovered', el);
+        }
+      } else if (hovered) {
+        hovered.removeAttribute('__TENAOSHI_HOVER_ATTR__');
+        hovered = null;
         hoveredFromLayer = false;
-        el.setAttribute('__TENAOSHI_HOVER_ATTR__', '');
-        sendMsg('tenaoshi:element-hovered', el);
+        window.parent.postMessage({ type: 'tenaoshi:element-hover-exit' }, '*');
       }
-    } else if (hovered) {
-      hovered.removeAttribute('__TENAOSHI_HOVER_ATTR__');
-      hovered = null;
-      hoveredFromLayer = false;
-      window.parent.postMessage({ type: 'tenaoshi:element-hover-exit' }, '*');
-    }
-  }, true);
+    },
+    true,
+  );
 
-  document.addEventListener('pointerup', function(e) {
-    if (interactionMode) return;
-    workbenchDrag.end(e);
-  }, true);
+  document.addEventListener(
+    'pointerup',
+    function (e) {
+      if (interactionMode) return;
+      workbenchDrag.end(e);
+    },
+    true,
+  );
 
-  document.addEventListener('lostpointercapture', function(e) { workbenchDrag.cancel(e.pointerId); }, true);
-  document.addEventListener('pointercancel', function(e) { workbenchDrag.cancel(e.pointerId); }, true);
+  document.addEventListener(
+    'lostpointercapture',
+    function (e) {
+      workbenchDrag.cancel(e.pointerId);
+    },
+    true,
+  );
+  document.addEventListener(
+    'pointercancel',
+    function (e) {
+      workbenchDrag.cancel(e.pointerId);
+    },
+    true,
+  );
 
-  document.addEventListener('contextmenu', function(e) {
-    if (interactionMode) return;
-    // ── CST CONTEXTMENU DETECTION ─────────────────────────────────────
-    var target = e.target;
-    if (target.nodeType === 3) target = target.parentNode;
-    // Try sourceAttr walk-up first
-    var srcEl = target && target.closest && target.closest('[__TENAOSHI_SOURCE_ATTR__]');
-    if (!srcEl) {
-      // CST fallback
-      srcEl = resolveElementAtPoint(e.clientX, e.clientY, false);
-      if (srcEl && (srcEl === document.body || srcEl === document.documentElement)) srcEl = null;
-    }
-    if (srcEl) {
-      e.preventDefault();
-      var layerStack = [];
-      var curr = srcEl;
-      while (curr && curr !== document.body && curr !== document.documentElement) {
-        if (curr.hasAttribute && curr.hasAttribute('__TENAOSHI_SOURCE_ATTR__')) {
-          var src = curr.getAttribute('__TENAOSHI_SOURCE_ATTR__') || '';
-          var tagName = (curr.tagName || '').toLowerCase();
-          var name = curr.getAttribute('data-gl-name') || tagName;
-          layerStack.push({ source: src, tagName: tagName, name: name });
-        }
-        curr = curr.parentElement;
+  document.addEventListener(
+    'contextmenu',
+    function (e) {
+      if (interactionMode) return;
+      // ── CST CONTEXTMENU DETECTION ─────────────────────────────────────
+      var target = e.target;
+      if (target.nodeType === 3) target = target.parentNode;
+      // Try sourceAttr walk-up first
+      var srcEl = target && target.closest && target.closest('[__TENAOSHI_SOURCE_ATTR__]');
+      if (!srcEl) {
+        // CST fallback
+        srcEl = resolveElementAtPoint(e.clientX, e.clientY, false);
+        if (srcEl && (srcEl === document.body || srcEl === document.documentElement)) srcEl = null;
       }
-      window.parent.postMessage({
-        type: 'tenaoshi:contextmenu',
-        source: getElId(srcEl),
-        clientX: e.clientX,
-        clientY: e.clientY,
-        layerStack: layerStack
-      }, '*');
-    }
-  }, true);
-
-  document.addEventListener('click', function(e) {
-    if (workbenchDrag.consumeClick(e)) return;
-    if (interactionMode || e.target.isContentEditable) return;
-    var target = e.target;
-    if (target.nodeType === 3) target = target.parentNode;
-    var el = target && target.closest && target.closest('[__TENAOSHI_SOURCE_ATTR__]');
-    if (!el) el = resolveElementAtPoint(e.clientX, e.clientY, false);
-    var isShift = e.shiftKey || e.ctrlKey || e.metaKey;
-    if (el) {
-      e.preventDefault();
-      e.stopPropagation();
-    } else {
-      var old = document.querySelectorAll('[__TENAOSHI_SELECTED_ATTR__]');
-      for (var i = 0; i < old.length; i++) {
-        old[i].removeAttribute('__TENAOSHI_SELECTED_ATTR__');
-      }
-      selected = null;
-      window.parent.postMessage({ type: 'tenaoshi:clear-selection' }, '*');
-    }
-  }, true);
-
-  document.addEventListener('dblclick', function(e) {
-    if (interactionMode || e.target.isContentEditable) return;
-    var el = resolveElementAtPoint(e.clientX, e.clientY);
-    if (el) {
-      e.preventDefault();
-      e.stopPropagation();
-      var old = document.querySelectorAll('[__TENAOSHI_SELECTED_ATTR__]');
-      for (var i = 0; i < old.length; i++) {
-        old[i].removeAttribute('__TENAOSHI_SELECTED_ATTR__');
-      }
-      selected = el;
-      el.setAttribute('__TENAOSHI_SELECTED_ATTR__', '');
-      sendMsg('tenaoshi:element-selected', el, false);
-
-      var textVal = getElementTextContent(el);
-      // Rich text/container edits need a source-aware operation; contentEditable
-      // would flatten their nested markup before a source write can validate it.
-      if (el instanceof HTMLElement && typeof textVal === 'string' && textVal.trim() && el.children.length === 0) {
-        var originalText = el.textContent;
-        var originalContentEditable = el.getAttribute('contenteditable');
-        el.contentEditable = 'plaintext-only';
-        el.focus();
-
-        // Select all text content
-        var range = document.createRange();
-        range.selectNodeContents(el);
-        var sel = window.getSelection();
-        if (sel) {
-          sel.removeAllRanges();
-          sel.addRange(range);
-        }
-
-        // Add visual indicator styling
-        var prevOutline = el.style.outline;
-        var prevOutlineOffset = el.style.outlineOffset;
-        el.style.outline = '2px dashed #38bdf8';
-        el.style.outlineOffset = '2px';
-
-        window.__tenaoshi_inline_editing__ = el;
-
-        var finished = false;
-        function commitInlineEdit() {
-          if (finished) return;
-          finished = true;
-          if (originalContentEditable === null) el.removeAttribute('contenteditable');
-          else el.setAttribute('contenteditable', originalContentEditable);
-          el.style.outline = prevOutline;
-          el.style.outlineOffset = prevOutlineOffset;
-          window.__tenaoshi_inline_editing__ = null;
-
-          var newText = el.textContent ? el.textContent.trim() : '';
-          var src = (el.getAttribute && el.getAttribute('__TENAOSHI_SOURCE_ATTR__')) || el.getAttribute('data-gl-source') || getElId(el);
-          if (newText !== (originalText ? originalText.trim() : '')) {
-            // The edit is trimmed, but an edge space that separates the text from adjacent page text is a word break.
-            var value = newText, before = el.previousSibling, after = el.nextSibling;
-            if (value && (originalText || '').charAt(0) === ' ' && before && before.nodeType === 3 && (before.nodeValue || '').slice(-1).trim()) value = ' ' + value;
-            if (value && (originalText || '').slice(-1) === ' ' && after && after.nodeType === 3 && (after.nodeValue || '').charAt(0).trim()) value += ' ';
-            window.parent.postMessage({
-              type: 'tenaoshi:inline-text-edit',
-              source: src,
-              instanceId: elementInstances.identify(el),
-              previousValue: originalText || '',
-              value: value
-            }, '*');
-          } else if (el.textContent !== originalText) {
-            el.textContent = originalText;
+      if (srcEl) {
+        e.preventDefault();
+        var layerStack = [];
+        var curr = srcEl;
+        while (curr && curr !== document.body && curr !== document.documentElement) {
+          if (curr.hasAttribute && curr.hasAttribute('__TENAOSHI_SOURCE_ATTR__')) {
+            var src = curr.getAttribute('__TENAOSHI_SOURCE_ATTR__') || '';
+            var tagName = (curr.tagName || '').toLowerCase();
+            var name = curr.getAttribute('data-gl-name') || tagName;
+            layerStack.push({ source: src, tagName: tagName, name: name });
           }
+          curr = curr.parentElement;
         }
-
-        el.addEventListener('blur', function onBlur() {
-          commitInlineEdit();
-          el.removeEventListener('blur', onBlur);
-        });
-
-        el.addEventListener('keydown', function onKeyDown(ev) {
-          if (ev.key === 'Enter' && !ev.shiftKey) {
-            ev.preventDefault();
-            el.blur();
-            el.removeEventListener('keydown', onKeyDown);
-          }
-          if (ev.key === 'Escape') {
-            ev.preventDefault();
-            el.textContent = originalText;
-            el.blur();
-            el.removeEventListener('keydown', onKeyDown);
-          }
-        });
+        window.parent.postMessage(
+          {
+            type: 'tenaoshi:contextmenu',
+            source: getElId(srcEl),
+            clientX: e.clientX,
+            clientY: e.clientY,
+            layerStack: layerStack,
+          },
+          '*',
+        );
       }
-    }
-  }, true);
+    },
+    true,
+  );
+
+  document.addEventListener(
+    'click',
+    function (e) {
+      if (workbenchDrag.consumeClick(e)) return;
+      if (interactionMode || e.target.isContentEditable) return;
+      var target = e.target;
+      if (target.nodeType === 3) target = target.parentNode;
+      var el = target && target.closest && target.closest('[__TENAOSHI_SOURCE_ATTR__]');
+      if (!el) el = resolveElementAtPoint(e.clientX, e.clientY, false);
+      if (el) {
+        e.preventDefault();
+        e.stopPropagation();
+      } else {
+        var old = document.querySelectorAll('[__TENAOSHI_SELECTED_ATTR__]');
+        for (var i = 0; i < old.length; i++) {
+          old[i].removeAttribute('__TENAOSHI_SELECTED_ATTR__');
+        }
+        selected = null;
+        window.parent.postMessage({ type: 'tenaoshi:clear-selection' }, '*');
+      }
+    },
+    true,
+  );
+
+  document.addEventListener(
+    'dblclick',
+    function (e) {
+      if (interactionMode || e.target.isContentEditable) return;
+      var el = resolveElementAtPoint(e.clientX, e.clientY);
+      if (el) {
+        e.preventDefault();
+        e.stopPropagation();
+        var old = document.querySelectorAll('[__TENAOSHI_SELECTED_ATTR__]');
+        for (var i = 0; i < old.length; i++) {
+          old[i].removeAttribute('__TENAOSHI_SELECTED_ATTR__');
+        }
+        selected = el;
+        el.setAttribute('__TENAOSHI_SELECTED_ATTR__', '');
+        sendMsg('tenaoshi:element-selected', el, false);
+
+        var textVal = getElementTextContent(el);
+        // Rich text/container edits need a source-aware operation; contentEditable
+        // would flatten their nested markup before a source write can validate it.
+        if (
+          el instanceof HTMLElement &&
+          typeof textVal === 'string' &&
+          textVal.trim() &&
+          el.children.length === 0
+        ) {
+          var originalText = el.textContent;
+          var originalContentEditable = el.getAttribute('contenteditable');
+          el.contentEditable = 'plaintext-only';
+          el.focus();
+
+          // Select all text content
+          var range = document.createRange();
+          range.selectNodeContents(el);
+          var sel = window.getSelection();
+          if (sel) {
+            sel.removeAllRanges();
+            sel.addRange(range);
+          }
+
+          // Add visual indicator styling
+          var prevOutline = el.style.outline;
+          var prevOutlineOffset = el.style.outlineOffset;
+          el.style.outline = '2px dashed #38bdf8';
+          el.style.outlineOffset = '2px';
+
+          window.__tenaoshi_inline_editing__ = el;
+
+          var finished = false;
+          function commitInlineEdit() {
+            if (finished) return;
+            finished = true;
+            if (originalContentEditable === null) el.removeAttribute('contenteditable');
+            else el.setAttribute('contenteditable', originalContentEditable);
+            el.style.outline = prevOutline;
+            el.style.outlineOffset = prevOutlineOffset;
+            window.__tenaoshi_inline_editing__ = null;
+
+            var newText = el.textContent ? el.textContent.trim() : '';
+            var src =
+              (el.getAttribute && el.getAttribute('__TENAOSHI_SOURCE_ATTR__')) ||
+              el.getAttribute('data-gl-source') ||
+              getElId(el);
+            if (newText !== (originalText ? originalText.trim() : '')) {
+              // The edit is trimmed, but an edge space that separates the text from adjacent page text is a word break.
+              var value = newText,
+                before = el.previousSibling,
+                after = el.nextSibling;
+              if (
+                value &&
+                (originalText || '').charAt(0) === ' ' &&
+                before &&
+                before.nodeType === 3 &&
+                (before.nodeValue || '').slice(-1).trim()
+              )
+                value = ' ' + value;
+              if (
+                value &&
+                (originalText || '').slice(-1) === ' ' &&
+                after &&
+                after.nodeType === 3 &&
+                (after.nodeValue || '').charAt(0).trim()
+              )
+                value += ' ';
+              window.parent.postMessage(
+                {
+                  type: 'tenaoshi:inline-text-edit',
+                  source: src,
+                  instanceId: elementInstances.identify(el),
+                  previousValue: originalText || '',
+                  value: value,
+                },
+                '*',
+              );
+            } else if (el.textContent !== originalText) {
+              el.textContent = originalText;
+            }
+          }
+
+          el.addEventListener('blur', function onBlur() {
+            commitInlineEdit();
+            el.removeEventListener('blur', onBlur);
+          });
+
+          el.addEventListener('keydown', function onKeyDown(ev) {
+            if (ev.key === 'Enter' && !ev.shiftKey) {
+              ev.preventDefault();
+              el.blur();
+              el.removeEventListener('keydown', onKeyDown);
+            }
+            if (ev.key === 'Escape') {
+              ev.preventDefault();
+              el.textContent = originalText;
+              el.blur();
+              el.removeEventListener('keydown', onKeyDown);
+            }
+          });
+        }
+      }
+    },
+    true,
+  );
 
   function getEditorUrl() {
-    return (window.location.ancestorOrigins && window.location.ancestorOrigins[0]) || document.referrer;
+    return (
+      (window.location.ancestorOrigins && window.location.ancestorOrigins[0]) || document.referrer
+    );
   }
 
   installCanvasGestureForwarding(window, {
-    enabled: function() { return editorShortcuts && !interactionMode; },
+    enabled: function () {
+      return editorShortcuts && !interactionMode;
+    },
     editorUrl: getEditorUrl,
     selectedAttribute: '__TENAOSHI_SELECTED_ATTR__',
     navigationKey: canvasNavigationKey,
     trustedMessage: trustedWindowMessage,
   });
 
-  window.addEventListener('keydown', function(e) {
+  window.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && workbenchDrag.cancel()) {
       e.preventDefault();
       return;
@@ -698,7 +905,7 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
     }
   });
 
-  window.addEventListener('message', function(e) {
+  window.addEventListener('message', function (e) {
     // The editor may have another origin than this page. The referrer names it only until
     // the page navigates; ancestorOrigins names the embedding page for the whole session.
     if (!trustedWindowMessage(e, window.parent, getEditorUrl())) return;
@@ -713,7 +920,8 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
     }
     if (e.data.type === 'tenaoshi:refresh-inspector-selection') {
       var refreshed = elementInstances.find(e.data.instanceId);
-      if (refreshed?.hasAttribute('__TENAOSHI_SELECTED_ATTR__')) sendMsg('tenaoshi:element-selected', refreshed, false, true);
+      if (refreshed?.hasAttribute('__TENAOSHI_SELECTED_ATTR__'))
+        sendMsg('tenaoshi:element-selected', refreshed, false, true);
       return;
     }
     if (e.data.type === 'tenaoshi:annotation-scroll') {
@@ -725,27 +933,60 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
     if (e.data.type === 'tenaoshi:annotation-point') {
       var target = e.data.instanceId && elementInstances.find(e.data.instanceId);
       var point = getAnnotationPoint(window, '__TENAOSHI_SOURCE_ATTR__', e.data.point, target);
-      window.parent.postMessage({ type: 'tenaoshi:annotation-point-result', requestId: e.data.requestId, point }, e.origin);
+      window.parent.postMessage(
+        { type: 'tenaoshi:annotation-point-result', requestId: e.data.requestId, point },
+        e.origin,
+      );
       return;
     }
     if (e.data.type === 'tenaoshi:inspector-rules') {
       var inspected = elementInstances.find(e.data.instanceId);
       var stylesheets = [];
-      window.parent.postMessage({ type: 'tenaoshi:inspector-rules-result', requestId: e.data.requestId,
-        rules: inspected ? inspectorRules(window, inspected, stylesheets) : [], stylesheets }, e.origin);
+      window.parent.postMessage(
+        {
+          type: 'tenaoshi:inspector-rules-result',
+          requestId: e.data.requestId,
+          rules: inspected ? inspectorRules(window, inspected, stylesheets) : [],
+          stylesheets,
+        },
+        e.origin,
+      );
       return;
     }
     if (e.data.type === 'tenaoshi:workbench-landings') {
       var moving = e.data.instanceId && elementInstances.find(e.data.instanceId);
-      var candidates = moving && !interactionMode
-        ? canvasLandings(window, moving, e.data.x, e.data.y, '__TENAOSHI_SOURCE_ATTR__', elementInstances.identify)
-        : [];
-      var absolute = moving && !interactionMode && e.data.measureAbsolute ? canvasAbsoluteBasis(window, moving) : undefined;
-      window.parent.postMessage({ type: 'tenaoshi:workbench-landings-result', requestId: e.data.requestId, candidates, absolute }, e.origin);
+      var candidates =
+        moving && !interactionMode
+          ? canvasLandings(
+              window,
+              moving,
+              e.data.x,
+              e.data.y,
+              '__TENAOSHI_SOURCE_ATTR__',
+              elementInstances.identify,
+            )
+          : [];
+      var absolute =
+        moving && !interactionMode && e.data.measureAbsolute
+          ? canvasAbsoluteBasis(window, moving)
+          : undefined;
+      window.parent.postMessage(
+        {
+          type: 'tenaoshi:workbench-landings-result',
+          requestId: e.data.requestId,
+          candidates,
+          absolute,
+        },
+        e.origin,
+      );
       return;
     }
     if (e.data.type === 'tenaoshi:workbench-drag-target') {
-      workbenchDrag.setTarget(e.data.instanceId ? elementInstances.find(e.data.instanceId) : null, e.data.instanceId, e.data.scale);
+      workbenchDrag.setTarget(
+        e.data.instanceId ? elementInstances.find(e.data.instanceId) : null,
+        e.data.instanceId,
+        e.data.scale,
+      );
       return;
     }
     if (e.data.type === 'tenaoshi:workbench-drag-cancel') {
@@ -753,14 +994,24 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
       return;
     }
     if (e.data.type === 'tenaoshi:workbench-overlay') {
-      document.documentElement.setAttribute('data-tenaoshi-workbench-overlay', e.data.multiple ? 'multiple' : 'single');
+      document.documentElement.setAttribute(
+        'data-tenaoshi-workbench-overlay',
+        e.data.multiple ? 'multiple' : 'single',
+      );
     }
     if (e.data.type === 'tenaoshi:query') {
       var answer = null;
       try {
-        answer = createFrameQueries(window, { source: '__TENAOSHI_SOURCE_ATTR__', selected: '__TENAOSHI_SELECTED_ATTR__', hover: '__TENAOSHI_HOVER_ATTR__' })(e.data.query, e.data.payload);
+        answer = createFrameQueries(window, {
+          source: '__TENAOSHI_SOURCE_ATTR__',
+          selected: '__TENAOSHI_SELECTED_ATTR__',
+          hover: '__TENAOSHI_HOVER_ATTR__',
+        })(e.data.query, e.data.payload);
       } catch (_) {}
-      window.parent.postMessage({ type: 'tenaoshi:query-result', id: e.data.id, result: answer }, '*');
+      window.parent.postMessage(
+        { type: 'tenaoshi:query-result', id: e.data.id, result: answer },
+        '*',
+      );
       return;
     }
     if (e.data.type === 'tenaoshi:set-interaction-mode') {
@@ -774,7 +1025,8 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
         if (hovered) hovered.removeAttribute('__TENAOSHI_HOVER_ATTR__');
         hovered = null;
         var marked = document.querySelectorAll('[__TENAOSHI_SELECTED_ATTR__]');
-        for (var m = 0; m < marked.length; m++) marked[m].removeAttribute('__TENAOSHI_SELECTED_ATTR__');
+        for (var m = 0; m < marked.length; m++)
+          marked[m].removeAttribute('__TENAOSHI_SELECTED_ATTR__');
       } else if (selected && selected.isConnected !== false) {
         selected.setAttribute('__TENAOSHI_SELECTED_ATTR__', '');
         sendMsg('tenaoshi:element-selected', selected, false, true);
@@ -782,47 +1034,63 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
       return;
     }
     if (e.data.type === 'tenaoshi:optimistic-text') {
-      var textTarget = e.data.instanceId ? elementInstances.find(e.data.instanceId) : resolveElementById(e.data.source || e.data.id);
+      var textTarget = e.data.instanceId
+        ? elementInstances.find(e.data.instanceId)
+        : resolveElementById(e.data.source || e.data.id);
       if (textTarget && typeof e.data.value === 'string') {
-        if (e.data.channel === 'staged') previewOverrides.previewText(textTarget, e.data.value, e.data.previousValue);
+        if (e.data.channel === 'staged')
+          previewOverrides.previewText(textTarget, e.data.value, e.data.previousValue);
         else previewOverrides.writeText(textTarget, e.data.value);
       }
     }
     if (e.data.type === 'tenaoshi:clear-text-preview') previewOverrides.clearText(e.data.keep);
     if (e.data.type === 'tenaoshi:preview-style' || e.data.type === 'tenaoshi:clear-preview') {
       var previewSource = e.data.sourceId || e.data.id;
-      var previewTarget = e.data.instanceId ? elementInstances.find(e.data.instanceId) : resolveElementById(previewSource);
+      var previewTarget = e.data.instanceId
+        ? elementInstances.find(e.data.instanceId)
+        : resolveElementById(previewSource);
       if (e.data.type === 'tenaoshi:preview-style') {
-        if (previewTarget && e.data.styles) previewOverrides.applyStyle(previewTarget, e.data.styles, e.data.channel);
+        if (previewTarget && e.data.styles)
+          previewOverrides.applyStyle(previewTarget, e.data.styles, e.data.channel);
       } else if (previewTarget) {
         previewOverrides.clearStyle(previewTarget, e.data.channel, e.data.keep);
       } else if (!previewSource && !e.data.instanceId) {
-        document.querySelectorAll('[style]').forEach(function(el) {
+        document.querySelectorAll('[style]').forEach(function (el) {
           previewOverrides.clearStyle(el, e.data.channel, e.data.keep);
         });
       }
       return;
     }
 
-
     function resolveElementById(targetId) {
       if (!targetId) return null;
       // A repeated JSX template has several DOM instances. Keep the clicked one.
-      if (selected && selected.isConnected && selected.getAttribute('__TENAOSHI_SOURCE_ATTR__') === targetId) return selected;
+      if (
+        selected &&
+        selected.isConnected &&
+        selected.getAttribute('__TENAOSHI_SOURCE_ATTR__') === targetId
+      )
+        return selected;
       var pcst = '__tenaoshi_cst_';
       if (targetId.indexOf(pcst) === 0) {
-        try { return document.querySelector(targetId.slice(pcst.length)); } catch(err) {}
+        try {
+          return document.querySelector(targetId.slice(pcst.length));
+        } catch (_err) {}
       }
       // 1. Exact data-gl-source match
       try {
-        var exact = document.querySelector('[__TENAOSHI_SOURCE_ATTR__="' + targetId.replace(/"/g, '\\"') + '"]');
+        var exact = document.querySelector(
+          '[__TENAOSHI_SOURCE_ATTR__="' + targetId.replace(/"/g, '\\"') + '"]',
+        );
         if (exact) return exact;
-      } catch(err) {}
+      } catch (_err) {}
       // 2. Normalized path match (casing, backslashes vs forward slashes)
       var normTarget = targetId.replace(/\\/g, '/').toLowerCase();
       var allStamped = document.querySelectorAll('[__TENAOSHI_SOURCE_ATTR__]');
       for (var i = 0; i < allStamped.length; i++) {
-        var s = (allStamped[i].getAttribute('__TENAOSHI_SOURCE_ATTR__') || '').replace(/\\/g, '/').toLowerCase();
+        var s = (allStamped[i].getAttribute('__TENAOSHI_SOURCE_ATTR__') || '')
+          .replace(/\\/g, '/')
+          .toLowerCase();
         if (s === normTarget) return allStamped[i];
       }
       // Never resolve by line/column alone: unrelated files share coordinates.
@@ -830,7 +1098,9 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
     }
 
     if (e.data.type === 'tenaoshi:select-element-by-id') {
-      var el = e.data.instanceId ? elementInstances.find(e.data.instanceId) : resolveElementById(e.data.id);
+      var el = e.data.instanceId
+        ? elementInstances.find(e.data.instanceId)
+        : resolveElementById(e.data.id);
       var isShift = e.data.isShift;
       if (el) {
         if (!isShift) {
@@ -850,7 +1120,9 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
       }
     }
     if (e.data.type === 'tenaoshi:hover-element-by-id') {
-      var el = e.data.instanceId ? elementInstances.find(e.data.instanceId) : resolveElementById(e.data.id);
+      var el = e.data.instanceId
+        ? elementInstances.find(e.data.instanceId)
+        : resolveElementById(e.data.id);
       if (el) {
         if (hovered && hovered !== el) {
           hovered.removeAttribute('__TENAOSHI_HOVER_ATTR__');
@@ -879,44 +1151,56 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
       selected = null;
     }
   });
-  document.addEventListener('dragstart', function(e) {
-    if (interactionMode) return;
-    // Prevent native dragging of buttons, links, images, etc. inside the iframe
-    e.preventDefault();
-  }, true);
+  document.addEventListener(
+    'dragstart',
+    function (e) {
+      if (interactionMode) return;
+      // Prevent native dragging of buttons, links, images, etc. inside the iframe
+      e.preventDefault();
+    },
+    true,
+  );
 
-  document.addEventListener('pointerleave', function(e) {
-    if (interactionMode) return;
-    if (hovered) {
-      hovered.removeAttribute('__TENAOSHI_HOVER_ATTR__');
-      hovered = null;
-      window.parent.postMessage({ type: 'tenaoshi:element-hover-exit' }, '*');
-    }
-  }, true);
+  document.addEventListener(
+    'pointerleave',
+    function () {
+      if (interactionMode) return;
+      if (hovered) {
+        hovered.removeAttribute('__TENAOSHI_HOVER_ATTR__');
+        hovered = null;
+        window.parent.postMessage({ type: 'tenaoshi:element-hover-exit' }, '*');
+      }
+    },
+    true,
+  );
 
   // The page scrolls on the compositor, ahead of any message to the editor, so chrome drawn by the
   // editor trails the content. While the page scrolls it outlines the selection itself and the editor
   // hides its chrome; the chrome returns at the settled position.
   var scrollIdle = null;
-  window.addEventListener('scroll', function() {
-    if (interactionMode) return;
-    if (scrollIdle === null) {
-      document.documentElement.setAttribute('data-tenaoshi-scrolling', '');
-      window.parent.postMessage({ type: 'tenaoshi:preview-scrolling', active: true }, '*');
-    } else {
-      clearTimeout(scrollIdle);
-    }
-    scrollIdle = setTimeout(function() {
-      scrollIdle = null;
-      document.documentElement.removeAttribute('data-tenaoshi-scrolling');
-      if (selected) sendMsg('tenaoshi:element-selected', selected, false, true);
-      window.parent.postMessage({ type: 'tenaoshi:preview-scrolling', active: false }, '*');
-    }, 120);
-    if (hovered) sendMsg('tenaoshi:element-hovered', hovered);
-  }, true);
+  window.addEventListener(
+    'scroll',
+    function () {
+      if (interactionMode) return;
+      if (scrollIdle === null) {
+        document.documentElement.setAttribute('data-tenaoshi-scrolling', '');
+        window.parent.postMessage({ type: 'tenaoshi:preview-scrolling', active: true }, '*');
+      } else {
+        clearTimeout(scrollIdle);
+      }
+      scrollIdle = setTimeout(function () {
+        scrollIdle = null;
+        document.documentElement.removeAttribute('data-tenaoshi-scrolling');
+        if (selected) sendMsg('tenaoshi:element-selected', selected, false, true);
+        window.parent.postMessage({ type: 'tenaoshi:preview-scrolling', active: false }, '*');
+      }, 120);
+      if (hovered) sendMsg('tenaoshi:element-hovered', hovered);
+    },
+    true,
+  );
 
   // Sync selection/hover outline on window resize events
-  window.addEventListener('resize', function() {
+  window.addEventListener('resize', function () {
     if (selected) {
       sendMsg('tenaoshi:element-selected', selected, false, true);
     }
@@ -930,11 +1214,13 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
   function updateSelectionLoop() {
     if (selected && selected.isConnected !== false && !interactionMode && scrollIdle === null) {
       var r = selected.getBoundingClientRect();
-      if (!lastSentRect ||
-          lastSentRect.left !== r.left ||
-          lastSentRect.top !== r.top ||
-          lastSentRect.width !== r.width ||
-          lastSentRect.height !== r.height) {
+      if (
+        !lastSentRect ||
+        lastSentRect.left !== r.left ||
+        lastSentRect.top !== r.top ||
+        lastSentRect.width !== r.width ||
+        lastSentRect.height !== r.height
+      ) {
         lastSentRect = { left: r.left, top: r.top, width: r.width, height: r.height };
         sendMsg('tenaoshi:element-selected', selected, false, true);
       }
@@ -954,32 +1240,62 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
     // editor's preview, and a <style> swap is Tailwind's CSS update; neither means the stamps are current.
     var stampsDirty = false;
     function stamped(node) {
-      return node.nodeType === 1 && (node.hasAttribute('__TENAOSHI_SOURCE_ATTR__') || !!node.querySelector('[__TENAOSHI_SOURCE_ATTR__]'));
+      return (
+        node.nodeType === 1 &&
+        (node.hasAttribute('__TENAOSHI_SOURCE_ATTR__') ||
+          !!node.querySelector('[__TENAOSHI_SOURCE_ATTR__]'))
+      );
     }
     function rendersSource(record) {
       if (record.type === 'attributes') return record.attributeName === '__TENAOSHI_SOURCE_ATTR__';
-      return record.type === 'childList' && (Array.prototype.some.call(record.addedNodes || [], stamped)
-        || Array.prototype.some.call(record.removedNodes || [], stamped));
+      return (
+        record.type === 'childList' &&
+        (Array.prototype.some.call(record.addedNodes || [], stamped) ||
+          Array.prototype.some.call(record.removedNodes || [], stamped))
+      );
     }
-    var observer = new MutationObserver(function(records) {
+    var observer = new MutationObserver(function (records) {
       var relevant = false;
-      records.forEach(function(record) {
-        if (record.type === 'attributes' && (record.attributeName === '__TENAOSHI_HOVER_ATTR__' || record.attributeName === '__TENAOSHI_SELECTED_ATTR__' || record.attributeName === 'data-tenaoshi-design-mode' || record.attributeName === 'data-tenaoshi-scrolling')) return;
+      records.forEach(function (record) {
+        if (
+          record.type === 'attributes' &&
+          (record.attributeName === '__TENAOSHI_HOVER_ATTR__' ||
+            record.attributeName === '__TENAOSHI_SELECTED_ATTR__' ||
+            record.attributeName === 'data-tenaoshi-design-mode' ||
+            record.attributeName === 'data-tenaoshi-scrolling')
+        )
+          return;
         var target = record.target.nodeType === 1 ? record.target : record.target.parentElement;
-        if (target && ((target.id || '').indexOf('__tenaoshi_') === 0 || (target.closest && target.closest('[data-tenaoshi-bridge]')))) return;
+        if (
+          target &&
+          ((target.id || '').indexOf('__tenaoshi_') === 0 ||
+            (target.closest && target.closest('[data-tenaoshi-bridge]')))
+        )
+          return;
         relevant = true;
-        if (record.type !== 'attributes' || record.attributeName === '__TENAOSHI_SOURCE_ATTR__' || record.attributeName === 'class' || record.attributeName === 'data-gl-name') treeDirty = true;
+        if (
+          record.type !== 'attributes' ||
+          record.attributeName === '__TENAOSHI_SOURCE_ATTR__' ||
+          record.attributeName === 'class' ||
+          record.attributeName === 'data-gl-name'
+        )
+          treeDirty = true;
         if (rendersSource(record)) stampsDirty = true;
       });
       if (!relevant || mutationFrame !== null) return;
-      mutationFrame = requestAnimationFrame(function() {
+      mutationFrame = requestAnimationFrame(function () {
         mutationFrame = null;
         if (window.__tenaoshi_inline_editing__) return;
         sendReadyState();
         // The tree goes first: it tells the editor the page re-rendered, so the stamps that follow are current.
-        if (treeDirty) { treeDirty = false; sendDOMTree(stampsDirty); stampsDirty = false; }
+        if (treeDirty) {
+          treeDirty = false;
+          sendDOMTree(stampsDirty);
+          stampsDirty = false;
+        }
         window.__tenaoshi_update_selection_node__();
-        if (selected && !interactionMode) sendMsg('tenaoshi:element-selected', selected, false, true);
+        if (selected && !interactionMode)
+          sendMsg('tenaoshi:element-selected', selected, false, true);
         if (hovered && !interactionMode) sendMsg('tenaoshi:element-hovered', hovered);
       });
     });
@@ -987,7 +1303,7 @@ export function tenaoshiBridge(snapThresholdPx, trustedWindowMessage, createFram
       childList: true,
       subtree: true,
       attributes: true,
-      characterData: true
+      characterData: true,
     });
   }
 

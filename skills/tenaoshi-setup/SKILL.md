@@ -17,7 +17,7 @@ which looks like a broken install.
 
 ## Before you start
 
-- **Node.js 20 or later.** Check with `node -v`.
+- **Node.js 24.11 or later.** Check with `node -v`.
 - **A Vite-based project**: a Vite app or an Astro project. Look
   for `vite` or `astro` in `package.json`. Check the config that starts the development server.
 - **The package manager**: use the one whose lockfile is present (`package-lock.json` → npm,
@@ -39,7 +39,9 @@ plugin list; do not replace the framework plugin.
 import { tenaoshiSourceStamping } from 'tenaoshi/vite-plugin';
 
 export default defineConfig({
-  plugins: [/* the plugins already here, such as react(), vue() or svelte() */ tenaoshiSourceStamping()],
+  plugins: [
+    /* the plugins already here, such as react(), vue() or svelte() */ tenaoshiSourceStamping(),
+  ],
 });
 ```
 
@@ -99,14 +101,14 @@ React JSX/TSX supports eligible structural edits. Vue, Svelte, Astro and plain H
 
 ## When it does not work
 
-| The user sees | Cause | Fix |
-|:---|:---|:---|
-| No `[Tenaoshi] Editor:` line in the terminal | The plugin is not in the config that the dev server uses | Check the import and the plugin list; restart the dev server |
-| Elements select, but the properties panel is inactive | No source stamps | Same as above. A dev server that was already running must be restarted |
-| "Could not reach dev server" at port 7777 | The separate command points at the wrong port | Type the app's address in the editor's URL field and press Enter, or restart with the port as argument |
-| The editor says "Disconnected" | It was opened from a host that is not allowed | Open the printed address. Other hosts need `remoteAccess` in `tenaoshi.config.json` |
-| A Svelte or Astro page fails to compile after the plugin was added | An old Tenaoshi version stamped tags that it must not | Update `tenaoshi` |
-| A save gives `UNSUPPORTED_OPERATION` | Tenaoshi cannot make that edit exactly | Not a setup problem. See the `tenaoshi` skill |
+| The user sees                                                      | Cause                                                    | Fix                                                                                                    |
+| :----------------------------------------------------------------- | :------------------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
+| No `[Tenaoshi] Editor:` line in the terminal                       | The plugin is not in the config that the dev server uses | Check the import and the plugin list; restart the dev server                                           |
+| Elements select, but the properties panel is inactive              | No source stamps                                         | Same as above. A dev server that was already running must be restarted                                 |
+| "Could not reach dev server" at port 7777                          | The separate command points at the wrong port            | Type the app's address in the editor's URL field and press Enter, or restart with the port as argument |
+| The editor says "Disconnected"                                     | It was opened from a host that is not allowed            | Open the printed address. Other hosts need `remoteAccess` in `tenaoshi.config.json`                    |
+| A Svelte or Astro page fails to compile after the plugin was added | An old Tenaoshi version stamped tags that it must not    | Update `tenaoshi`                                                                                      |
+| A save gives `UNSUPPORTED_OPERATION`                               | Tenaoshi cannot make that edit exactly                   | Not a setup problem. See the `tenaoshi` skill                                                          |
 
 A script checks the basic setup and prints what is missing:
 
