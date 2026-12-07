@@ -12,7 +12,6 @@ function parse(source: string) {
 // ── Basic cases ───────────────────────────────────────────────────────────────
 
 describe('parseJSXElements', () => {
-
   test('returns empty array for non-JSX TypeScript', () => {
     const source = `const x: number = 1;\nexport default x;`;
     expect(parse(source)).toEqual([]);
@@ -59,7 +58,7 @@ export default function App() {
     const records = parse(source);
     // div, header, h1, main
     expect(records).toHaveLength(4);
-    const tags = records.map(r => r.tag);
+    const tags = records.map((r) => r.tag);
     expect(tags).toEqual(['div', 'header', 'h1', 'main']);
   });
 
@@ -74,7 +73,7 @@ export default function App() {
   );
 }`;
     const records = parse(source);
-    const tags = records.map(r => r.tag);
+    const tags = records.map((r) => r.tag);
     expect(tags).toEqual(['p', 'p']);
   });
 
@@ -124,7 +123,7 @@ export default function App() {
     const records = parse(source);
     expect(records.length).toBeGreaterThanOrEqual(3);
     // All ids should be unique
-    const ids = records.map(r => r.id);
+    const ids = records.map((r) => r.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
 
@@ -152,7 +151,7 @@ export default function App() {
   return <div style={{ color: 'red' }}><span /></div>;
 }`;
     const records = parse(source);
-    expect(records.map(r => r.tag)).toEqual(['div', 'span']);
+    expect(records.map((r) => r.tag)).toEqual(['div', 'span']);
   });
 
   test('multiline JSX preserves correct line numbers', () => {
@@ -165,8 +164,8 @@ function App() {
   );
 }`;
     const records = parse(source);
-    const section = records.find(r => r.tag === 'section')!;
-    const article = records.find(r => r.tag === 'article')!;
+    const section = records.find((r) => r.tag === 'section')!;
+    const article = records.find((r) => r.tag === 'article')!;
     expect(section.line).toBeLessThan(article.line);
   });
 });

@@ -6,16 +6,38 @@
  * preview has the editor's origin, and the injected bridge runs it when the
  * preview has a different origin and the editor cannot read its document.
  */
-export function createFrameQueries(win: any, attributes: { source: string; selected: string; hover: string }) {
+export function createFrameQueries(
+  win: any,
+  attributes: { source: string; selected: string; hover: string },
+) {
   const doc = win.document;
-  const containers = ['div', 'main', 'section', 'article', 'aside', 'header', 'footer', 'nav', 'figure', 'blockquote',
-    'form', 'fieldset', 'li', 'td'];
+  const containers = [
+    'div',
+    'main',
+    'section',
+    'article',
+    'aside',
+    'header',
+    'footer',
+    'nav',
+    'figure',
+    'blockquote',
+    'form',
+    'fieldset',
+    'li',
+    'td',
+  ];
 
   /** The single selected authored container when the point is inside it: drawing in a frame targets the frame. */
   function selectedContainerAt(x: number, y: number) {
     const marked = doc.querySelectorAll('[' + attributes.selected + ']');
     const chosen = marked.length === 1 ? marked[0] : null;
-    if (!chosen || !chosen.hasAttribute(attributes.source) || containers.indexOf(chosen.localName) < 0) return null;
+    if (
+      !chosen ||
+      !chosen.hasAttribute(attributes.source) ||
+      containers.indexOf(chosen.localName) < 0
+    )
+      return null;
     const box = chosen.getBoundingClientRect();
     return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom ? chosen : null;
   }
@@ -23,7 +45,9 @@ export function createFrameQueries(win: any, attributes: { source: string; selec
   function offsetIn(block: any, x: number, y: number) {
     const rect = block ? block.getBoundingClientRect() : { left: -win.scrollX, top: -win.scrollY };
     return {
-      x: Math.round(x - rect.left - (block ? block.clientLeft : 0) + (block ? block.scrollLeft : 0)),
+      x: Math.round(
+        x - rect.left - (block ? block.clientLeft : 0) + (block ? block.scrollLeft : 0),
+      ),
       y: Math.round(y - rect.top - (block ? block.clientTop : 0) + (block ? block.scrollTop : 0)),
     };
   }
@@ -35,22 +59,41 @@ export function createFrameQueries(win: any, attributes: { source: string; selec
    */
   function containerAt(x: number, y: number) {
     let stamped = selectedContainerAt(x, y) || doc.elementFromPoint(x, y);
-    while (stamped && (!stamped.hasAttribute(attributes.source) || containers.indexOf(stamped.localName) < 0)) stamped = stamped.parentElement;
+    while (
+      stamped &&
+      (!stamped.hasAttribute(attributes.source) || containers.indexOf(stamped.localName) < 0)
+    )
+      stamped = stamped.parentElement;
     if (!stamped) return null;
     const style = win.getComputedStyle(stamped);
-    const positioned = (css: CSSStyleDeclaration) => css.display !== 'contents'
-      && (css.position !== 'static' || css.transform !== 'none');
+    const positioned = (css: CSSStyleDeclaration) =>
+      css.display !== 'contents' && (css.position !== 'static' || css.transform !== 'none');
     // Absolute offsets are relative to the containing block, not the hit node.
     let block = stamped;
-    while (block && !positioned(block === stamped ? style : win.getComputedStyle(block))) block = block.parentElement;
-    const hit: { parentId: string; x: number; y: number; display: string; own?: { x: number; y: number } } = {
-      parentId: stamped.getAttribute(attributes.source) || '', ...offsetIn(block, x, y), display: style.display,
+    while (block && !positioned(block === stamped ? style : win.getComputedStyle(block)))
+      block = block.parentElement;
+    const hit: {
+      parentId: string;
+      x: number;
+      y: number;
+      display: string;
+      own?: { x: number; y: number };
+    } = {
+      parentId: stamped.getAttribute(attributes.source) || '',
+      ...offsetIn(block, x, y),
+      display: style.display,
     };
-    const hasOffsets = [style.top, style.right, style.bottom, style.left, style.zIndex]
-      .some(value => value && value !== 'auto');
+    const hasOffsets = [style.top, style.right, style.bottom, style.left, style.zIndex].some(
+      (value) => value && value !== 'auto',
+    );
     if (block !== stamped && style.display !== 'contents' && !hasOffsets) {
-      const outer = Array.prototype.some.call(stamped.querySelectorAll('*'), (el: any) =>
-        win.getComputedStyle(el).position === 'absolute' && el.offsetParent && !stamped.contains(el.offsetParent));
+      const outer = Array.prototype.some.call(
+        stamped.querySelectorAll('*'),
+        (el: any) =>
+          win.getComputedStyle(el).position === 'absolute' &&
+          el.offsetParent &&
+          !stamped.contains(el.offsetParent),
+      );
       if (!outer) hit.own = offsetIn(stamped, x, y);
     }
     return hit;
@@ -62,7 +105,9 @@ export function createFrameQueries(win: any, attributes: { source: string; selec
 
   /** The first authored block container: where a shape drawn outside the frame is kept. */
   function firstContainer() {
-    const root = stampedElements().filter(el => ['div', 'main', 'section', 'article'].indexOf(el.localName) >= 0)[0];
+    const root = stampedElements().filter(
+      (el) => ['div', 'main', 'section', 'article'].indexOf(el.localName) >= 0,
+    )[0];
     return root ? { parentId: root.getAttribute(attributes.source) || '' } : null;
   }
 
@@ -70,41 +115,70 @@ export function createFrameQueries(win: any, attributes: { source: string; selec
   function exportData(source?: string) {
     let target = null;
     if (source) {
-      target = doc.querySelector('[' + attributes.selected + ']')
-        || stampedElements().filter(el => el.getAttribute(attributes.source) === source)[0] || null;
+      target =
+        doc.querySelector('[' + attributes.selected + ']') ||
+        stampedElements().filter((el) => el.getAttribute(attributes.source) === source)[0] ||
+        null;
     }
     const label = target ? target.tagName.toLowerCase() : 'canvas';
     if (!target) target = doc.body;
     const rect = target.getBoundingClientRect();
-    const size = { width: Math.max(1, Math.round(rect.width)), height: Math.max(1, Math.round(rect.height)) };
+    const size = {
+      width: Math.max(1, Math.round(rect.width)),
+      height: Math.max(1, Math.round(rect.height)),
+    };
     if (target.tagName.toLowerCase() === 'svg') {
-      return { label, width: size.width, height: size.height, svg: new win.XMLSerializer().serializeToString(target) };
+      return {
+        label,
+        width: size.width,
+        height: size.height,
+        svg: new win.XMLSerializer().serializeToString(target),
+      };
     }
     let css = '';
     for (let s = 0; s < doc.styleSheets.length; s++) {
       try {
         const rules = doc.styleSheets[s].cssRules || [];
         for (let r = 0; r < rules.length; r++) css += rules[r].cssText + '\n';
-      } catch (_) { /* A stylesheet from another origin cannot be read. */ }
+      } catch (_) {
+        /* A stylesheet from another origin cannot be read. */
+      }
     }
     const clone = target.cloneNode(true);
-    const strip = (el: any) => { el.removeAttribute(attributes.selected); el.removeAttribute(attributes.hover); };
+    const strip = (el: any) => {
+      el.removeAttribute(attributes.selected);
+      el.removeAttribute(attributes.hover);
+    };
     strip(clone);
     Array.prototype.forEach.call(clone.querySelectorAll('*'), strip);
     // The editor puts this markup in an SVG, which is XML: <input> and <img> must be closed.
-    return { label, width: size.width, height: size.height, css, html: new win.XMLSerializer().serializeToString(clone),
-      background: win.getComputedStyle(target).backgroundColor || '' };
+    return {
+      label,
+      width: size.width,
+      height: size.height,
+      css,
+      html: new win.XMLSerializer().serializeToString(clone),
+      background: win.getComputedStyle(target).backgroundColor || '',
+    };
   }
 
   return function run(query: string, payload: any): unknown {
     payload = payload || {};
     switch (query) {
-      case 'container-at': return containerAt(Number(payload.x), Number(payload.y));
-      case 'first-container': return firstContainer();
-      case 'sources': return stampedElements().map(el => el.getAttribute(attributes.source));
-      case 'export': return exportData(typeof payload.source === 'string' ? payload.source : undefined);
-      case 'print': win.focus(); win.print(); return true;
-      default: return null;
+      case 'container-at':
+        return containerAt(Number(payload.x), Number(payload.y));
+      case 'first-container':
+        return firstContainer();
+      case 'sources':
+        return stampedElements().map((el) => el.getAttribute(attributes.source));
+      case 'export':
+        return exportData(typeof payload.source === 'string' ? payload.source : undefined);
+      case 'print':
+        win.focus();
+        win.print();
+        return true;
+      default:
+        return null;
     }
   };
 }

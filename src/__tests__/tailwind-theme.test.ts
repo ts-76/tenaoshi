@@ -4,11 +4,18 @@ import * as path from 'node:path';
 import * as os from 'node:os';
 import { transformJSXBatch, updateClassString } from '../../packages/ast-writer/src/writer.js';
 import { loadTailwindTheme } from '../../packages/core/src/tailwind-theme.js';
-import { colorToken, defaultTailwindTheme, parseColor, type TailwindTheme } from '../../packages/core/src/tailwind-tokens.js';
+import {
+  colorToken,
+  defaultTailwindTheme,
+  parseColor,
+  type TailwindTheme,
+} from '../../packages/core/src/tailwind-tokens.js';
 import { MutationService, contentDigest } from '../../packages/server/src/mutation-service.js';
 
 const roots: string[] = [];
-afterEach(() => { for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true }); });
+afterEach(() => {
+  for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
+});
 
 function project(files: Record<string, string>): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tenaoshi-theme-'));
@@ -34,7 +41,10 @@ const V4_DEFAULTS = `@theme default {
 
 function v4Project(): string {
   return project({
-    'node_modules/tailwindcss/package.json': JSON.stringify({ name: 'tailwindcss', version: '4.1.0' }),
+    'node_modules/tailwindcss/package.json': JSON.stringify({
+      name: 'tailwindcss',
+      version: '4.1.0',
+    }),
     'node_modules/tailwindcss/theme.css': V4_DEFAULTS,
     'src/index.css': `@import "tailwindcss";
 @theme inline {
@@ -51,28 +61,48 @@ function v4Project(): string {
 function edit(jsx: string, change: any, theme?: TailwindTheme): string {
   const source = `export default function A({ className }: any) {\n  return ${jsx};\n}\n`;
   const column = source.split('\n')[1].indexOf('<') + 1;
-  return transformJSXBatch(source, [{ line: 2, column, change }], { theme }).code.split('\n')[1].trim();
+  return transformJSXBatch(source, [{ line: 2, column, change }], { theme })
+    .code.split('\n')[1]
+    .trim();
 }
 
 describe('Tailwind class edits keep classes they cannot classify', () => {
   test('a color edit keeps a custom font-size token', () => {
-    expect(edit('<p className="text-body text-gray-700">Hi</p>', { type: 'class', property: 'color', value: '#ff0000' }))
-      .toBe('return <p className="text-body text-[#ff0000]">Hi</p>;');
+    expect(
+      edit('<p className="text-body text-gray-700">Hi</p>', {
+        type: 'class',
+        property: 'color',
+        value: '#ff0000',
+      }),
+    ).toBe('return <p className="text-body text-[#ff0000]">Hi</p>;');
   });
 
   test('a color edit keeps an arbitrary rem font size', () => {
-    expect(edit('<h1 className="text-[1.125rem] font-bold">T</h1>', { type: 'class', property: 'color', value: '#ff0000' }))
-      .toBe('return <h1 className="text-[1.125rem] font-bold text-[#ff0000]">T</h1>;');
+    expect(
+      edit('<h1 className="text-[1.125rem] font-bold">T</h1>', {
+        type: 'class',
+        property: 'color',
+        value: '#ff0000',
+      }),
+    ).toBe('return <h1 className="text-[1.125rem] font-bold text-[#ff0000]">T</h1>;');
   });
 
   test('a font-size edit keeps an unknown text token and replaces only sizes', () => {
-    expect(updateClassString('text-body text-sm text-red-500', 'fontSize', 18)).toBe('text-body text-red-500 text-lg');
-    expect(updateClassString('text-red-500 text-[13px]', 'fontSize', 18)).toBe('text-red-500 text-[18px]');
+    expect(updateClassString('text-body text-sm text-red-500', 'fontSize', 18)).toBe(
+      'text-body text-red-500 text-lg',
+    );
+    expect(updateClassString('text-red-500 text-[13px]', 'fontSize', 18)).toBe(
+      'text-red-500 text-[18px]',
+    );
   });
 
   test('background and border color edits keep non-color utilities', () => {
-    expect(updateClassString('bg-cover bg-center bg-red-500', 'backgroundColor', '#000')).toBe('bg-cover bg-center bg-black');
-    expect(updateClassString('border-t border-2 border-red-500', 'borderColor', '#fff')).toBe('border-t border-2 border-white');
+    expect(updateClassString('bg-cover bg-center bg-red-500', 'backgroundColor', '#000')).toBe(
+      'bg-cover bg-center bg-black',
+    );
+    expect(updateClassString('border-t border-2 border-red-500', 'borderColor', '#fff')).toBe(
+      'border-t border-2 border-white',
+    );
   });
 
   test('arbitrary values with spaces stay one class', () => {
@@ -90,44 +120,100 @@ describe('Tailwind theme', () => {
     expect(theme.fontSizes.get('body')).toBe('1rem');
     expect(theme.fontSizes.has('sm--line-height')).toBe(false);
     expect(theme.fontSizes.has('shadow-sm')).toBe(false);
-    expect(updateClassString('text-shadow-sm text-sm', 'fontSize', 18, undefined, undefined, theme)).toBe('text-shadow-sm text-lg');
+    expect(
+      updateClassString('text-shadow-sm text-sm', 'fontSize', 18, undefined, undefined, theme),
+    ).toBe('text-shadow-sm text-lg');
     expect([...theme.breakpoints.keys()]).toEqual(['sm', 'md', '3xl']);
     expect(theme.spacingStep).toBe('0.25rem');
   });
 
   test('v4 edits write theme tokens instead of raw values', () => {
     const theme = loadTailwindTheme(v4Project());
-    expect(edit('<button className="px-4">Go</button>', { type: 'class', property: 'backgroundColor', value: '#6d28d9' }, theme))
-      .toBe('return <button className="px-4 bg-primary">Go</button>;');
-    expect(edit('<button className="bg-primary px-4">Go</button>', { type: 'class', property: 'backgroundColor', value: '#3b82f6' }, theme))
-      .toBe('return <button className="px-4 bg-blue-500">Go</button>;');
-    expect(edit('<p className="text-gray-700">Hi</p>', { type: 'class', property: 'color', value: 'rgb(109 40 217 / 0.5)' }, theme))
-      .toBe('return <p className="text-primary/50">Hi</p>;');
-    expect(edit('<div className="rounded-lg border p-6">card</div>', { type: 'class', property: 'width', value: '320px' }, theme))
-      .toBe('return <div className="rounded-lg border p-6 w-80">card</div>;');
-    expect(edit('<div className="p-2">x</div>', { type: 'class', property: 'padding', value: '10px' }, theme))
-      .toBe('return <div className="p-2.5">x</div>;');
-    expect(edit('<div className="p-2">x</div>', { type: 'class', property: 'padding', value: '13px' }, theme))
-      .toBe('return <div className="p-[13px]">x</div>;');
+    expect(
+      edit(
+        '<button className="px-4">Go</button>',
+        { type: 'class', property: 'backgroundColor', value: '#6d28d9' },
+        theme,
+      ),
+    ).toBe('return <button className="px-4 bg-primary">Go</button>;');
+    expect(
+      edit(
+        '<button className="bg-primary px-4">Go</button>',
+        { type: 'class', property: 'backgroundColor', value: '#3b82f6' },
+        theme,
+      ),
+    ).toBe('return <button className="px-4 bg-blue-500">Go</button>;');
+    expect(
+      edit(
+        '<p className="text-gray-700">Hi</p>',
+        { type: 'class', property: 'color', value: 'rgb(109 40 217 / 0.5)' },
+        theme,
+      ),
+    ).toBe('return <p className="text-primary/50">Hi</p>;');
+    expect(
+      edit(
+        '<div className="rounded-lg border p-6">card</div>',
+        { type: 'class', property: 'width', value: '320px' },
+        theme,
+      ),
+    ).toBe('return <div className="rounded-lg border p-6 w-80">card</div>;');
+    expect(
+      edit(
+        '<div className="p-2">x</div>',
+        { type: 'class', property: 'padding', value: '10px' },
+        theme,
+      ),
+    ).toBe('return <div className="p-2.5">x</div>;');
+    expect(
+      edit(
+        '<div className="p-2">x</div>',
+        { type: 'class', property: 'padding', value: '13px' },
+        theme,
+      ),
+    ).toBe('return <div className="p-[13px]">x</div>;');
   });
 
   test('a color no token matches stays arbitrary', () => {
     const theme = loadTailwindTheme(v4Project());
-    expect(edit('<p className="text-primary">Hi</p>', { type: 'class', property: 'color', value: '#123456' }, theme))
-      .toBe('return <p className="text-[#123456]">Hi</p>;');
+    expect(
+      edit(
+        '<p className="text-primary">Hi</p>',
+        { type: 'class', property: 'color', value: '#123456' },
+        theme,
+      ),
+    ).toBe('return <p className="text-[#123456]">Hi</p>;');
   });
 
   test('breakpoints come from the theme', () => {
     const theme = loadTailwindTheme(v4Project());
-    expect(edit('<div className="p-2">x</div>', { type: 'class', property: 'padding', value: '16px', breakpoint: '3xl', authoringRepresentation: 'tailwind' }, theme))
-      .toBe('return <div className="p-2 3xl:p-4">x</div>;');
-    expect(() => edit('<div className="p-2">x</div>', { type: 'class', property: 'padding', value: '16px', breakpoint: 'lg' }, theme))
-      .toThrow('UNSUPPORTED_SCOPE');
+    expect(
+      edit(
+        '<div className="p-2">x</div>',
+        {
+          type: 'class',
+          property: 'padding',
+          value: '16px',
+          breakpoint: '3xl',
+          authoringRepresentation: 'tailwind',
+        },
+        theme,
+      ),
+    ).toBe('return <div className="p-2 3xl:p-4">x</div>;');
+    expect(() =>
+      edit(
+        '<div className="p-2">x</div>',
+        { type: 'class', property: 'padding', value: '16px', breakpoint: 'lg' },
+        theme,
+      ),
+    ).toThrow('UNSUPPORTED_SCOPE');
   });
 
   test('v3 uses the project resolveConfig and resolves shadcn-style channels', () => {
     const root = project({
-      'node_modules/tailwindcss/package.json': JSON.stringify({ name: 'tailwindcss', version: '3.4.17' }),
+      'node_modules/tailwindcss/package.json': JSON.stringify({
+        name: 'tailwindcss',
+        version: '3.4.17',
+      }),
       'node_modules/tailwindcss/loadConfig.js': 'module.exports = file => require(file);',
       'node_modules/tailwindcss/resolveConfig.js': `module.exports = config => ({ theme: {
         colors: { red: { 500: '#ef4444' }, ...config.theme.extend.colors },
@@ -148,8 +234,12 @@ describe('Tailwind theme', () => {
     expect(theme.fontSizes.get('body')).toBe('1rem');
     expect([...theme.breakpoints.keys()]).toEqual(['sm', 'tablet']);
     expect(colorToken('hsl(262 83% 58%)', theme)).toBe('brand');
-    expect(updateClassString('text-body text-red-500', 'color', '#fff', undefined, undefined, theme)).toBe('text-body text-brand-foreground');
-    expect(updateClassString('m-4', 'margin', '72px', 'tablet', undefined, theme)).toBe('m-4 tablet:m-18');
+    expect(
+      updateClassString('text-body text-red-500', 'color', '#fff', undefined, undefined, theme),
+    ).toBe('text-body text-brand-foreground');
+    expect(updateClassString('m-4', 'margin', '72px', 'tablet', undefined, theme)).toBe(
+      'm-4 tablet:m-18',
+    );
   });
 
   test('without Tailwind installed, default token names are used', () => {
@@ -189,10 +279,18 @@ test('the mutation service writes the project theme token', async () => {
   const root = v4Project();
   const source = 'export const A = () => <button className="px-4 bg-gray-700">Go</button>;';
   fs.writeFileSync(path.join(root, 'A.tsx'), source);
-  const result = await new MutationService(root).execute('theme', [{
-    operationId: 'one', filePath: 'A.tsx', expectedDigest: contentDigest(source), line: 1,
-    column: source.indexOf('<button') + 1, change: { type: 'class', property: 'backgroundColor', value: '#6d28d9' },
-  }]);
+  const result = await new MutationService(root).execute('theme', [
+    {
+      operationId: 'one',
+      filePath: 'A.tsx',
+      expectedDigest: contentDigest(source),
+      line: 1,
+      column: source.indexOf('<button') + 1,
+      change: { type: 'class', property: 'backgroundColor', value: '#6d28d9' },
+    },
+  ]);
   expect(result.success).toBe(true);
-  expect(fs.readFileSync(path.join(root, 'A.tsx'), 'utf8')).toContain('className="px-4 bg-primary"');
+  expect(fs.readFileSync(path.join(root, 'A.tsx'), 'utf8')).toContain(
+    'className="px-4 bg-primary"',
+  );
 });

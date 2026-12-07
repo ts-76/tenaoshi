@@ -22,7 +22,8 @@ function changedLines(before: string[], after: string[]): Line[] {
     trace.push(frontier.slice());
     for (let k = -distance; k <= distance; k += 2) {
       const index = offset + k;
-      const fromInsertion = k === -distance || (k !== distance && frontier[index - 1] < frontier[index + 1]);
+      const fromInsertion =
+        k === -distance || (k !== distance && frontier[index - 1] < frontier[index + 1]);
       let x = fromInsertion ? frontier[index + 1] : frontier[index - 1] + 1;
       let y = x - k;
       while (x < before.length && y < after.length) {
@@ -38,8 +39,9 @@ function changedLines(before: string[], after: string[]): Line[] {
       for (let step = distance; step >= 0; step--) {
         const diagonal = x - y;
         const previous = trace[step];
-        const insertion = diagonal === -step || (diagonal !== step
-          && previous[offset + diagonal - 1] < previous[offset + diagonal + 1]);
+        const insertion =
+          diagonal === -step ||
+          (diagonal !== step && previous[offset + diagonal - 1] < previous[offset + diagonal + 1]);
         const previousDiagonal = diagonal + (insertion ? 1 : -1);
         const previousX = previous[offset + previousDiagonal];
         const previousY = previousX - previousDiagonal;
@@ -47,7 +49,10 @@ function changedLines(before: string[], after: string[]): Line[] {
           lines.push({ kind: 'context', text: before[--x] });
           y--;
         }
-        if (step > 0) lines.push(insertion ? { kind: 'add', text: after[--y] } : { kind: 'remove', text: before[--x] });
+        if (step > 0)
+          lines.push(
+            insertion ? { kind: 'add', text: after[--y] } : { kind: 'remove', text: before[--x] },
+          );
       }
       return lines.reverse();
     }
@@ -55,7 +60,9 @@ function changedLines(before: string[], after: string[]): Line[] {
   throw previewLimit();
 }
 
-export function sourcePreview(buffers: Iterable<{ file: string; before: string; after: string }>): SourcePreviewFile[] {
+export function sourcePreview(
+  buffers: Iterable<{ file: string; before: string; after: string }>,
+): SourcePreviewFile[] {
   const files: SourcePreviewFile[] = [];
   for (const { file, before, after } of buffers) {
     if (before === after) continue;

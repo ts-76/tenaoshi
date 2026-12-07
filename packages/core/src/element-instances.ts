@@ -16,7 +16,9 @@ export function createElementInstances() {
 
   return {
     identify,
-    reset() { listed.clear(); },
+    reset() {
+      listed.clear();
+    },
     list(element: Element) {
       const id = identify(element);
       listed.set(id, element);

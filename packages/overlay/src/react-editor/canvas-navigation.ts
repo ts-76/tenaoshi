@@ -1,14 +1,30 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+  type RefObject,
+} from 'react';
 import { flushSync } from 'react-dom';
-import { canvasGestureMessage, canvasNavigationKey, canvasSelectionBoundsRequest, trustedWindowMessage,
-  type CanvasGesture, type CanvasNavigationKey, type CanvasRect } from '@tenaoshi/core';
+import {
+  canvasGestureMessage,
+  canvasNavigationKey,
+  canvasSelectionBoundsRequest,
+  trustedWindowMessage,
+  type CanvasGesture,
+  type CanvasNavigationKey,
+  type CanvasRect,
+} from '@tenaoshi/core';
 
 type Point = { x: number; y: number };
 type Size = { width: number; height: number };
 type Anchor = { content: Point; screen: Point };
 type PinchEvent = Event & { clientX: number; clientY: number; scale: number };
 
-const typingTarget = 'input, textarea, select, [contenteditable], [role="combobox"], [role="textbox"]';
+const typingTarget =
+  'input, textarea, select, [contenteditable], [role="combobox"], [role="textbox"]';
 
 export const MIN_CANVAS_ZOOM = 0.1;
 export const MAX_CANVAS_ZOOM = 4;
@@ -21,7 +37,12 @@ export function canvasPointAt(screen: Point, origin: Point, scale: number): Poin
   return { x: (screen.x - origin.x) / scale, y: (screen.y - origin.y) / scale };
 }
 
-export function scrollForCanvasAnchor(scroll: Point, origin: Point, scale: number, anchor: Anchor): Point {
+export function scrollForCanvasAnchor(
+  scroll: Point,
+  origin: Point,
+  scale: number,
+  anchor: Anchor,
+): Point {
   return {
     x: scroll.x + origin.x + anchor.content.x * scale - anchor.screen.x,
     y: scroll.y + origin.y + anchor.content.y * scale - anchor.screen.y,
@@ -29,11 +50,16 @@ export function scrollForCanvasAnchor(scroll: Point, origin: Point, scale: numbe
 }
 
 export function zoomForSelection(selection: CanvasRect, scene: Size) {
-  return clampCanvasZoom(Math.min((scene.width - 48) / selection.width, (scene.height - 132) / selection.height));
+  return clampCanvasZoom(
+    Math.min((scene.width - 48) / selection.width, (scene.height - 132) / selection.height),
+  );
 }
 
 const rectOrigin = ({ left, top }: DOMRect): Point => ({ x: left, y: top });
-const scrollPosition = (element: HTMLElement): Point => ({ x: element.scrollLeft, y: element.scrollTop });
+const scrollPosition = (element: HTMLElement): Point => ({
+  x: element.scrollLeft,
+  y: element.scrollTop,
+});
 
 function wheelPixels(delta: number, mode: number, pageSize: number) {
   return delta * (mode === 1 ? 16 : mode === 2 ? pageSize : 1);
@@ -54,8 +80,19 @@ type Options = {
   select: () => void;
 };
 
-export function useCanvasNavigation({ scene, artboard, frame, sceneSize, fitScale, previewUrl,
-  interacting, placing = false, selection, multiple, select }: Options) {
+export function useCanvasNavigation({
+  scene,
+  artboard,
+  frame,
+  sceneSize,
+  fitScale,
+  previewUrl,
+  interacting,
+  placing = false,
+  selection,
+  multiple,
+  select,
+}: Options) {
   const [view, setView] = useState<{ zoom: number | null; anchor?: Anchor }>({ zoom: null });
   const [handOn, setHand] = useState(false);
   const [wasPlacing, setWasPlacing] = useState(placing);
@@ -78,14 +115,22 @@ export function useCanvasNavigation({ scene, artboard, frame, sceneSize, fitScal
     if (view.zoom === null) {
       area.scrollTo(sceneSize.width, sceneSize.height);
     } else if (view.anchor) {
-      const next = scrollForCanvasAnchor(scrollPosition(area), rectOrigin(board.getBoundingClientRect()), scale, view.anchor);
+      const next = scrollForCanvasAnchor(
+        scrollPosition(area),
+        rectOrigin(board.getBoundingClientRect()),
+        scale,
+        view.anchor,
+      );
       area.scrollTo(next.x, next.y);
     }
   }, [scene, artboard, sceneSize, scale, view]);
 
   function center(area: HTMLDivElement, bottomInset = 0): Point {
     const bounds = area.getBoundingClientRect();
-    return { x: bounds.left + area.clientWidth / 2, y: bounds.top + (area.clientHeight - bottomInset) / 2 };
+    return {
+      x: bounds.left + area.clientWidth / 2,
+      y: bounds.top + (area.clientHeight - bottomInset) / 2,
+    };
   }
 
   function zoomAt(value: number, point?: Point) {
@@ -94,7 +139,13 @@ export function useCanvasNavigation({ scene, artboard, frame, sceneSize, fitScal
     const zoom = clampCanvasZoom(value);
     if (!area || !board || zoom === view.zoom) return;
     const screen = point ?? center(area);
-    setView({ zoom, anchor: { screen, content: canvasPointAt(screen, rectOrigin(board.getBoundingClientRect()), scale) } });
+    setView({
+      zoom,
+      anchor: {
+        screen,
+        content: canvasPointAt(screen, rectOrigin(board.getBoundingClientRect()), scale),
+      },
+    });
   }
 
   function fit() {
@@ -136,21 +187,38 @@ export function useCanvasNavigation({ scene, artboard, frame, sceneSize, fitScal
     if (interacting && action !== 'select') return;
     selectionRequest.current = false;
     switch (action) {
-      case 'actual': zoomAt(1); break;
-      case 'fit': fit(); break;
+      case 'actual':
+        zoomAt(1);
+        break;
+      case 'fit':
+        fit();
+        break;
       case 'selection':
         if (multiple && frame.current?.contentWindow) {
           selectionRequest.current = true;
-          frame.current.contentWindow.postMessage({ type: canvasSelectionBoundsRequest }, new URL(previewUrl).origin);
+          frame.current.contentWindow.postMessage(
+            { type: canvasSelectionBoundsRequest },
+            new URL(previewUrl).origin,
+          );
         } else {
           zoomSelection(selection);
         }
         break;
-      case 'in': stepZoom(1); break;
-      case 'out': stepZoom(-1); break;
-      case 'select': selectTool(); break;
-      case 'hand': handTool(); break;
-      case 'grab': setSpace(true); break;
+      case 'in':
+        stepZoom(1);
+        break;
+      case 'out':
+        stepZoom(-1);
+        break;
+      case 'select':
+        selectTool();
+        break;
+      case 'hand':
+        handTool();
+        break;
+      case 'grab':
+        setSpace(true);
+        break;
     }
   });
 
@@ -169,8 +237,12 @@ export function useCanvasNavigation({ scene, artboard, frame, sceneSize, fitScal
   });
 
   const receiveGesture = useEffectEvent((event: MessageEvent) => {
-    if (interacting || event.data?.type !== canvasGestureMessage
-      || !trustedWindowMessage(event, frame.current?.contentWindow, previewUrl)) return;
+    if (
+      interacting ||
+      event.data?.type !== canvasGestureMessage ||
+      !trustedWindowMessage(event, frame.current?.contentWindow, previewUrl)
+    )
+      return;
     const data: CanvasGesture = event.data;
     switch (data.kind) {
       case 'wheel':
@@ -191,20 +263,27 @@ export function useCanvasNavigation({ scene, artboard, frame, sceneSize, fitScal
       case 'selection':
         if (!selectionRequest.current) return;
         selectionRequest.current = false;
-        if (data.rect && [data.rect.x, data.rect.y, data.rect.width, data.rect.height].every(Number.isFinite)) {
+        if (
+          data.rect &&
+          [data.rect.x, data.rect.y, data.rect.width, data.rect.height].every(Number.isFinite)
+        ) {
           zoomSelection(data.rect);
         }
         break;
     }
   });
 
-  const acceptKey = useEffectEvent((action: CanvasNavigationKey) => !interacting || action === 'select');
+  const acceptKey = useEffectEvent(
+    (action: CanvasNavigationKey) => !interacting || action === 'select',
+  );
   useEffect(() => {
     const area = scene.current;
     if (!area) return;
     const surface = area.parentElement ?? area;
     function acceptsZoom(event: Event) {
-      return !event.defaultPrevented && acceptKey('in') && !document.activeElement?.closest(typingTarget);
+      return (
+        !event.defaultPrevented && acceptKey('in') && !document.activeElement?.closest(typingTarget)
+      );
     }
     function wheel(event: WheelEvent) {
       if (!(event.ctrlKey || event.metaKey) || !acceptsZoom(event)) return;
@@ -220,7 +299,8 @@ export function useCanvasNavigation({ scene, artboard, frame, sceneSize, fitScal
     }
     function changePinch(event: Event) {
       const { clientX, clientY, scale } = event as PinchEvent;
-      if (!acceptsZoom(event) || ![clientX, clientY, scale].every(Number.isFinite) || scale <= 0) return;
+      if (!acceptsZoom(event) || ![clientX, clientY, scale].every(Number.isFinite) || scale <= 0)
+        return;
       event.preventDefault();
       zoomGesture(scale / pinchScale, { x: clientX, y: clientY });
       pinchScale = scale;
@@ -260,7 +340,11 @@ export function useCanvasNavigation({ scene, artboard, frame, sceneSize, fitScal
     event.preventDefault();
     event.stopPropagation();
     const area = event.currentTarget;
-    drag.current = { id: event.pointerId, start: { x: event.clientX, y: event.clientY }, scroll: scrollPosition(area) };
+    drag.current = {
+      id: event.pointerId,
+      start: { x: event.clientX, y: event.clientY },
+      scroll: scrollPosition(area),
+    };
     area.setPointerCapture(event.pointerId);
     setDragging(true);
   }
@@ -268,8 +352,10 @@ export function useCanvasNavigation({ scene, artboard, frame, sceneSize, fitScal
   function movePan(event: PointerEvent<HTMLDivElement>) {
     const current = drag.current;
     if (!current || current.id !== event.pointerId) return;
-    event.currentTarget.scrollTo(current.scroll.x + current.start.x - event.clientX,
-      current.scroll.y + current.start.y - event.clientY);
+    event.currentTarget.scrollTo(
+      current.scroll.x + current.start.x - event.clientX,
+      current.scroll.y + current.start.y - event.clientY,
+    );
   }
 
   function endPan(event: PointerEvent<HTMLDivElement>) {
@@ -278,5 +364,17 @@ export function useCanvasNavigation({ scene, artboard, frame, sceneSize, fitScal
     setDragging(false);
   }
 
-  return { scale, hand, canPan, dragging, handTool, selectTool, stepZoom, fit, startPan, movePan, endPan };
+  return {
+    scale,
+    hand,
+    canPan,
+    dragging,
+    handTool,
+    selectTool,
+    stepZoom,
+    fit,
+    startPan,
+    movePan,
+    endPan,
+  };
 }

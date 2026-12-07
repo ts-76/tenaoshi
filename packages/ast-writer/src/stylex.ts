@@ -4,7 +4,8 @@ import { parse, print } from 'recast';
 import { spliceChanges } from './splice.js';
 import { tsxParser } from './tsx-parser.js';
 
-const traverse: (node: t.Node, options: TraverseOptions) => void = (traverseModule as any).default || traverseModule;
+const traverse: (node: t.Node, options: TraverseOptions) => void =
+  (traverseModule as any).default || traverseModule;
 
 export interface StylexRef {
   variable: string;
@@ -40,10 +41,17 @@ function unsupported(reason: string): never {
 
 function importPath(scope: Scope, identifier: t.Identifier) {
   const path = scope.getBinding(identifier.name)?.path;
-  if (path?.isImportSpecifier() || path?.isImportDefaultSpecifier() || path?.isImportNamespaceSpecifier()) {
+  if (
+    path?.isImportSpecifier() ||
+    path?.isImportDefaultSpecifier() ||
+    path?.isImportNamespaceSpecifier()
+  ) {
     const declaration = path.parentPath;
-    if (declaration.isImportDeclaration() && declaration.node.importKind !== 'type'
-      && (!path.isImportSpecifier() || path.node.importKind !== 'type')) {
+    if (
+      declaration.isImportDeclaration() &&
+      declaration.node.importKind !== 'type' &&
+      (!path.isImportSpecifier() || path.node.importKind !== 'type')
+    ) {
       return { specifier: path.node, source: declaration.node.source.value };
     }
   }
@@ -57,11 +65,18 @@ function stylexMethod(callee: t.Node, scope: Scope): string | undefined {
       return t.isIdentifier(name) ? name.name : name.value;
     }
   }
-  if (t.isMemberExpression(callee) && !callee.computed
-    && t.isIdentifier(callee.object) && t.isIdentifier(callee.property)) {
+  if (
+    t.isMemberExpression(callee) &&
+    !callee.computed &&
+    t.isIdentifier(callee.object) &&
+    t.isIdentifier(callee.property)
+  ) {
     const imported = importPath(scope, callee.object);
-    if (imported?.source === '@stylexjs/stylex'
-      && (t.isImportNamespaceSpecifier(imported.specifier) || t.isImportDefaultSpecifier(imported.specifier))) {
+    if (
+      imported?.source === '@stylexjs/stylex' &&
+      (t.isImportNamespaceSpecifier(imported.specifier) ||
+        t.isImportDefaultSpecifier(imported.specifier))
+    ) {
       return callee.property.name;
     }
   }
@@ -69,22 +84,38 @@ function stylexMethod(callee: t.Node, scope: Scope): string | undefined {
 
 function constDefinition(scope: Scope, name: string) {
   const binding = scope.getBinding(name);
-  if (binding?.kind === 'const' && binding.constant && binding.path.isVariableDeclarator()
-    && t.isIdentifier(binding.path.node.id, { name })) return binding.path;
+  if (
+    binding?.kind === 'const' &&
+    binding.constant &&
+    binding.path.isVariableDeclarator() &&
+    t.isIdentifier(binding.path.node.id, { name })
+  )
+    return binding.path;
 }
 
 function createCall(definition: NodePath<t.VariableDeclarator> | undefined, method: string) {
   const init = definition?.node.init;
-  if (definition && t.isCallExpression(init) && stylexMethod(init.callee, definition.scope) === method) return init;
+  if (
+    definition &&
+    t.isCallExpression(init) &&
+    stylexMethod(init.callee, definition.scope) === method
+  )
+    return init;
 }
 
 function staticProperties(object: t.ObjectExpression): Map<string, t.ObjectProperty> {
   const properties = new Map<string, t.ObjectProperty>();
   for (const prop of object.properties) {
     if (!t.isObjectProperty(prop) || prop.computed || prop.shorthand) {
-      unsupported('StyleX objects with spreads, computed keys, shorthand, or methods cannot be edited.');
+      unsupported(
+        'StyleX objects with spreads, computed keys, shorthand, or methods cannot be edited.',
+      );
     }
-    const key = t.isIdentifier(prop.key) ? prop.key.name : t.isStringLiteral(prop.key) ? prop.key.value : undefined;
+    const key = t.isIdentifier(prop.key)
+      ? prop.key.name
+      : t.isStringLiteral(prop.key)
+        ? prop.key.value
+        : undefined;
     if (key === undefined || properties.has(key) || key === '__proto__') {
       unsupported('StyleX object keys must be unique static names.');
     }
@@ -99,31 +130,49 @@ function styleObject(call: t.CallExpression, key: string) {
     unsupported('StyleX create must receive a single local object literal.');
   }
   const entry = staticProperties(definitions).get(key);
-  if (!entry || !t.isObjectExpression(entry.value)) unsupported('The selected StyleX key must define a static object.');
+  if (!entry || !t.isObjectExpression(entry.value))
+    unsupported('The selected StyleX key must define a static object.');
   staticProperties(entry.value);
   return { entry, object: entry.value };
 }
 
-function sourceRef(node: t.Node, scope: Scope, order: number, conditional: boolean, reason?: string): StylexRef {
+function sourceRef(
+  node: t.Node,
+  scope: Scope,
+  order: number,
+  conditional: boolean,
+  reason?: string,
+): StylexRef {
   const member = t.isCallExpression(node) || t.isOptionalCallExpression(node) ? node.callee : node;
   const isMember = t.isMemberExpression(member) || t.isOptionalMemberExpression(member);
-  const variable = isMember && t.isIdentifier(member.object) ? member.object.name
-    : t.isIdentifier(member) ? member.name : '';
-  const key = isMember && !member.computed && t.isIdentifier(member.property) ? member.property.name : '';
+  const variable =
+    isMember && t.isIdentifier(member.object)
+      ? member.object.name
+      : t.isIdentifier(member)
+        ? member.name
+        : '';
+  const key =
+    isMember && !member.computed && t.isIdentifier(member.property) ? member.property.name : '';
   const definition = variable ? constDefinition(scope, variable) : undefined;
   const call = createCall(definition, 'create');
   const location = call?.loc;
   const ref = {
-    variable, key, order, conditional,
+    variable,
+    key,
+    order,
+    conditional,
     createLine: location?.start.line ?? null,
     createColumn: location ? sourceColumn(location) : null,
   };
 
   if (!reason) {
-    if (t.isCallExpression(node) || t.isOptionalCallExpression(node)) reason = 'Function styles cannot be edited.';
+    if (t.isCallExpression(node) || t.isOptionalCallExpression(node))
+      reason = 'Function styles cannot be edited.';
     else if (isMember && member.computed) reason = 'Computed StyleX keys cannot be edited.';
-    else if (!variable || !key || !t.isMemberExpression(member)) reason = 'The StyleX argument is not a static style reference.';
-    else if (!call) reason = 'The StyleX style must come from a same-file const initialized by create.';
+    else if (!variable || !key || !t.isMemberExpression(member))
+      reason = 'The StyleX argument is not a static style reference.';
+    else if (!call)
+      reason = 'The StyleX style must come from a same-file const initialized by create.';
     else {
       try {
         styleObject(call, key);
@@ -135,7 +184,7 @@ function sourceRef(node: t.Node, scope: Scope, order: number, conditional: boole
   if (reason) return { ...ref, editable: false, reason };
   const references = scope.getBinding(variable)?.referencePaths ?? [];
   // Aliasing, dynamic keys and exports prevent proving exclusive ownership.
-  const members = references.map(reference => {
+  const members = references.map((reference) => {
     const parent = reference.parentPath;
     if (parent?.isMemberExpression() && parent.node.object === reference.node) {
       const property = parent.node.property;
@@ -143,13 +192,20 @@ function sourceRef(node: t.Node, scope: Scope, order: number, conditional: boole
       if (parent.node.computed && t.isStringLiteral(property)) return property.value;
     }
   });
-  const dedicated = !definition?.parentPath?.parentPath?.isExportNamedDeclaration()
-    && members.every(member => member !== undefined) && members.filter(member => member === key).length === 1;
+  const dedicated =
+    !definition?.parentPath?.parentPath?.isExportNamedDeclaration() &&
+    members.every((member) => member !== undefined) &&
+    members.filter((member) => member === key).length === 1;
   return { ...ref, editable: true, ...(dedicated && { dedicated }) };
 }
 
 function collectArgument(
-  node: t.Node, scope: Scope, order: number, refs: StylexRef[], conditional = false, reason?: string,
+  node: t.Node,
+  scope: Scope,
+  order: number,
+  refs: StylexRef[],
+  conditional = false,
+  reason?: string,
 ): void {
   if (t.isNullLiteral(node) || t.isBooleanLiteral(node, { value: false })) return;
   if (t.isConditionalExpression(node)) {
@@ -174,29 +230,43 @@ function collectArgument(
 
 function sourceColumn(location: t.SourceLocation): number {
   // Recast expands leading tabs. Its Lines object retains the raw indentation.
-  const lines = (location as t.SourceLocation & {
-    lines?: { getLineLength(line: number): number; toString(): string };
-  }).lines;
+  const lines = (
+    location as t.SourceLocation & {
+      lines?: { getLineLength(line: number): number; toString(): string };
+    }
+  ).lines;
   const { line, column } = location.start;
-  const offset = lines ? lines.getLineLength(line) - lines.toString().split('\n')[line - 1].length : 0;
+  const offset = lines
+    ? lines.getLineLength(line) - lines.toString().split('\n')[line - 1].length
+    : 0;
   return column - offset + 1;
 }
 
 export function stylexSources(code: string, line: number, column: number): StylexRef[];
 export function stylexSources(ast: t.Node, opening: t.JSXOpeningElement): StylexRef[];
-export function stylexSources(code: string | t.Node, line: number | t.JSXOpeningElement, column?: number): StylexRef[] {
+export function stylexSources(
+  code: string | t.Node,
+  line: number | t.JSXOpeningElement,
+  column?: number,
+): StylexRef[] {
   const ast = typeof code === 'string' ? tsxParser.parse(code) : code;
   const refs: StylexRef[] = [];
   traverse(ast, {
     JSXOpeningElement(path) {
       const { loc } = path.node;
-      if (typeof line === 'number' ? loc?.start.line !== line || sourceColumn(loc) !== column : path.node !== line) return;
+      if (
+        typeof line === 'number'
+          ? loc?.start.line !== line || sourceColumn(loc) !== column
+          : path.node !== line
+      )
+        return;
       let order = 0;
       for (const attr of path.node.attributes) {
         if (!t.isJSXSpreadAttribute(attr) || !t.isCallExpression(attr.argument)) continue;
         const method = stylexMethod(attr.argument.callee, path.scope);
         if (method !== 'props' && method !== 'attrs') continue;
-        for (const argument of attr.argument.arguments) collectArgument(argument, path.scope, order++, refs);
+        for (const argument of attr.argument.arguments)
+          collectArgument(argument, path.scope, order++, refs);
       }
       path.stop();
     },
@@ -208,8 +278,11 @@ function resolveStyle(ast: t.Node, ref: StylexRef, readOnly = false) {
   let found: { entry: t.ObjectProperty; object: t.ObjectExpression; scope: Scope } | undefined;
   traverse(ast, {
     VariableDeclarator(path) {
-      if (!t.isIdentifier(path.node.id, { name: ref.variable })
-        || constDefinition(path.scope, ref.variable)?.node !== path.node) return;
+      if (
+        !t.isIdentifier(path.node.id, { name: ref.variable }) ||
+        constDefinition(path.scope, ref.variable)?.node !== path.node
+      )
+        return;
       const call = createCall(path, 'create');
       const loc = call?.loc;
       if (!call || !loc || loc.start.line !== ref.createLine) return;
@@ -227,14 +300,23 @@ function resolveStyle(ast: t.Node, ref: StylexRef, readOnly = false) {
 
 function numericValue(node: t.Node) {
   if (t.isNumericLiteral(node)) return node.value;
-  if (t.isUnaryExpression(node, { operator: '-' }) && t.isNumericLiteral(node.argument)) return -node.argument.value;
+  if (t.isUnaryExpression(node, { operator: '-' }) && t.isNumericLiteral(node.argument))
+    return -node.argument.value;
 }
 
 function tokenValue(node: t.Node, scope: Scope): { token: string } | undefined {
-  if (!t.isMemberExpression(node) || node.computed || !t.isIdentifier(node.object) || !t.isIdentifier(node.property)) return;
+  if (
+    !t.isMemberExpression(node) ||
+    node.computed ||
+    !t.isIdentifier(node.object) ||
+    !t.isIdentifier(node.property)
+  )
+    return;
   const imported = importPath(scope, node.object);
-  if (createCall(constDefinition(scope, node.object.name), 'defineVars')
-    || (imported && /\.stylex(?:\.[cm]?[jt]sx?)?$/.test(imported.source))) {
+  if (
+    createCall(constDefinition(scope, node.object.name), 'defineVars') ||
+    (imported && /\.stylex(?:\.[cm]?[jt]sx?)?$/.test(imported.source))
+  ) {
     return { token: `${node.object.name}.${node.property.name}` };
   }
 }
@@ -244,7 +326,11 @@ function readValue(node: t.Node, scope: Scope): StylexValue | undefined {
   return numericValue(node) ?? tokenValue(node, scope);
 }
 
-function readConditions(object: t.ObjectExpression, scope: Scope, prefix: string[] = []): [string, StylexValue][] {
+function readConditions(
+  object: t.ObjectExpression,
+  scope: Scope,
+  prefix: string[] = [],
+): [string, StylexValue][] {
   return [...staticProperties(object)].flatMap(([key, prop]) => {
     const path = key === 'default' && prefix.length ? prefix : [...prefix, key];
     if (t.isObjectExpression(prop.value)) return readConditions(prop.value, scope, path);
@@ -265,7 +351,9 @@ export function stylexPropertyValues(code: string, ref: StylexRef): StylexProper
       } catch {
         return [];
       }
-      return Object.keys(conditions).length ? [{ property, value: conditions.default, conditions }] : [];
+      return Object.keys(conditions).length
+        ? [{ property, value: conditions.default, conditions }]
+        : [];
     }
     const value = readValue(prop.value, scope);
     return value === undefined ? [] : [{ property, value, conditions: {} }];
@@ -283,15 +371,25 @@ function conditionKeys(condition?: StylexCondition): string[] {
 }
 
 function propertyNode(key: string, value: t.Expression) {
-  return t.objectProperty(t.isValidIdentifier(key, false) ? t.identifier(key) : t.stringLiteral(key), value);
+  return t.objectProperty(
+    t.isValidIdentifier(key, false) ? t.identifier(key) : t.stringLiteral(key),
+    value,
+  );
 }
 
 function literal(value: string, previous?: t.Node): t.Expression {
   // Preserve numeric authoring for edits of numeric leaves, including px input.
   // New declarations and existing string leaves keep the incoming CSS string.
-  if (previous && numericValue(previous) !== undefined && /^-?(?:\d+(?:\.\d+)?|\.\d+)(?:px)?$/.test(value)) {
+  if (
+    previous &&
+    numericValue(previous) !== undefined &&
+    /^-?(?:\d+(?:\.\d+)?|\.\d+)(?:px)?$/.test(value)
+  ) {
     const number = Number(value.replace(/px$/, ''));
-    if (Number.isFinite(number)) return number < 0 ? t.unaryExpression('-', t.numericLiteral(-number)) : t.numericLiteral(number);
+    if (Number.isFinite(number))
+      return number < 0
+        ? t.unaryExpression('-', t.numericLiteral(-number))
+        : t.numericLiteral(number);
   }
   return t.stringLiteral(value);
 }
@@ -301,13 +399,19 @@ function assertEditableValue(node: t.Node, scope: Scope): void {
     for (const prop of staticProperties(node).values()) assertEditableValue(prop.value, scope);
   } else if (tokenValue(node, scope)) {
     unsupported('StyleX token references are read-only.');
-  } else if (!t.isStringLiteral(node) && !t.isNullLiteral(node) && numericValue(node) === undefined) {
+  } else if (
+    !t.isStringLiteral(node) &&
+    !t.isNullLiteral(node) &&
+    numericValue(node) === undefined
+  ) {
     unsupported('StyleX values must be string, number, or null literals.');
   }
 }
 
 function editValue(
-  existing: t.Expression | undefined, keys: string[], value: string | null,
+  existing: t.Expression | undefined,
+  keys: string[],
+  value: string | null,
 ): t.Expression | undefined {
   if (!keys.length && !t.isObjectExpression(existing)) {
     if (value === null) return undefined;
@@ -316,12 +420,18 @@ function editValue(
       existing.value = next.value;
       return existing;
     }
-    if (existing && numericValue(existing) !== undefined && numericValue(existing) === numericValue(next)) return existing;
+    if (
+      existing &&
+      numericValue(existing) !== undefined &&
+      numericValue(existing) === numericValue(next)
+    )
+      return existing;
     return next;
   }
   if (value === null && !t.isObjectExpression(existing)) return existing;
 
-  const object = t.isObjectExpression(existing) ? existing
+  const object = t.isObjectExpression(existing)
+    ? existing
     : t.objectExpression([propertyNode('default', existing ?? t.nullLiteral())]);
   const [key = 'default', ...children] = keys;
   const properties = staticProperties(object);
@@ -340,14 +450,15 @@ function editValue(
   }
   const fallback = properties.get('default');
   if (object.properties.length === 1 && fallback) {
-    return t.isNullLiteral(fallback.value) ? undefined : fallback.value as t.Expression;
+    return t.isNullLiteral(fallback.value) ? undefined : (fallback.value as t.Expression);
   }
   if (!fallback) object.properties.unshift(propertyNode('default', t.nullLiteral()));
   return object;
 }
 
 function editableStyle(ast: t.Node, ref: StylexRef) {
-  if (!ref.editable || ref.conditional) unsupported(ref.reason ?? 'The StyleX reference is read-only.');
+  if (!ref.editable || ref.conditional)
+    unsupported(ref.reason ?? 'The StyleX reference is read-only.');
   return resolveStyle(ast, ref) ?? unsupported('The referenced StyleX style no longer exists.');
 }
 
@@ -357,7 +468,8 @@ function editStyle(
   value: string | null,
   condition?: StylexCondition,
 ): void {
-  if (property === '__proto__' || !/^(?:[a-zA-Z][\w]*|--[\w-]+)$/.test(property)) unsupported('Expected a camelCase StyleX property name.');
+  if (property === '__proto__' || !/^(?:[a-zA-Z][\w]*|--[\w-]+)$/.test(property))
+    unsupported('Expected a camelCase StyleX property name.');
   const keys = conditionKeys(condition);
   const prop = staticProperties(object).get(property);
   if (prop) assertEditableValue(prop.value, scope);
@@ -376,7 +488,11 @@ function editStyle(
 }
 
 export function mutateStylex(
-  ast: t.Node, ref: StylexRef, property: string, value: string | null, condition?: StylexCondition,
+  ast: t.Node,
+  ref: StylexRef,
+  property: string,
+  value: string | null,
+  condition?: StylexCondition,
 ): t.ObjectProperty {
   const target = editableStyle(ast, ref);
   editStyle(target, property, value, condition);
@@ -387,31 +503,43 @@ function printAt(node: t.Node, code: string, start: number, quote: 'single' | 'd
   const indent = /^[\t ]*/.exec(code.slice(code.lastIndexOf('\n', start - 1) + 1, start))![0];
   const lineTerminator = code.includes('\r\n') ? '\r\n' : '\n';
   const options = { lineTerminator, useTabs: indent.includes('\t'), quote };
-  const hasComments = (node: t.Node & { comments?: t.Comment[] }) => !!(node.comments?.length
-    || node.leadingComments?.length || node.trailingComments?.length || node.innerComments?.length);
+  const hasComments = (node: t.Node & { comments?: t.Comment[] }) =>
+    !!(
+      node.comments?.length ||
+      node.leadingComments?.length ||
+      node.trailingComments?.length ||
+      node.innerComments?.length
+    );
   const render = (node: t.Node): string => {
-    if (t.isObjectExpression(node) && node.loc?.start.line === node.loc?.end.line
-        && !hasComments(node) && node.properties.every(prop => t.isObjectProperty(prop) && !hasComments(prop))) {
-      const properties = node.properties.map(prop => {
+    if (
+      t.isObjectExpression(node) &&
+      node.loc?.start.line === node.loc?.end.line &&
+      !hasComments(node) &&
+      node.properties.every((prop) => t.isObjectProperty(prop) && !hasComments(prop))
+    ) {
+      const properties = node.properties.map((prop) => {
         const { key, value } = prop as t.ObjectProperty;
         return `${render(key)}: ${render(value)}`;
       });
-      if (properties.every(prop => !/[\r\n]/.test(prop))) {
+      if (properties.every((prop) => !/[\r\n]/.test(prop))) {
         return properties.length ? `{ ${properties.join(', ')} }` : '{}';
       }
     }
     return print(node, options).code;
   };
-  return render(node).split(lineTerminator)
-    .map((line, index) => index && line ? indent + line : line)
+  return render(node)
+    .split(lineTerminator)
+    .map((line, index) => (index && line ? indent + line : line))
     .join(lineTerminator);
 }
 
 export function printStylexEdits(
-  code: string, ast: t.Node, edited: Map<t.ObjectProperty, Set<string>>,
+  code: string,
+  ast: t.Node,
+  edited: Map<t.ObjectProperty, Set<string>>,
   printEdited: (source: string, ast: t.Node) => string,
 ): string {
-  const splice = () => spliceChanges(code, ast, source => tsxParser.parse(source));
+  const splice = () => spliceChanges(code, ast, (source) => tsxParser.parse(source));
   const spliced = splice();
   if (spliced !== null) return spliced;
 
@@ -429,9 +557,10 @@ export function printStylexEdits(
   while (code.includes(prefix)) prefix += '_';
 
   function withMarkers(properties: t.ObjectProperty[], render: () => string | null) {
-    const values = properties.map(prop => prop.value);
+    const values = properties.map((prop) => prop.value);
     for (;;) {
-      for (const [index, prop] of properties.entries()) prop.value = t.stringLiteral(prefix + index);
+      for (const [index, prop] of properties.entries())
+        prop.value = t.stringLiteral(prefix + index);
       let skeleton: string | null;
       try {
         skeleton = render();
@@ -443,7 +572,8 @@ export function printStylexEdits(
       const count = [...skeleton.matchAll(markers)].length;
       if (count === values.length) {
         return skeleton.replace(markers, (_match, _quote, index, offset) =>
-          printAt(values[Number(index)], skeleton, offset, quote));
+          printAt(values[Number(index)], skeleton, offset, quote),
+        );
       }
       if (count < values.length) unsupported('Could not preserve the selected StyleX source.');
       // Another change in the batch authored a string with the same marker.
@@ -453,21 +583,35 @@ export function printStylexEdits(
 
   // The splicer can place markers without reprinting the enclosing object,
   // even when a new conditional value wraps an existing node.
-  const properties = [...edited].flatMap(([entry, keys]) => [...staticProperties(entry.value as t.ObjectExpression)]
-    .filter(([key]) => keys.has(key)).map(([, prop]) => prop));
-  return withMarkers(properties, splice)
+  const properties = [...edited].flatMap(([entry, keys]) =>
+    [...staticProperties(entry.value as t.ObjectExpression)]
+      .filter(([key]) => keys.has(key))
+      .map(([, prop]) => prop),
+  );
+  return (
+    withMarkers(properties, splice) ??
     // Commented list edits may need to reprint the selected object.
-    ?? withMarkers([...edited.keys()], () => printEdited(code, ast))!;
+    withMarkers([...edited.keys()], () => printEdited(code, ast))!
+  );
 }
 
 export function updateStylexSource(
-  code: string, ref: StylexRef, styles: Record<string, string | null>, condition?: StylexCondition,
+  code: string,
+  ref: StylexRef,
+  styles: Record<string, string | null>,
+  condition?: StylexCondition,
 ): string {
   const ast = parse(code, { parser: tsxParser }) as t.File;
   const target = editableStyle(ast, ref);
-  for (const [property, value] of Object.entries(styles)) editStyle(target, property, value, condition);
-  const output = printStylexEdits(code, ast, new Map([[target.entry, new Set(Object.keys(styles))]]),
-    (source, tree) => spliceChanges(source, tree, text => tsxParser.parse(text)) ?? print(tree).code);
+  for (const [property, value] of Object.entries(styles))
+    editStyle(target, property, value, condition);
+  const output = printStylexEdits(
+    code,
+    ast,
+    new Map([[target.entry, new Set(Object.keys(styles))]]),
+    (source, tree) =>
+      spliceChanges(source, tree, (text) => tsxParser.parse(text)) ?? print(tree).code,
+  );
   tsxParser.parse(output);
   return output;
 }

@@ -13,7 +13,11 @@ export interface InspectorRule {
   generated?: true;
 }
 
-export function inspectorRules(win: Window, element: Element, stylesheets?: string[]): InspectorRule[] {
+export function inspectorRules(
+  win: Window,
+  element: Element,
+  stylesheets?: string[],
+): InspectorRule[] {
   const result: InspectorRule[] = [];
   const seen = new Map<string, InspectorRule>();
   // This function runs both as a module and as inlined bridge code.
@@ -23,7 +27,9 @@ export function inspectorRules(win: Window, element: Element, stylesheets?: stri
     let depth = 0;
     let start = 0;
     // Consume strings, comments and escapes before looking for separators.
-    for (const match of selector.matchAll(/\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\.|[()[\],]/g)) {
+    for (const match of selector.matchAll(
+      /\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\.|[()[\],]/g,
+    )) {
       const token = match[0];
       if (token === '(' || token === '[') depth++;
       if (token === ')' || token === ']') depth--;
@@ -35,25 +41,34 @@ export function inspectorRules(win: Window, element: Element, stylesheets?: stri
     if (!arms.length) return;
     arms.push(selector.slice(start).trim());
     try {
-      const matching = arms.filter(arm => element.matches(arm));
+      const matching = arms.filter((arm) => element.matches(arm));
       return matching.length ? matching : undefined;
-    } catch { return; }
+    } catch {
+      return;
+    }
   }
 
   function authoredTailwindSelectors(text: string, file: string): Set<string> | undefined {
     const tailwind = /@import\s+["']tailwindcss(?:[/"'])|@tailwind\s+[\w-]+/;
-    const encodedMap = text.match(/\/\*# sourceMappingURL=data:application\/json(?:;charset=[^;,]+)?;base64,([\w+/=]+)\s*\*\//)?.[1];
+    const encodedMap = text.match(
+      /\/\*# sourceMappingURL=data:application\/json(?:;charset=[^;,]+)?;base64,([\w+/=]+)\s*\*\//,
+    )?.[1];
     let source = text;
     if (encodedMap) {
       try {
-        const bytes = Uint8Array.from(win.atob(encodedMap), character => character.charCodeAt(0));
+        const bytes = Uint8Array.from(win.atob(encodedMap), (character) => character.charCodeAt(0));
         const map = JSON.parse(new TextDecoder().decode(bytes));
         const filename = file.replace(/\\/g, '/').split('/').pop();
         const matching = map.sources.flatMap((name: string, index: number) =>
-          name.replace(/\\/g, '/').split('/').pop() === filename ? [map.sourcesContent?.[index]] : []);
+          name.replace(/\\/g, '/').split('/').pop() === filename
+            ? [map.sourcesContent?.[index]]
+            : [],
+        );
         if (matching.length !== 1 || typeof matching[0] !== 'string') return;
         source = matching[0];
-      } catch { return; }
+      } catch {
+        return;
+      }
     }
     if (!tailwind.test(source)) return;
     try {
@@ -69,17 +84,36 @@ export function inspectorRules(win: Window, element: Element, stylesheets?: stri
       }
       collect(sheet.cssRules);
       return selectors;
-    } catch { return; }
+    } catch {
+      return;
+    }
   }
 
-  function add(rules: CSSRuleList, file: string, media: string | null, authored: Set<string> | undefined, matchesViewport = false, matchesMedia = false) {
+  function add(
+    rules: CSSRuleList,
+    file: string,
+    media: string | null,
+    authored: Set<string> | undefined,
+    matchesViewport = false,
+    matchesMedia = false,
+  ) {
     for (const rule of Array.from(rules)) {
       if (result.length >= 60) return;
       if (!media && rule.type === 4) {
         const mediaRule = rule as CSSMediaRule;
-        const matchesWidth = Array.from(mediaRule.media).some(query =>
-          /[\s(](?:(?:min|max)-)?width(?=[\s:)=<>])/i.test(query) && win.matchMedia(query).matches);
-        add(mediaRule.cssRules, file, mediaRule.conditionText, authored, matchesWidth, win.matchMedia(mediaRule.conditionText).matches);
+        const matchesWidth = Array.from(mediaRule.media).some(
+          (query) =>
+            /[\s(](?:(?:min|max)-)?width(?=[\s:)=<>])/i.test(query) &&
+            win.matchMedia(query).matches,
+        );
+        add(
+          mediaRule.cssRules,
+          file,
+          mediaRule.conditionText,
+          authored,
+          matchesWidth,
+          win.matchMedia(mediaRule.conditionText).matches,
+        );
       } else if (rule.type === 1) {
         const selector = (rule as CSSStyleRule).selectorText;
         if (!selector || selector.length > 1024) continue;
@@ -89,7 +123,10 @@ export function inspectorRules(win: Window, element: Element, stylesheets?: stri
             let match = seen.get(key);
             if (!match) {
               const matchedSelectors = matchingArms(selector);
-              match = { file, selector, media,
+              match = {
+                file,
+                selector,
+                media,
                 ...(matchedSelectors && { matchedSelectors }),
                 ...(matchesViewport && { matchesViewport: true }),
                 ...(matchesMedia && { matchesMedia: true }),
@@ -103,12 +140,18 @@ export function inspectorRules(win: Window, element: Element, stylesheets?: stri
               const properties = Array.from(style);
               match.cascade = {
                 properties: [...new Set([...(match.cascade?.properties ?? []), ...properties])],
-                important: [...new Set([...(match.cascade?.important ?? []),
-                  ...properties.filter(name => style.getPropertyPriority(name) === 'important')])],
+                important: [
+                  ...new Set([
+                    ...(match.cascade?.important ?? []),
+                    ...properties.filter((name) => style.getPropertyPriority(name) === 'important'),
+                  ]),
+                ],
               };
             }
           }
-        } catch { /* CSSOM selector is unavailable to matches(). */ }
+        } catch {
+          /* CSSOM selector is unavailable to matches(). */
+        }
       }
     }
   }
@@ -124,16 +167,23 @@ export function inspectorRules(win: Window, element: Element, stylesheets?: stri
       try {
         const pathname = decodeURIComponent(url.pathname).replace(/^\/__tenaoshi_proxy__/, '');
         file = pathname.startsWith('/@fs/') ? pathname.slice(5) : pathname.replace(/^\//, '');
-      } catch { continue; }
+      } catch {
+        continue;
+      }
     } else continue;
     if (!/\.(?:css|scss)$/i.test(file) || file.length > 2048) continue;
     try {
       const rules = sheet.cssRules;
-      if (stylesheets && stylesheets.length < 60 && !stylesheets.includes(file)) stylesheets.push(file);
-      const authored = /\.css$/i.test(file) && owner?.textContent
-        ? authoredTailwindSelectors(owner.textContent, file) : undefined;
+      if (stylesheets && stylesheets.length < 60 && !stylesheets.includes(file))
+        stylesheets.push(file);
+      const authored =
+        /\.css$/i.test(file) && owner?.textContent
+          ? authoredTailwindSelectors(owner.textContent, file)
+          : undefined;
       add(rules, file, null, authored);
-    } catch { /* Cross-origin or inaccessible stylesheet. */ }
+    } catch {
+      /* Cross-origin or inaccessible stylesheet. */
+    }
   }
   return result;
 }

@@ -10,11 +10,16 @@ export async function pollPreview(read, matches, { timeout = 10000, interval = 5
       sampled = true;
       if (matches(actual)) return actual;
     } catch (error) {
-      if (!/Execution context was destroyed|Cannot find context with specified id/i.test(error.message)) throw error;
+      if (
+        !/Execution context was destroyed|Cannot find context with specified id/i.test(
+          error.message,
+        )
+      )
+        throw error;
       navigationError = error;
     }
     if (Date.now() >= deadline) break;
-    await new Promise(resolve => setTimeout(resolve, interval));
+    await new Promise((resolve) => setTimeout(resolve, interval));
   } while (Date.now() < deadline);
   if (!sampled && navigationError) throw navigationError;
   return actual;

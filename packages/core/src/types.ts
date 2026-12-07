@@ -8,8 +8,8 @@ import type { MutationScope } from './mutation-scope.js';
 // ── Scene Graph Types ──────────────────────────────────────────────────
 
 export interface TenaoshiNode {
-  id: string;               // data-gl-source value e.g. "src/Card.jsx:24:5"
-  tagName: string;           // lowercase: 'div', 'p', 'button'
+  id: string; // data-gl-source value e.g. "src/Card.jsx:24:5"
+  tagName: string; // lowercase: 'div', 'p', 'button'
   bounds: {
     x: number;
     y: number;
@@ -17,7 +17,7 @@ export interface TenaoshiNode {
     height: number;
   };
   computedStyles: Record<string, string>;
-  children: string[];        // child node ids
+  children: string[]; // child node ids
   parentId: string | null;
   componentName: string | null;
   componentFile: string | null;
@@ -61,13 +61,13 @@ export type EditCallback = (
   line: number,
   column: number,
   change: EditChange,
-  hash?: string
+  hash?: string,
 ) => void | Promise<void>;
 
 // ── Style Change Types ─────────────────────────────────────────────────
 
 export interface StyleChange {
-  property: string;    // camelCase CSS property e.g. "marginLeft"
+  property: string; // camelCase CSS property e.g. "marginLeft"
   value: string | number;
   unit?: 'px' | 'rem' | '%' | 'em';
 }
@@ -76,7 +76,14 @@ export interface StyleChange {
 
 export type FrameworkId = 'react' | 'vue' | 'svelte' | 'astro' | 'html' | 'unknown';
 export type MetaFrameworkId = 'next' | 'nuxt' | 'astro' | 'none';
-export type StylingMode = 'tailwind' | 'styled-components' | 'emotion' | 'stitches' | 'cssmodules' | 'unocss' | 'css';
+export type StylingMode =
+  | 'tailwind'
+  | 'styled-components'
+  | 'emotion'
+  | 'stitches'
+  | 'cssmodules'
+  | 'unocss'
+  | 'css';
 
 export interface ProjectMeta {
   framework: FrameworkId;
@@ -172,4 +179,3 @@ export interface HistoryUpdateMessage {
   stack: HistoryEntry[];
   currentIndex: number;
 }
-

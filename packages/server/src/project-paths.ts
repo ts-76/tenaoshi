@@ -1,18 +1,33 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-const writable = new Set(['.tsx', '.jsx', '.ts', '.js', '.vue', '.svelte', '.astro', '.html', '.css', '.scss']);
+const writable = new Set([
+  '.tsx',
+  '.jsx',
+  '.ts',
+  '.js',
+  '.vue',
+  '.svelte',
+  '.astro',
+  '.html',
+  '.css',
+  '.scss',
+]);
 
 export class ProjectPaths {
   readonly root: string;
-  constructor(root: string) { this.root = fs.realpathSync(root); }
+  constructor(root: string) {
+    this.root = fs.realpathSync(root);
+  }
 
   private check(candidate: string): void {
     const relative = path.relative(this.root, candidate);
     if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
       throw new Error('INVALID_PATH: The path is outside the project.');
     }
-    if (relative.split(path.sep).some(part => ['.git', 'node_modules'].includes(part.toLowerCase()))) {
+    if (
+      relative.split(path.sep).some((part) => ['.git', 'node_modules'].includes(part.toLowerCase()))
+    ) {
       throw new Error('INVALID_PATH: This directory is outside the editing scope.');
     }
   }
@@ -22,9 +37,12 @@ export class ProjectPaths {
       throw new Error('INVALID_PATH: The path is invalid.');
     }
     const normalized = target.replace(/\\/g, '/');
-    if (normalized.startsWith('//') || (process.platform !== 'win32' && /^[a-zA-Z]:/.test(normalized))
-      || normalized.replace(/^[a-zA-Z]:/, '').includes(':')
-      || normalized.split('/').some(part => part !== '.' && part !== '..' && /[. ]$/.test(part))) {
+    if (
+      normalized.startsWith('//') ||
+      (process.platform !== 'win32' && /^[a-zA-Z]:/.test(normalized)) ||
+      normalized.replace(/^[a-zA-Z]:/, '').includes(':') ||
+      normalized.split('/').some((part) => part !== '.' && part !== '..' && /[. ]$/.test(part))
+    ) {
       throw new Error('INVALID_PATH: Alternate path forms are not supported.');
     }
     const absolute = path.resolve(this.root, normalized);
@@ -62,17 +80,25 @@ export class ProjectPaths {
   }
 
   contains(target: string): boolean {
-    try { this.resolve(target, false); return true; } catch { return false; }
+    try {
+      this.resolve(target, false);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   metadataFile(target: string): string {
     const canonical = this.resolve(target, false);
-    if (!['tenaoshi-components.json', 'tenaoshi-positions.json'].includes(path.basename(canonical))) {
+    if (
+      !['tenaoshi-components.json', 'tenaoshi-positions.json'].includes(path.basename(canonical))
+    ) {
       throw new Error('INVALID_PATH: This is not a Tenaoshi metadata file.');
     }
     if (fs.existsSync(canonical)) {
       const stat = fs.statSync(canonical);
-      if (!stat.isFile() || stat.nlink > 1) throw new Error('INVALID_PATH: Metadata must be a regular unshared file.');
+      if (!stat.isFile() || stat.nlink > 1)
+        throw new Error('INVALID_PATH: Metadata must be a regular unshared file.');
     }
     return canonical;
   }

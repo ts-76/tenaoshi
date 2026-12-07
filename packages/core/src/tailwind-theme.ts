@@ -9,13 +9,38 @@ import { createRequire } from 'node:module';
 import postcss, { type Root } from 'postcss';
 import { defaultTailwindTheme, type TailwindTheme } from './tailwind-tokens.js';
 
-const CONFIG_NAMES = ['tailwind.config.js', 'tailwind.config.cjs', 'tailwind.config.mjs', 'tailwind.config.ts',
-  'tailwind.config.cts', 'tailwind.config.mts'];
-const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'out', 'coverage', '.next', '.nuxt', '.svelte-kit',
-  '.astro', '.turbo', '.vercel', '.cache', '.output']);
+const CONFIG_NAMES = [
+  'tailwind.config.js',
+  'tailwind.config.cjs',
+  'tailwind.config.mjs',
+  'tailwind.config.ts',
+  'tailwind.config.cts',
+  'tailwind.config.mts',
+];
+const SKIP_DIRS = new Set([
+  'node_modules',
+  '.git',
+  'dist',
+  'build',
+  'out',
+  'coverage',
+  '.next',
+  '.nuxt',
+  '.svelte-kit',
+  '.astro',
+  '.turbo',
+  '.vercel',
+  '.cache',
+  '.output',
+]);
 const RESCAN_MS = 2000;
 
-interface CacheEntry { theme: TailwindTheme; stamp: string; files: string[]; scannedAt: number }
+interface CacheEntry {
+  theme: TailwindTheme;
+  stamp: string;
+  files: string[];
+  scannedAt: number;
+}
 const cache = new Map<string, CacheEntry>();
 
 function findCssFiles(root: string): string[] {
@@ -23,10 +48,15 @@ function findCssFiles(root: string): string[] {
   const walk = (dir: string, depth: number) => {
     if (depth > 6 || found.length >= 300) return;
     let entries: fs.Dirent[];
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
     for (const entry of entries) {
       const full = path.join(dir, entry.name);
-      if (entry.isDirectory() && !SKIP_DIRS.has(entry.name) && !entry.name.startsWith('.')) walk(full, depth + 1);
+      if (entry.isDirectory() && !SKIP_DIRS.has(entry.name) && !entry.name.startsWith('.'))
+        walk(full, depth + 1);
       else if (entry.isFile() && entry.name.endsWith('.css')) found.push(full);
     }
   };
@@ -35,14 +65,22 @@ function findCssFiles(root: string): string[] {
 }
 
 function stampOf(files: string[]): string {
-  return files.map(file => {
-    try { return `${file}@${fs.statSync(file).mtimeMs}`; } catch { return `${file}@-`; }
-  }).join('|');
+  return files
+    .map((file) => {
+      try {
+        return `${file}@${fs.statSync(file).mtimeMs}`;
+      } catch {
+        return `${file}@-`;
+      }
+    })
+    .join('|');
 }
 
 function tailwindPackage(root: string): { dir: string; major: number } | null {
   try {
-    const pkgPath = createRequire(path.join(root, 'package.json')).resolve('tailwindcss/package.json');
+    const pkgPath = createRequire(path.join(root, 'package.json')).resolve(
+      'tailwindcss/package.json',
+    );
     const major = parseInt(JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version, 10);
     return { dir: path.dirname(pkgPath), major };
   } catch {
@@ -52,51 +90,80 @@ function tailwindPackage(root: string): { dir: string; major: number } | null {
 
 /** Light-mode custom properties (`:root`, `html`) used to resolve `var()` in theme values. */
 function collectVars(root: Root, vars: Map<string, string>): void {
-  root.walkRules(rule => {
-    const light = rule.selectors.some(selector => /^(:root|html|:host)$/.test(selector.trim()));
+  root.walkRules((rule) => {
+    const light = rule.selectors.some((selector) => /^(:root|html|:host)$/.test(selector.trim()));
     if (!light) return;
-    rule.walkDecls(/^--/, decl => { if (decl.parent === rule) vars.set(decl.prop, decl.value); });
+    rule.walkDecls(/^--/, (decl) => {
+      if (decl.parent === rule) vars.set(decl.prop, decl.value);
+    });
   });
 }
 
 function resolveVars(value: string, vars: Map<string, string>, depth = 0): string {
   if (depth > 5 || !value.includes('var(')) return value;
-  const next = value.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*))?\)/g,
-    (whole, name: string, fallback?: string) => vars.get(name) ?? fallback?.trim() ?? whole);
+  const next = value.replace(
+    /var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*))?\)/g,
+    (whole, name: string, fallback?: string) => vars.get(name) ?? fallback?.trim() ?? whole,
+  );
   return next === value ? value : resolveVars(next, vars, depth + 1);
 }
 
 /** shadcn v3 stores bare `H S% L%` channels; `hsl(var(--x) / <alpha-value>)` resolves to a color. */
 function finishColor(value: string, vars: Map<string, string>): string {
-  return resolveVars(value.replace(/\s*\/\s*<alpha-value>/g, '').replace(/<alpha-value>/g, '1'), vars);
+  return resolveVars(
+    value.replace(/\s*\/\s*<alpha-value>/g, '').replace(/<alpha-value>/g, '1'),
+    vars,
+  );
 }
 
 const V4_UTILITY_SCALES: Record<string, string[]> = {
-  'font': ['font-'], 'font-weight': ['font-weight-'], 'leading': ['leading-'],
-  'tracking': ['tracking-'], 'shadow': ['shadow-'],
-  'radius': ['rounded-', 'rounded-tl-', 'rounded-tr-', 'rounded-br-', 'rounded-bl-'],
-  'container': ['max-w-', 'min-w-', 'w-', 'basis-'],
+  font: ['font-'],
+  'font-weight': ['font-weight-'],
+  leading: ['leading-'],
+  tracking: ['tracking-'],
+  shadow: ['shadow-'],
+  radius: ['rounded-', 'rounded-tl-', 'rounded-tr-', 'rounded-br-', 'rounded-bl-'],
+  container: ['max-w-', 'min-w-', 'w-', 'basis-'],
 };
 
 const V3_UTILITY_SCALES: Record<string, string[]> = {
-  fontFamily: ['font-'], fontWeight: ['font-weight-'], lineHeight: ['leading-'],
-  letterSpacing: ['tracking-'], boxShadow: ['shadow-'], backgroundImage: ['bg-'],
-  borderRadius: V4_UTILITY_SCALES.radius, borderWidth: ['border-'],
-  minWidth: ['min-w-'], maxWidth: ['max-w-'], minHeight: ['min-h-'], maxHeight: ['max-h-'],
-  width: ['w-'], height: ['h-'], flexGrow: ['grow-'], flexShrink: ['shrink-'],
-  flexBasis: ['basis-'], gridTemplateColumns: ['grid-cols-'], gridTemplateRows: ['grid-rows-'],
-  gap: ['gap-', 'gap-x-', 'gap-y-'], inset: ['top-', 'right-', 'bottom-', 'left-'],
+  fontFamily: ['font-'],
+  fontWeight: ['font-weight-'],
+  lineHeight: ['leading-'],
+  letterSpacing: ['tracking-'],
+  boxShadow: ['shadow-'],
+  backgroundImage: ['bg-'],
+  borderRadius: V4_UTILITY_SCALES.radius,
+  borderWidth: ['border-'],
+  minWidth: ['min-w-'],
+  maxWidth: ['max-w-'],
+  minHeight: ['min-h-'],
+  maxHeight: ['max-h-'],
+  width: ['w-'],
+  height: ['h-'],
+  flexGrow: ['grow-'],
+  flexShrink: ['shrink-'],
+  flexBasis: ['basis-'],
+  gridTemplateColumns: ['grid-cols-'],
+  gridTemplateRows: ['grid-rows-'],
+  gap: ['gap-', 'gap-x-', 'gap-y-'],
+  inset: ['top-', 'right-', 'bottom-', 'left-'],
 };
 
 function utilityScale(theme: TailwindTheme, prefix: string): Map<string, string> {
-  const scales = theme.utilities ??= new Map();
+  const scales = (theme.utilities ??= new Map());
   if (!scales.has(prefix)) scales.set(prefix, new Map());
   return scales.get(prefix)!;
 }
 
-function applyThemeBlocks(css: Root, theme: TailwindTheme, vars: Map<string, string>, isProject: boolean): void {
-  css.walkAtRules('theme', rule => {
-    rule.each(node => {
+function applyThemeBlocks(
+  css: Root,
+  theme: TailwindTheme,
+  vars: Map<string, string>,
+  isProject: boolean,
+): void {
+  css.walkAtRules('theme', (rule) => {
+    rule.each((node) => {
       if (node.type !== 'decl' || !node.prop.startsWith('--')) return;
       const { prop, value } = node;
       vars.set(prop, value);
@@ -107,7 +174,8 @@ function applyThemeBlocks(css: Root, theme: TailwindTheme, vars: Map<string, str
       }
       for (const [namespace, prefixes] of Object.entries(V4_UTILITY_SCALES)) {
         const prefix = `--${namespace}-`;
-        if (!prop.startsWith(prefix) || (namespace === 'font' && prop.startsWith('--font-weight-'))) continue;
+        if (!prop.startsWith(prefix) || (namespace === 'font' && prop.startsWith('--font-weight-')))
+          continue;
         const name = prop.slice(prefix.length);
         if (name.includes('--')) continue;
         for (const utility of prefixes) {
@@ -123,7 +191,13 @@ function applyThemeBlocks(css: Root, theme: TailwindTheme, vars: Map<string, str
         else theme.spacing.set(name, value);
       }
       if (value.trim() === 'initial') {
-        if (prop === '--*') { theme.colors.clear(); theme.fontSizes.clear(); theme.breakpoints.clear(); theme.spacing.clear(); delete theme.spacingStep; }
+        if (prop === '--*') {
+          theme.colors.clear();
+          theme.fontSizes.clear();
+          theme.breakpoints.clear();
+          theme.spacing.clear();
+          delete theme.spacingStep;
+        }
         if (prop === '--color-*') theme.colors.clear();
         if (prop === '--text-*') theme.fontSizes.clear();
         if (prop === '--breakpoint-*') theme.breakpoints.clear();
@@ -131,10 +205,17 @@ function applyThemeBlocks(css: Root, theme: TailwindTheme, vars: Map<string, str
         if (prop === '--spacing') delete theme.spacingStep;
         return;
       }
-      const token = (prefix: string) => prop.startsWith(prefix) && !prop.slice(prefix.length).includes('--') ? prop.slice(prefix.length) : null;
-      const color = token('--color-'), text = token('--text-'), breakpoint = token('--breakpoint-');
-      if (color) { theme.colors.set(color, value); if (isProject) theme.projectColors.add(color); }
-      else if (text && !text.startsWith('shadow-')) theme.fontSizes.set(text, value);
+      const token = (prefix: string) =>
+        prop.startsWith(prefix) && !prop.slice(prefix.length).includes('--')
+          ? prop.slice(prefix.length)
+          : null;
+      const color = token('--color-'),
+        text = token('--text-'),
+        breakpoint = token('--breakpoint-');
+      if (color) {
+        theme.colors.set(color, value);
+        if (isProject) theme.projectColors.add(color);
+      } else if (text && !text.startsWith('shadow-')) theme.fontSizes.set(text, value);
       else if (breakpoint) theme.breakpoints.set(breakpoint, value);
       else if (prop === '--spacing') theme.spacingStep = value;
     });
@@ -148,18 +229,28 @@ function loadV4(pkgDir: string | null, cssFiles: string[]): TailwindTheme {
   const defaults = pkgDir ? path.join(pkgDir, 'theme.css') : null;
   if (defaults && fs.existsSync(defaults)) {
     // Replace the bundled name list with the real default palette and scale.
-    theme.colors.clear(); theme.fontSizes.clear(); theme.breakpoints.clear(); theme.spacing.clear();
-    theme.colors.set('inherit', ''); theme.colors.set('current', ''); theme.colors.set('transparent', 'transparent');
+    theme.colors.clear();
+    theme.fontSizes.clear();
+    theme.breakpoints.clear();
+    theme.spacing.clear();
+    theme.colors.set('inherit', '');
+    theme.colors.set('current', '');
+    theme.colors.set('transparent', 'transparent');
     applyThemeBlocks(postcss.parse(fs.readFileSync(defaults, 'utf8')), theme, vars, false);
   }
-  const parsed = cssFiles.flatMap(file => {
-    try { return [postcss.parse(fs.readFileSync(file, 'utf8'), { from: file })]; } catch { return []; }
+  const parsed = cssFiles.flatMap((file) => {
+    try {
+      return [postcss.parse(fs.readFileSync(file, 'utf8'), { from: file })];
+    } catch {
+      return [];
+    }
   });
   for (const css of parsed) collectVars(css, vars);
   for (const css of parsed) applyThemeBlocks(css, theme, vars, true);
   for (const [name, value] of theme.colors) theme.colors.set(name, finishColor(value, vars));
   for (const [name, value] of theme.fontSizes) theme.fontSizes.set(name, resolveVars(value, vars));
-  for (const [name, value] of theme.breakpoints) theme.breakpoints.set(name, resolveVars(value, vars));
+  for (const [name, value] of theme.breakpoints)
+    theme.breakpoints.set(name, resolveVars(value, vars));
   if (theme.spacingStep) theme.spacingStep = resolveVars(theme.spacingStep, vars);
   for (const scale of [theme.spacing, ...(theme.utilities?.values() ?? [])]) {
     for (const [name, value] of scale) scale.set(name, resolveVars(value, vars));
@@ -185,14 +276,22 @@ function loadV3(pkgDir: string, configPath: string | undefined, cssFiles: string
     // Re-read an edited config instead of Node's cached module.
     delete requireFromTailwind.cache[configPath];
     let loadConfig: ((file: string) => any) | null = null;
-    try { loadConfig = requireFromTailwind('./loadConfig.js'); } catch { /* Tailwind < 3.3 */ }
+    try {
+      loadConfig = requireFromTailwind('./loadConfig.js');
+    } catch {
+      /* Tailwind < 3.3 */
+    }
     const loaded = loadConfig ? loadConfig(configPath) : requireFromTailwind(configPath);
     config = loaded?.default ?? loaded;
   }
   const resolved = requireFromTailwind('./resolveConfig.js')(config || {}).theme || {};
   const vars = new Map<string, string>();
   for (const file of cssFiles) {
-    try { collectVars(postcss.parse(fs.readFileSync(file, 'utf8'), { from: file }), vars); } catch { /* skip */ }
+    try {
+      collectVars(postcss.parse(fs.readFileSync(file, 'utf8'), { from: file }), vars);
+    } catch {
+      /* skip */
+    }
   }
   const theme: TailwindTheme = {
     version: 3,
@@ -233,12 +332,22 @@ function loadV3(pkgDir: string, configPath: string | undefined, cssFiles: string
   return theme;
 }
 
-function build(pkg: ReturnType<typeof tailwindPackage>, configPath: string | undefined, cssFiles: string[]): TailwindTheme {
+function build(
+  pkg: ReturnType<typeof tailwindPackage>,
+  configPath: string | undefined,
+  cssFiles: string[],
+): TailwindTheme {
   if (pkg?.major === 3) return loadV3(pkg.dir, configPath, cssFiles);
-  const usesV4Css = cssFiles.some(file => {
-    try { return /@theme\b|@import\s+['"]tailwindcss['"]/.test(fs.readFileSync(file, 'utf8')); } catch { return false; }
+  const usesV4Css = cssFiles.some((file) => {
+    try {
+      return /@theme\b|@import\s+['"]tailwindcss['"]/.test(fs.readFileSync(file, 'utf8'));
+    } catch {
+      return false;
+    }
   });
-  return pkg?.major === 4 || usesV4Css ? loadV4(pkg?.dir ?? null, cssFiles) : defaultTailwindTheme();
+  return pkg?.major === 4 || usesV4Css
+    ? loadV4(pkg?.dir ?? null, cssFiles)
+    : defaultTailwindTheme();
 }
 
 /**
@@ -249,11 +358,18 @@ export function loadTailwindTheme(projectRoot: string): TailwindTheme {
   const root = path.resolve(projectRoot);
   const cached = cache.get(root);
   const now = Date.now();
-  if (cached && now - cached.scannedAt < RESCAN_MS && stampOf(cached.files) === cached.stamp) return cached.theme;
+  if (cached && now - cached.scannedAt < RESCAN_MS && stampOf(cached.files) === cached.stamp)
+    return cached.theme;
   const pkg = tailwindPackage(root);
-  const configPath = CONFIG_NAMES.map(name => path.join(root, name)).find(file => fs.existsSync(file));
+  const configPath = CONFIG_NAMES.map((name) => path.join(root, name)).find((file) =>
+    fs.existsSync(file),
+  );
   const cssFiles = findCssFiles(root);
-  const files = [...(configPath ? [configPath] : []), ...(pkg ? [path.join(pkg.dir, 'package.json')] : []), ...cssFiles];
+  const files = [
+    ...(configPath ? [configPath] : []),
+    ...(pkg ? [path.join(pkg.dir, 'package.json')] : []),
+    ...cssFiles,
+  ];
   const stamp = stampOf(files);
   if (cached && cached.stamp === stamp) {
     cached.scannedAt = now;

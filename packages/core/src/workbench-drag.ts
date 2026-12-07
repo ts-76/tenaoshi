@@ -22,17 +22,33 @@ export function createWorkbenchDrag(win: Window) {
   } | null = null;
   let suppressClick = false;
 
-  function send(current: NonNullable<typeof gesture>, phase: WorkbenchDrag['phase'], x: number, y: number, altKey: boolean) {
-    win.parent.postMessage({
-      type: 'tenaoshi:workbench-drag', phase, instanceId: current.instanceId,
-      pointerId: current.pointerId, clientX: x, clientY: y, altKey,
-    }, '*');
+  function send(
+    current: NonNullable<typeof gesture>,
+    phase: WorkbenchDrag['phase'],
+    x: number,
+    y: number,
+    altKey: boolean,
+  ) {
+    win.parent.postMessage(
+      {
+        type: 'tenaoshi:workbench-drag',
+        phase,
+        instanceId: current.instanceId,
+        pointerId: current.pointerId,
+        clientX: x,
+        clientY: y,
+        altKey,
+      },
+      '*',
+    );
   }
 
   function release(current: NonNullable<typeof gesture>) {
     gesture = null;
-    if (current.started) win.document.documentElement.removeAttribute('data-tenaoshi-workbench-dragging');
-    if (current.handle.hasPointerCapture?.(current.pointerId)) current.handle.releasePointerCapture(current.pointerId);
+    if (current.started)
+      win.document.documentElement.removeAttribute('data-tenaoshi-workbench-dragging');
+    if (current.handle.hasPointerCapture?.(current.pointerId))
+      current.handle.releasePointerCapture(current.pointerId);
   }
 
   function cancel(pointerId?: number) {
@@ -53,13 +69,27 @@ export function createWorkbenchDrag(win: Window) {
   }
 
   function begin(event: PointerEvent, hit: Element, select: () => void) {
-    if (gesture || !target?.node.isConnected || !target.node.contains(hit) || !event.isPrimary || event.button !== 0
-        || event.shiftKey || event.ctrlKey || event.metaKey) return false;
+    if (
+      gesture ||
+      !target?.node.isConnected ||
+      !target.node.contains(hit) ||
+      !event.isPrimary ||
+      event.button !== 0 ||
+      event.shiftKey ||
+      event.ctrlKey ||
+      event.metaKey
+    )
+      return false;
     // Capture the element the pointer actually hit so a short press still delivers its native click and double-click.
     const handle = event.target as Element;
     gesture = {
-      handle, select, instanceId: target.instanceId, pointerId: event.pointerId,
-      x: event.clientX, y: event.clientY, started: false,
+      handle,
+      select,
+      instanceId: target.instanceId,
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      started: false,
     };
     handle.setPointerCapture(event.pointerId);
     return true;
@@ -69,7 +99,8 @@ export function createWorkbenchDrag(win: Window) {
     const current = gesture;
     if (!current || current.pointerId !== event.pointerId || !target) return false;
     if (!current.started) {
-      if (Math.hypot(event.clientX - current.x, event.clientY - current.y) * target.scale < 4) return true;
+      if (Math.hypot(event.clientX - current.x, event.clientY - current.y) * target.scale < 4)
+        return true;
       current.started = true;
       win.document.documentElement.setAttribute('data-tenaoshi-workbench-dragging', '');
       send(current, 'start', current.x, current.y, event.altKey);
@@ -93,11 +124,21 @@ export function createWorkbenchDrag(win: Window) {
     return true;
   }
 
-  return { setTarget, begin, move, end, cancel, clearClick() { suppressClick = false; }, consumeClick(event: MouseEvent) {
-    if (!suppressClick || event.detail === 0) return false;
-    suppressClick = false;
-    event.preventDefault();
-    event.stopPropagation();
-    return true;
-  } };
+  return {
+    setTarget,
+    begin,
+    move,
+    end,
+    cancel,
+    clearClick() {
+      suppressClick = false;
+    },
+    consumeClick(event: MouseEvent) {
+      if (!suppressClick || event.detail === 0) return false;
+      suppressClick = false;
+      event.preventDefault();
+      event.stopPropagation();
+      return true;
+    },
+  };
 }

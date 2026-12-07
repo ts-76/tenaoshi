@@ -12,13 +12,16 @@ describe('Dynamic source protection', () => {
     'className="p-2" className="p-4"',
   ])('rejects dynamic or ambiguous classes: %s', (attributes) => {
     const code = `const A = () => <button ${attributes}>A</button>;`;
-    expect(() => updateClassName(code, 1, code.indexOf('<button') + 1, 'padding', 16))
-      .toThrow(/UNSUPPORTED_OPERATION:.*className/);
+    expect(() => updateClassName(code, 1, code.indexOf('<button') + 1, 'padding', 16)).toThrow(
+      /UNSUPPORTED_OPERATION:.*className/,
+    );
   });
 
   test('a spread before className cannot override it, so the edit is allowed', () => {
     const code = 'const A = () => <button {...props} className="p-2">A</button>;';
-    expect(updateClassName(code, 1, code.indexOf('<button') + 1, 'padding', 16)).toContain('{...props} className="p-4"');
+    expect(updateClassName(code, 1, code.indexOf('<button') + 1, 'padding', 16)).toContain(
+      '{...props} className="p-4"',
+    );
   });
 
   test.each([
@@ -33,14 +36,16 @@ describe('Dynamic source protection', () => {
     '{...props}',
   ])('rejects dynamic styles: %s', (attributes) => {
     const code = `const A = () => <button ${attributes}>A</button>;`;
-    expect(() => updateJSXStyleProp(code, 1, code.indexOf('<button') + 1, { color: 'red' }))
-      .toThrow(/UNSUPPORTED_OPERATION:.*style/);
+    expect(() =>
+      updateJSXStyleProp(code, 1, code.indexOf('<button') + 1, { color: 'red' }),
+    ).toThrow(/UNSUPPORTED_OPERATION:.*style/);
   });
 
   test('preserves literal class expressions', () => {
     const code = 'const A = () => <button className={"p-2 flex"}>A</button>;';
-    expect(updateClassName(code, 1, code.indexOf('<button') + 1, 'padding', 16))
-      .toContain('className={"flex p-4"}');
+    expect(updateClassName(code, 1, code.indexOf('<button') + 1, 'padding', 16)).toContain(
+      'className={"flex p-4"}',
+    );
   });
 
   test('updates quoted style keys without duplicate properties', () => {

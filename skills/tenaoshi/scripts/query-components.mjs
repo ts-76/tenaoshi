@@ -7,7 +7,9 @@ const registryPath = path.join(projectRoot, 'tenaoshi-components.json');
 
 if (!fs.existsSync(registryPath)) {
   console.error(`[Tenaoshi] No tenaoshi-components.json found at ${registryPath}`);
-  console.error(`[Tenaoshi] Tenaoshi writes it when the editor server starts: run the dev server (with the Tenaoshi plugin) or npx tenaoshi.`);
+  console.error(
+    `[Tenaoshi] Tenaoshi writes it when the editor server starts: run the dev server (with the Tenaoshi plugin) or npx tenaoshi.`,
+  );
   process.exit(1);
 }
 
@@ -17,11 +19,15 @@ const registry = JSON.parse(raw);
 const args = process.argv.slice(2);
 
 if (args.includes('--list') || args.length === 0) {
-  console.log(`[Tenaoshi Registry] Total buckets: ${registry.buckets.length} (${registry.framework})`);
+  console.log(
+    `[Tenaoshi Registry] Total buckets: ${registry.buckets.length} (${registry.framework})`,
+  );
   for (const bucket of registry.buckets) {
-    const rootEl = bucket.elements.find(e => e.isRoot);
+    const rootEl = bucket.elements.find((e) => e.isRoot);
     const rootTag = rootEl ? `<${rootEl.tagName}>` : 'unknown';
-    console.log(`  • ${bucket.name.padEnd(20)} ${rootTag.padEnd(10)} ${path.relative(projectRoot, bucket.file)}:${bucket.line}`);
+    console.log(
+      `  • ${bucket.name.padEnd(20)} ${rootTag.padEnd(10)} ${path.relative(projectRoot, bucket.file)}:${bucket.line}`,
+    );
   }
   process.exit(0);
 }
@@ -29,7 +35,7 @@ if (args.includes('--list') || args.length === 0) {
 const nameIndex = args.indexOf('--name');
 if (nameIndex !== -1 && args[nameIndex + 1]) {
   const targetName = args[nameIndex + 1].toLowerCase();
-  const bucket = registry.buckets.find(b => b.name.toLowerCase() === targetName);
+  const bucket = registry.buckets.find((b) => b.name.toLowerCase() === targetName);
   if (!bucket) {
     console.error(`[Tenaoshi] Component bucket "${args[nameIndex + 1]}" not found.`);
     process.exit(1);
@@ -42,7 +48,7 @@ const targetIndex = args.indexOf('--target');
 if (targetIndex !== -1 && args[targetIndex + 1]) {
   const targetId = args[targetIndex + 1];
   for (const bucket of registry.buckets) {
-    const el = bucket.elements.find(e => e.id === targetId);
+    const el = bucket.elements.find((e) => e.id === targetId);
     if (el) {
       console.log(JSON.stringify({ bucket: bucket.name, file: bucket.file, element: el }, null, 2));
       process.exit(0);

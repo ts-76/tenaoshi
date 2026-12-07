@@ -5,7 +5,7 @@
 
 /** Tailwind variants the editor can target besides breakpoints. */
 export const styleStates = ['hover', 'focus', 'focus-visible', 'active', 'disabled'] as const;
-export type StyleState = typeof styleStates[number];
+export type StyleState = (typeof styleStates)[number];
 
 export interface TailwindClassSource {
   /** A Properties field (StyleProperty) the class sets. */
@@ -168,27 +168,42 @@ export interface AppendModuleClassChange {
 }
 
 /** Where a structural edit puts the styles of the element it creates or changes. */
-export type StructureStyleTarget =
-  | { kind: 'tailwind' }
-  | { kind: 'stylesheet'; file: string };
+export type StructureStyleTarget = { kind: 'tailwind' } | { kind: 'stylesheet'; file: string };
 
-export const styleStatePattern = new RegExp(`(?<![\\\\:]):(${styleStates.join('|')})(?![\\w-])`, 'g');
+export const styleStatePattern = new RegExp(
+  `(?<![\\\\:]):(${styleStates.join('|')})(?![\\w-])`,
+  'g',
+);
 export const baseStyleSelector = (selector: string) => selector.replace(styleStatePattern, '');
 
-export const generatedStylesheetReason = 'INVALID_TARGET: Tenaoshi does not write generated stylesheets.';
+export const generatedStylesheetReason =
+  'INVALID_TARGET: Tenaoshi does not write generated stylesheets.';
 
 const generatedStyleDirectories = new Set([
-  'dist', 'build', 'out', '.next', '.nuxt', '.output', '.svelte-kit', '.astro', '.vercel', '.vite', 'coverage',
+  'dist',
+  'build',
+  'out',
+  '.next',
+  '.nuxt',
+  '.output',
+  '.svelte-kit',
+  '.astro',
+  '.vercel',
+  '.vite',
+  'coverage',
 ]);
 
 export function isGeneratedStylesheet(file: string): boolean {
   const parts = file.split(/[\\/]/);
   const name = parts.pop()?.split(/[?#]/, 1)[0] ?? '';
-  const directories = parts.map(part => part.toLowerCase());
-  if (directories.some(part => generatedStyleDirectories.has(part) || part.startsWith('.cache'))) return true;
-  if (!directories.some(part => ['assets', 'static', 'chunks'].includes(part))) return false;
+  const directories = parts.map((part) => part.toLowerCase());
+  if (directories.some((part) => generatedStyleDirectories.has(part) || part.startsWith('.cache')))
+    return true;
+  if (!directories.some((part) => ['assets', 'static', 'chunks'].includes(part))) return false;
   // Bundlers use digits, mixed case, or uppercase hashes. Lowercase words
   // and lowercase hyphenated names alone are common authored stylesheet names.
-  return [...name.matchAll(/(?<=[-.])(?=([A-Za-z0-9_-]{8,})\.[cC][sS][sS]$)/g)].some(([, hash]) =>
-    /\d/.test(hash) || (/[A-Z]/.test(hash) && /[a-z]/.test(hash)) || /^[A-Z_-]{8,}$/.test(hash));
+  return [...name.matchAll(/(?<=[-.])(?=([A-Za-z0-9_-]{8,})\.[cC][sS][sS]$)/g)].some(
+    ([, hash]) =>
+      /\d/.test(hash) || (/[A-Z]/.test(hash) && /[a-z]/.test(hash)) || /^[A-Z_-]{8,}$/.test(hash),
+  );
 }

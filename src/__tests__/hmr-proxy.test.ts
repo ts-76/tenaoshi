@@ -23,7 +23,12 @@ afterEach(async () => {
 async function startPair() {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'tenaoshi-hmr-'));
   fs.writeFileSync(path.join(root, 'index.html'), '<html><body></body></html>');
-  vite = await createServer({ root, configFile: false, logLevel: 'silent', server: { host: '127.0.0.1', port: 0 } });
+  vite = await createServer({
+    root,
+    configFile: false,
+    logLevel: 'silent',
+    server: { host: '127.0.0.1', port: 0 },
+  });
   await vite.listen();
   const targetPort = (vite.httpServer!.address() as { port: number }).port;
   server = new TenaoshiServer(0, targetPort, undefined, root);
@@ -33,7 +38,7 @@ async function startPair() {
 }
 
 function opened(client: WebSocket): Promise<string> {
-  return new Promise(resolve => {
+  return new Promise((resolve) => {
     client.once('open', () => resolve('open'));
     client.once('unexpected-response', (_req, res) => resolve(`refused ${res.statusCode}`));
     client.once('error', () => resolve('error'));
@@ -41,7 +46,8 @@ function opened(client: WebSocket): Promise<string> {
 }
 
 test('routes Vite subprotocols and other paths to the dev server, and the editor socket to Tenaoshi', () => {
-  const upgrade = (url: string, protocol?: string) => ({ url, headers: protocol ? { 'sec-websocket-protocol': protocol } : {} }) as IncomingMessage;
+  const upgrade = (url: string, protocol?: string) =>
+    ({ url, headers: protocol ? { 'sec-websocket-protocol': protocol } : {} }) as IncomingMessage;
   expect(isDevServerUpgrade(upgrade('/'))).toBe(false);
   expect(isDevServerUpgrade(upgrade('/?session=1'))).toBe(false);
   expect(isDevServerUpgrade(upgrade('/?token=abc', 'vite-hmr'))).toBe(true);
@@ -52,17 +58,25 @@ test('routes Vite subprotocols and other paths to the dev server, and the editor
 
 test('an HMR socket on the preview origin reaches Vite in both directions', async () => {
   const { port, token } = await startPair();
-  const client = new WebSocket(`ws://localhost:${port}/?token=${token}`, 'vite-hmr', { origin: `http://localhost:${port}` });
-  const first = new Promise<any>(resolve => client.once('message', data => resolve(JSON.parse(String(data)))));
+  const client = new WebSocket(`ws://localhost:${port}/?token=${token}`, 'vite-hmr', {
+    origin: `http://localhost:${port}`,
+  });
+  const first = new Promise<any>((resolve) =>
+    client.once('message', (data) => resolve(JSON.parse(String(data)))),
+  );
   expect(await opened(client)).toBe('open');
   expect(client.protocol).toBe('vite-hmr');
   expect(await first).toEqual({ type: 'connected' });
 
-  const fromClient = new Promise<unknown>(resolve => vite!.ws.on('tenaoshi:test-up', data => resolve(data)));
+  const fromClient = new Promise<unknown>((resolve) =>
+    vite!.ws.on('tenaoshi:test-up', (data) => resolve(data)),
+  );
   client.send(JSON.stringify({ type: 'custom', event: 'tenaoshi:test-up', data: { n: 1 } }));
   expect(await fromClient).toEqual({ n: 1 });
 
-  const toClient = new Promise<any>(resolve => client.once('message', data => resolve(JSON.parse(String(data)))));
+  const toClient = new Promise<any>((resolve) =>
+    client.once('message', (data) => resolve(JSON.parse(String(data)))),
+  );
   vite!.ws.send({ type: 'custom', event: 'tenaoshi:test-down', data: { n: 2 } });
   expect(await toClient).toEqual({ type: 'custom', event: 'tenaoshi:test-down', data: { n: 2 } });
   client.close();
@@ -70,23 +84,31 @@ test('an HMR socket on the preview origin reaches Vite in both directions', asyn
 
 test("Vite's restart ping reaches Vite", async () => {
   const { port } = await startPair();
-  const ping = new WebSocket(`ws://localhost:${port}/`, 'vite-ping', { origin: `http://localhost:${port}` });
+  const ping = new WebSocket(`ws://localhost:${port}/`, 'vite-ping', {
+    origin: `http://localhost:${port}`,
+  });
   expect(await opened(ping)).toBe('open');
   // Vite closes a ping socket as soon as it opens.
-  expect(await new Promise<number>(resolve => ping.once('close', resolve))).toBe(1000);
+  expect(await new Promise<number>((resolve) => ping.once('close', resolve))).toBe(1000);
 });
 
 test("relays Vite's refusal of a bad token", async () => {
   const { port } = await startPair();
-  const client = new WebSocket(`ws://localhost:${port}/?token=wrong`, 'vite-hmr', { origin: `http://localhost:${port}` });
+  const client = new WebSocket(`ws://localhost:${port}/?token=wrong`, 'vite-hmr', {
+    origin: `http://localhost:${port}`,
+  });
   expect(await opened(client)).toBe('refused 400');
 });
 
 test('refuses an HMR socket from an untrusted origin before it reaches the dev server', async () => {
   const { port, token } = await startPair();
   let reached = false;
-  vite!.ws.on('connection', () => { reached = true; });
-  const client = new WebSocket(`ws://localhost:${port}/?token=${token}`, 'vite-hmr', { origin: 'https://untrusted.example' });
+  vite!.ws.on('connection', () => {
+    reached = true;
+  });
+  const client = new WebSocket(`ws://localhost:${port}/?token=${token}`, 'vite-hmr', {
+    origin: 'https://untrusted.example',
+  });
   expect(await opened(client)).toBe('refused 403');
   expect(reached).toBe(false);
 });
@@ -94,7 +116,9 @@ test('refuses an HMR socket from an untrusted origin before it reaches the dev s
 test('the editor socket still authenticates with Tenaoshi while HMR is proxied', async () => {
   const { port } = await startPair();
   const editor = await connectLocal(port);
-  const reply = new Promise<any>(resolve => editor.once('message', data => resolve(JSON.parse(String(data)))));
+  const reply = new Promise<any>((resolve) =>
+    editor.once('message', (data) => resolve(JSON.parse(String(data)))),
+  );
   editor.send(JSON.stringify({ type: 'get-tree', file: 'missing.tsx' }));
   expect((await reply).type).toBe('tree');
   editor.close();
@@ -125,8 +149,14 @@ test('standalone preview preserves SSR attributes and injects the bridge on auth
   const previewOrigin = `http://localhost:${port}`;
   const href = '<a href="/catalog.json">Catalog</a>';
   const form = '<form action="/index.html"><button>Home</button></form>';
-  fs.writeFileSync(path.join(root!, 'index.html'), `<html><head></head><body>${href}</body></html>`);
-  fs.writeFileSync(path.join(root!, 'details.html'), `<html><head></head><body>${form}</body></html>`);
+  fs.writeFileSync(
+    path.join(root!, 'index.html'),
+    `<html><head></head><body>${href}</body></html>`,
+  );
+  fs.writeFileSync(
+    path.join(root!, 'details.html'),
+    `<html><head></head><body>${form}</body></html>`,
+  );
   fs.writeFileSync(path.join(root!, 'catalog.json'), '{"items":[]}');
 
   const initial = await fetch(previewOrigin + '/__tenaoshi_proxy__/');
@@ -144,7 +174,8 @@ test('standalone preview preserves SSR attributes and injects the bridge on auth
   expect(await (await fetch(previewOrigin + '/catalog.json')).json()).toEqual({ items: [] });
 
   const frameHome = await fetch(previewOrigin + '/index.html', {
-    headers: { 'Sec-Fetch-Dest': 'iframe' }, redirect: 'manual',
+    headers: { 'Sec-Fetch-Dest': 'iframe' },
+    redirect: 'manual',
   });
   expect(frameHome.status).toBe(200);
   expect(frameHome.headers.get('vary')).toMatch(/sec-fetch-dest/i);
@@ -154,9 +185,11 @@ test('standalone preview preserves SSR attributes and injects the bridge on auth
 
 test('stop closes open proxied sockets instead of waiting on them', async () => {
   const { port, token } = await startPair();
-  const client = new WebSocket(`ws://localhost:${port}/?token=${token}`, 'vite-hmr', { origin: `http://localhost:${port}` });
+  const client = new WebSocket(`ws://localhost:${port}/?token=${token}`, 'vite-hmr', {
+    origin: `http://localhost:${port}`,
+  });
   expect(await opened(client)).toBe('open');
-  const closed = new Promise<void>(resolve => client.once('close', () => resolve()));
+  const closed = new Promise<void>((resolve) => client.once('close', () => resolve()));
   await server!.stop();
   server = undefined;
   await closed;

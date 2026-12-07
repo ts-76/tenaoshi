@@ -18,19 +18,30 @@ export function alignmentStyles(direction: string, x: number, y: number, justify
 
 function alignmentIndex(value: string, reversed: boolean) {
   switch (value) {
-    case 'normal': return reversed ? 2 : 0;
-    case 'start': case 'left': return 0;
-    case 'center': return 1;
-    case 'end': case 'right': return 2;
-    case 'flex-start': return reversed ? 2 : 0;
-    case 'flex-end': return reversed ? 0 : 2;
-    default: return -1;
+    case 'normal':
+      return reversed ? 2 : 0;
+    case 'start':
+    case 'left':
+      return 0;
+    case 'center':
+      return 1;
+    case 'end':
+    case 'right':
+      return 2;
+    case 'flex-start':
+      return reversed ? 2 : 0;
+    case 'flex-end':
+      return reversed ? 0 : 2;
+    default:
+      return -1;
   }
 }
 
 export function alignmentCell(direction: string, wrap: string, justify: string, align: string) {
   const column = direction.startsWith('column');
-  const main = distributed.includes(justify) ? 0 : alignmentIndex(justify, direction.endsWith('-reverse'));
+  const main = distributed.includes(justify)
+    ? 0
+    : alignmentIndex(justify, direction.endsWith('-reverse'));
   // Normal stretches items on the cross axis, so there is no active dot.
   const cross = align === 'normal' ? -1 : alignmentIndex(align, wrap === 'wrap-reverse');
   return column ? { x: cross, y: main } : { x: main, y: cross };
@@ -49,47 +60,126 @@ export function FlexLayoutControls(context: FieldContext) {
   const Vertical = reversed && column ? ArrowUp : ArrowDown;
   const disabled = context.disabled || direction.pending || wrap.pending || alignment.pending;
   const alignmentReason = context.styleAccess?.reason?.('justifyContent') ?? alignment.reason;
-  const justify = context.styleAccess?.read('justifyContent') || context.selection.styles.justifyContent || 'normal';
+  const justify =
+    context.styleAccess?.read('justifyContent') ||
+    context.selection.styles.justifyContent ||
+    'normal';
   const align = alignment.value || context.selection.styles.alignItems || 'normal';
   const error = direction.error || wrap.error || alignment.error;
 
-  return <>
-    <div className="inspector-row">
-      <span>Direction</span>
-      <div className="inspector-direction">
-        <div className="inspector-segments" role="group" aria-label="Direction">
-          <button type="button" className="inspector-layout-button" aria-label="Horizontal" aria-pressed={!column}
-            title={direction.reason ?? (!column && reversed ? 'Horizontal reverse · switch to horizontal' : 'Horizontal')} disabled={disabled || !!direction.reason}
-            onClick={() => { if (currentDirection !== 'row') direction.save(() => 'row'); }}><Horizontal size={14} aria-hidden="true" /></button>
-          <button type="button" className="inspector-layout-button" aria-label="Vertical" aria-pressed={column}
-            title={direction.reason ?? (column && reversed ? 'Vertical reverse · switch to vertical' : 'Vertical')} disabled={disabled || !!direction.reason}
-            onClick={() => { if (currentDirection !== 'column') direction.save(() => 'column'); }}><Vertical size={14} aria-hidden="true" /></button>
+  return (
+    <>
+      <div className="inspector-row">
+        <span>Direction</span>
+        <div className="inspector-direction">
+          <div className="inspector-segments" role="group" aria-label="Direction">
+            <button
+              type="button"
+              className="inspector-layout-button"
+              aria-label="Horizontal"
+              aria-pressed={!column}
+              title={
+                direction.reason ??
+                (!column && reversed ? 'Horizontal reverse · switch to horizontal' : 'Horizontal')
+              }
+              disabled={disabled || !!direction.reason}
+              onClick={() => {
+                if (currentDirection !== 'row') direction.save(() => 'row');
+              }}
+            >
+              <Horizontal size={14} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="inspector-layout-button"
+              aria-label="Vertical"
+              aria-pressed={column}
+              title={
+                direction.reason ??
+                (column && reversed ? 'Vertical reverse · switch to vertical' : 'Vertical')
+              }
+              disabled={disabled || !!direction.reason}
+              onClick={() => {
+                if (currentDirection !== 'column') direction.save(() => 'column');
+              }}
+            >
+              <Vertical size={14} aria-hidden="true" />
+            </button>
+          </div>
+          {/* Figma keeps wrap beside the direction toggle. */}
+          <button
+            type="button"
+            className="inspector-layout-button"
+            aria-label="Wrap"
+            aria-pressed={wrapping}
+            title={
+              wrap.reason ??
+              (currentWrap === 'wrap-reverse' ? 'Wrap reverse · turn wrapping off' : 'Wrap')
+            }
+            disabled={disabled || !!wrap.reason}
+            onClick={() => wrap.save(() => (wrapping ? 'nowrap' : 'wrap'))}
+          >
+            <WrapText size={14} aria-hidden="true" />
+          </button>
+          {direction.reset && (
+            <ResetButton
+              label="Direction"
+              disabled={disabled}
+              onClick={() => direction.reset?.()}
+            />
+          )}
+          {wrap.reset && (
+            <ResetButton label="Wrap" disabled={disabled} onClick={() => wrap.reset?.()} />
+          )}
         </div>
-        {/* Figma keeps wrap beside the direction toggle. */}
-        <button type="button" className="inspector-layout-button" aria-label="Wrap" aria-pressed={wrapping}
-          title={wrap.reason ?? (currentWrap === 'wrap-reverse' ? 'Wrap reverse · turn wrapping off' : 'Wrap')} disabled={disabled || !!wrap.reason}
-          onClick={() => wrap.save(() => wrapping ? 'nowrap' : 'wrap')}><WrapText size={14} aria-hidden="true" /></button>
-        {direction.reset && <ResetButton label="Direction" disabled={disabled} onClick={() => direction.reset?.()} />}
-        {wrap.reset && <ResetButton label="Wrap" disabled={disabled} onClick={() => wrap.reset?.()} />}
       </div>
-    </div>
-    <div className="inspector-row">
-      <span>Alignment</span>
-      <div>
-        <div className="inspector-layout-control" title={alignmentReason}>
-          <AlignmentGrid key={currentDirection + ':' + distributed.includes(justify)} direction={currentDirection} wrap={currentWrap}
-            justify={justify} align={align} disabled={disabled || !!alignmentReason}
-            apply={(x, y) => alignment.saveStyles(() => alignmentStyles(currentDirection, x, y, justify))} />
-          {alignment.reset && <ResetButton label="Align items" disabled={disabled} onClick={() => alignment.reset?.()} />}
+      <div className="inspector-row">
+        <span>Alignment</span>
+        <div>
+          <div className="inspector-layout-control" title={alignmentReason}>
+            <AlignmentGrid
+              key={currentDirection + ':' + distributed.includes(justify)}
+              direction={currentDirection}
+              wrap={currentWrap}
+              justify={justify}
+              align={align}
+              disabled={disabled || !!alignmentReason}
+              apply={(x, y) =>
+                alignment.saveStyles(() => alignmentStyles(currentDirection, x, y, justify))
+              }
+            />
+            {alignment.reset && (
+              <ResetButton
+                label="Align items"
+                disabled={disabled}
+                onClick={() => alignment.reset?.()}
+              />
+            )}
+          </div>
+          {error && (
+            <p role="alert" className="field-error">
+              {error}
+            </p>
+          )}
         </div>
-        {error && <p role="alert" className="field-error">{error}</p>}
       </div>
-    </div>
-  </>;
+    </>
+  );
 }
 
-function AlignmentGrid({ direction, wrap, justify, align, disabled, apply }: {
-  direction: string; wrap: string; justify: string; align: string; disabled: boolean;
+function AlignmentGrid({
+  direction,
+  wrap,
+  justify,
+  align,
+  disabled,
+  apply,
+}: {
+  direction: string;
+  wrap: string;
+  justify: string;
+  align: string;
+  disabled: boolean;
   apply(x: number, y: number): void;
 }) {
   const column = direction.startsWith('column');
@@ -102,11 +192,20 @@ function AlignmentGrid({ direction, wrap, justify, align, disabled, apply }: {
 
   function move(event: KeyboardEvent<HTMLButtonElement>, x: number, y: number) {
     switch (event.key) {
-      case 'ArrowLeft': x = Math.max(0, x - 1); break;
-      case 'ArrowRight': x = Math.min(width - 1, x + 1); break;
-      case 'ArrowUp': y = Math.max(0, y - 1); break;
-      case 'ArrowDown': y = Math.min(height - 1, y + 1); break;
-      default: return;
+      case 'ArrowLeft':
+        x = Math.max(0, x - 1);
+        break;
+      case 'ArrowRight':
+        x = Math.min(width - 1, x + 1);
+        break;
+      case 'ArrowUp':
+        y = Math.max(0, y - 1);
+        break;
+      case 'ArrowDown':
+        y = Math.min(height - 1, y + 1);
+        break;
+      default:
+        return;
     }
     event.preventDefault();
     const buttons = event.currentTarget.parentElement?.querySelectorAll('button');
@@ -114,22 +213,52 @@ function AlignmentGrid({ direction, wrap, justify, align, disabled, apply }: {
   }
 
   return (
-    <div className="inspector-alignment" role="group" aria-label="Alignment"
-      data-spread={spread ? (column ? 'column' : 'row') : undefined} data-distribution={spread ? justify : undefined}
+    <div
+      className="inspector-alignment"
+      role="group"
+      aria-label="Alignment"
+      data-spread={spread ? (column ? 'column' : 'row') : undefined}
+      data-distribution={spread ? justify : undefined}
       aria-description={spread ? justify.replace('-', ' ') : undefined}
-      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocus(undefined); }}>
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setFocus(undefined);
+      }}
+    >
       {Array.from({ length: width * height }, (_, index) => {
         const x = index % width;
         const y = Math.floor(index / width);
-        const label = spread ? (column ? horizontalNames[x] : verticalNames[y]) : verticalNames[y] + ' ' + horizontalNames[x].toLowerCase();
-        return <button key={index} type="button" className="inspector-alignment-cell"
-          aria-label={label} title={label} aria-pressed={active.x === x && active.y === y}
-          tabIndex={!disabled && tabStop.x === x && tabStop.y === y ? 0 : -1} aria-disabled={disabled}
-          onFocus={() => setFocus({ x, y })} onKeyDown={event => move(event, x, y)}
-          onClick={() => { if (!disabled) apply(x, y); }}>
-          {spread ? <span className="inspector-alignment-bars" aria-hidden="true"><i /><i /><i /></span>
-            : <span className="inspector-alignment-dot" aria-hidden="true" />}
-        </button>;
+        const label = spread
+          ? column
+            ? horizontalNames[x]
+            : verticalNames[y]
+          : verticalNames[y] + ' ' + horizontalNames[x].toLowerCase();
+        return (
+          <button
+            key={index}
+            type="button"
+            className="inspector-alignment-cell"
+            aria-label={label}
+            title={label}
+            aria-pressed={active.x === x && active.y === y}
+            tabIndex={!disabled && tabStop.x === x && tabStop.y === y ? 0 : -1}
+            aria-disabled={disabled}
+            onFocus={() => setFocus({ x, y })}
+            onKeyDown={(event) => move(event, x, y)}
+            onClick={() => {
+              if (!disabled) apply(x, y);
+            }}
+          >
+            {spread ? (
+              <span className="inspector-alignment-bars" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
+            ) : (
+              <span className="inspector-alignment-dot" aria-hidden="true" />
+            )}
+          </button>
+        );
       })}
     </div>
   );

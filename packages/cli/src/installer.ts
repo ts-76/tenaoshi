@@ -32,7 +32,10 @@ export const SKILL_NAMES = ['tenaoshi', 'tenaoshi-component-segregator', 'tenaos
 
 /** Where each agent reads project skills. */
 const SKILL_FOLDERS: Record<string, { folder: string; label: string }> = {
-  agents: { folder: path.join('.agents', 'skills'), label: 'agents that read .agents/skills (Codex, Antigravity, Cursor, and others)' },
+  agents: {
+    folder: path.join('.agents', 'skills'),
+    label: 'agents that read .agents/skills (Codex, Antigravity, Cursor, and others)',
+  },
   claude: { folder: path.join('.claude', 'skills'), label: 'Claude Code' },
 };
 
@@ -76,7 +79,10 @@ export function detectAIEnvironments(projectRoot: string): AIEnvironmentInfo {
 export function skillTargets(projectRoot: string, agent?: string): string[] {
   if (agent === 'all') return Object.keys(SKILL_FOLDERS);
   if (agent) {
-    if (!SKILL_FOLDERS[agent]) throw new Error(`Unknown agent "${agent}". Use one of: ${Object.keys(SKILL_FOLDERS).join(', ')}, all.`);
+    if (!SKILL_FOLDERS[agent])
+      throw new Error(
+        `Unknown agent "${agent}". Use one of: ${Object.keys(SKILL_FOLDERS).join(', ')}, all.`,
+      );
     return [agent];
   }
   return detectAIEnvironments(projectRoot).claude ? ['agents', 'claude'] : ['agents'];
@@ -84,7 +90,9 @@ export function skillTargets(projectRoot: string, agent?: string): string[] {
 
 /** Whether the Tenaoshi skills are in any folder that an agent reads. */
 export function skillsInstalled(projectRoot: string): boolean {
-  return Object.values(SKILL_FOLDERS).some(target => fs.existsSync(path.join(projectRoot, target.folder, 'tenaoshi', 'SKILL.md')));
+  return Object.values(SKILL_FOLDERS).some((target) =>
+    fs.existsSync(path.join(projectRoot, target.folder, 'tenaoshi', 'SKILL.md')),
+  );
 }
 
 /**
@@ -111,7 +119,10 @@ export function installSkills(projectRoot: string, options: InstallOptions = {})
       const srcSkillDir = path.join(sourceDir, skill);
       const destSkillDir = path.join(targetDir, skill);
       const destSkillFile = path.join(destSkillDir, 'SKILL.md');
-      if (!fs.existsSync(path.join(srcSkillDir, 'SKILL.md')) || (fs.existsSync(destSkillFile) && !options.force)) {
+      if (
+        !fs.existsSync(path.join(srcSkillDir, 'SKILL.md')) ||
+        (fs.existsSync(destSkillFile) && !options.force)
+      ) {
         skipped.push(destSkillFile);
         continue;
       }
@@ -119,7 +130,8 @@ export function installSkills(projectRoot: string, options: InstallOptions = {})
       fs.mkdirSync(destSkillDir, { recursive: true });
       fs.cpSync(srcSkillDir, destSkillDir, {
         recursive: true,
-        filter: source => !NOT_INSTALLED.has(path.basename(source)) || path.dirname(source) !== srcSkillDir,
+        filter: (source) =>
+          !NOT_INSTALLED.has(path.basename(source)) || path.dirname(source) !== srcSkillDir,
       });
       installed.push(destSkillFile);
     }
@@ -131,7 +143,9 @@ export function installSkills(projectRoot: string, options: InstallOptions = {})
     if (!fs.existsSync(cursorMdcFile) || options.force) {
       try {
         fs.mkdirSync(path.dirname(cursorMdcFile), { recursive: true });
-        fs.writeFileSync(cursorMdcFile, `---
+        fs.writeFileSync(
+          cursorMdcFile,
+          `---
 description: Tenaoshi visual editor: how to find and edit UI source in this project
 globs: *
 alwaysApply: false
@@ -139,7 +153,9 @@ alwaysApply: false
 # Tenaoshi
 - This project uses the Tenaoshi visual editor. Before a UI change, read \`.agents/skills/tenaoshi/SKILL.md\`.
 - To find a component by name, read \`.agents/skills/tenaoshi-component-segregator/SKILL.md\`.
-`, 'utf-8');
+`,
+          'utf-8',
+        );
         installed.push(cursorMdcFile);
       } catch {
         // Non-critical
@@ -150,25 +166,43 @@ alwaysApply: false
   if (!options.silent) {
     if (installed.length > 0) {
       console.log(`[Tenaoshi] Installed the Tenaoshi skills (${SKILL_NAMES.join(', ')}):`);
-      for (const target of targets) console.log(`        ${SKILL_FOLDERS[target].folder}${path.sep}  for ${SKILL_FOLDERS[target].label}`);
-      if (!targets.includes('claude')) console.log('[Tenaoshi] For Claude Code, run: npx tenaoshi install-skills --agent claude');
+      for (const target of targets)
+        console.log(
+          `        ${SKILL_FOLDERS[target].folder}${path.sep}  for ${SKILL_FOLDERS[target].label}`,
+        );
+      if (!targets.includes('claude'))
+        console.log('[Tenaoshi] For Claude Code, run: npx tenaoshi install-skills --agent claude');
     } else if (skipped.length > 0) {
-      console.log('[Tenaoshi] The Tenaoshi skills are already installed. Use --force to replace them with this version.');
+      console.log(
+        '[Tenaoshi] The Tenaoshi skills are already installed. Use --force to replace them with this version.',
+      );
     }
   }
 
-  const skillsDirs = targets.map(target => path.join(projectRoot, SKILL_FOLDERS[target].folder));
-  return { success: installed.length > 0 || skipped.length > 0, skillsDir: skillsDirs[0], skillsDirs, installed, skipped, harnesses };
+  const skillsDirs = targets.map((target) => path.join(projectRoot, SKILL_FOLDERS[target].folder));
+  return {
+    success: installed.length > 0 || skipped.length > 0,
+    skillsDir: skillsDirs[0],
+    skillsDirs,
+    installed,
+    skipped,
+    harnesses,
+  };
 }
 
 /**
  * Install the skills when the command asks for it; otherwise only say how.
  * Starting the editor never writes skill files into the project by itself.
  */
-export async function promptOrInstallSkills(projectRoot: string, argv: string[] = process.argv): Promise<boolean> {
+export async function promptOrInstallSkills(
+  projectRoot: string,
+  argv: string[] = process.argv,
+): Promise<boolean> {
   if (argv.includes('--no-skills') || argv.includes('--skip-skills')) return false;
 
-  const explicitInstall = ['--install-skills', '-i', 'install-skills', 'init', '--init'].some(flag => argv.includes(flag));
+  const explicitInstall = ['--install-skills', '-i', 'install-skills', 'init', '--init'].some(
+    (flag) => argv.includes(flag),
+  );
   if (explicitInstall) {
     const agentIndex = argv.indexOf('--agent');
     installSkills(projectRoot, {
@@ -180,6 +214,8 @@ export async function promptOrInstallSkills(projectRoot: string, argv: string[] 
   }
 
   if (skillsInstalled(projectRoot)) return true;
-  console.log('[Tenaoshi] Tip: to teach your AI coding agent about Tenaoshi, run: npx tenaoshi install-skills');
+  console.log(
+    '[Tenaoshi] Tip: to teach your AI coding agent about Tenaoshi, run: npx tenaoshi install-skills',
+  );
   return false;
 }

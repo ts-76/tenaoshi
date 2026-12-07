@@ -11,16 +11,16 @@ npm run build
 
 ## Package map
 
-| Package | Responsibility |
-| --- | --- |
-| `packages/cli` | Starts the separate editor and installs agent skills. |
-| `packages/vite-plugin` | Dev-server integration, source stamps and preview bridge injection. |
-| `packages/babel-plugin` | JSX source stamping. |
-| `packages/overlay` | Browser editor, canvas, inspector and mutation requests. |
-| `packages/server` | Editor hosting, WebSocket requests, file writes, history and annotation MCP. |
-| `packages/ast-writer` | JSX mutations, structural edits and StyleX source writes. |
-| `packages/adapters/{vue,svelte,astro}` | Template parsing and source edits. The Astro scanner also handles plain HTML. |
-| `packages/core` | Configuration, shared types, style utilities, component registry and preview bridge. |
+| Package                                | Responsibility                                                                       |
+| -------------------------------------- | ------------------------------------------------------------------------------------ |
+| `packages/cli`                         | Starts the separate editor and installs agent skills.                                |
+| `packages/vite-plugin`                 | Dev-server integration, source stamps and preview bridge injection.                  |
+| `packages/babel-plugin`                | JSX source stamping.                                                                 |
+| `packages/overlay`                     | Browser editor, canvas, inspector and mutation requests.                             |
+| `packages/server`                      | Editor hosting, WebSocket requests, file writes, history and annotation MCP.         |
+| `packages/ast-writer`                  | JSX mutations, structural edits and StyleX source writes.                            |
+| `packages/adapters/{vue,svelte,astro}` | Template parsing and source edits. The Astro scanner also handles plain HTML.        |
+| `packages/core`                        | Configuration, shared types, style utilities, component registry and preview bridge. |
 
 `npm run build` produces the root `dist/` package, including the CLI, editor assets and declarations.
 

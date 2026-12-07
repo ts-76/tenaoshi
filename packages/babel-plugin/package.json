@@ -1,6 +1,12 @@
 {
   "name": "@tenaoshi/babel-plugin",
   "version": "1.0.1",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ts-76/tenaoshi.git",
+    "directory": "packages/babel-plugin"
+  },
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -11,11 +17,5 @@
   "devDependencies": {
     "@types/babel__core": "^7.20.5",
     "typescript": "^5.4.2"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/ts-76/tenaoshi.git",
-    "directory": "packages/babel-plugin"
-  },
-  "private": true
+  }
 }

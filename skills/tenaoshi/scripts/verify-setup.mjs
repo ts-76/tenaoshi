@@ -53,14 +53,18 @@ for (const cand of configCandidates) {
 
 if (!pluginFound) {
   console.log('💡 To configure, add to your vite.config.ts:');
-  console.log('   import { tenaoshiSourceStamping } from \'tenaoshi/vite-plugin\';');
+  console.log("   import { tenaoshiSourceStamping } from 'tenaoshi/vite-plugin';");
   console.log('   plugins: [..., tenaoshiSourceStamping()]');
 }
 
 // Check skills
-const skillFolders = ['.agents', '.claude'].filter(dir => fs.existsSync(path.join(projectRoot, dir, 'skills', 'tenaoshi', 'SKILL.md')));
+const skillFolders = ['.agents', '.claude'].filter((dir) =>
+  fs.existsSync(path.join(projectRoot, dir, 'skills', 'tenaoshi', 'SKILL.md')),
+);
 if (skillFolders.length) {
-  console.log('✅ Tenaoshi skills installed in: ' + skillFolders.map(dir => dir + '/skills/').join(', '));
+  console.log(
+    '✅ Tenaoshi skills installed in: ' + skillFolders.map((dir) => dir + '/skills/').join(', '),
+  );
 } else {
   console.log('💡 AI skills not installed. Run: npx tenaoshi install-skills');
 }

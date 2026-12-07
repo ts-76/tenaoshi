@@ -11,7 +11,7 @@
  * e.g. "backgroundColor" → "background-color"
  */
 export function camelToKebab(prop: string): string {
-  return prop.replace(/[A-Z]/g, m => '-' + m.toLowerCase());
+  return prop.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase());
 }
 
 /**
@@ -52,10 +52,7 @@ export function parseInlineStyle(styleStr: string): Record<string, string> {
  * @param changes  - New properties (camelCase keys from overlay)
  * @returns        - Merged style string (kebab-case)
  */
-export function mergeInlineStyle(
-  existing: string,
-  changes: Record<string, string>
-): string {
+export function mergeInlineStyle(existing: string, changes: Record<string, string>): string {
   const parsed = parseInlineStyle(existing);
 
   for (const [camelKey, value] of Object.entries(changes)) {

@@ -19,7 +19,7 @@ describe('Project Metadata & IDE Configuration', () => {
           react: '^18.0.0',
           next: '^14.0.0',
         },
-      })
+      }),
     );
 
     const meta = detectProjectMeta('/projects/app');
@@ -37,7 +37,7 @@ describe('Project Metadata & IDE Configuration', () => {
           vue: '^3.0.0',
           nuxt: '^3.0.0',
         },
-      })
+      }),
     );
 
     const meta = detectProjectMeta('/projects/vue-app');
@@ -46,5 +46,4 @@ describe('Project Metadata & IDE Configuration', () => {
     expect(meta.metaFramework).toBe('nuxt');
     expect(meta.srcDir).toBe('/projects/vue-app'); // no src folder simulated
   });
-
 });

@@ -1,12 +1,26 @@
 import { getRequestListener } from '@hono/node-server';
 import { WebSocketServer, WebSocket } from 'ws';
-import { createServer, Server, request as httpRequest, type ClientRequest, type IncomingMessage, type ServerResponse } from 'http';
+import {
+  createServer,
+  Server,
+  request as httpRequest,
+  type ClientRequest,
+  type IncomingMessage,
+  type ServerResponse,
+} from 'http';
 import type { Duplex } from 'stream';
 import * as fs from 'fs';
 import { randomUUID, randomBytes, timingSafeEqual } from 'node:crypto';
 import { homedir } from 'node:os';
 import { getEditorHTML } from '@tenaoshi/overlay';
-import { buildComponentTree, TenaoshiConfig, DEFAULT_CONFIG, loadTailwindTheme, buildBridgeScript, MAX_STAGED_OPERATIONS } from '@tenaoshi/core';
+import {
+  buildComponentTree,
+  TenaoshiConfig,
+  DEFAULT_CONFIG,
+  loadTailwindTheme,
+  buildBridgeScript,
+  MAX_STAGED_OPERATIONS,
+} from '@tenaoshi/core';
 import * as path from 'path';
 import chokidar from 'chokidar';
 import { parseJSXElements } from '@tenaoshi/ast-writer';
@@ -44,7 +58,7 @@ function findProjectEntryFile(projectDir: string): string | null {
     'src/main.jsx',
     'src/index.tsx',
     'src/index.jsx',
-    'index.html'
+    'index.html',
   ];
 
   for (const rel of candidates) {
@@ -59,8 +73,12 @@ function findProjectEntryFile(projectDir: string): string | null {
 
 // The bridge the Vite plugin puts in the page, for the pages the proxy serves.
 export function buildTenaoshiBridgeInlineScript(cfg: TenaoshiConfig): string {
-  const script = buildBridgeScript(cfg.sourceAttribute || 'data-gl-source', cfg.hoverAttribute || 'data-tenaoshi-hover',
-    cfg.selectedAttribute || 'data-tenaoshi-selected', cfg.snapThresholdPx ?? DEFAULT_CONFIG.snapThresholdPx);
+  const script = buildBridgeScript(
+    cfg.sourceAttribute || 'data-gl-source',
+    cfg.hoverAttribute || 'data-tenaoshi-hover',
+    cfg.selectedAttribute || 'data-tenaoshi-selected',
+    cfg.snapThresholdPx ?? DEFAULT_CONFIG.snapThresholdPx,
+  );
   return `<script data-tenaoshi-bridge="1">${script.replace(/<\/script/gi, '<\\/script')}</script>`;
 }
 
@@ -74,12 +92,16 @@ function proxyToDevServer(
   proxyPath: string,
   req: any,
   res: any,
-  { bridgeScript, isolatedPreview, variesByDestination }: {
+  {
+    bridgeScript,
+    isolatedPreview,
+    variesByDestination,
+  }: {
     bridgeScript: string;
     isolatedPreview: boolean;
     variesByDestination: boolean;
   },
-  useFallback = false
+  useFallback = false,
 ): void {
   const hostname = useFallback ? '127.0.0.1' : 'localhost';
   const options = {
@@ -106,9 +128,10 @@ function proxyToDevServer(
       if (lk === 'x-frame-options') continue;
       if (lk === 'content-security-policy' || lk === 'content-security-policy-report-only') {
         // strip frame-ancestors directive
-        const filtered = String(v).split(';')
-          .map(d => d.trim())
-          .filter(d => !d.toLowerCase().startsWith('frame-ancestors'))
+        const filtered = String(v)
+          .split(';')
+          .map((d) => d.trim())
+          .filter((d) => !d.toLowerCase().startsWith('frame-ancestors'))
           .join('; ');
         outHeaders[k] = filtered;
         continue;
@@ -127,7 +150,10 @@ function proxyToDevServer(
       proxyRes.on('end', () => {
         let html = Buffer.concat(chunks).toString('utf-8');
         // Replace absolute target server URLs with proxy base
-        const absTargetPattern = new RegExp(`http://(?:localhost|127\\.0\\.0\\.1):${targetPort}/`, 'g');
+        const absTargetPattern = new RegExp(
+          `http://(?:localhost|127\\.0\\.0\\.1):${targetPort}/`,
+          'g',
+        );
         html = html.replace(absTargetPattern, '/__tenaoshi_proxy__/');
 
         // On a separate preview origin, root-relative paths already reach the
@@ -140,14 +166,17 @@ function proxyToDevServer(
         // Rewrite Vite/Astro HMR WebSocket to point at actual dev server port
         html = html.replace(
           /new WebSocket\(['"]ws:\/\/(?:localhost|127\.0\.0\.1):\d+/g,
-          `new WebSocket('ws://localhost:${targetPort}`
+          `new WebSocket('ws://localhost:${targetPort}`,
         );
         // Inject bridge before </head> (or at top of <body> as fallback)
         // Replacer functions insert the script literally; a replacement string would expand `$&` and `$'`.
         if (html.includes('</head>')) {
           html = html.replace('</head>', () => bridgeScript + '</head>');
         } else if (html.includes('<body')) {
-          html = html.replace(/<body([^>]*)>/, (_tag, attributes) => `<body${attributes}>${bridgeScript}`);
+          html = html.replace(
+            /<body([^>]*)>/,
+            (_tag, attributes) => `<body${attributes}>${bridgeScript}`,
+          );
         } else {
           html = bridgeScript + html;
         }
@@ -163,15 +192,28 @@ function proxyToDevServer(
 
   proxyReq.on('error', (err: any) => {
     if (!useFallback && (err.code === 'ECONNREFUSED' || err.code === 'ENOTFOUND')) {
-      console.log(`[Tenaoshi Proxy] Retrying connection to dev server via 127.0.0.1:${targetPort}...`);
-      return proxyToDevServer(targetPort, proxyPath, req, res, { bridgeScript, isolatedPreview, variesByDestination }, true);
+      console.log(
+        `[Tenaoshi Proxy] Retrying connection to dev server via 127.0.0.1:${targetPort}...`,
+      );
+      return proxyToDevServer(
+        targetPort,
+        proxyPath,
+        req,
+        res,
+        { bridgeScript, isolatedPreview, variesByDestination },
+        true,
+      );
     }
     res.writeHead(502, { 'Content-Type': 'text/plain' });
-    res.end('[Tenaoshi Proxy] Could not reach dev server: ' + err.message
-      + '\n\nStart the dev server of your app. If it uses a different port, type its address (for example http://localhost:4321) in the URL field of the editor and press Enter.');
+    res.end(
+      '[Tenaoshi Proxy] Could not reach dev server: ' +
+        err.message +
+        '\n\nStart the dev server of your app. If it uses a different port, type its address (for example http://localhost:4321) in the URL field of the editor and press Enter.',
+    );
   });
 
-  if (req.readable) req.pipe(proxyReq); else proxyReq.end();
+  if (req.readable) req.pipe(proxyReq);
+  else proxyReq.end();
 }
 
 /**
@@ -183,13 +225,16 @@ function proxyToDevServer(
 export function isDevServerUpgrade(req: IncomingMessage): boolean {
   const pathname = new URL(req.url || '/', 'http://localhost').pathname;
   if (pathname !== '/') return true;
-  const protocols = String(req.headers['sec-websocket-protocol'] || '').split(',').map(p => p.trim());
+  const protocols = String(req.headers['sec-websocket-protocol'] || '')
+    .split(',')
+    .map((p) => p.trim());
   return protocols.includes('vite-hmr') || protocols.includes('vite-ping');
 }
 
 function rawResponseHead(statusLine: string, rawHeaders: string[]): string {
   const lines = [statusLine];
-  for (let i = 0; i < rawHeaders.length; i += 2) lines.push(`${rawHeaders[i]}: ${rawHeaders[i + 1]}`);
+  for (let i = 0; i < rawHeaders.length; i += 2)
+    lines.push(`${rawHeaders[i]}: ${rawHeaders[i + 1]}`);
   return lines.join('\r\n') + '\r\n\r\n';
 }
 
@@ -204,7 +249,7 @@ function proxyUpgradeToDevServer(
   req: IncomingMessage,
   socket: Duplex,
   head: Buffer,
-  openSockets: Set<Duplex>
+  openSockets: Set<Duplex>,
 ): void {
   let proxyReq: ClientRequest | undefined;
   let upstream: Duplex | undefined;
@@ -237,11 +282,17 @@ function proxyUpgradeToDevServer(
     });
     // The dev server refused the upgrade (bad token, unknown path): relay its answer.
     proxyReq.on('response', (proxyRes) => {
-      socket.write(rawResponseHead(`HTTP/1.1 ${proxyRes.statusCode} ${proxyRes.statusMessage}`, proxyRes.rawHeaders));
+      socket.write(
+        rawResponseHead(
+          `HTTP/1.1 ${proxyRes.statusCode} ${proxyRes.statusMessage}`,
+          proxyRes.rawHeaders,
+        ),
+      );
       proxyRes.pipe(socket);
     });
     proxyReq.on('error', (err: any) => {
-      if (hostname === 'localhost' && (err.code === 'ECONNREFUSED' || err.code === 'ENOTFOUND')) connect('127.0.0.1');
+      if (hostname === 'localhost' && (err.code === 'ECONNREFUSED' || err.code === 'ENOTFOUND'))
+        connect('127.0.0.1');
       else close();
     });
     proxyReq.end();
@@ -266,7 +317,8 @@ function normalizePathKey(filePath: string): string {
  */
 export function typingStep(operations: MutationOperation[]): { squashKey?: string } {
   const [op] = operations;
-  if (operations.length !== 1 || op.change?.type !== 'text' || typeof op.change.value !== 'string') return {};
+  if (operations.length !== 1 || op.change?.type !== 'text' || typeof op.change.value !== 'string')
+    return {};
   const words = op.change.value.trimEnd().split(/\s+/).length;
   return { squashKey: `text:${op.filePath}:${op.line}:${op.column}:${words}` };
 }
@@ -289,13 +341,19 @@ export class TenaoshiServer {
   private lastSelfWrites = new Map<string, string>();
   private proxiedSockets = new Set<Duplex>();
   /** Set by attach(): a dev server that serves Tenaoshi alongside the app, with no proxy. */
-  private hosted: { httpServer: Server; onUpgrade?: (req: IncomingMessage, socket: Duplex, head: Buffer) => void } | null = null;
-  private requestHandler: ((req: IncomingMessage, res: ServerResponse, next?: () => void) => void) | null = null;
+  private hosted: {
+    httpServer: Server;
+    onUpgrade?: (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
+  } | null = null;
+  private requestHandler:
+    | ((req: IncomingMessage, res: ServerResponse, next?: () => void) => void)
+    | null = null;
   private stopRegistry: (() => Promise<void>) | null = null;
 
   public recordSelfWrite(filePath: string) {
     const normPath = normalizePathKey(filePath);
-    if (fs.existsSync(filePath)) this.lastSelfWrites.set(normPath, contentDigest(fs.readFileSync(filePath, 'utf8')));
+    if (fs.existsSync(filePath))
+      this.lastSelfWrites.set(normPath, contentDigest(fs.readFileSync(filePath, 'utf8')));
     this.fileGenerations.set(normPath, (this.fileGenerations.get(normPath) || 0) + 1);
   }
 
@@ -309,23 +367,37 @@ export class TenaoshiServer {
     }
   }
 
-  constructor(port = 7777, targetPort = 5173, config: TenaoshiConfig = DEFAULT_CONFIG, projectRoot = process.cwd()) {
+  constructor(
+    port = 7777,
+    targetPort = 5173,
+    config: TenaoshiConfig = DEFAULT_CONFIG,
+    projectRoot = process.cwd(),
+  ) {
     this.projectPaths = new ProjectPaths(projectRoot);
-    this.mutations = new MutationService(this.projectPaths.root, { onPersist: (diffs, operations) => {
-      if (!diffs.length) return;
-      this.history.push({ description: 'Apply source changes', diffs, ...typingStep(operations) });
-      for (const diff of diffs) this.recordSelfWrite(diff.file);
-      if (operations.some(operation => operation.change.type === 'replace-source')) {
-        this.broadcast({ type: 'annotation-source-changed', files: diffs.map(diff => diff.file) });
-        this.broadcast({ type: 'HISTORY_UPDATE', ...this.history.getState() });
-      }
-    } });
+    this.mutations = new MutationService(this.projectPaths.root, {
+      onPersist: (diffs, operations) => {
+        if (!diffs.length) return;
+        this.history.push({
+          description: 'Apply source changes',
+          diffs,
+          ...typingStep(operations),
+        });
+        for (const diff of diffs) this.recordSelfWrite(diff.file);
+        if (operations.some((operation) => operation.change.type === 'replace-source')) {
+          this.broadcast({
+            type: 'annotation-source-changed',
+            files: diffs.map((diff) => diff.file),
+          });
+          this.broadcast({ type: 'HISTORY_UPDATE', ...this.history.getState() });
+        }
+      },
+    });
     this.port = port;
     this.targetPort = targetPort;
     this.config = {
       ...config,
       port,
-      targetPort
+      targetPort,
     };
   }
 
@@ -335,7 +407,9 @@ export class TenaoshiServer {
    * serving the app, so the preview loads it directly and its HMR socket is untouched.
    * Returns middleware for every other request to fall through.
    */
-  public async attach(httpServer: Server): Promise<(req: IncomingMessage, res: ServerResponse, next: () => void) => void> {
+  public async attach(
+    httpServer: Server,
+  ): Promise<(req: IncomingMessage, res: ServerResponse, next: () => void) => void> {
     this.hosted = { httpServer };
     await this.start();
     // The tenaoshi command writes the component registry itself; attached, nothing else would.
@@ -362,9 +436,17 @@ export class TenaoshiServer {
         this.history.setLimit(this.config.historyLimit);
         const bridgeScript = this.hosted ? '' : buildTenaoshiBridgeInlineScript(this.config);
         const mcpToken = process.env.TENAOSHI_MCP_TOKEN || randomBytes(32).toString('hex');
-        const storageBase = process.env.TENAOSHI_ANNOTATION_STATE_DIR
-          || path.join(process.env.XDG_STATE_HOME || path.join(homedir(), '.local', 'state'), 'tenaoshi', 'annotations');
-        const stateDirectory = path.join(storageBase, contentDigest(this.projectPaths.root).slice(0, 24));
+        const storageBase =
+          process.env.TENAOSHI_ANNOTATION_STATE_DIR ||
+          path.join(
+            process.env.XDG_STATE_HOME || path.join(homedir(), '.local', 'state'),
+            'tenaoshi',
+            'annotations',
+          );
+        const stateDirectory = path.join(
+          storageBase,
+          contentDigest(this.projectPaths.root).slice(0, 24),
+        );
         let annotationListener: ReturnType<typeof getRequestListener> | undefined;
         try {
           fs.mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
@@ -383,8 +465,13 @@ export class TenaoshiServer {
           const requestUrl = new URL(url, 'http://localhost');
           const pathname = requestUrl.pathname;
           // Attached, Tenaoshi answers only its own paths; the dev server handles the rest.
-          if (this.hosted && next && !pathname.startsWith('/__tenaoshi/') && pathname !== '/__tenaoshi'
-            && !pathname.startsWith('/__tenaoshi_assets__/')) {
+          if (
+            this.hosted &&
+            next &&
+            !pathname.startsWith('/__tenaoshi/') &&
+            pathname !== '/__tenaoshi' &&
+            !pathname.startsWith('/__tenaoshi_assets__/')
+          ) {
             next();
             return;
           }
@@ -418,12 +505,15 @@ export class TenaoshiServer {
           }
 
           // ── Editor shell: '/' on Tenaoshi's own server, '/__tenaoshi/' when attached ──
-          const shell = this.hosted ? ['/__tenaoshi', '/__tenaoshi/', '/__tenaoshi/index.html'] : ['/', '/index.html'];
+          const shell = this.hosted
+            ? ['/__tenaoshi', '/__tenaoshi/', '/__tenaoshi/index.html']
+            : ['/', '/index.html'];
           const isolatedPreview = !this.hosted && !editorHost;
           const isShellPath = shell.includes(pathname);
           // Keep direct visits to localhost redirecting to the editor while
           // allowing links and forms in the preview to navigate to the app root.
-          const isPreviewRoot = isolatedPreview && isShellPath && req.headers['sec-fetch-dest'] === 'iframe';
+          const isPreviewRoot =
+            isolatedPreview && isShellPath && req.headers['sec-fetch-dest'] === 'iframe';
           if (isShellPath && !isPreviewRoot) {
             if (!editorHost) {
               // Asked for by name ("localhost"): send the browser to the address this connection arrived on.
@@ -431,16 +521,29 @@ export class TenaoshiServer {
               const address = local.includes(':') ? '[::1]' : '127.0.0.1';
               const scheme = (req.socket as { encrypted?: boolean }).encrypted ? 'https' : 'http';
               const editorPath = this.hosted ? '/__tenaoshi/' : '/';
-              res.writeHead(302, { Location: `${scheme}://${address}:${port}${editorPath}${requestUrl.search}`, 'Cache-Control': 'no-store' });
+              res.writeHead(302, {
+                Location: `${scheme}://${address}:${port}${editorPath}${requestUrl.search}`,
+                'Cache-Control': 'no-store',
+              });
               res.end();
               return;
             }
-            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff',
-              'X-Frame-Options': 'SAMEORIGIN', 'Cache-Control': 'no-store',
-              'Cross-Origin-Resource-Policy': 'same-origin' });
-            const previewOrigin = !this.hosted && this.isolated() ? `http://localhost:${port}` : undefined;
-            res.end(getEditorHTML(this.config, this.sessionToken, { hosted: !!this.hosted, previewOrigin,
-              annotationsUrl: annotationListener ? '/__tenaoshi/api/annotations' : undefined }));
+            res.writeHead(200, {
+              'Content-Type': 'text/html; charset=utf-8',
+              'X-Content-Type-Options': 'nosniff',
+              'X-Frame-Options': 'SAMEORIGIN',
+              'Cache-Control': 'no-store',
+              'Cross-Origin-Resource-Policy': 'same-origin',
+            });
+            const previewOrigin =
+              !this.hosted && this.isolated() ? `http://localhost:${port}` : undefined;
+            res.end(
+              getEditorHTML(this.config, this.sessionToken, {
+                hosted: !!this.hosted,
+                previewOrigin,
+                annotationsUrl: annotationListener ? '/__tenaoshi/api/annotations' : undefined,
+              }),
+            );
             return;
           }
           // Keep every upstream response, including fallback asset paths, off the editor origin.
@@ -462,7 +565,6 @@ export class TenaoshiServer {
         };
         if (!this.hosted) this.server = createServer((req, res) => this.requestHandler!(req, res));
 
-
         // Start file watcher for drift detection
         const srcPath = this.projectPaths.root;
         this.watcher = chokidar.watch(srcPath, {
@@ -478,18 +580,24 @@ export class TenaoshiServer {
             '**/build/**',
             '**/.next/**',
             '**/.svelte-kit/**',
-            '**/.nuxt/**'
-          ]
+            '**/.nuxt/**',
+          ],
         });
         this.watcher.on('change', (filePath: string) => {
           const normPath = normalizePathKey(filePath);
           const lastWrite = this.lastSelfWrites.get(normPath);
-          if (lastWrite && fs.existsSync(filePath) && contentDigest(fs.readFileSync(filePath, 'utf8')) === lastWrite) {
+          if (
+            lastWrite &&
+            fs.existsSync(filePath) &&
+            contentDigest(fs.readFileSync(filePath, 'utf8')) === lastWrite
+          ) {
             console.log(`[Tenaoshi] Ignoring self-write change event on ${normPath}`);
             return;
           }
           this.fileGenerations.set(normPath, (this.fileGenerations.get(normPath) || 0) + 1);
-          console.log(`[Tenaoshi] File drift detected on ${normPath}, bumping generation counter to ${this.fileGenerations.get(normPath)}`);
+          console.log(
+            `[Tenaoshi] File drift detected on ${normPath}, bumping generation counter to ${this.fileGenerations.get(normPath)}`,
+          );
 
           // Bidirectional sync: parse JSX elements on drift and broadcast scene_update to overlay
           try {
@@ -503,7 +611,7 @@ export class TenaoshiServer {
                   type: 'scene_update',
                   file: filePath,
                   elements,
-                  generation: this.fileGenerations.get(normPath) || 0
+                  generation: this.fileGenerations.get(normPath) || 0,
                 });
 
                 // Proactively update component tree if valid
@@ -515,7 +623,7 @@ export class TenaoshiServer {
                     tree,
                     workspaceObjects: this.mutations.workspaceObjects(code, filePath),
                     digest: contentDigest(code),
-                    generation: this.fileGenerations.get(normPath) || 0
+                    generation: this.fileGenerations.get(normPath) || 0,
                   });
                 } catch {}
               }
@@ -530,34 +638,53 @@ export class TenaoshiServer {
 
         if (this.hosted) {
           // Share the dev server: take upgrades on /__tenaoshi/ws only, leaving its HMR socket alone.
-          const wss = this.wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
+          const wss = (this.wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 }));
           this.hosted.onUpgrade = (req, socket, head) => {
             if (new URL(req.url || '/', 'http://localhost').pathname !== '/__tenaoshi/ws') return;
-            if (!trustedRequest(req, this.servedPort(), this.config.remoteAccess)) { socket.destroy(); return; }
+            if (!trustedRequest(req, this.servedPort(), this.config.remoteAccess)) {
+              socket.destroy();
+              return;
+            }
             // The app's origin ("localhost") gets no editor socket, even with a token.
-            if (this.isolated() && !loopbackLiteral(req.headers.host)) { socket.destroy(); return; }
-            wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
+            if (this.isolated() && !loopbackLiteral(req.headers.host)) {
+              socket.destroy();
+              return;
+            }
+            wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
           };
           this.hosted.httpServer.on('upgrade', this.hosted.onUpgrade);
         } else {
           this.wss = new WebSocketServer({
-            noServer: true, maxPayload: 256 * 1024,
+            noServer: true,
+            maxPayload: 256 * 1024,
           });
           // ── WebSocket routing: the editor's socket, or the dev server's (HMR) ──
           this.server!.on('upgrade', (req, socket, head) => {
             const devServerUpgrade = isDevServerUpgrade(req);
-            const wrongHost = this.isolated() && loopbackLiteral(req.headers.host) === devServerUpgrade;
+            const wrongHost =
+              this.isolated() && loopbackLiteral(req.headers.host) === devServerUpgrade;
             if (wrongHost || !trustedRequest(req, this.servedPort(), this.config.remoteAccess)) {
               socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
               return;
             }
             if (!devServerUpgrade) {
-              this.wss?.handleUpgrade(req, socket, head, ws => this.wss?.emit('connection', ws, req));
+              this.wss?.handleUpgrade(req, socket, head, (ws) =>
+                this.wss?.emit('connection', ws, req),
+              );
               return;
             }
             const url = req.url || '/';
-            const proxyPath = url.startsWith('/__tenaoshi_proxy__') ? url.slice('/__tenaoshi_proxy__'.length) || '/' : url;
-            proxyUpgradeToDevServer(this.targetPort, proxyPath, req, socket, head, this.proxiedSockets);
+            const proxyPath = url.startsWith('/__tenaoshi_proxy__')
+              ? url.slice('/__tenaoshi_proxy__'.length) || '/'
+              : url;
+            proxyUpgradeToDevServer(
+              this.targetPort,
+              proxyPath,
+              req,
+              socket,
+              head,
+              this.proxiedSockets,
+            );
           });
         }
 
@@ -565,31 +692,60 @@ export class TenaoshiServer {
           ws.on('error', (err) => {
             console.error('[Tenaoshi WS] Client connection error:', err);
           });
-          const timer = setTimeout(() => { if (!this.authenticated.has(ws)) ws.close(1008, 'Session handshake required.'); }, 5000);
+          const timer = setTimeout(() => {
+            if (!this.authenticated.has(ws)) ws.close(1008, 'Session handshake required.');
+          }, 5000);
           timer.unref();
           ws.on('close', () => clearTimeout(timer));
-
 
           ws.on('message', async (data: string) => {
             try {
               const message = JSON.parse(data);
               validateMessage(message);
               if (!this.authenticated.has(ws)) {
-                const token = typeof message.token === 'string' ? Buffer.from(message.token) : Buffer.alloc(0);
+                const token =
+                  typeof message.token === 'string' ? Buffer.from(message.token) : Buffer.alloc(0);
                 const expected = Buffer.from(this.sessionToken);
-                if (message.type !== 'hello' || token.length !== expected.length || !timingSafeEqual(token, expected)) {
-                  ws.send(JSON.stringify({ type: 'status', success: false, error: 'UNAUTHORIZED: Session handshake required.' }));
+                if (
+                  message.type !== 'hello' ||
+                  token.length !== expected.length ||
+                  !timingSafeEqual(token, expected)
+                ) {
+                  ws.send(
+                    JSON.stringify({
+                      type: 'status',
+                      success: false,
+                      error: 'UNAUTHORIZED: Session handshake required.',
+                    }),
+                  );
                   ws.close(1008, 'Session handshake required.');
                   return;
                 }
                 this.authenticated.add(ws);
                 clearTimeout(timer);
                 // The editor writes inline styles by default when the project cannot render a Tailwind class.
-                ws.send(JSON.stringify({ type: 'authenticated', success: true, tailwind: loadTailwindTheme(this.projectPaths.root).version !== null }));
+                ws.send(
+                  JSON.stringify({
+                    type: 'authenticated',
+                    success: true,
+                    tailwind: loadTailwindTheme(this.projectPaths.root).version !== null,
+                  }),
+                );
                 return;
               }
 
-              if (['edit', 'batch-edit', 'insert', 'reorder', 'reparent', 'group', 'ungroup', 'arrange'].includes(message.type)) {
+              if (
+                [
+                  'edit',
+                  'batch-edit',
+                  'insert',
+                  'reorder',
+                  'reparent',
+                  'group',
+                  'ungroup',
+                  'arrange',
+                ].includes(message.type)
+              ) {
                 await this.handleSourceMutation(ws, message);
                 return;
               }
@@ -597,9 +753,13 @@ export class TenaoshiServer {
               if (message.type === 'preview-batch') {
                 const { requestId, edits } = message;
                 if (typeof requestId !== 'string' || !/^[\w-]{1,128}$/.test(requestId)) return;
-                const result = Array.isArray(edits) && edits.length > 0 && edits.length <= MAX_STAGED_OPERATIONS
-                  ? await this.mutations.preview(this.sourceOperations(edits, requestId))
-                  : { success: false, error: `PREVIEW_LIMIT: Review 1–${MAX_STAGED_OPERATIONS} edits at a time.` };
+                const result =
+                  Array.isArray(edits) && edits.length > 0 && edits.length <= MAX_STAGED_OPERATIONS
+                    ? await this.mutations.preview(this.sourceOperations(edits, requestId))
+                    : {
+                        success: false,
+                        error: `PREVIEW_LIMIT: Review 1–${MAX_STAGED_OPERATIONS} edits at a time.`,
+                      };
                 ws.send(JSON.stringify({ type: 'source-preview', requestId, ...result }));
                 return;
               }
@@ -607,27 +767,37 @@ export class TenaoshiServer {
               if (message.type === 'get-tree') {
                 const requestedFile = message.file;
                 let file: string | null = null;
-                try { file = this.projectPaths.sourceFile(requestedFile || findProjectEntryFile(this.projectPaths.root)!); } catch {}
+                try {
+                  file = this.projectPaths.sourceFile(
+                    requestedFile || findProjectEntryFile(this.projectPaths.root)!,
+                  );
+                } catch {}
                 if (file) {
                   const code = fs.readFileSync(file, 'utf-8');
                   const tree = buildComponentTree(code, file);
                   const normPath = normalizePathKey(file);
-                  ws.send(JSON.stringify({
-                    type: 'tree',
-                    file,
-                    requestedFile,
-                    tree,
-                    workspaceObjects: /\.[jt]sx?$/.test(file) ? this.mutations.workspaceObjects(code, file) : [],
-                    digest: contentDigest(code),
-                    generation: this.fileGenerations.get(normPath) || 0
-                  }));
+                  ws.send(
+                    JSON.stringify({
+                      type: 'tree',
+                      file,
+                      requestedFile,
+                      tree,
+                      workspaceObjects: /\.[jt]sx?$/.test(file)
+                        ? this.mutations.workspaceObjects(code, file)
+                        : [],
+                      digest: contentDigest(code),
+                      generation: this.fileGenerations.get(normPath) || 0,
+                    }),
+                  );
                 } else {
-                  ws.send(JSON.stringify({
-                    type: 'tree',
-                    file: requestedFile || null,
-                    tree: null,
-                    error: `Invalid or unaccessible file: ${requestedFile}`
-                  }));
+                  ws.send(
+                    JSON.stringify({
+                      type: 'tree',
+                      file: requestedFile || null,
+                      tree: null,
+                      error: `Invalid or unaccessible file: ${requestedFile}`,
+                    }),
+                  );
                 }
                 return;
               }
@@ -636,38 +806,70 @@ export class TenaoshiServer {
                 const { requestId, file, line, column, expectedDigest } = message;
                 if (typeof requestId !== 'string' || !/^[\w-]{1,128}$/.test(requestId)) return;
                 try {
-                  const sources = this.mutations.inspectStyleSources(file, { line, column, expectedDigest }, message.owners);
-                  ws.send(JSON.stringify({ type: 'style-sources', requestId, success: true, sources }));
+                  const sources = this.mutations.inspectStyleSources(
+                    file,
+                    { line, column, expectedDigest },
+                    message.owners,
+                  );
+                  ws.send(
+                    JSON.stringify({ type: 'style-sources', requestId, success: true, sources }),
+                  );
                 } catch (error) {
-                  ws.send(JSON.stringify({ type: 'style-sources', requestId, success: false,
-                    error: error instanceof Error ? error.message : String(error) }));
+                  ws.send(
+                    JSON.stringify({
+                      type: 'style-sources',
+                      requestId,
+                      success: false,
+                      error: error instanceof Error ? error.message : String(error),
+                    }),
+                  );
                 }
                 return;
               }
 
-              if (['inspect-css-rule', 'inspect-inline-styles', 'inspect-stylesheet'].includes(message.type)) {
+              if (
+                ['inspect-css-rule', 'inspect-inline-styles', 'inspect-stylesheet'].includes(
+                  message.type,
+                )
+              ) {
                 const { requestId } = message;
                 if (typeof requestId !== 'string' || !/^[\w-]{1,128}$/.test(requestId)) return;
                 try {
-                  const styles = message.type === 'inspect-css-rule'
-                    ? this.mutations.inspectCssRule(message.file, { selector: message.selector, media: message.media })
-                    : message.type === 'inspect-stylesheet' ? this.mutations.inspectStylesheet(message.file)
-                    : this.mutations.inspectInlineStyles(message.file, {
-                      line: message.line, column: message.column, expectedDigest: message.expectedDigest,
-                    });
+                  const styles =
+                    message.type === 'inspect-css-rule'
+                      ? this.mutations.inspectCssRule(message.file, {
+                          selector: message.selector,
+                          media: message.media,
+                        })
+                      : message.type === 'inspect-stylesheet'
+                        ? this.mutations.inspectStylesheet(message.file)
+                        : this.mutations.inspectInlineStyles(message.file, {
+                            line: message.line,
+                            column: message.column,
+                            expectedDigest: message.expectedDigest,
+                          });
                   ws.send(JSON.stringify({ type: 'inspector-style-source', requestId, styles }));
                 } catch (error) {
-                  ws.send(JSON.stringify({ type: 'inspector-style-source', requestId, error: error instanceof Error ? error.message : String(error) }));
+                  ws.send(
+                    JSON.stringify({
+                      type: 'inspector-style-source',
+                      requestId,
+                      error: error instanceof Error ? error.message : String(error),
+                    }),
+                  );
                 }
                 return;
               }
 
               if (['undo', 'UNDO', 'redo', 'REDO', 'JUMP_TO_HISTORY'].includes(message.type)) {
-                const action = message.type === 'JUMP_TO_HISTORY' ? message.index : message.type.toLowerCase();
+                const action =
+                  message.type === 'JUMP_TO_HISTORY' ? message.index : message.type.toLowerCase();
                 const transactionId = message.transactionId || randomUUID();
                 try {
                   const result = await this.mutations.restoreHistory(
-                    transactionId, this.history, action
+                    transactionId,
+                    this.history,
+                    action,
                   );
                   if (result.success) {
                     for (const file of result.changedFiles) this.recordSelfWrite(file.path);
@@ -675,24 +877,36 @@ export class TenaoshiServer {
                   }
                   ws.send(JSON.stringify({ type: 'status', action, ...result }));
                 } catch (err: any) {
-                  ws.send(JSON.stringify({ type: 'status', action, transactionId, success: false, error: err.message }));
+                  ws.send(
+                    JSON.stringify({
+                      type: 'status',
+                      action,
+                      transactionId,
+                      success: false,
+                      error: err.message,
+                    }),
+                  );
                 }
                 return;
               }
 
               if (message.type === 'GET_HISTORY') {
-                ws.send(JSON.stringify({
-                  type: 'HISTORY_UPDATE',
-                  ...this.history.getState()
-                }));
+                ws.send(
+                  JSON.stringify({
+                    type: 'HISTORY_UPDATE',
+                    ...this.history.getState(),
+                  }),
+                );
                 return;
               }
 
-              ws.send(JSON.stringify({
-                type: 'status',
-                success: false,
-                error: `Unsupported message type: ${message.type}`,
-              }));
+              ws.send(
+                JSON.stringify({
+                  type: 'status',
+                  success: false,
+                  error: `Unsupported message type: ${message.type}`,
+                }),
+              );
             } catch (err: any) {
               console.error('[Tenaoshi] WebSocket handler error:', err);
               ws.send(
@@ -700,8 +914,11 @@ export class TenaoshiServer {
                   type: 'status',
                   success: false,
                   // Only a parse failure is malformed JSON; other failures keep their own reason.
-                  error: err instanceof SyntaxError ? `Malformed JSON: ${err.message}` : String(err?.message ?? err),
-                })
+                  error:
+                    err instanceof SyntaxError
+                      ? `Malformed JSON: ${err.message}`
+                      : String(err?.message ?? err),
+                }),
               );
             }
           });
@@ -734,7 +951,11 @@ export class TenaoshiServer {
     // An attached dev server belongs to its owner; only stop listening for Tenaoshi's socket on it.
     if (this.hosted?.onUpgrade) this.hosted.httpServer.off('upgrade', this.hosted.onUpgrade);
     if (this.stopRegistry) {
-      try { await this.stopRegistry(); } catch (err) { console.error('[Tenaoshi] Error closing registry watcher:', err); }
+      try {
+        await this.stopRegistry();
+      } catch (err) {
+        console.error('[Tenaoshi] Error closing registry watcher:', err);
+      }
       this.stopRegistry = null;
     }
     if (this.watcher) {
@@ -786,52 +1007,98 @@ export class TenaoshiServer {
     }
   }
 
-
   private async handleSourceMutation(ws: WebSocket, message: any): Promise<void> {
     const transactionId = message.batchId || message.transactionId;
     let edits: any[];
     if (message.type === 'batch-edit') {
       if (!Array.isArray(message.edits) || !message.edits.length) {
-        ws.send(JSON.stringify({ type: 'status', action: message.type, transactionId, success: false, error: 'Empty or invalid batch-edit payload' }));
+        ws.send(
+          JSON.stringify({
+            type: 'status',
+            action: message.type,
+            transactionId,
+            success: false,
+            error: 'Empty or invalid batch-edit payload',
+          }),
+        );
         return;
       }
       edits = message.edits;
     } else if (message.type === 'edit') {
       edits = [message];
     } else {
-      const target = message.type === 'insert' ? message.parentId
-        : message.type === 'group' ? message.selectedIds?.[0]
-        : message.sourceId || message.targetId || message.groupId;
-      const local = typeof target === 'string' && target.match(/^line:(\d+):col:(\d+)(?::([a-fA-F0-9]+))?$/);
-      const match = local || (typeof target === 'string' && target.match(/^.*?:(\d+):(\d+)(?::([a-fA-F0-9]+))?$/));
-      edits = [{ ...message, line: match ? Number(match[1]) : 0, column: match ? Number(match[2]) + (local ? 1 : 0) : 0,
-        hash: match ? match[3] : undefined, change: { ...message, source: target, parentId: message.newParentId || message.parentId, sources: message.selectedIds } }];
+      const target =
+        message.type === 'insert'
+          ? message.parentId
+          : message.type === 'group'
+            ? message.selectedIds?.[0]
+            : message.sourceId || message.targetId || message.groupId;
+      const local =
+        typeof target === 'string' && target.match(/^line:(\d+):col:(\d+)(?::([a-fA-F0-9]+))?$/);
+      const match =
+        local ||
+        (typeof target === 'string' && target.match(/^.*?:(\d+):(\d+)(?::([a-fA-F0-9]+))?$/));
+      edits = [
+        {
+          ...message,
+          line: match ? Number(match[1]) : 0,
+          column: match ? Number(match[2]) + (local ? 1 : 0) : 0,
+          hash: match ? match[3] : undefined,
+          change: {
+            ...message,
+            source: target,
+            parentId: message.newParentId || message.parentId,
+            sources: message.selectedIds,
+          },
+        },
+      ];
     }
     const operations = this.sourceOperations(edits, transactionId);
     const result = await this.mutations.execute(transactionId, operations);
     if (result.success && !this.notifiedTransactions.has(transactionId)) {
       this.notifiedTransactions.add(transactionId);
-      if (this.notifiedTransactions.size > 200) this.notifiedTransactions.delete(this.notifiedTransactions.values().next().value!);
-      for (const op of operations) for (const callback of this.editCallbacks) {
-        // Observers run after persistence and cannot turn a committed result into a failure.
-        try { await callback(op.filePath, op.line, op.column, op.change as EditChange, op.hash); }
-        catch (error) { console.warn('[Tenaoshi] Post-commit observer failed:', error); }
-      }
+      if (this.notifiedTransactions.size > 200)
+        this.notifiedTransactions.delete(this.notifiedTransactions.values().next().value!);
+      for (const op of operations)
+        for (const callback of this.editCallbacks) {
+          // Observers run after persistence and cannot turn a committed result into a failure.
+          try {
+            await callback(op.filePath, op.line, op.column, op.change as EditChange, op.hash);
+          } catch (error) {
+            console.warn('[Tenaoshi] Post-commit observer failed:', error);
+          }
+        }
     }
-    ws.send(JSON.stringify({ type: 'status', action: message.type, ...result,
-      count: result.success ? result.operationResults.length : 0 }));
-    if (result.success) ws.send(JSON.stringify({ type: 'HISTORY_UPDATE', ...this.history.getState() }));
+    ws.send(
+      JSON.stringify({
+        type: 'status',
+        action: message.type,
+        ...result,
+        count: result.success ? result.operationResults.length : 0,
+      }),
+    );
+    if (result.success)
+      ws.send(JSON.stringify({ type: 'HISTORY_UPDATE', ...this.history.getState() }));
   }
 
   private sourceOperations(edits: any[], transactionId: string): MutationOperation[] {
     return edits.map((item, index) => ({
-      operationId: item?.operationId || `${transactionId}:${index}`, filePath: item?.file,
-      expectedDigest: item?.expectedDigest, line: item?.line, column: item?.column,
-      hash: item?.hash, breakpoint: item?.breakpoint, pseudoState: item?.pseudoState,
+      operationId: item?.operationId || `${transactionId}:${index}`,
+      filePath: item?.file,
+      expectedDigest: item?.expectedDigest,
+      line: item?.line,
+      column: item?.column,
+      hash: item?.hash,
+      breakpoint: item?.breakpoint,
+      pseudoState: item?.pseudoState,
       authoringRepresentation: item?.authoringRepresentation,
-      change: { ...item?.change, breakpoint: item?.breakpoint ?? item?.change?.breakpoint,
+      change: {
+        ...item?.change,
+        breakpoint: item?.breakpoint ?? item?.change?.breakpoint,
         pseudoState: item?.pseudoState ?? item?.change?.pseudoState,
-        authoringRepresentation: item?.authoringRepresentation ?? item?.change?.authoringRepresentation },
+        authoringRepresentation:
+          item?.authoringRepresentation ?? item?.change?.authoringRepresentation,
+      },
     }));
   }
 

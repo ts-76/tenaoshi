@@ -14,7 +14,10 @@ const parseDOM = (parseDOMModule as any).default || parseDOMModule;
 
 export type { ComponentTreeNode } from './types.js';
 
-export function buildComponentTree(code: string, filepath?: string): import('./types.js').ComponentTreeNode[] {
+export function buildComponentTree(
+  code: string,
+  filepath?: string,
+): import('./types.js').ComponentTreeNode[] {
   const isHTML = filepath?.endsWith('.html');
   const isVue = filepath?.endsWith('.vue');
   const isSvelte = filepath?.endsWith('.svelte');
@@ -34,7 +37,9 @@ export function buildComponentTree(code: string, filepath?: string): import('./t
       }
     } else if (isAstro) {
       // Mask frontmatter block (--- ... ---) so HTML DOM parser receives clean markup
-      templateContent = templateContent.replace(/^\s*---[\s\S]*?\n---/m, match => ' '.repeat(match.length));
+      templateContent = templateContent.replace(/^\s*---[\s\S]*?\n---/m, (match) =>
+        ' '.repeat(match.length),
+      );
     }
 
     const dom = parseDOM(templateContent);
@@ -80,7 +85,9 @@ export function buildComponentTree(code: string, filepath?: string): import('./t
             let fileName = '';
             if (src) {
               const clean = src.split('?')[0].split('#')[0];
-              fileName = clean.substring(Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\')) + 1);
+              fileName = clean.substring(
+                Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\')) + 1,
+              );
             }
             imageLabel = alt || fileName || 'Image';
           }
@@ -93,7 +100,7 @@ export function buildComponentTree(code: string, filepath?: string): import('./t
             ...(text ? { text } : {}),
             ...(alt ? { alt } : {}),
             ...(src ? { src } : {}),
-            ...(imageLabel ? { imageLabel } : {})
+            ...(imageLabel ? { imageLabel } : {}),
           };
 
           result.push(treeNode);
@@ -126,15 +133,15 @@ export function buildComponentTree(code: string, filepath?: string): import('./t
     },
     JSXFragment(path: any) {
       processNode(path);
-    }
+    },
   });
 
   function processNode(path: any) {
     const isFragment = path.node.type === 'JSXFragment';
     let id = '';
     if (!isFragment) {
-      id = path.node.openingElement.attributes.find((attr: any) =>
-        attr.type === 'JSXAttribute' && attr.name.name === 'data-gl-source'
+      id = path.node.openingElement.attributes.find(
+        (attr: any) => attr.type === 'JSXAttribute' && attr.name.name === 'data-gl-source',
       )?.value?.value;
     }
     if (!id) {
@@ -196,8 +203,15 @@ export function buildComponentTree(code: string, filepath?: string): import('./t
           if (child.expression && child.expression.type === 'StringLiteral') {
             const val = child.expression.value.trim();
             if (val) parts.push(val);
-          } else if (child.expression && child.expression.type === 'TemplateLiteral' && child.expression.quasis) {
-            const val = child.expression.quasis.map((q: any) => q.value.raw).join('').trim();
+          } else if (
+            child.expression &&
+            child.expression.type === 'TemplateLiteral' &&
+            child.expression.quasis
+          ) {
+            const val = child.expression.quasis
+              .map((q: any) => q.value.raw)
+              .join('')
+              .trim();
             if (val) parts.push(val);
           }
         }
@@ -234,7 +248,7 @@ export function buildComponentTree(code: string, filepath?: string): import('./t
       ...(text ? { text } : {}),
       ...(alt ? { alt } : {}),
       ...(src ? { src } : {}),
-      ...(imageLabel ? { imageLabel } : {})
+      ...(imageLabel ? { imageLabel } : {}),
     };
 
     nodeMap.set(path.node, treeNode);
@@ -264,8 +278,14 @@ export function buildComponentTree(code: string, filepath?: string): import('./t
   return roots;
 }
 
-export function getNestingPath(tree: import('./types.js').ComponentTreeNode[], selectedId: string): string[] {
-  function find(nodes: import('./types.js').ComponentTreeNode[], targetId: string): string[] | null {
+export function getNestingPath(
+  tree: import('./types.js').ComponentTreeNode[],
+  selectedId: string,
+): string[] {
+  function find(
+    nodes: import('./types.js').ComponentTreeNode[],
+    targetId: string,
+  ): string[] | null {
     for (const node of nodes) {
       if (node.id === targetId) {
         return [node.name];

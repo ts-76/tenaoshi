@@ -2,50 +2,48 @@
   "name": "tenaoshi",
   "version": "0.1.0",
   "description": "Tenaoshi — Code-native visual design tool. Edit your React/Vue/Svelte/Astro app visually and write back to source.",
-  "license": "Apache-2.0",
-  "author": "ts-76 (https://github.com/ts-76)",
-  "contributors": ["Srivarsan Kannan (https://github.com/SrivarsanK)"],
+  "keywords": [
+    "ast",
+    "astro",
+    "code-native",
+    "design-mode",
+    "devtools",
+    "react",
+    "svelte",
+    "tenaoshi",
+    "visual-editor",
+    "vite",
+    "vue",
+    "wysiwyg"
+  ],
   "homepage": "https://github.com/ts-76/tenaoshi#readme",
   "bugs": {
     "url": "https://github.com/ts-76/tenaoshi/issues"
   },
-  "keywords": [
-    "tenaoshi",
-    "visual-editor",
-    "code-native",
-    "react",
-    "vue",
-    "svelte",
-    "astro",
-    "vite",
-    "ast",
-    "wysiwyg",
-    "design-mode",
-    "devtools"
+  "license": "Apache-2.0",
+  "author": "ts-76 (https://github.com/ts-76)",
+  "contributors": [
+    "Srivarsan Kannan (https://github.com/SrivarsanK)"
   ],
-  "workspaces": [
-    "packages/*",
-    "packages/adapters/*"
-  ],
-  "publishConfig": {
-    "registry": "https://registry.npmjs.org/",
-    "access": "public"
-  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ts-76/tenaoshi.git"
   },
-  "sideEffects": false,
-  "engines": {
-    "node": ">=24.11.0",
-    "npm": ">=11.0.0"
+  "bin": {
+    "tenaoshi": "dist/cli.js"
   },
+  "workspaces": [
+    "packages/*",
+    "packages/adapters/*"
+  ],
   "files": [
     "dist",
     "skills",
     "NOTICE",
     "README.ja.md"
   ],
+  "type": "module",
+  "sideEffects": false,
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
@@ -62,10 +60,10 @@
       "default": "./dist/babel-plugin.js"
     }
   },
-  "bin": {
-    "tenaoshi": "dist/cli.js"
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   },
-  "type": "module",
   "scripts": {
     "build": "node scripts/build-single-package.js",
     "typecheck": "node scripts/typecheck.mjs",
@@ -128,10 +126,14 @@
     "esbuild": "$esbuild",
     "svelte": "$svelte",
     "vite": "$vite",
-    "vitest": "$vitest",
     "vite-plus": {
       "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0"
-    }
+    },
+    "vitest": "$vitest"
+  },
+  "engines": {
+    "node": ">=24.11.0",
+    "npm": ">=11.0.0"
   },
   "allowScripts": {
     "esbuild": true

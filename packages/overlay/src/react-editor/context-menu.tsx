@@ -21,7 +21,13 @@ function shortcutLabel(key: string, mac: boolean) {
 }
 
 /** CanvasEditing mounts this once. Layers rows can call editor.openContextMenu(point, layer). */
-export function ContextMenu({ editor, snapshot }: { editor: EditorSession; snapshot: EditorSnapshot }) {
+export function ContextMenu({
+  editor,
+  snapshot,
+}: {
+  editor: EditorSession;
+  snapshot: EditorSnapshot;
+}) {
   const menu = useRef<HTMLDivElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
   const point = snapshot.contextMenu;
@@ -29,11 +35,14 @@ export function ContextMenu({ editor, snapshot }: { editor: EditorSession; snaps
   useLayoutEffect(() => {
     const element = menu.current;
     if (!point || !element) return;
-    previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    previousFocus.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const rect = element.getBoundingClientRect();
     element.style.left = Math.max(0, Math.min(point.x, window.innerWidth - rect.width)) + 'px';
     element.style.top = Math.max(0, Math.min(point.y, window.innerHeight - rect.height)) + 'px';
-    (element.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])') ?? element).focus({ preventScroll: true });
+    (
+      element.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])') ?? element
+    ).focus({ preventScroll: true });
     const outside = (event: globalThis.PointerEvent) => {
       if (!element.contains(event.target as Node)) editor.closeContextMenu();
     };
@@ -60,32 +69,62 @@ export function ContextMenu({ editor, snapshot }: { editor: EditorSession; snaps
       close();
     } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
       event.preventDefault();
-      const options = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])'));
+      const options = Array.from(
+        event.currentTarget.querySelectorAll<HTMLElement>(
+          '[role="menuitem"]:not([aria-disabled="true"])',
+        ),
+      );
       const index = options.indexOf(document.activeElement as HTMLElement);
-      const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1
-        : event.key === 'ArrowDown' ? (index + 1) % options.length
-          : index <= 0 ? options.length - 1 : index - 1;
+      const next =
+        event.key === 'Home'
+          ? 0
+          : event.key === 'End'
+            ? options.length - 1
+            : event.key === 'ArrowDown'
+              ? (index + 1) % options.length
+              : index <= 0
+                ? options.length - 1
+                : index - 1;
       options[next]?.focus();
     }
   }
 
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
-  const contents = point && <div className="tenaoshi-structure-menu" ref={menu} role="menu" aria-label="Layer actions"
-    tabIndex={-1} onKeyDown={navigate} onContextMenu={event => event.preventDefault()}>
-    {items.map(({ action, label, key, separated }) => <Fragment key={action}>
-      {separated && <div className="tenaoshi-structure-separator" role="separator" />}
-      <button type="button" role="menuitem" tabIndex={-1}
-      aria-disabled={!editor.canRunStructureAction(action)}
-      aria-keyshortcuts={action === 'delete' ? 'Delete Backspace' : `Meta+${key} Control+${key}`}
-      onClick={() => {
-        if (!editor.canRunStructureAction(action)) return;
-        void editor.runStructureAction(action);
-        close();
-      }}>
-      <span>{label}</span>
-      <span className="tenaoshi-structure-shortcut" aria-hidden="true">{shortcutLabel(key, isMac)}</span>
-    </button>
-    </Fragment>)}
-  </div>;
+  const contents = point && (
+    <div
+      className="tenaoshi-structure-menu"
+      ref={menu}
+      role="menu"
+      aria-label="Layer actions"
+      tabIndex={-1}
+      onKeyDown={navigate}
+      onContextMenu={(event) => event.preventDefault()}
+    >
+      {items.map(({ action, label, key, separated }) => (
+        <Fragment key={action}>
+          {separated && <div className="tenaoshi-structure-separator" role="separator" />}
+          <button
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            aria-disabled={!editor.canRunStructureAction(action)}
+            aria-keyshortcuts={
+              action === 'delete' ? 'Delete Backspace' : `Meta+${key} Control+${key}`
+            }
+            onClick={() => {
+              if (!editor.canRunStructureAction(action)) return;
+              void editor.runStructureAction(action);
+              close();
+            }}
+          >
+            <span>{label}</span>
+            <span className="tenaoshi-structure-shortcut" aria-hidden="true">
+              {shortcutLabel(key, isMac)}
+            </span>
+          </button>
+        </Fragment>
+      ))}
+    </div>
+  );
   return contents && createPortal(contents, document.querySelector('.workbench') ?? document.body);
 }

@@ -28,7 +28,9 @@ describe('Tenaoshi AI Skill Installer', () => {
     const srcDir = getSkillsSourceDir();
     expect(fs.existsSync(srcDir)).toBe(true);
     expect(fs.existsSync(path.join(srcDir, 'tenaoshi', 'SKILL.md'))).toBe(true);
-    expect(fs.existsSync(path.join(srcDir, 'tenaoshi-component-segregator', 'SKILL.md'))).toBe(true);
+    expect(fs.existsSync(path.join(srcDir, 'tenaoshi-component-segregator', 'SKILL.md'))).toBe(
+      true,
+    );
     expect(fs.existsSync(path.join(srcDir, 'tenaoshi-setup', 'SKILL.md'))).toBe(true);
   });
 
@@ -63,16 +65,30 @@ describe('Tenaoshi AI Skill Installer', () => {
 
     const targetDir = path.join(tempDir, '.agents', 'skills');
     expect(fs.existsSync(path.join(targetDir, 'tenaoshi', 'SKILL.md'))).toBe(true);
-    expect(fs.existsSync(path.join(targetDir, 'tenaoshi-component-segregator', 'SKILL.md'))).toBe(true);
+    expect(fs.existsSync(path.join(targetDir, 'tenaoshi-component-segregator', 'SKILL.md'))).toBe(
+      true,
+    );
     expect(fs.existsSync(path.join(targetDir, 'tenaoshi-setup', 'SKILL.md'))).toBe(true);
 
     // Verify bundled progressive disclosure references and scripts
-    expect(fs.existsSync(path.join(targetDir, 'tenaoshi', 'references', 'architecture.md'))).toBe(true);
-    expect(fs.existsSync(path.join(targetDir, 'tenaoshi', 'references', 'framework-adapters.md'))).toBe(true);
-    expect(fs.existsSync(path.join(targetDir, 'tenaoshi', 'references', 'tailwind-rewriting.md'))).toBe(true);
-    expect(fs.existsSync(path.join(targetDir, 'tenaoshi', 'references', 'staged-edits.md'))).toBe(true);
-    expect(fs.existsSync(path.join(targetDir, 'tenaoshi', 'scripts', 'query-components.mjs'))).toBe(true);
-    expect(fs.existsSync(path.join(targetDir, 'tenaoshi', 'scripts', 'verify-setup.mjs'))).toBe(true);
+    expect(fs.existsSync(path.join(targetDir, 'tenaoshi', 'references', 'architecture.md'))).toBe(
+      true,
+    );
+    expect(
+      fs.existsSync(path.join(targetDir, 'tenaoshi', 'references', 'framework-adapters.md')),
+    ).toBe(true);
+    expect(
+      fs.existsSync(path.join(targetDir, 'tenaoshi', 'references', 'tailwind-rewriting.md')),
+    ).toBe(true);
+    expect(fs.existsSync(path.join(targetDir, 'tenaoshi', 'references', 'staged-edits.md'))).toBe(
+      true,
+    );
+    expect(fs.existsSync(path.join(targetDir, 'tenaoshi', 'scripts', 'query-components.mjs'))).toBe(
+      true,
+    );
+    expect(fs.existsSync(path.join(targetDir, 'tenaoshi', 'scripts', 'verify-setup.mjs'))).toBe(
+      true,
+    );
     // Test cases are for the skill's authors; they are not instructions for an agent.
     expect(fs.existsSync(path.join(targetDir, 'tenaoshi', 'evals'))).toBe(false);
 
@@ -103,13 +119,17 @@ describe('Tenaoshi AI Skill Installer', () => {
   it('should respect --no-skills flag in promptOrInstallSkills', async () => {
     const result = await promptOrInstallSkills(tempDir, ['node', 'cli.js', '--no-skills']);
     expect(result).toBe(false);
-    expect(fs.existsSync(path.join(tempDir, '.agents', 'skills', 'tenaoshi', 'SKILL.md'))).toBe(false);
+    expect(fs.existsSync(path.join(tempDir, '.agents', 'skills', 'tenaoshi', 'SKILL.md'))).toBe(
+      false,
+    );
   });
 
   it('should install immediately when --install-skills is provided', async () => {
     const result = await promptOrInstallSkills(tempDir, ['node', 'cli.js', '--install-skills']);
     expect(result).toBe(true);
-    expect(fs.existsSync(path.join(tempDir, '.agents', 'skills', 'tenaoshi', 'SKILL.md'))).toBe(true);
+    expect(fs.existsSync(path.join(tempDir, '.agents', 'skills', 'tenaoshi', 'SKILL.md'))).toBe(
+      true,
+    );
   });
 
   it('starting the editor never installs skills by itself; it only says how', async () => {
@@ -121,12 +141,20 @@ describe('Tenaoshi AI Skill Installer', () => {
 
   it('installs into .claude/skills too when the project uses Claude Code, or on request', async () => {
     const plain = installSkills(tempDir, { silent: true });
-    expect(plain.skillsDirs.map(dir => path.relative(tempDir, dir).split(path.sep).join('/'))).toEqual(['.agents/skills']);
+    expect(
+      plain.skillsDirs.map((dir) => path.relative(tempDir, dir).split(path.sep).join('/')),
+    ).toEqual(['.agents/skills']);
     expect(fs.existsSync(path.join(tempDir, '.claude'))).toBe(false);
 
     await promptOrInstallSkills(tempDir, ['node', 'cli.js', 'install-skills', '--agent', 'claude']);
-    expect(fs.existsSync(path.join(tempDir, '.claude', 'skills', 'tenaoshi', 'SKILL.md'))).toBe(true);
-    expect(fs.existsSync(path.join(tempDir, '.claude', 'skills', 'tenaoshi', 'scripts', 'query-components.mjs'))).toBe(true);
+    expect(fs.existsSync(path.join(tempDir, '.claude', 'skills', 'tenaoshi', 'SKILL.md'))).toBe(
+      true,
+    );
+    expect(
+      fs.existsSync(
+        path.join(tempDir, '.claude', 'skills', 'tenaoshi', 'scripts', 'query-components.mjs'),
+      ),
+    ).toBe(true);
 
     // With a Claude Code marker in the project, a plain install covers both folders.
     const detected = installSkills(tempDir, { silent: true, force: true });
@@ -136,7 +164,14 @@ describe('Tenaoshi AI Skill Installer', () => {
 
   it('a forced install replaces the folder, so files from an older version do not stay', () => {
     installSkills(tempDir, { silent: true });
-    const stale = path.join(tempDir, '.agents', 'skills', 'tenaoshi', 'scripts', 'query-components.js');
+    const stale = path.join(
+      tempDir,
+      '.agents',
+      'skills',
+      'tenaoshi',
+      'scripts',
+      'query-components.js',
+    );
     fs.writeFileSync(stale, '// old version');
     installSkills(tempDir, { silent: true, force: true });
     expect(fs.existsSync(stale)).toBe(false);

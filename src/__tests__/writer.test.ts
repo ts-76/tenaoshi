@@ -1,10 +1,20 @@
 import { describe, expect, test } from 'vitest';
-import { findJSXElementAt, transformJSXBatch, updateClassName, updateJSXText } from '../../packages/ast-writer/src/writer.js';
+import {
+  findJSXElementAt,
+  transformJSXBatch,
+  updateClassName,
+  updateJSXText,
+} from '../../packages/ast-writer/src/writer.js';
 
 describe('append-module-class', () => {
   const write = (input: string, key = 'card') =>
-    transformJSXBatch(input, [{ line: 2, column: input.split('\n')[1].indexOf('<section') + 1,
-      change: { type: 'append-module-class', value: { binding: 'styles', key } } }]).code;
+    transformJSXBatch(input, [
+      {
+        line: 2,
+        column: input.split('\n')[1].indexOf('<section') + 1,
+        change: { type: 'append-module-class', value: { binding: 'styles', key } },
+      },
+    ]).code;
 
   test.each([
     ['', 'card', 'className={styles.card}'],
@@ -14,7 +24,11 @@ describe('append-module-class', () => {
     [' className={dynamic + " foo"}', 'card', 'className={`${dynamic + " foo"} ${styles.card}`}'],
     [' className={cn("a", dynamic)}', 'card', 'className={cn("a", dynamic, styles.card)}'],
     [' className={clsx("a", dynamic)}', 'card', 'className={clsx("a", dynamic, styles.card)}'],
-    [' className={classnames("a", dynamic)}', 'card', 'className={classnames("a", dynamic, styles.card)}'],
+    [
+      ' className={classnames("a", dynamic)}',
+      'card',
+      'className={classnames("a", dynamic, styles.card)}',
+    ],
   ] as const)('appends idempotently to %s using key %s', (attribute, key, expected) => {
     const input = `import styles from './Card.module.css';\nconst App = () => <section${attribute} />;`;
     const output = write(input, key);
@@ -28,7 +42,8 @@ describe('append-module-class', () => {
       ['', 'const App = () => <section />;'],
       ["import styles from './Card.module.css';", 'const App = (styles) => <section />;'],
       ["import type styles from './Card.module.css';", 'const App = () => <section />;'],
-    ]) expect(() => write(importLine + '\n' + component)).toThrow(/^INVALID_TARGET:/);
+    ])
+      expect(() => write(importLine + '\n' + component)).toThrow(/^INVALID_TARGET:/);
   });
 });
 
@@ -238,11 +253,11 @@ describe('AST Write-back Engine', () => {
   });
 
   test('keeps separate definitions and same-line siblings unchanged', () => {
-    const code = 'const A = () => <><button className="p-2">A</button><button className="p-2">B</button></>;\n'
-      + 'const B = () => <button className="p-2">C</button>;';
+    const code =
+      'const A = () => <><button className="p-2">A</button><button className="p-2">B</button></>;\n' +
+      'const B = () => <button className="p-2">C</button>;';
     const result = updateClassName(code, 1, code.indexOf('<button') + 1, 'padding', 16);
     expect(result.replace(/\r\n/g, '\n')).toBe(code.replace('className="p-2"', 'className="p-4"'));
   });
 });
 import { computeNodeHash } from '../../packages/ast-writer/src/writer.js';
-

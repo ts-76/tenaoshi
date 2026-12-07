@@ -30,18 +30,25 @@ let browser;
 
 async function reservePort() {
   const reservation = createPortReservation();
-  await new Promise((resolve, reject) => reservation.once('error', reject).listen(0, '127.0.0.1', resolve));
+  await new Promise((resolve, reject) =>
+    reservation.once('error', reject).listen(0, '127.0.0.1', resolve),
+  );
   const { port } = reservation.address();
-  await new Promise(resolve => reservation.close(resolve));
+  await new Promise((resolve) => reservation.close(resolve));
   return port;
 }
 
 try {
-  await writeFile(join(root, 'index.html'), '<!doctype html><html><head></head><body><script type="module" src="/App.tsx"></script></body></html>');
+  await writeFile(
+    join(root, 'index.html'),
+    '<!doctype html><html><head></head><body><script type="module" src="/App.tsx"></script></body></html>',
+  );
   await writeFile(filename, original);
   await writeFile(stylesheet, '/* Acceptance fixture */\n');
   vite = await createViteServer({
-    root, configFile: false, esbuild: { jsxFactory: 'h' },
+    root,
+    configFile: false,
+    esbuild: { jsxFactory: 'h' },
     plugins: [tenaoshiSourceStamping({ editor: false })],
     server: { host: '127.0.0.1', port: 0, watch: { usePolling: true } },
   });
@@ -54,7 +61,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1400, height: 950 } });
   page.setDefaultTimeout(10000);
   const pageErrors = [];
-  page.on('pageerror', error => pageErrors.push(error.message));
+  page.on('pageerror', (error) => pageErrors.push(error.message));
   await page.goto(`http://127.0.0.1:${port}`);
   const frame = page.frameLocator('iframe[title="App preview"]');
   const heading = frame.getByRole('heading', { name: 'Fixture', exact: true });
@@ -67,8 +74,13 @@ try {
   const width = page.getByRole('textbox', { name: 'Width', exact: true });
   await width.fill('240');
   await width.press('Enter');
-  await heading.and(frame.locator('h1[class]:not([style*="width"]):not([style*="height"])')).waitFor();
-  assert.deepEqual(await heading.evaluate(el => [getComputedStyle(el).width, getComputedStyle(el).height]), ['240px', '120px']);
+  await heading
+    .and(frame.locator('h1[class]:not([style*="width"]):not([style*="height"])'))
+    .waitFor();
+  assert.deepEqual(
+    await heading.evaluate((el) => [getComputedStyle(el).width, getComputedStyle(el).height]),
+    ['240px', '120px'],
+  );
   const resized = await readFile(stylesheet, 'utf8');
   assert.match(resized, /width:\s*240px/);
   assert.match(resized, /height:\s*120px/);
@@ -84,13 +96,21 @@ try {
   await topLeft.focus();
   await topLeft.press('ArrowRight');
   const topCenter = alignment.getByRole('button', { name: 'Top center', exact: true });
-  assert.equal(await topCenter.evaluate(button => button === document.activeElement), true);
+  assert.equal(await topCenter.evaluate((button) => button === document.activeElement), true);
   await topCenter.press('ArrowDown');
   const middleCenter = alignment.getByRole('button', { name: 'Middle center', exact: true });
-  assert.equal(await middleCenter.evaluate(button => button === document.activeElement), true);
+  assert.equal(await middleCenter.evaluate((button) => button === document.activeElement), true);
   await middleCenter.press('Enter');
-  await heading.and(frame.locator('h1[class]:not([style*="justify-content"]):not([style*="align-items"])')).waitFor();
-  assert.deepEqual(await heading.evaluate(el => [getComputedStyle(el).justifyContent, getComputedStyle(el).alignItems]), ['center', 'center']);
+  await heading
+    .and(frame.locator('h1[class]:not([style*="justify-content"]):not([style*="align-items"])'))
+    .waitFor();
+  assert.deepEqual(
+    await heading.evaluate((el) => [
+      getComputedStyle(el).justifyContent,
+      getComputedStyle(el).alignItems,
+    ]),
+    ['center', 'center'],
+  );
   const aligned = await readFile(stylesheet, 'utf8');
   assert.match(aligned, /justify-content:\s*center/);
   assert.match(aligned, /align-items:\s*center/);
@@ -98,7 +118,9 @@ try {
   await frame.locator('h1[style*="justify-content: start"][style*="align-items: start"]').waitFor();
   assert.equal(await readFile(filename, 'utf8'), original);
   assert.deepEqual(pageErrors, []);
-  console.log('PASS: locked proportions and keyboard alignment each write two declarations and revert with one Undo');
+  console.log(
+    'PASS: locked proportions and keyboard alignment each write two declarations and revert with one Undo',
+  );
 } finally {
   await browser?.close();
   await tenaoshi?.stop();

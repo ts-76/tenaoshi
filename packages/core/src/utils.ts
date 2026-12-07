@@ -13,19 +13,30 @@ export function computeNodeHash(sourceCodeSlice: string): string {
  * line break (formatting) or that separates the text from a sibling. A same-line space at the
  * element's own edge is part of the old text, so the new text replaces it.
  */
-export function formattingWhitespace(raw: string, siblings: { before?: boolean; after?: boolean } = {}): [string, string] {
-  const lead = raw.match(/^\s*/)![0], trail = raw.match(/\s*$/)![0];
-  return [siblings.before || lead.includes('\n') ? lead : '', siblings.after || trail.includes('\n') ? trail : ''];
+export function formattingWhitespace(
+  raw: string,
+  siblings: { before?: boolean; after?: boolean } = {},
+): [string, string] {
+  const lead = raw.match(/^\s*/)![0],
+    trail = raw.match(/\s*$/)![0];
+  return [
+    siblings.before || lead.includes('\n') ? lead : '',
+    siblings.after || trail.includes('\n') ? trail : '',
+  ];
 }
 
-export function stampHTMLTemplate(code: string, filepath: string, sourceAttribute: string = 'data-gl-source'): string {
+export function stampHTMLTemplate(
+  code: string,
+  filepath: string,
+  sourceAttribute: string = 'data-gl-source',
+): string {
   let cleanCode = code
-    .replace(/^\s*---[\s\S]*?\n---/m, match => ' '.repeat(match.length))
-    .replace(/<!--[\s\S]*?-->/g, match => ' '.repeat(match.length))
-    .replace(/<script[\s\S]*?<\/script>/gi, match => ' '.repeat(match.length))
-    .replace(/<style[\s\S]*?<\/style>/gi, match => ' '.repeat(match.length))
+    .replace(/^\s*---[\s\S]*?\n---/m, (match) => ' '.repeat(match.length))
+    .replace(/<!--[\s\S]*?-->/g, (match) => ' '.repeat(match.length))
+    .replace(/<script[\s\S]*?<\/script>/gi, (match) => ' '.repeat(match.length))
+    .replace(/<style[\s\S]*?<\/style>/gi, (match) => ' '.repeat(match.length))
     // Document metadata is not on the canvas, and the Svelte compiler rejects attributes on <title>.
-    .replace(/<svelte:head[\s\S]*?<\/svelte:head>/gi, match => ' '.repeat(match.length));
+    .replace(/<svelte:head[\s\S]*?<\/svelte:head>/gi, (match) => ' '.repeat(match.length));
 
   const tagRegex = /<([a-zA-Z][a-zA-Z0-9.-]*)/g;
   let match: RegExpExecArray | null;
@@ -36,7 +47,20 @@ export function stampHTMLTemplate(code: string, filepath: string, sourceAttribut
     const tagName = match[1];
     // Not stamped: non-visual tags, and the document scaffolding. Scripts add elements to <body>;
     // with a stamp there, each such element would look like an authored one.
-    if (['template', 'script', 'style', 'html', 'head', 'body', 'title', 'meta', 'link', 'base'].includes(tagName.toLowerCase())) {
+    if (
+      [
+        'template',
+        'script',
+        'style',
+        'html',
+        'head',
+        'body',
+        'title',
+        'meta',
+        'link',
+        'base',
+      ].includes(tagName.toLowerCase())
+    ) {
       continue;
     }
 

@@ -46,7 +46,7 @@ const externals = [
   'util',
   'url',
   'module',
-  'os'
+  'os',
 ];
 
 const esmBanner = `
@@ -78,9 +78,17 @@ const tscBin = require.resolve('typescript/bin/tsc');
 // Runs a Node CLI directly: npx adds about a second to every call on Windows.
 function runNode(bin, args, cwd) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [bin, ...args], { cwd, stdio: 'inherit', windowsHide: true });
+    const child = spawn(process.execPath, [bin, ...args], {
+      cwd,
+      stdio: 'inherit',
+      windowsHide: true,
+    });
     child.on('error', reject);
-    child.on('exit', code => code === 0 ? resolve() : reject(new Error(`${path.basename(bin)} ${args.join(' ')} exited with ${code}`)));
+    child.on('exit', (code) =>
+      code === 0
+        ? resolve()
+        : reject(new Error(`${path.basename(bin)} ${args.join(' ')} exited with ${code}`)),
+    );
   });
 }
 
@@ -89,62 +97,96 @@ function runNode(bin, args, cwd) {
 // main checkout's links and silently build main's packages. So esbuild gets an alias
 // and TypeScript a paths mapping, both pointing at this checkout's packages/*.
 
-const workspacePackages = new Map(internalPackages.map(pkg => {
-  const pkgDir = path.join(projectRoot, 'packages', pkg);
-  const manifest = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'));
-  return [manifest.name, { main: path.join(pkgDir, manifest.main), types: path.join(pkgDir, manifest.types) }];
-}));
+const workspacePackages = new Map(
+  internalPackages.map((pkg) => {
+    const pkgDir = path.join(projectRoot, 'packages', pkg);
+    const manifest = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'));
+    return [
+      manifest.name,
+      { main: path.join(pkgDir, manifest.main), types: path.join(pkgDir, manifest.types) },
+    ];
+  }),
+);
 
 // An alias, unlike a path returned by a plugin, still reads each package.json "type".
-const workspaceAlias = Object.fromEntries([...workspacePackages].map(([name, pkg]) => [name, pkg.main]));
+const workspaceAlias = Object.fromEntries(
+  [...workspacePackages].map(([name, pkg]) => [name, pkg.main]),
+);
 
 // Plugins see imports before the alias does: let known names through, refuse the rest.
 const workspaceGuardPlugin = {
   name: 'workspace-guard',
   setup(pluginBuild) {
-    pluginBuild.onResolve({ filter: /^@tenaoshi\// }, args => {
+    pluginBuild.onResolve({ filter: /^@tenaoshi\// }, (args) => {
       if (workspacePackages.has(args.path)) return undefined;
-      return { errors: [{ text: `${args.path} is not in internalPackages, so it cannot be bundled from this checkout` }] };
+      return {
+        errors: [
+          {
+            text: `${args.path} is not in internalPackages, so it cannot be bundled from this checkout`,
+          },
+        ],
+      };
     });
   },
 };
 
 // tsc and dts-bundle-generator read a generated tsconfig beside the real one, so the
 // rest of it (relative paths, @types lookup) resolves exactly as before.
-const workspacePaths = Object.fromEntries([...workspacePackages].map(([name, pkg]) => [name, [pkg.types]]));
+const workspacePaths = Object.fromEntries(
+  [...workspacePackages].map(([name, pkg]) => [name, [pkg.types]]),
+);
 const workspaceTsconfigs = new Set();
 
 function workspaceTsconfig(projectDir) {
   const file = path.join(projectDir, 'tsconfig.workspace.json');
-  fs.writeFileSync(file, JSON.stringify({ extends: './tsconfig.json', compilerOptions: { paths: workspacePaths } }, null, 2));
+  fs.writeFileSync(
+    file,
+    JSON.stringify(
+      { extends: './tsconfig.json', compilerOptions: { paths: workspacePaths } },
+      null,
+      2,
+    ),
+  );
   workspaceTsconfigs.add(file);
   return file;
 }
 
 async function runBuild() {
   for (const level of buildLevels) {
-    await Promise.all(level.map(pkg => {
-      const pkgDir = path.join(projectRoot, 'packages', pkg);
-      if (!fs.existsSync(path.join(pkgDir, 'tsconfig.json'))) {
-        console.log(`Skipping ${pkg} (no tsconfig.json)`);
-        return;
-      }
-      console.log(`Building packages/${pkg} with tsc...`);
-      // tsc does not remove output for deleted source files.
-      fs.rmSync(path.join(pkgDir, 'dist'), { recursive: true, force: true });
-      return runNode(tscBin, ['-p', workspaceTsconfig(pkgDir)], pkgDir);
-    }));
+    await Promise.all(
+      level.map((pkg) => {
+        const pkgDir = path.join(projectRoot, 'packages', pkg);
+        if (!fs.existsSync(path.join(pkgDir, 'tsconfig.json'))) {
+          console.log(`Skipping ${pkg} (no tsconfig.json)`);
+          return;
+        }
+        console.log(`Building packages/${pkg} with tsc...`);
+        // tsc does not remove output for deleted source files.
+        fs.rmSync(path.join(pkgDir, 'dist'), { recursive: true, force: true });
+        return runNode(tscBin, ['-p', workspaceTsconfig(pkgDir)], pkgDir);
+      }),
+    );
   }
 
   console.log('Bundling ESM Javascript files with esbuild...');
 
-  const metaLicense = fs.readFileSync(path.join(projectRoot, 'scripts/licenses/react-editor-meta.txt'), 'utf8');
+  const metaLicense = fs.readFileSync(
+    path.join(projectRoot, 'scripts/licenses/react-editor-meta.txt'),
+    'utf8',
+  );
   const editorLicenses = [
-    'react/LICENSE', 'react-dom/LICENSE', 'scheduler/LICENSE', 'styleq/LICENSE', 'lucide-react/LICENSE',
-    'intl-messageformat/LICENSE.md', '@formatjs/fast-memoize/LICENSE.md',
-    '@formatjs/icu-messageformat-parser/LICENSE.md', '@formatjs/icu-skeleton-parser/LICENSE.md',
-  ].map(file => fs.readFileSync(path.join(projectRoot, 'node_modules', file), 'utf8').trim());
-  const licenseBanner = licenses => '/*!\n' + [...new Set(licenses)].join('\n\n').replaceAll('*/', '* /') + '\n*/';
+    'react/LICENSE',
+    'react-dom/LICENSE',
+    'scheduler/LICENSE',
+    'styleq/LICENSE',
+    'lucide-react/LICENSE',
+    'intl-messageformat/LICENSE.md',
+    '@formatjs/fast-memoize/LICENSE.md',
+    '@formatjs/icu-messageformat-parser/LICENSE.md',
+    '@formatjs/icu-skeleton-parser/LICENSE.md',
+  ].map((file) => fs.readFileSync(path.join(projectRoot, 'node_modules', file), 'utf8').trim());
+  const licenseBanner = (licenses) =>
+    '/*!\n' + [...new Set(licenses)].join('\n\n').replaceAll('*/', '* /') + '\n*/';
 
   await build({
     entryPoints: [path.join(projectRoot, 'packages/overlay/src/react-editor/main.tsx')],
@@ -155,8 +197,14 @@ async function runBuild() {
     target: 'es2022',
     jsx: 'automatic',
     define: { 'process.env.NODE_ENV': '"production"' },
-    banner: { js: licenseBanner([metaLicense, ...editorLicenses]), css: licenseBanner([metaLicense]) },
-    alias: { ...workspaceAlias, '@tenaoshi/core': path.join(projectRoot, 'packages/core/dist/browser.js') },
+    banner: {
+      js: licenseBanner([metaLicense, ...editorLicenses]),
+      css: licenseBanner([metaLicense]),
+    },
+    alias: {
+      ...workspaceAlias,
+      '@tenaoshi/core': path.join(projectRoot, 'packages/core/dist/browser.js'),
+    },
     plugins: [workspaceGuardPlugin],
   });
 
@@ -195,7 +243,10 @@ async function runBuild() {
   // Strip shebang from the bundled code and prepend a single shebang at the top
   const cliPath = path.join(distDir, 'cli.js');
   let cliContent = fs.readFileSync(cliPath, 'utf8');
-  cliContent = cliContent.split('\n').filter(line => !line.trim().startsWith('#!/usr/bin/env node')).join('\n');
+  cliContent = cliContent
+    .split('\n')
+    .filter((line) => !line.trim().startsWith('#!/usr/bin/env node'))
+    .join('\n');
   fs.writeFileSync(cliPath, `#!/usr/bin/env node\n${cliContent}`, 'utf8');
 
   // 3. Vite plugin entry point
@@ -234,18 +285,32 @@ async function runBuild() {
   // compiles these bundles, as dts-bundle-generator's own output check did.
   console.log('Bundling typings with rollup-plugin-dts...');
   // Tenaoshi's own packages are inlined; libraries and Node built-ins stay imports.
-  const external = id => !id.startsWith('.') && !path.isAbsolute(id) && !workspacePackages.has(id);
-  await Promise.all([
-    ['dist/index.d.ts', 'src/index.ts', projectRoot],
-    ['dist/cli.d.ts', 'packages/cli/src/index.ts', path.join(projectRoot, 'packages/cli')],
-    ['dist/vite-plugin.d.ts', 'packages/vite-plugin/src/index.ts', path.join(projectRoot, 'packages/vite-plugin')],
-    ['dist/babel-plugin.d.ts', 'packages/babel-plugin/src/index.ts', path.join(projectRoot, 'packages/babel-plugin')],
-  ].map(async ([out, entry, project]) => {
-    const bundle = await rollup({ input: path.join(projectRoot, entry), external,
-      plugins: [dts({ tsconfig: workspaceTsconfig(project), respectExternal: true })] });
-    await bundle.write({ file: path.join(projectRoot, out), format: 'es' });
-    await bundle.close();
-  }));
+  const external = (id) =>
+    !id.startsWith('.') && !path.isAbsolute(id) && !workspacePackages.has(id);
+  await Promise.all(
+    [
+      ['dist/index.d.ts', 'src/index.ts', projectRoot],
+      ['dist/cli.d.ts', 'packages/cli/src/index.ts', path.join(projectRoot, 'packages/cli')],
+      [
+        'dist/vite-plugin.d.ts',
+        'packages/vite-plugin/src/index.ts',
+        path.join(projectRoot, 'packages/vite-plugin'),
+      ],
+      [
+        'dist/babel-plugin.d.ts',
+        'packages/babel-plugin/src/index.ts',
+        path.join(projectRoot, 'packages/babel-plugin'),
+      ],
+    ].map(async ([out, entry, project]) => {
+      const bundle = await rollup({
+        input: path.join(projectRoot, entry),
+        external,
+        plugins: [dts({ tsconfig: workspaceTsconfig(project), respectExternal: true })],
+      });
+      await bundle.write({ file: path.join(projectRoot, out), format: 'es' });
+      await bundle.close();
+    }),
+  );
 
   // 5. Package skills and synchronize to .agents/skills/
   console.log('Packaging AI agent skills...');
@@ -276,7 +341,7 @@ runBuild()
   .finally(() => {
     for (const file of workspaceTsconfigs) fs.rmSync(file, { force: true });
   })
-  .catch(err => {
+  .catch((err) => {
     console.error('Build failed:', err);
     process.exit(1);
   });

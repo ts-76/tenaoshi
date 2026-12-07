@@ -2,4 +2,12 @@
  * @tenaoshi/adapter-astro — position-based Astro and HTML template edits.
  */
 
-export { listAstroElements, readAstroClassAt, setAstroClassAt, setAstroStyleAt, readAstroStyleAt, editAstroStyleAt, setAstroTextAt } from './template.js';
+export {
+  listAstroElements,
+  readAstroClassAt,
+  setAstroClassAt,
+  setAstroStyleAt,
+  readAstroStyleAt,
+  editAstroStyleAt,
+  setAstroTextAt,
+} from './template.js';
