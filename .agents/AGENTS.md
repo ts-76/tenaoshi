@@ -2,9 +2,10 @@
 
 ## Tooling
 
-- Node.js 24 (see `.node-version`) and npm. Install with `npm ci`, which also enables the Vite+ Git hooks.
-- Format with `npm run fmt` and lint with `npm run lint` (Oxfmt and Oxlint through Vite+, configured in `vite.config.ts`). Do not hand-format, and do not commit lint warnings.
-- Before a pull request, run `npm run fmt:check`, `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` then `npm run test:artifact`. See CONTRIBUTING.md for the full conventions.
+- Use Vite+ (`vp`) for dependencies and commands. Node.js 24 comes from `.node-version` and npm 11 from `devEngines`. Install with `vp install`, which also enables the Git hooks. Add packages with `vp add` (`-D` for development).
+- Format with `vp fmt` and lint with `vp lint` (Oxfmt and Oxlint, configured in `vite.config.ts`). Do not hand-format, and do not leave lint findings.
+- Run package scripts with `vp run <name>`. `vp build` is Vite's own build, not Tenaoshi's; use `vp run build`.
+- Before a pull request, run `vp fmt --check`, `vp lint`, `vp run build`, `vp run typecheck`, `vp test` and `vp run test:artifact`. See CONTRIBUTING.md for the full conventions.
 
 ## Atomic Commits & Version Control Discipline
 
@@ -127,7 +128,7 @@ See [PRODUCT.md](../PRODUCT.md) for the editor’s product and design guidance.
 Whenever requested to publish or release a new version:
 
 1. **Auto-Bump Version**: Automatically increment the patch version in `package.json` (or minor/major if specified).
-2. **Build**: Execute `npm run build` to generate compiled ESM and TypeScript declaration bundles.
+2. **Build**: Execute `vp run build` to generate compiled ESM and TypeScript declaration bundles.
 3. **Commit, Tag & Push**: Commit version bump with `chore: bump version to X.Y.Z`, create git tag (`git tag vX.Y.Z`), and push `main` & tags to GitHub (`git push origin main --tags`).
 4. **Create GitHub Release**: Create release via `gh release create vX.Y.Z` (bypass invalid `GITHUB_TOKEN` env var using `$env:GITHUB_TOKEN=""` so keyring auth is used).
-5. **Publish**: Run `npm publish` to deploy the package to npm.
+5. **Publish**: Run `vp pm publish` to deploy the package to npm.

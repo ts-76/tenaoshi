@@ -17,8 +17,9 @@
 
 ## Verification Checklist
 
-- [ ] Code compiles cleanly (`npm run build`)
-- [ ] Unit tests pass (`npm test`)
-- [ ] TypeScript check passes (`npm run typecheck`)
+- [ ] Formatting and lint pass (`vp fmt --check`, `vp lint`)
+- [ ] Code compiles cleanly (`vp run build`)
+- [ ] Unit tests pass (`vp test`)
+- [ ] TypeScript check passes (`vp run typecheck`)
 - [ ] Added tests for new features / bug fixes where applicable
 - [ ] Updated documentation if public behavior changed
