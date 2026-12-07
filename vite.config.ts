@@ -25,6 +25,8 @@ const ignorePatterns = [
   // Eval fixtures are compared byte for byte by their graders.
   'skills/*/evals/**',
   'pnpm-lock.yaml',
+  // Generated and updated by the Pullfrog console, which asks for it to be left as is.
+  '.github/workflows/pullfrog.yml',
 ];
 
 export default defineConfig({
