@@ -120,10 +120,10 @@
     "vitest": "^4.1.12"
   },
   "overrides": {
-    "esbuild": "^0.25.0",
-    "svelte": "^5.56.4",
-    "vite": "^6.4.6",
-    "vitest": "^4.1.12"
+    "esbuild": "$esbuild",
+    "svelte": "$svelte",
+    "vite": "$vite",
+    "vitest": "$vitest"
   },
   "allowScripts": {
     "esbuild": true
