@@ -40,7 +40,9 @@ async function waitForSource(project, predicate, file = 'App.tsx') {
   throw new Error('Timed out waiting for the browser mutation to persist.');
 }
 try {
-  const packed = JSON.parse(runNpm(['pack', '--json', '--pack-destination', temp], root));
+  const packed = JSON.parse(
+    runNpm(['pack', '--json', '--ignore-scripts', '--pack-destination', temp], root),
+  );
   fs.writeFileSync(
     path.join(temp, 'package.json'),
     JSON.stringify({ name: 'tenaoshi-isolated-consumer', private: true, type: 'module' }),
