@@ -10,6 +10,25 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const projectRoot = path.resolve(__dirname, '..');
+
+/** Follow a dependency path with Node's node_modules lookup, from this package to the last name. */
+function locatePackage(chain) {
+  let from = projectRoot;
+  for (const name of chain) {
+    let directory = from;
+    for (;;) {
+      const candidate = path.join(directory, 'node_modules', name);
+      if (fs.existsSync(path.join(candidate, 'package.json'))) {
+        from = fs.realpathSync(candidate);
+        break;
+      }
+      const parent = path.dirname(directory);
+      if (parent === directory) throw new Error(`Cannot find ${name} from ${from}`);
+      directory = parent;
+    }
+  }
+  return from;
+}
 const distDir = path.join(projectRoot, 'dist');
 
 // Clean dist directory
@@ -174,17 +193,30 @@ async function runBuild() {
     path.join(projectRoot, 'scripts/licenses/react-editor-meta.txt'),
     'utf8',
   );
+  // Each entry is the dependency path from this package to a bundled package, then its license file.
+  // pnpm keeps transitive packages beside their parent instead of in the root node_modules.
   const editorLicenses = [
-    'react/LICENSE',
-    'react-dom/LICENSE',
-    'scheduler/LICENSE',
-    'styleq/LICENSE',
-    'lucide-react/LICENSE',
-    'intl-messageformat/LICENSE.md',
-    '@formatjs/fast-memoize/LICENSE.md',
-    '@formatjs/icu-messageformat-parser/LICENSE.md',
-    '@formatjs/icu-skeleton-parser/LICENSE.md',
-  ].map((file) => fs.readFileSync(path.join(projectRoot, 'node_modules', file), 'utf8').trim());
+    [['react'], 'LICENSE'],
+    [['react-dom'], 'LICENSE'],
+    [['react-dom', 'scheduler'], 'LICENSE'],
+    [['@stylexjs/stylex', 'styleq'], 'LICENSE'],
+    [['lucide-react'], 'LICENSE'],
+    [['@astryxdesign/core', 'intl-messageformat'], 'LICENSE.md'],
+    [['@astryxdesign/core', 'intl-messageformat', '@formatjs/fast-memoize'], 'LICENSE.md'],
+    [
+      ['@astryxdesign/core', 'intl-messageformat', '@formatjs/icu-messageformat-parser'],
+      'LICENSE.md',
+    ],
+    [
+      [
+        '@astryxdesign/core',
+        'intl-messageformat',
+        '@formatjs/icu-messageformat-parser',
+        '@formatjs/icu-skeleton-parser',
+      ],
+      'LICENSE.md',
+    ],
+  ].map(([chain, file]) => fs.readFileSync(path.join(locatePackage(chain), file), 'utf8').trim());
   const licenseBanner = (licenses) =>
     '/*!\n' + [...new Set(licenses)].join('\n\n').replaceAll('*/', '* /') + '\n*/';
 
@@ -281,7 +313,7 @@ async function runBuild() {
     plugins: [workspaceGuardPlugin],
   });
 
-  // dts-bundle-generator spent ~15s walking @babel/types, which no public type uses. npm run typecheck
+  // dts-bundle-generator spent ~15s walking @babel/types, which no public type uses. vp run typecheck
   // compiles these bundles, as dts-bundle-generator's own output check did.
   console.log('Bundling typings with rollup-plugin-dts...');
   // Tenaoshi's own packages are inlined; libraries and Node built-ins stay imports.

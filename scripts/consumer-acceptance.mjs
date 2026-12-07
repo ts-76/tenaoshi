@@ -11,13 +11,14 @@ import { createServer as createNetServer } from 'node:net';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const temp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'tenaoshi-consumer-')));
+// The fixture installs the tarball the way an npm user would, even though this repository uses pnpm.
 const npmCli = [
-  process.env.npm_execpath,
+  process.env.npm_execpath?.endsWith('npm-cli.js') ? process.env.npm_execpath : undefined,
   path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js'),
   path.resolve(path.dirname(process.execPath), '../lib/node_modules/npm/bin/npm-cli.js'),
 ].find((candidate) => candidate && fs.existsSync(candidate));
-assert.ok(npmCli, 'Run this test with npm run test:consumer so npm is available.');
-// npm run exports the developer's own npm settings as npm_config_* variables. A user-level
+assert.ok(npmCli, 'npm must be installed next to Node.js to run this test.');
+// Package scripts export the developer's own settings as npm_config_* variables. A user-level
 // "allow-scripts" setting makes the nested project install fail, so it is not passed on.
 const npmEnv = Object.fromEntries(
   Object.entries(process.env).filter(([key]) => !/^npm_config_allow[-_]scripts$/i.test(key)),
@@ -40,8 +41,14 @@ async function waitForSource(project, predicate, file = 'App.tsx') {
   throw new Error('Timed out waiting for the browser mutation to persist.');
 }
 try {
+  // Pack with the repository's package manager, which rewrites workspace: ranges, and skip
+  // `prepare` so its output stays out of the JSON.
   const packed = JSON.parse(
-    runNpm(['pack', '--json', '--ignore-scripts', '--pack-destination', temp], root),
+    execFileSync(
+      'vp',
+      ['pm', 'pack', '--json', '--pack-destination', temp, '--', '--ignore-scripts'],
+      { cwd: root, encoding: 'utf8', timeout: 180000 },
+    ),
   );
   fs.writeFileSync(
     path.join(temp, 'package.json'),
@@ -54,7 +61,7 @@ try {
       '--no-audit',
       '--no-fund',
       '--registry=https://registry.npmjs.org',
-      path.join(temp, packed[0].filename),
+      packed.filename,
     ],
     temp,
   );

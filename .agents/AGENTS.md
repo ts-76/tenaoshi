@@ -2,7 +2,7 @@
 
 ## Tooling
 
-- Use Vite+ (`vp`) for dependencies and commands. Node.js 24 comes from `.node-version` and npm 11 from `devEngines`. Install with `vp install`, which also enables the Git hooks. Add packages with `vp add` (`-D` for development).
+- Use Vite+ (`vp`) for dependencies and commands. Node.js 24 comes from `.node-version` and pnpm 12 from `packageManager`. Install with `vp install`, which also enables the Git hooks. Add packages with `vp add` (`-D` for development, `-w -D` at the workspace root). Workspace packages depend on each other with `workspace:^`.
 - Format with `vp fmt` and lint with `vp lint` (Oxfmt and Oxlint, configured in `vite.config.ts`). Do not hand-format, and do not leave lint findings.
 - Run package scripts with `vp run <name>`. `vp build` is Vite's own build, not Tenaoshi's; use `vp run build`.
 - Before a pull request, run `vp fmt --check`, `vp lint`, `vp run build`, `vp run typecheck`, `vp test` and `vp run test:artifact`. See CONTRIBUTING.md for the full conventions.

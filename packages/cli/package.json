@@ -18,8 +18,8 @@
     "dev": "tsc --watch"
   },
   "dependencies": {
-    "@tenaoshi/core": "^1.0.1",
-    "@tenaoshi/server": "^1.0.1"
+    "@tenaoshi/core": "workspace:^",
+    "@tenaoshi/server": "workspace:^"
   },
   "devDependencies": {
     "typescript": "^5.4.2"

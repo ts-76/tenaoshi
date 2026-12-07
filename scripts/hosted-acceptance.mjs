@@ -1,5 +1,5 @@
 // Real-browser check of the editor hosted by the Vite dev server: the editor and the app have
-// different origins, edits still work, and app scripts cannot reach the editor. Run after npm run build.
+// different origins, edits still work, and app scripts cannot reach the editor. Run after vp run build.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

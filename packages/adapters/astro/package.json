@@ -14,6 +14,9 @@
     "build": "tsc",
     "dev": "tsc --watch"
   },
+  "dependencies": {
+    "@tenaoshi/core": "workspace:^"
+  },
   "devDependencies": {
     "typescript": "^5.4.2"
   }

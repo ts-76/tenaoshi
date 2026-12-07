@@ -1,6 +1,6 @@
 # Contributing to Tenaoshi
 
-Development runs through [Vite+](https://viteplus.dev) (`vp`). Install the global `vp`, which also selects Node.js 24 from `.node-version` and npm 11 from `devEngines` in `package.json`.
+Development runs through [Vite+](https://viteplus.dev) (`vp`). Install the global `vp`, which also selects Node.js 24 from `.node-version` and pnpm 12 from `packageManager` in `package.json`. The workspace is defined in `pnpm-workspace.yaml`, which also lists the only dependencies allowed to run install scripts.
 
 ```sh
 git clone https://github.com/ts-76/tenaoshi.git
@@ -9,7 +9,7 @@ vp install
 vp run build
 ```
 
-`vp install` also enables the Git hooks (`vp config` in `prepare`). Before each commit, `vp staged` formats and lints the staged files with the rules in `vite.config.ts`. Use `vp hooks disable` to turn the hooks off in one clone. Add dependencies with `vp add` (`vp add -D` for development), and run package scripts with `vp run <name>`. Note that `vp build` is Vite's own build: Tenaoshi's build is `vp run build`. To keep `git blame` on the authored lines, run `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
+`vp install` also enables the Git hooks (`vp config` in `prepare`). Before each commit, `vp staged` formats and lints the staged files with the rules in `vite.config.ts`. Use `vp hooks disable` to turn the hooks off in one clone. Add dependencies with `vp add` (`vp add -D` for development; add `-w` at the workspace root), and run package scripts with `vp run <name>`. Note that `vp build` is Vite's own build: Tenaoshi's build is `vp run build`. To keep `git blame` on the authored lines, run `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
 
 ## Package map
 

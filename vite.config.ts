@@ -24,7 +24,7 @@ const ignorePatterns = [
   '.agents/skills/**',
   // Eval fixtures are compared byte for byte by their graders.
   'skills/*/evals/**',
-  'package-lock.json',
+  'pnpm-lock.yaml',
 ];
 
 export default defineConfig({

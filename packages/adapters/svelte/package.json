@@ -15,6 +15,7 @@
     "dev": "tsc --watch"
   },
   "dependencies": {
+    "@tenaoshi/core": "workspace:^",
     "svelte": "^5.56.4"
   },
   "devDependencies": {

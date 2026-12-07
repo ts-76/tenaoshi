@@ -7,11 +7,24 @@ import { spawnSync } from 'node:child_process';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const require = createRequire(import.meta.url);
 const compiler = require.resolve('typescript/bin/tsc');
-const manifest = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
 const projects = [];
 
-// Match the npm workspace patterns declared by this repository.
-for (const pattern of manifest.workspaces) {
+// The `packages:` list in pnpm-workspace.yaml holds one `- dir/*` pattern per line.
+const workspaceFile = readFileSync(path.join(root, 'pnpm-workspace.yaml'), 'utf8');
+const packagesBlock = /^packages:\n((?:[ \t]+-[^\n]*\n?)+)/m.exec(workspaceFile);
+if (!packagesBlock) throw new Error('pnpm-workspace.yaml has no packages list');
+const patterns = packagesBlock[1]
+  .split('\n')
+  .map((line) =>
+    line
+      .replace(/^\s*-\s*/, '')
+      .replace(/^['"]|['"]$/g, '')
+      .trim(),
+  )
+  .filter(Boolean);
+
+// Match the workspace patterns declared by this repository.
+for (const pattern of patterns) {
   if (!pattern.endsWith('/*') || pattern.slice(0, -2).includes('*')) {
     throw new Error(`Unsupported workspace pattern: ${pattern}`);
   }

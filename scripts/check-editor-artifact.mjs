@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { getEditorHTML } from '../dist/index.js';
 
-// Run after npm run build. This verifies the bundled served editor, not a fresh install.
+// Run after vp run build. This verifies the bundled served editor, not a fresh install.
 const html = getEditorHTML({ defaultViewport: { width: 800, height: 600 } }, 'token', {
   hosted: false,
 });
