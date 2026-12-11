@@ -1106,17 +1106,23 @@ document.body.append(<section className="legacy-layout-fixture">
     } catch (error) {
       if (attempt === 3) {
         // Rare on CI and not reproduced locally: record which part of selection never arrived.
+        // Each read may itself fail if the preview reloads; that must not hide the timeout.
+        const read = (promise) => promise.catch((readError) => `unreadable: ${readError.message}`);
         const describe = (nodes) =>
           nodes.map((node) => `${node.tagName.toLowerCase()}.${[...node.classList].join('.')}`);
         console.error('Edge selection state at timeout:', {
-          pressedLayers: await layersPanel
-            .getByRole('button', { pressed: true })
-            .evaluateAll((nodes) => nodes.map((node) => node.textContent?.trim())),
-          fixtures: await edgeFixture.count(),
-          selected: await reactFrame.locator('[data-tenaoshi-selected]').evaluateAll(describe),
-          draggable: await reactFrame
-            .locator('[data-tenaoshi-workbench-draggable]')
-            .evaluateAll(describe),
+          pressedLayers: await read(
+            layersPanel
+              .getByRole('button', { pressed: true })
+              .evaluateAll((nodes) => nodes.map((node) => node.textContent?.trim())),
+          ),
+          fixtures: await read(edgeFixture.count()),
+          selected: await read(
+            reactFrame.locator('[data-tenaoshi-selected]').evaluateAll(describe),
+          ),
+          draggable: await read(
+            reactFrame.locator('[data-tenaoshi-workbench-draggable]').evaluateAll(describe),
+          ),
         });
         throw error;
       }
