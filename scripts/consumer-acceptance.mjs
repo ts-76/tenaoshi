@@ -1104,7 +1104,22 @@ document.body.append(<section className="legacy-layout-fixture">
       await edgeDraggable.waitFor({ timeout: 5000 });
       break;
     } catch (error) {
-      if (attempt === 3) throw error;
+      if (attempt === 3) {
+        // Rare on CI and not reproduced locally: record which part of selection never arrived.
+        const describe = (nodes) =>
+          nodes.map((node) => `${node.tagName.toLowerCase()}.${[...node.classList].join('.')}`);
+        console.error('Edge selection state at timeout:', {
+          pressedLayers: await layersPanel
+            .getByRole('button', { pressed: true })
+            .evaluateAll((nodes) => nodes.map((node) => node.textContent?.trim())),
+          fixtures: await edgeFixture.count(),
+          selected: await reactFrame.locator('[data-tenaoshi-selected]').evaluateAll(describe),
+          draggable: await reactFrame
+            .locator('[data-tenaoshi-workbench-draggable]')
+            .evaluateAll(describe),
+        });
+        throw error;
+      }
     }
   }
   const edgeBefore = fs.readFileSync(appFile, 'utf8');
