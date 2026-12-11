@@ -19,6 +19,9 @@ updates:
 
   - package-ecosystem: github-actions
     directory: /
+    # The Pullfrog console owns this workflow and rewrites it, so updates here would conflict.
+    exclude-paths:
+      - .github/workflows/pullfrog.yml
     schedule:
       interval: weekly
     cooldown:
