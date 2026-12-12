@@ -454,7 +454,15 @@ export class AnnotationStore {
       });
       if (remaining < 0) break;
     }
-    return { viewportWidth: note.anchor.viewportWidth, rules, truncated: remaining < 0 };
+    return {
+      viewportWidth: note.anchor.viewportWidth,
+      rules,
+      truncated: remaining < 0,
+      ...(rules.some((rule) => rule.layers) && {
+        layerOrderHint:
+          'Inspect @layer order statements and stylesheet load order before deciding which declaration wins. The returned rules omit layer order statements.',
+      }),
+    };
   }
 
   private source(file: string, allowed = editableFile) {
