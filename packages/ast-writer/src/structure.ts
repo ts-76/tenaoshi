@@ -55,6 +55,7 @@ function isReactRootRender(call: NodePath<t.CallExpression>) {
 // can supply elements without leaving a JSX id attribute in this file.
 function maySupplyLabel(node: t.Node | null): boolean {
   if (!node || t.isLiteral(node) || t.isJSXElement(node) || t.isJSXFragment(node)) return false;
+  if (isValueWrapper(node)) return maySupplyLabel(node.expression);
   if (t.isArrayExpression(node)) return node.elements.some(maySupplyLabel);
   if (t.isLogicalExpression(node, { operator: '&&' })) return maySupplyLabel(node.right);
   if (t.isConditionalExpression(node))
