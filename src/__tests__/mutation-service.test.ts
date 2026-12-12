@@ -15,10 +15,10 @@ const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
 });
-function fixture(rename?: typeof fs.renameSync) {
+function fixture(rename?: typeof fs.renameSync, tag: 'button' | 'div' = 'button') {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tenaoshi-transaction-'));
   roots.push(root);
-  const source = 'const A = () => <button className="p-2">A</button>;';
+  const source = `const A = () => <${tag} className="p-2">A</${tag}>;`;
   for (const file of ['A.tsx', 'B.tsx']) fs.writeFileSync(path.join(root, file), source);
   const history: unknown[] = [];
   const service = new MutationService(root, {
@@ -32,7 +32,7 @@ function fixture(rename?: typeof fs.renameSync) {
     filePath: file,
     expectedDigest: contentDigest(source),
     line: 1,
-    column: source.indexOf('<button') + 1,
+    column: source.indexOf('<' + tag) + 1,
     change: { type: 'class', property: 'padding', value: 16 },
   });
   const read = (file: string) => fs.readFileSync(path.join(root, file), 'utf8');
@@ -637,7 +637,7 @@ test.each([
 ])(
   'refuses generated stylesheet %s for imported candidates, inserts and both CSS rule writes',
   async (file) => {
-    const f = fixture();
+    const f = fixture(undefined, 'div');
     const css = '.button { color: red; }';
     const source = `import "./${file}";\n${f.source}`;
     fs.mkdirSync(path.dirname(path.join(f.root, file)), { recursive: true });
@@ -645,7 +645,7 @@ test.each([
     fs.writeFileSync(path.join(f.root, 'A.tsx'), source);
     const location = {
       line: 2,
-      column: f.source.indexOf('<button') + 1,
+      column: f.source.indexOf('<div') + 1,
       expectedDigest: contentDigest(source),
     };
     const reason = 'INVALID_TARGET: Tenaoshi does not write generated stylesheets.';
@@ -739,7 +739,7 @@ test('creates a missing compound base rule from its authored media counterpart',
 test.skipIf(process.platform === 'win32').each(['edit', 'create', 'insert'])(
   'refuses a chmod 0444 stylesheet during %s without changing either file or history',
   async (mode) => {
-    const f = fixture();
+    const f = fixture(undefined, 'div');
     const sheet = 'site.css';
     const css = '.card { padding: 8px; }';
     fs.writeFileSync(path.join(f.root, sheet), css, { mode: 0o444 });
