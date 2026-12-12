@@ -334,6 +334,18 @@ function h(tag, attrs, ...children) {
     .getByRole('button', { name: 'Vertical', exact: true })
     .click();
   await waitForStyles(reactButton, { 'flex-direction': 'column' });
+  await page.getByRole('button', { name: 'Wrap', exact: true }).press('Space');
+  await waitForStyles(reactButton, { 'flex-wrap': 'wrap' });
+  const alignmentGrid = page.getByRole('group', { name: 'Alignment', exact: true });
+  await alignmentGrid.getByRole('button', { name: 'Top left' }).press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
+  assert.ok(
+    await alignmentGrid
+      .getByRole('button', { name: 'Middle center' })
+      .evaluate((el) => el === document.activeElement),
+  );
+  await page.keyboard.press('Enter');
+  await waitForStyles(reactButton, { 'justify-content': 'center', 'align-items': 'center' });
   for (const [label, value, style] of [
     ['Row gap', '12', 'row-gap: 12px'],
     ['Left margin', '-4', 'margin-left: -4px'],
@@ -442,6 +454,12 @@ document.body.append(<section className="legacy-layout-fixture">
   await gamma.click({ modifiers: ['Shift'] });
   await page.getByText('2 layers selected', { exact: true }).waitFor();
   await reactFrame.locator('html[data-tenaoshi-workbench-overlay="multiple"]').waitFor();
+  const sharedSpacing = page.getByRole('region', { name: 'Shared spacing' });
+  await sharedSpacing
+    .getByText('To edit gaps together, select only flex or grid containers.')
+    .waitFor();
+  assert.equal(await sharedSpacing.getByRole('textbox', { name: 'Row gap' }).count(), 0);
+  await sharedSpacing.getByRole('textbox', { name: 'Top padding' }).waitFor();
   const beforeWrap = fs.readFileSync(appFile, 'utf8');
   await page.keyboard.press('Shift+A');
   await page.getByRole('alert').filter({ hasText: 'Group only adjacent siblings' }).waitFor();
@@ -890,6 +908,11 @@ document.body.append(<section className="legacy-layout-fixture">
     await page.mouse.down();
     await page.mouse.move(moveX, y, { steps: 5 });
     await snapGuide.waitFor();
+    const deltaX = Number((guideX - rect.left).toFixed(2));
+    await page
+      .locator('.canvas-selection-size')
+      .filter({ hasText: `ΔX ${deltaX} px · ΔY 0 px` })
+      .waitFor();
     assert.ok(
       Math.abs(
         (await direct.evaluate((element) => element.getBoundingClientRect().left)) - guideX,
@@ -901,6 +924,7 @@ document.body.append(<section className="legacy-layout-fixture">
   await page.keyboard.press('Escape');
   await page.mouse.up();
   await snapGuide.waitFor({ state: 'detached' });
+  await page.locator('.canvas-selection-size').filter({ hasText: '160 × 60' }).waitFor();
   await waitForStyles(direct, { translate: 'none' });
   assert.equal(fs.readFileSync(appFile, 'utf8'), beforeStaging);
   await dragBodyToGuide();
@@ -981,6 +1005,20 @@ document.body.append(<section className="legacy-layout-fixture">
   const card = reactFrame.getByText('Move this card', { exact: true });
   const flowLayer = layersPanel.getByRole('button', { name: 'Move this card', exact: true });
   await card.waitFor();
+  const flowSourceLayer = layersPanel.getByRole('button', {
+    name: 'canvas-flow-source',
+    exact: true,
+  });
+  const flowTargetLayer = layersPanel.getByRole('button', {
+    name: 'canvas-flow-target',
+    exact: true,
+  });
+  await flowSourceLayer.press('Enter');
+  await flowSourceLayer.and(page.getByRole('button', { pressed: true })).waitFor();
+  await flowTargetLayer.press('Shift+Enter');
+  await sharedSpacing.getByRole('textbox', { name: 'Row gap' }).waitFor();
+  await sharedSpacing.getByRole('textbox', { name: 'Column gap' }).waitFor();
+  console.log('PASS: keyboard multi-selection exposes gaps only for compatible containers');
   const beforeFlow = fs.readFileSync(appFile, 'utf8');
   const flowCss = () => fs.readFileSync(path.join(project, 'fixture.css'), 'utf8');
   const beforeFlowCss = flowCss();
@@ -1417,6 +1455,7 @@ document.body.append(<section className="inspector-test-grid">
   );
 
   await firstChip.click();
+  await page.getByRole('combobox', { name: 'Align self', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Reset Text color', exact: true }).click();
   await renderedFirst
     .and(reactFrame.locator('button:not([style*="color: rgb(238, 238, 238)"])'))
