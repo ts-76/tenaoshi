@@ -65,9 +65,10 @@ file for matching IDs, including headings extracted into JSX variables or
 sibling components. A computed ID, component, spread or dynamic child can
 supply a target, so the guard refuses the move in those cases too. An enclosing
 call can add siblings, including when a callback produces the JSX. The
-guard recognizes a React root's render call through the createRoot import
-from react-dom/client, either directly or via a stable root variable. This
-mount operation alone does not block the move. A static file without a
+guard checks imports and argument positions for React's memo component
+callback, hydrateRoot children and root.render children. These wrappers
+alone do not block a move. Named, namespace and default imports work,
+including a stable variable holding the root. A static file without a
 matching ID permits the move. Unrelated JSX in the same file can therefore
 block a valid move, and the writer cannot see labels supplied solely by an
 external page shell. The guard does not compute the browser's accessible name. See
