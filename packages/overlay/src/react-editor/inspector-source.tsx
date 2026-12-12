@@ -11,13 +11,22 @@ import type { FieldContext } from './inspector-fields.js';
 import type { EditorSession } from './session.js';
 import {
   layerPath,
+  styleProperties,
+  type StyleProperty,
   type CssDestination,
   type EditorSnapshot,
   type Selection,
 } from './editor-model.js';
-import { equivalentProperties, inlineDeclarations, inlineOverrides } from './style-cascade.js';
+import {
+  equivalentProperties,
+  inlineDeclarations,
+  inlineOverrides,
+  previewOrigin,
+} from './style-cascade.js';
 import {
   importantCssRule,
+  dedicatedInlineDestination,
+  type StyleDestination,
   newRuleKey,
   newRuleOptions,
   stylesheetLabel,
@@ -42,6 +51,99 @@ export function inspectorSelectionKey(selection: Selection) {
 
 function formatRule(rule: InspectorRule) {
   return `${rule.selector} · ${rule.media ?? 'Base'} · ${rule.file.split(/[\\/]/).at(-1)}`;
+}
+
+function editLabel(target?: StyleDestination) {
+  if (!target) return 'Unavailable';
+  switch (target.kind) {
+    case 'css':
+      return formatRule(target.destination.rule);
+    case 'new-rule':
+      return 'New · ' + formatRule({ ...target, media: target.media ?? null });
+    case 'tailwind':
+      return ['Tailwind', target.breakpoint ?? 'Base', target.state].filter(Boolean).join(' · ');
+    case 'stylex':
+      return [
+        `StyleX · ${target.source.variable}.${target.source.key}`,
+        target.condition.media ?? 'Base',
+        target.condition.pseudo,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+  }
+}
+
+function PropertyDetails({
+  pending,
+  selection,
+  context,
+  inline,
+  access,
+}: {
+  pending: boolean;
+  selection: Selection;
+  context: DestinationContext;
+  inline?: CSSStyleDeclaration;
+  access: NonNullable<FieldContext['styleAccess']>;
+}) {
+  const [property, setProperty] = useState<StyleProperty>('width');
+  const origin = previewOrigin(context.matchedRules ?? [], inline, property);
+  const target = resolveStyleDestination(context, property);
+  const moving = context.inlineHas(property);
+  const destination = moving && target ? dedicatedInlineDestination(context, target) : target;
+  const rule = destination?.kind === 'css' ? destination.destination.rule : undefined;
+  function explain() {
+    const reason = access.reason?.(property);
+    if (reason) return reason;
+    if (!destination) return 'Choose an editable stylesheet in Edit in.';
+    if (rule?.media && !rule.matchesViewport && !rule.matchesMedia)
+      return 'This rule is inactive at this width. Switch viewport or choose Auto in Edit in.';
+    if (moving)
+      return 'Inline styles take precedence over normal CSS. Use Move inline styles to review the migration before editing.';
+    if (!rule || !rule.cascade || context.state) return;
+    const winner = previewOrigin(context.matchedRules ?? [], inline, property, rule);
+    if (winner && winner !== 'inline' && ruleKey(winner) !== ruleKey(rule))
+      return 'A higher-priority rule overrides this edit. Choose the source rule in Edit in.';
+  }
+  const note = explain();
+  return (
+    <details className="property-details">
+      <summary>Property details</summary>
+      <div className="inspector-row">
+        <span>Property</span>
+        <Selector
+          label="Inspect property"
+          isLabelHidden
+          size="sm"
+          width="100%"
+          value={property}
+          options={styleProperties.map((value) => ({ value, label: camelToKebab(value) }))}
+          onChange={(next) => {
+            if (next) setProperty(next as StyleProperty);
+          }}
+        />
+      </div>
+      {pending ? (
+        <p className="panel-message">Reading styles…</p>
+      ) : (
+        <dl>
+          <dt>Computed</dt>
+          <dd>{selection.styles[property] || 'Unavailable'}</dd>
+          <dt>Source</dt>
+          <dd>
+            {origin === 'inline'
+              ? 'Inline style'
+              : origin
+                ? formatRule(origin)
+                : 'Computed · source unknown'}
+          </dd>
+          <dt>Save to</dt>
+          <dd>{editLabel(destination)}</dd>
+        </dl>
+      )}
+      {!pending && note && <p className="panel-message">{note}</p>}
+    </details>
+  );
 }
 
 const noRules: readonly CssDestination[] = [];
@@ -392,6 +494,21 @@ export function useInspectorSource(
             // A stored cascade keyword is already resolved in the preview. Keep a staged change visible until Apply.
             if (value === css.source.declarations[key] && cascadeKeywords.test(value ?? ''))
               return undefined;
+            if (
+              value == null &&
+              !scope.state &&
+              (property === 'width' || property === 'height') &&
+              !selection.sizing[property]
+            ) {
+              const origin = previewOrigin(scope.matchedRules ?? [], inlineCss, property);
+              if (origin && origin !== 'inline') {
+                const active = scope.destinations.find(
+                  (item) => ruleKey(item.rule) === ruleKey(origin),
+                );
+                const fallback = active?.source.declarations[key];
+                if (fallback && !cascadeKeywords.test(fallback)) return fallback;
+              }
+            }
             return value ?? undefined;
           }
           if (destination?.kind === 'tailwind')
@@ -490,6 +607,15 @@ export function useInspectorSource(
             isDisabled={disabled}
           />
         </div>
+        {styleAccess && (
+          <PropertyDetails
+            pending={scope.pending}
+            selection={selection}
+            context={destinationContext}
+            inline={inlineCss}
+            access={styleAccess}
+          />
+        )}
         {scope.destination && (
           <p className="panel-message">
             CSS rule edits affect every matching element.

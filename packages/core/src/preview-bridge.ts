@@ -574,6 +574,8 @@ export function tenaoshiBridge(
       left: cs.left,
       flex: cs.flex,
       flexGrow: cs.flexGrow,
+      flexBasis: cs.flexBasis,
+      flexShrink: cs.flexShrink,
       alignSelf: cs.alignSelf,
       inlineStyle: el.getAttribute?.('style') ?? null,
     };

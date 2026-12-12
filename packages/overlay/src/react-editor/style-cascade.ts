@@ -1,4 +1,4 @@
-import { camelToKebab } from '@tenaoshi/core';
+import { camelToKebab, type InspectorRule } from '@tenaoshi/core';
 import type { CssDestination } from './editor-model.js';
 import {
   propertyShorthands,
@@ -201,6 +201,39 @@ function ruleSpecificity(rule: { selector: string; matchedSelectors?: string[] }
         .map(specificity)
         .reduce((max, score) => (compareSpecificity(score, max) > 0 ? score : max))
     : specificity(rule.selector);
+}
+
+/** Only rank declarations the preview actually matched, independently of the edit target. */
+export function previewOrigin(
+  rules: readonly InspectorRule[],
+  inline: CSSStyleDeclaration | undefined,
+  property: string,
+  proposed?: InspectorRule,
+) {
+  const names = [...equivalentProperties(camelToKebab(property)), 'all'];
+  const hasInline = names.some((name) => inline?.getPropertyValue(name));
+  const inlineImportant = names.some((name) => inline?.getPropertyPriority(name) === 'important');
+  let winner: InspectorRule | undefined;
+  let important = false;
+  for (const rule of rules) {
+    if (rule.media && !rule.matchesViewport && !rule.matchesMedia) continue;
+    const cascade = rule.cascade;
+    const writing = proposed && ruleKey(rule) === ruleKey(proposed);
+    if (!cascade || (!writing && !names.some((name) => cascade.properties.includes(name))))
+      continue;
+    const priority = names.some((name) => cascade.important.includes(name));
+    if (
+      winner &&
+      (important !== priority
+        ? important
+        : compareSpecificity(ruleSpecificity(winner), ruleSpecificity(rule)) > 0)
+    )
+      continue;
+    winner = rule;
+    important = priority;
+  }
+  if (hasInline && (inlineImportant || !important)) return 'inline';
+  return winner;
 }
 
 function overlaps(a: string, b: string) {
