@@ -63,8 +63,9 @@ For a main element, the guard treats blank literal form labels and titles as
 empty. For a literal aria-labelledby list, the writer searches the source
 file for matching IDs, including headings extracted into JSX variables or
 sibling components. A computed ID, component, spread or dynamic child can
-supply a target, so the guard refuses the move in those cases too. A static
-file without a matching ID permits the move. Unrelated JSX in the same file
+supply a target, so the guard refuses the move in those cases too. A call wrapping the
+JSX can add siblings through React.createElement or an alias, so it also
+blocks the move. A static file without a matching ID permits the move. Unrelated JSX in the same file
 can therefore block a valid move, and the writer cannot see labels supplied
 solely by an external page shell. The guard does not compute the browser's accessible name. See
 `src/__tests__/transaction-structures.test.ts`.
