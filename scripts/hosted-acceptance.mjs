@@ -508,11 +508,15 @@ try {
     'responsive.css',
   );
   assert.doesNotMatch(read(), /width: '140px'/);
+  // Disk writes can finish before the iframe reloads. Observe both DOM
+  // transitions so the next click cannot land on the pre-Undo button.
+  await conflict.and(workbenchFrame.locator(':not([style*="width: 140px"])')).waitFor();
   await undo.click();
   await waitForSource(
     (code) => code === beforeConflictInline && read('responsive.css') === beforeConflict,
     'undo the explicit migration',
   );
+  await conflict.and(workbenchFrame.locator('[style*="width: 140px"]')).waitFor();
   await conflict.click();
   await source.click();
   await page
@@ -530,7 +534,8 @@ try {
   );
   await conflictFrame.waitForFunction(() => {
     const element = document.querySelector('.inline-conflict');
-    return element && getComputedStyle(element).height === '51px';
+    // The important CSS can apply before JSX drops the inline height.
+    return element && !element.style.height && getComputedStyle(element).height === '51px';
   });
   assert.deepEqual(await conflict.evaluate(dimensions), ['140px', '51px']);
   assert.doesNotMatch(read(), /height: '30px'/);
