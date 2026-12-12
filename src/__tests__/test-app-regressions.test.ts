@@ -141,6 +141,31 @@ describe('served scripts', () => {
   }
 
   test.each(bridges)(
+    'the %s clears an ambiguous selection when a new row takes the selected stamp',
+    (_name, script) => {
+      const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');
+      const node = (line: number) => ({
+        ...el,
+        isConnected: true,
+        getAttribute: (key: string) =>
+          key === 'data-gl-source' ? 'src/App.tsx:' + line + ':5' : null,
+      });
+      click();
+      flush();
+      const id = messages.find((m) => m.type === 'tenaoshi:overlay' && !m.isHover).instanceId;
+      messages.length = 0;
+      el.isConnected = false;
+      stamped.splice(0, 1, node(10), node(11));
+      observers.forEach((fn) => fn([{ type: 'childList', target: stamped[0] }]));
+      flush();
+      expect(messages).toContainEqual(
+        expect.objectContaining({ type: 'tenaoshi:clear-selection', ambiguousInstanceId: id }),
+      );
+      expect(messages.some((m) => m.type === 'tenaoshi:overlay' && !m.isHover)).toBe(false);
+    },
+  );
+
+  test.each(bridges)(
     'the %s clears an ambiguous selection when adjacent rows shift on save',
     (_name, script) => {
       const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');

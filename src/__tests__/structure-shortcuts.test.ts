@@ -548,3 +548,41 @@ test.each(['vite', 'verified', 'missing', 'absent', 'repeated', 'wrong hash'] as
     }
   },
 );
+
+test.each(['vite', 'conflict', 'repeated', 'unmapped'])(
+  'checks a normal refresh when the old stamp is vacant (%s)',
+  async (scenario) => {
+    const stamp = (indent: string) =>
+      stampJSX(indent + '<span/>', file, 'data-gl-source').code.match(
+        /data-gl-source="([^"]+)"/,
+      )![1];
+    const previous = { ...layer('old', 1), id: stamp('') };
+    const moved = { ...layer('new', 3), id: stamp('  ') };
+    const next = { ...moved, id: moved.id + (scenario === 'conflict' ? ':bb' : '') };
+    const f = connect([previous]);
+    try {
+      f.select(previous);
+      f.server({ type: 'tree', file, requestedFile: file, digest: 'before' });
+      const save = f.editor.writeText(f.editor.getSnapshot().selection!, 'after');
+      const tree = scenario === 'repeated' ? [next, { ...next, instanceId: 'copy' }] : [next];
+      f.preview({ type: 'tenaoshi:dom-tree', tree, rendered: true });
+      f.preview({
+        type: 'tenaoshi:overlay',
+        source: next.id,
+        instanceId: next.instanceId,
+        refresh: true,
+        computedStyles: { tagName: 'span', display: 'block' },
+      });
+      f.saved(f.sent.at(-1).batchId, scenario === 'unmapped' ? [] : [[previous, moved]]);
+      await save;
+      const state = f.editor.getSnapshot();
+      if (scenario === 'vite') {
+        expect(state.selectedIds).toEqual(['new']);
+        expect(state.selection?.instanceId).toBe('new');
+        expect(state.sourceReady).toBe(true);
+      } else expect(state.selectedIds).not.toContain('new');
+    } finally {
+      f.stop();
+    }
+  },
+);
