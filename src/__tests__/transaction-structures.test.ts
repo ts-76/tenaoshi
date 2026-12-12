@@ -583,7 +583,7 @@ test.each([
   ['form title="Settings"', false],
   ['search', false],
 ] as const)('checks main placement inside <%s>', async (outer, allowed) => {
-  const code = `const App = () => <div><main /><${outer} /></div>`;
+  const code = `const App = () => <div><span id="title">Settings</span><main /><${outer} /></div>`;
   const f = fixture(code);
   const result = await f.service.execute('move', [
     f.op('<main', { type: 'reparent', parentId: f.ref('<' + outer) }),

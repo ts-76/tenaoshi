@@ -7,6 +7,40 @@ import {
   type StructureStyleTarget,
 } from '@tenaoshi/core';
 
+function literalAttribute(attr: t.JSXAttribute) {
+  const value = t.isJSXExpressionContainer(attr.value) ? attr.value.expression : attr.value;
+  return t.isStringLiteral(value) ? value.value : undefined;
+}
+
+function hasFormName(form: NodePath<t.JSXElement>) {
+  return form.node.openingElement.attributes.some((attr) => {
+    if (
+      !t.isJSXAttribute(attr) ||
+      !t.isJSXIdentifier(attr.name) ||
+      !['aria-label', 'aria-labelledby', 'title'].includes(attr.name.name)
+    )
+      return false;
+    const value = literalAttribute(attr)?.trim();
+    if (value === undefined) return true;
+    if (!value || attr.name.name !== 'aria-labelledby') return !!value;
+
+    // Resolve literal ID references within this JSX tree. A computed ID may match.
+    let root: NodePath = form;
+    for (let path: NodePath | null = form.parentPath; path; path = path.parentPath) {
+      if (path.isFunction() || path.isJSXAttribute()) break;
+      if (path.isJSXElement() || path.isJSXFragment()) root = path;
+    }
+    const ids = new Set(value.split(/\s+/));
+    let found = false;
+    t.traverseFast(root.node, (node) => {
+      if (!t.isJSXAttribute(node) || !t.isJSXIdentifier(node.name, { name: 'id' })) return;
+      const id = literalAttribute(node);
+      if (id === undefined || ids.has(id)) found = true;
+    });
+    return found;
+  });
+}
+
 export interface StructuralChange {
   type: string;
   source?: string;
@@ -530,15 +564,7 @@ export function mutateStructure(
           if (!current.isJSXElement()) continue;
           const outer = current.node.openingElement.name;
           if (!t.isJSXIdentifier(outer) || /^[A-Z]/.test(outer.name)) break;
-          const namedForm =
-            outer.name === 'form' &&
-            current.node.openingElement.attributes.some(
-              (attr) =>
-                t.isJSXAttribute(attr) &&
-                t.isJSXIdentifier(attr.name) &&
-                ['aria-label', 'aria-labelledby', 'title'].includes(attr.name.name) &&
-                !(t.isStringLiteral(attr.value) && !attr.value.value.trim()),
-            );
+          const namedForm = outer.name === 'form' && hasFormName(current);
           const forbidden = [...descendants].find((inner) =>
             forbiddenFrameAncestor(inner, outer.name, namedForm),
           );
