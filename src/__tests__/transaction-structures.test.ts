@@ -455,3 +455,49 @@ test('a structural action still refuses other edits after it or a second structu
     expect(f.read()).toBe(source);
   }
 });
+
+test.each(['section', 'article', 'nav', 'header'])('inserts a semantic <%s> frame', async (tag) => {
+  const f = fixture();
+  const result = await f.service.execute('insert', [
+    f.op('<aside', {
+      type: 'insert',
+      elementType: 'frame',
+      tag,
+      styleTarget: { kind: 'tailwind' },
+    }),
+  ]);
+  expect(result.success, result.error).toBe(true);
+  expect(f.read()).toMatch(new RegExp('<aside>\\s*<' + tag + '\\b'));
+});
+
+test.each([
+  ['<p />', '<p', 'section'],
+  ['<button />', '<button', 'div'],
+  ['<ul />', '<ul', 'article'],
+  ['<header><div /></header>', '<div', 'footer'],
+  ['<footer><section /></footer>', '<section', 'header'],
+  ['<div />', '<div', 'script'],
+])('rejects invalid frame insertion into %s without history', async (jsx, target, tag) => {
+  const code = 'const App = () => ' + jsx;
+  const f = fixture(code);
+  const result = await f.service.execute('insert', [
+    f.op(target, { type: 'insert', elementType: 'frame', tag, styleTarget: { kind: 'tailwind' } }),
+  ]);
+  expect(result.success).toBe(false);
+  expect(f.read()).toBe(code);
+  expect(f.history.getState().stack).toHaveLength(0);
+});
+
+test.each(['reparent', 'paste'])('checks nested landmarks during %s', async (type) => {
+  const code =
+    'const App = () => <main><section><header /></section><footer><div /></footer></main>';
+  const f = fixture(code);
+  const result = await f.service.execute(type, [
+    type === 'reparent'
+      ? f.op('<section', { type, parentId: f.ref('<div') })
+      : f.op('<div', { type, source: f.ref('<section') }),
+  ]);
+  expect(result.error).toContain('<header> cannot go inside <footer>');
+  expect(f.read()).toBe(code);
+  expect(f.history.getState().stack).toHaveLength(0);
+});

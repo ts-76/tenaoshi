@@ -319,6 +319,36 @@ try {
   await frame.locator('article > div > span').waitFor({ state: 'detached' });
   await undoOnce();
 
+  // Insert into a known parent, then move the frame with its child intact.
+  await page.getByRole('button', { name: 'section', exact: true }).click();
+  await sourceReady(frame.locator('section'));
+  await page.getByRole('button', { name: 'Frame', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Frame tag', exact: true }).click();
+  await page.getByRole('option', { name: '<nav>', exact: true }).click();
+  await page.getByRole('button', { name: 'Insert <nav> inside <section>' }).click();
+  await sourceReady(frame.locator('section > nav'));
+  const afterNav = await readFile(filename, 'utf8');
+  assert.match(afterNav, />B<\/span>\s*<nav\b/);
+  await page.getByRole('button', { name: 'Text', exact: true }).click();
+  await page.getByRole('button', { name: 'Insert <span> inside <nav>' }).click();
+  await sourceReady(frame.locator('section > nav > span'));
+  const afterChild = await readFile(filename, 'utf8');
+  assert.match(afterChild, /<nav[^>]*>\s*<span[^>]*>New text<\/span>/);
+  const navClass = await frame.locator('nav').getAttribute('class');
+  await page.getByRole('button', { name: navClass, exact: true }).click();
+  await sourceReady(frame.locator('nav'));
+  await page.locator('.layer-select[data-primary="true"]').press('Alt+ArrowUp');
+  await waitForSource((code) => /<\/nav>\s*<span>B/.test(code), 'move nav before B');
+  await frame.locator('section > nav:nth-child(2) > span').waitFor();
+  await undo.click();
+  await waitForSource((code) => code === afterChild, 'undo nav move');
+  await frame.locator('section > nav:nth-child(3) > span').waitFor();
+  await undo.click();
+  await waitForSource((code) => code === afterNav, 'undo nav child');
+  await frame.locator('nav > span').waitFor({ state: 'detached' });
+  await undoOnce();
+  await frame.locator('nav').waitFor({ state: 'detached' });
+
   // Layout and text elements change their tag from Properties; the writer refuses a tag their content cannot take.
   const tagField = page.getByRole('combobox', { name: 'HTML tag', exact: true });
   const asideLayer = page.getByRole('button', { name: 'aside', exact: true });
