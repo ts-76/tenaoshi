@@ -160,7 +160,27 @@ function hasPossibleLabelSibling(form: NodePath<t.JSXElement>) {
   return false;
 }
 
-function hasFormName(form: NodePath<t.JSXElement>, file: t.Node) {
+function factoryMayProvideId(call: NodePath<t.CallExpression>, ids: Set<string>) {
+  if (!callsImport(call, 'react', 'createElement')) return false;
+  let props: t.Node | undefined = call.node.arguments[1];
+  if (!props) return false;
+  while (isValueWrapper(props)) props = props.expression;
+  if (t.isNullLiteral(props)) return false;
+  if (!t.isObjectExpression(props)) return true;
+  return props.properties.some((property) => {
+    if (t.isSpreadElement(property)) return true;
+    const { key, computed } = property;
+    if (computed && !t.isStringLiteral(key)) return true;
+    if (!t.isIdentifier(key, { name: 'id' }) && !t.isStringLiteral(key, { value: 'id' }))
+      return false;
+    if (!t.isObjectProperty(property)) return true;
+    let value: t.Node = property.value;
+    while (isValueWrapper(value)) value = value.expression;
+    return !t.isStringLiteral(value) || ids.has(value.value);
+  });
+}
+
+function hasFormName(form: NodePath<t.JSXElement>) {
   return form.node.openingElement.attributes.some((attr) => {
     if (
       !t.isJSXAttribute(attr) ||
@@ -178,25 +198,29 @@ function hasFormName(form: NodePath<t.JSXElement>, file: t.Node) {
     // source is static enough to rule out a label in another JSX subtree.
     const ids = new Set(value.split(/\s+/));
     let possible = false;
-    t.traverseFast(file, (node) => {
-      if (t.isJSXAttribute(node) && t.isJSXIdentifier(node.name, { name: 'id' })) {
-        const id = literalAttribute(node);
-        possible = id === undefined || ids.has(id);
-      } else if (t.isJSXOpeningElement(node)) {
-        possible = !t.isJSXIdentifier(node.name) || !/^[a-z]/.test(node.name.name);
-      } else if (t.isJSXElement(node) || t.isJSXFragment(node)) {
-        possible = node.children.some(
-          (child) =>
-            t.isJSXExpressionContainer(child) &&
-            !t.isJSXEmptyExpression(child.expression) &&
-            !t.isLiteral(child.expression),
-        );
-      } else if (t.isJSXAttribute(node) && t.isJSXIdentifier(node.name)) {
-        possible = ['children', 'dangerouslySetInnerHTML'].includes(node.name.name);
-      } else {
-        possible = t.isJSXSpreadAttribute(node) || t.isJSXSpreadChild(node);
-      }
-      if (possible) return t.traverseFast.stop;
+    form.scope.getProgramParent().path.traverse({
+      enter(path: NodePath) {
+        const node = path.node;
+        if (path.isCallExpression()) possible = factoryMayProvideId(path, ids);
+        else if (t.isJSXAttribute(node) && t.isJSXIdentifier(node.name, { name: 'id' })) {
+          const id = literalAttribute(node);
+          possible = id === undefined || ids.has(id);
+        } else if (t.isJSXOpeningElement(node)) {
+          possible = !t.isJSXIdentifier(node.name) || !/^[a-z]/.test(node.name.name);
+        } else if (t.isJSXElement(node) || t.isJSXFragment(node)) {
+          possible = node.children.some(
+            (child) =>
+              t.isJSXExpressionContainer(child) &&
+              !t.isJSXEmptyExpression(child.expression) &&
+              !t.isLiteral(child.expression),
+          );
+        } else if (t.isJSXAttribute(node) && t.isJSXIdentifier(node.name)) {
+          possible = ['children', 'dangerouslySetInnerHTML'].includes(node.name.name);
+        } else {
+          possible = t.isJSXSpreadAttribute(node) || t.isJSXSpreadChild(node);
+        }
+        if (possible) path.stop();
+      },
     });
     return possible;
   });
@@ -725,7 +749,7 @@ export function mutateStructure(
           if (!current.isJSXElement()) continue;
           const outer = current.node.openingElement.name;
           if (!t.isJSXIdentifier(outer) || /^[A-Z]/.test(outer.name)) break;
-          const namedForm = outer.name === 'form' && hasFormName(current, ast);
+          const namedForm = outer.name === 'form' && hasFormName(current);
           const forbidden = [...descendants].find((inner) =>
             forbiddenFrameAncestor(inner, outer.name, namedForm),
           );
