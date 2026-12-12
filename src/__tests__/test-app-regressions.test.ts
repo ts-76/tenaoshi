@@ -137,8 +137,313 @@ describe('served scripts', () => {
           stopPropagation() {},
         }),
       );
-    return { messages, listeners, el, observers, flush, click, stamped };
+    return { messages, listeners, el, observers, flush, click, stamped, document };
   }
+
+  test.each(bridges)(
+    'the %s does not select a div when a sibling button stamp becomes shared',
+    (_name, script) => {
+      for (const keepSibling of [true, false]) {
+        const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');
+        const node = (tagName: string, line: number) => ({
+          ...el,
+          tagName,
+          isConnected: true,
+          getAttribute: (key: string) =>
+            key === 'data-gl-source' ? 'src/App.tsx:' + line + ':5' : null,
+        });
+        el.tagName = 'BUTTON';
+        stamped.push(node('BUTTON', 11), node('DIV', 12));
+        click();
+        flush();
+        const id = messages.find((m) => m.type === 'tenaoshi:overlay' && !m.isHover).instanceId;
+        messages.length = 0;
+        el.isConnected = false;
+        // Preserve the total count while two rows now share the sibling's JSX.
+        stamped[0] = node('DIV', 10);
+        if (!keepSibling) stamped[1] = node('BUTTON', 11);
+        stamped[2] = node('BUTTON', 11);
+        observers.forEach((fn) => fn([{ type: 'childList', target: stamped[0] }]));
+        flush();
+        expect(messages.some((m) => m.type === 'tenaoshi:overlay' && !m.isHover)).toBe(false);
+        expect(messages).toContainEqual(
+          expect.objectContaining({ type: 'tenaoshi:clear-selection', ambiguousInstanceId: id }),
+        );
+      }
+    },
+  );
+
+  test.each(bridges)(
+    'the %s rejects a different tag at the old stamp when the selected tag remounts elsewhere',
+    (_name, script) => {
+      for (const scenario of [
+        'swap',
+        'swap with unrelated mount',
+        'retag',
+        'retag with sibling remount',
+      ]) {
+        const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');
+        const node = (tagName: string, stamp: string) => ({
+          ...el,
+          tagName,
+          isConnected: true,
+          getAttribute: (key: string) => (key === 'data-gl-source' ? stamp : null),
+        });
+        el.tagName = 'BUTTON';
+        const sibling = node(
+          scenario === 'retag with sibling remount' ? 'BUTTON' : 'DIV',
+          'src/App.tsx:11:5',
+        );
+        stamped.push(sibling);
+        click();
+        flush();
+        const id = messages.find((m) => m.type === 'tenaoshi:overlay' && !m.isHover).instanceId;
+        messages.length = 0;
+        el.isConnected = false;
+        stamped[0] = node('DIV', 'src/App.tsx:10:5');
+        if (scenario !== 'retag') stamped[1] = node('BUTTON', 'src/App.tsx:11:5');
+        if (scenario === 'swap with unrelated mount' || scenario === 'retag')
+          stamped.push(node('BUTTON', 'src/Other.tsx:12:5'));
+        observers.forEach((fn) => fn([{ type: 'childList', target: stamped[0] }]));
+        flush();
+        const refresh = messages.find((m) => m.type === 'tenaoshi:overlay' && !m.isHover);
+        if (scenario.startsWith('retag')) {
+          expect(messages.some((m) => m.type === 'tenaoshi:clear-selection')).toBe(false);
+          expect(refresh?.source).toBe('src/App.tsx:10:5');
+        } else {
+          expect(refresh).toBeUndefined();
+          expect(messages).toContainEqual(
+            expect.objectContaining({ type: 'tenaoshi:clear-selection', ambiguousInstanceId: id }),
+          );
+        }
+      }
+    },
+  );
+
+  test.each(bridges)(
+    'the %s keeps a unique remount when another file gains or loses a layer',
+    (_name, script) => {
+      for (const added of [true, false]) {
+        const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');
+        const other = {
+          ...el,
+          isConnected: true,
+          getAttribute: (key: string) => (key === 'data-gl-source' ? 'src/Other.tsx:10:5' : null),
+        };
+        if (!added) stamped.unshift(other);
+        click();
+        flush();
+        messages.length = 0;
+        el.isConnected = false;
+        stamped.splice(0, stamped.length, { ...el, isConnected: true });
+        if (added) stamped.unshift(other);
+        observers.forEach((fn) => fn([{ type: 'childList', target: stamped[0] }]));
+        flush();
+        expect(messages.find((m) => m.type === 'tenaoshi:overlay' && !m.isHover)?.source).toBe(
+          el.getAttribute('data-gl-source'),
+        );
+        expect(messages.some((m) => m.type === 'tenaoshi:clear-selection')).toBe(false);
+      }
+    },
+  );
+
+  test.each(bridges)(
+    'the %s clears an ambiguous selection when a new row takes the selected stamp',
+    (_name, script) => {
+      const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');
+      const node = (line: number) => ({
+        ...el,
+        isConnected: true,
+        getAttribute: (key: string) =>
+          key === 'data-gl-source' ? 'src/App.tsx:' + line + ':5' : null,
+      });
+      click();
+      flush();
+      const id = messages.find((m) => m.type === 'tenaoshi:overlay' && !m.isHover).instanceId;
+      messages.length = 0;
+      el.isConnected = false;
+      stamped.splice(0, 1, node(10), node(11));
+      observers.forEach((fn) => fn([{ type: 'childList', target: stamped[0] }]));
+      flush();
+      expect(messages).toContainEqual(
+        expect.objectContaining({ type: 'tenaoshi:clear-selection', ambiguousInstanceId: id }),
+      );
+      expect(messages.some((m) => m.type === 'tenaoshi:overlay' && !m.isHover)).toBe(false);
+    },
+  );
+
+  test.each(bridges)(
+    'the %s clears an ambiguous selection when adjacent rows shift on save',
+    (_name, script) => {
+      const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');
+      const node = (line: number) => ({
+        ...el,
+        isConnected: true,
+        getAttribute: (key: string) =>
+          key === 'data-gl-source' ? 'src/App.tsx:' + line + ':5' : null,
+      });
+      stamped.unshift(node(9));
+      click();
+      flush();
+      const id = messages.find((m) => m.type === 'tenaoshi:overlay' && !m.isHover).instanceId;
+      messages.length = 0;
+      el.isConnected = false;
+      stamped.splice(0, 2, node(10), node(11));
+      observers.forEach((fn) => fn([{ type: 'childList', target: stamped[0] }]));
+      flush();
+      expect(messages).toContainEqual(
+        expect.objectContaining({ type: 'tenaoshi:clear-selection', ambiguousInstanceId: id }),
+      );
+      expect(messages.some((m) => m.type === 'tenaoshi:overlay' && !m.isHover)).toBe(false);
+    },
+  );
+
+  test.each(bridges)(
+    'the %s distinguishes a pure reorder from a conflicting change to the old slot',
+    (_name, script) => {
+      for (const changed of [false, true]) {
+        const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');
+        const source = el.getAttribute('data-gl-source');
+        const node = (stamp: string) => ({
+          ...el,
+          isConnected: true,
+          getAttribute: (key: string) => (key === 'data-gl-source' ? stamp : null),
+        });
+        stamped.push(node('src/App.tsx:11:5'));
+        click();
+        flush();
+        messages.length = 0;
+        el.isConnected = false;
+        stamped.splice(0, 2, node(changed ? 'src/App.tsx:12:5' : 'src/App.tsx:11:5'), node(source));
+        observers.forEach((fn) => fn([{ type: 'childList', target: stamped[0] }]));
+        flush();
+        const overlays = messages.filter((m) => m.type === 'tenaoshi:overlay' && !m.isHover);
+        if (changed) {
+          expect(overlays).toHaveLength(0);
+          expect(messages.some((m) => m.type === 'tenaoshi:clear-selection')).toBe(true);
+        } else expect(overlays.at(-1)?.source).toBe(source);
+      }
+    },
+  );
+
+  test.each(bridges)(
+    'the %s never adopts a surviving sibling that inherited the selected stamp',
+    (_name, script) => {
+      const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');
+      const source = el.getAttribute('data-gl-source');
+      const node = (stamp: string) => ({
+        ...el,
+        isConnected: true,
+        getAttribute: (name: string) => (name === 'data-gl-source' ? stamp : null),
+      });
+      const first = node('src/App.tsx:11:5');
+      const second = node('src/App.tsx:12:5');
+      stamped.push(first, second);
+      click();
+      flush();
+      messages.length = 0;
+      el.isConnected = false;
+      second.getAttribute = node(source).getAttribute;
+      stamped.splice(0, 3, first, second, node('src/App.tsx:13:5'));
+      observers.forEach((fn) => fn([{ type: 'childList', target: first }]));
+      flush();
+      expect(messages.some((m) => m.type === 'tenaoshi:clear-selection')).toBe(true);
+      expect(messages.some((m) => m.type === 'tenaoshi:overlay' && !m.isHover)).toBe(false);
+    },
+  );
+
+  test.each(bridges)(
+    'the %s keeps a mounted selection when a repeated row remounts',
+    (_name, script) => {
+      const { messages, observers, el, flush, click, stamped, document } = runBridge(
+        script(),
+        'Box',
+      );
+      const stable = {
+        ...el,
+        isConnected: true,
+        getAttribute: (name: string) => (name === 'data-gl-source' ? 'src/App.tsx:12:5' : null),
+      };
+      stamped.push({ ...el, isConnected: true }, stable);
+      click();
+      flush();
+      const removedId = messages.find(
+        (m) => m.type === 'tenaoshi:overlay' && !m.isHover,
+      ).instanceId;
+      messages.length = 0;
+      document.querySelector = (selector: string) =>
+        selector === '[data-tenaoshi-selected]' ? stable : null;
+      el.isConnected = false;
+      stamped[0] = { ...el, isConnected: true };
+      observers.forEach((fn) => fn([{ type: 'childList', target: stable }]));
+      flush();
+      expect(messages).toContainEqual(
+        expect.objectContaining({ type: 'tenaoshi:element-deselected', instanceId: removedId }),
+      );
+      expect(messages.some((m) => m.type === 'tenaoshi:clear-selection')).toBe(false);
+      expect(
+        messages.filter((m) => m.type === 'tenaoshi:overlay' && !m.isHover).at(-1)?.source,
+      ).toBe('src/App.tsx:12:5');
+    },
+  );
+
+  test.each(bridges)(
+    'the %s ignores a surviving sibling in the old slot even if its stamp changed',
+    (_name, script) => {
+      const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');
+      const source = el.getAttribute('data-gl-source');
+      let stamp = 'src/App.tsx:12:5';
+      const sibling = {
+        ...el,
+        isConnected: true,
+        getAttribute: (name: string) => (name === 'data-gl-source' ? stamp : null),
+      };
+      stamped.push(sibling);
+      click();
+      flush();
+      messages.length = 0;
+      el.isConnected = false;
+      stamp = 'src/App.tsx:13:5';
+      stamped.splice(0, 2, sibling, { ...el, isConnected: true });
+      observers.forEach((fn) => fn([{ type: 'childList', target: sibling }]));
+      flush();
+      expect(
+        messages.filter((m) => m.type === 'tenaoshi:overlay' && !m.isHover).at(-1)?.source,
+      ).toBe(source);
+    },
+  );
+
+  test.each(bridges)(
+    'the %s follows a unique stamp across a slot change and clears a removed repeated row',
+    (_name, script) => {
+      for (const repeated of [false, true]) {
+        const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');
+        const source = el.getAttribute('data-gl-source');
+        const other = {
+          ...el,
+          isConnected: true,
+          getAttribute: (name: string) =>
+            name === 'data-gl-source' && !repeated ? 'src/App.tsx:12:5' : el.getAttribute(name),
+        };
+        stamped.push(other);
+        click();
+        flush();
+        messages.length = 0;
+        el.isConnected = false;
+        stamped.shift();
+        if (!repeated) stamped.push({ ...el, isConnected: true });
+        observers.forEach((fn) => fn([{ type: 'childList', target: other }]));
+        flush();
+        const selected = messages.filter((m) => m.type === 'tenaoshi:overlay' && !m.isHover);
+        if (repeated) {
+          expect(messages.some((m) => m.type === 'tenaoshi:clear-selection')).toBe(true);
+          expect(selected).toHaveLength(0);
+        } else {
+          expect(selected.at(-1)?.source).toBe(source);
+        }
+      }
+    },
+  );
 
   test.each(bridges)(
     'the %s keeps the selection when a remount after a save moves its stamp',

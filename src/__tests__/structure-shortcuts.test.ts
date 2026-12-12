@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
+import { stampJSX } from '../../packages/vite-plugin/src/stamp-jsx.js';
 import { editorShortcut } from '../../packages/core/src/window-messages.js';
 import { createEditorSession } from '../../packages/overlay/src/react-editor/session.js';
 import type { Layer } from '../../packages/overlay/src/react-editor/editor-model.js';
@@ -374,3 +375,214 @@ test('an insert waits for the editor tree when the page answers during a reload'
     f.stop();
   }
 });
+
+test.each(['unique', 'repeated', 'stale', 'cleared', 'multiple', 'different source'] as const)(
+  'matches a replacement selection only for one live instance (%s)',
+  (scenario) => {
+    const previous = layer('old', 7);
+    const next = layer('new', scenario === 'different source' ? 8 : 7);
+    const other = layer('other', 12);
+    const f = connect([previous, other]);
+    try {
+      if (scenario === 'multiple') f.select(other);
+      f.select(previous, scenario === 'multiple');
+      if (scenario === 'cleared') f.preview({ type: 'tenaoshi:clear-selection' });
+      const before = f.editor.getSnapshot().selectedIds;
+      const tree = scenario === 'repeated' ? [next, layer('another', 7)] : [next, other];
+      f.preview({ type: 'tenaoshi:dom-tree', tree, rendered: true });
+      f.preview({
+        type: 'tenaoshi:overlay',
+        source: next.id,
+        instanceId: scenario === 'stale' ? 'expired' : next.instanceId,
+        refresh: true,
+        computedStyles: { tagName: 'span', display: 'block' },
+      });
+      const state = f.editor.getSnapshot();
+      expect(state.selectedIds).toEqual(
+        scenario === 'unique'
+          ? [next.instanceId]
+          : scenario === 'multiple'
+            ? [other.instanceId]
+            : before,
+      );
+      if (scenario === 'unique') {
+        expect(state.selection?.instanceId).toBe(next.instanceId);
+        expect(Object.keys(state.selectedStyles)).toEqual([next.instanceId]);
+      }
+    } finally {
+      f.stop();
+    }
+  },
+);
+
+test('removing a selected repeated row does not select the surviving row', () => {
+  const removed = layer('removed', 7);
+  const survivor = layer('survivor', 7);
+  const f = connect([removed, survivor]);
+  try {
+    f.select(removed);
+    expect(f.editor.getSnapshot().selection?.sharedInstances).toBe(2);
+    f.preview({ type: 'tenaoshi:dom-tree', tree: [survivor], rendered: true });
+    f.preview({
+      type: 'tenaoshi:overlay',
+      source: survivor.id,
+      instanceId: survivor.instanceId,
+      refresh: true,
+      computedStyles: { tagName: 'span', display: 'block' },
+    });
+    expect(f.editor.getSnapshot().selectedIds).toEqual([]);
+    expect(f.editor.getSnapshot().selection).toBeNull();
+    expect(f.editor.canRunStructureAction('delete')).toBe(false);
+  } finally {
+    f.stop();
+  }
+});
+
+test.each([true, false])(
+  'prunes all removed rows from a selection (primary removed: %s)',
+  (removePrimary) => {
+    const stable = layer('stable', 5);
+    const row = layer('first', 7);
+    const other = layer('second', 7);
+    const f = connect([stable, row, other]);
+    try {
+      const order = removePrimary ? [stable, row, other] : [row, other, stable];
+      order.forEach((item, i) => f.select(item, i > 0));
+      f.preview({ type: 'tenaoshi:dom-tree', tree: [stable], rendered: true });
+      if (removePrimary)
+        f.preview({ type: 'tenaoshi:element-deselected', instanceId: other.instanceId });
+      f.preview({
+        type: 'tenaoshi:overlay',
+        source: stable.id,
+        instanceId: stable.instanceId,
+        refresh: true,
+        computedStyles: { tagName: 'span', display: 'block' },
+      });
+      expect(f.editor.getSnapshot().selectedIds).toEqual(['stable']);
+      expect(Object.keys(f.editor.getSnapshot().selectedStyles)).toEqual(['stable']);
+      expect(f.editor.getSnapshot().selection?.instanceId).toBe('stable');
+    } finally {
+      f.stop();
+    }
+  },
+);
+
+test('clears preview markers when all selected instances are replaced', () => {
+  const a = layer('a', 1),
+    b = layer('b', 7);
+  const f = connect([a, b]);
+  try {
+    f.select(a);
+    f.select(b, true);
+    f.posted.length = 0;
+    f.preview({
+      type: 'tenaoshi:dom-tree',
+      tree: [layer('new-a', 1), layer('new-b', 7)],
+      rendered: true,
+    });
+    expect(f.editor.getSnapshot().selectedIds).toEqual([]);
+    expect(f.posted).toContainEqual({ type: 'tenaoshi:clear-selection' });
+  } finally {
+    f.stop();
+  }
+});
+
+test('drops an unstamped secondary layer on a tree update without a source render', () => {
+  const secondary = { ...layer('secondary', 1), id: 'css:#temporary' };
+  const primary = layer('primary', 7);
+  const f = connect([secondary, primary]);
+  try {
+    f.select(secondary);
+    f.select(primary, true);
+    f.preview({ type: 'tenaoshi:dom-tree', tree: [primary], rendered: false });
+    expect(f.editor.getSnapshot().selectedIds).toEqual(['primary']);
+    expect(f.editor.getSnapshot().selection?.instanceId).toBe('primary');
+  } finally {
+    f.stop();
+  }
+});
+
+test.each(['vite', 'verified', 'missing', 'absent', 'repeated', 'wrong hash'] as const)(
+  'restores an ambiguous remount only with a unique verified save mapping (%s)',
+  async (scenario) => {
+    const rows = (indent: string, first: string, second: string) => {
+      const { code } = stampJSX(indent + '<><span/><span/></>', file, 'data-gl-source');
+      return Array.from(code.matchAll(/data-gl-source="([^"]+)"/g), ([, id], index) => ({
+        ...layer(index === 0 ? first : second, 1),
+        id,
+      }));
+    };
+    // Shift both spans by one span's width so the first inherits the second's old stamp.
+    const initial = rows('', 'first', 'selected');
+    const selected = initial[1];
+    const f = connect(initial);
+    try {
+      f.select(selected);
+      f.server({ type: 'tree', file, requestedFile: file, digest: 'before' });
+      const save = f.editor.writeText(f.editor.getSnapshot().selection!, 'after');
+      const [sibling, moved] = rows(' '.repeat('<span/>'.length), 'sibling', 'moved');
+      expect(sibling.id).toBe(selected.id);
+      const tree = scenario === 'absent' ? [sibling] : [sibling, { ...moved }];
+      if (scenario === 'verified') tree[1].id += ':aa';
+      if (scenario === 'wrong hash') tree[1].id += ':bb';
+      if (scenario === 'repeated') tree.push({ ...moved, instanceId: 'copy' });
+      f.preview({ type: 'tenaoshi:dom-tree', tree, rendered: true });
+      f.preview({ type: 'tenaoshi:clear-selection', ambiguousInstanceId: selected.instanceId });
+      f.saved(f.sent.at(-1).batchId, scenario === 'missing' ? [] : [[selected, moved]]);
+      await save;
+      const restores = f.posted.filter(
+        (message) => message.type === 'tenaoshi:select-element-by-id',
+      );
+      if (scenario === 'vite' || scenario === 'verified') {
+        expect(restores).toMatchObject([{ id: tree[1].id, instanceId: 'moved' }]);
+        // The bridge replies with the selected layer's raw DOM stamp.
+        f.select(tree[1]);
+        expect(f.editor.getSnapshot().selectedIds).toEqual(['moved']);
+        expect(f.editor.getSnapshot().sourceReady).toBe(true);
+      } else {
+        expect(restores).toEqual([]);
+        expect(f.editor.getSnapshot().selectedIds).toEqual([]);
+      }
+    } finally {
+      f.stop();
+    }
+  },
+);
+
+test.each(['vite', 'conflict', 'repeated', 'unmapped', 'same', 'same conflict', 'same repeated'])(
+  'checks a normal refresh after a save (%s)',
+  async (scenario) => {
+    const stamp = (indent: string) =>
+      stampJSX(indent + '<span/>', file, 'data-gl-source').code.match(
+        /data-gl-source="([^"]+)"/,
+      )![1];
+    const previous = { ...layer('old', 1), id: stamp('') };
+    const moved = { ...layer('new', 3), id: stamp(scenario.startsWith('same') ? '' : '  ') };
+    const next = { ...moved, id: moved.id + (scenario.endsWith('conflict') ? ':bb' : '') };
+    const f = connect([previous]);
+    try {
+      f.select(previous);
+      f.server({ type: 'tree', file, requestedFile: file, digest: 'before' });
+      const save = f.editor.writeText(f.editor.getSnapshot().selection!, 'after');
+      const tree = scenario.endsWith('repeated') ? [next, { ...next, instanceId: 'copy' }] : [next];
+      f.preview({ type: 'tenaoshi:dom-tree', tree, rendered: true });
+      f.preview({
+        type: 'tenaoshi:overlay',
+        source: next.id,
+        instanceId: next.instanceId,
+        refresh: true,
+        computedStyles: { tagName: 'span', display: 'block' },
+      });
+      f.saved(f.sent.at(-1).batchId, scenario === 'unmapped' ? [] : [[previous, moved]]);
+      await save;
+      const state = f.editor.getSnapshot();
+      if (scenario === 'vite' || scenario === 'same') {
+        expect(state.selectedIds).toEqual(['new']);
+        expect(state.selection?.instanceId).toBe('new');
+        expect(state.sourceReady).toBe(true);
+      } else expect(state.selectedIds).not.toContain('new');
+    } finally {
+      f.stop();
+    }
+  },
+);

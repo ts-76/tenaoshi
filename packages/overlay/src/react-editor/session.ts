@@ -308,6 +308,30 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     ]);
   }
 
+  // The save remaps source while previewSource still names the old DOM node.
+  // Vite stamps only coordinates, but any supplied hash must agree with the save.
+  function savedReplacement(
+    previous: Selection,
+    event: 'refresh' | 'ambiguous',
+  ): Layer | undefined {
+    const before = sourceRef(previous.previewSource);
+    const after = sourceRef(previous.source);
+    if (
+      !before ||
+      !after?.hash ||
+      before.file !== after.file ||
+      // Only a normal refresh can confirm a save at the original position.
+      (before.line === after.line &&
+        before.column === after.column &&
+        (event === 'ambiguous' || before.hash === after.hash))
+    )
+      return;
+    const matches = findLayers(snapshot.layers, previous.source);
+    if (matches.length !== 1) return;
+    const candidate = sourceRef(matches[0].id);
+    if (candidate && (!candidate.hash || candidate.hash === after.hash)) return matches[0];
+  }
+
   /**
    * After Undo or Redo the page's stamps for a file are trusted again once they match the restored source:
    * a full reload reports a rendered tree, but hot reload of a change that moved no element reports nothing.
@@ -584,16 +608,53 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       const signature = JSON.stringify(data.tree);
       if (signature !== treeSignature) {
         treeSignature = signature;
+        // Only the primary node emits a deselection. A render can remove multiple
+        // selected rows at once, including secondary rows that never send a message.
+        if (snapshot.selectedIds.length > 1) {
+          // Removing an unstamped node also changes the tree. On these updates, keep
+          // IDs not yet listed in the previous tree until the preview reports them.
+          const mounted = snapshot.selectedIds.filter(
+            (id) => layerPath(data.tree, id) || (!data.rendered && !layerPath(snapshot.layers, id)),
+          );
+          if (mounted.length !== snapshot.selectedIds.length) {
+            const keepPrimary =
+              snapshot.selection && mounted.includes(snapshot.selection.instanceId);
+            update({
+              selectedIds: mounted,
+              contextMenu: null,
+              ...(!keepPrimary && { selection: null, sourceReady: false }),
+            });
+            if (!mounted.length) {
+              layerSelection = undefined;
+              menuAfterSelect = undefined;
+              sendToPreview({ type: 'tenaoshi:clear-selection' });
+            }
+          }
+        }
         const selection = snapshot.selection;
         const sharedInstances = selection
           ? findLayers(data.tree, selection.source, true).length
           : 0;
-        update({
-          layers: data.tree,
-          ...(selection && sharedInstances !== selection.sharedInstances
-            ? { selection: { ...selection, sharedInstances } }
-            : {}),
-        });
+        // Check the old tree before the new count makes a surviving sibling look unique.
+        if (
+          selection &&
+          snapshot.selectedIds.length === 1 &&
+          snapshot.selectedIds[0] === selection.instanceId &&
+          selection.sharedInstances !== 1 &&
+          !layerPath(data.tree, selection.instanceId)
+        ) {
+          layerSelection = undefined;
+          menuAfterSelect = undefined;
+          update({ layers: data.tree, selection: null, selectedIds: [], contextMenu: null });
+          sendToPreview({ type: 'tenaoshi:clear-selection' });
+        } else {
+          update({
+            layers: data.tree,
+            ...(selection && sharedInstances !== selection.sharedInstances
+              ? { selection: { ...selection, sharedInstances } }
+              : {}),
+          });
+        }
         refreshMapping();
       }
       if (replayStaged && data.rendered && data.tree.length) {
@@ -680,16 +741,38 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       }
       if (typeof data.source !== 'string' || !data.computedStyles) return;
       if (selectAfterRender && data.refresh) return;
-      // A refresh only updates a layer that is still selected. One sent before a clear arrives after it
-      // and must not bring back the selection that a structural edit just cleared.
-      if (data.refresh && !snapshot.selectedIds.includes(data.instanceId)) return;
-      restoreIndex = undefined;
       const source = liveSource(data.source);
+      // A remount can replace a selected DOM node without reloading the iframe. The bridge
+      // publishes the new tree first. Never revive a cleared selection or guess among repeats.
+      const replaced = data.refresh && !snapshot.selectedIds.includes(data.instanceId);
+      if (replaced) {
+        const previous = snapshot.selection;
+        if (
+          !previous ||
+          snapshot.selectedIds.length !== 1 ||
+          snapshot.selectedIds[0] !== previous.instanceId ||
+          layerPath(snapshot.layers, previous.instanceId)
+        )
+          return;
+        if (previous.source !== source) {
+          const destination = savedReplacement(previous, 'refresh');
+          if (
+            !destination ||
+            destination.instanceId !== data.instanceId ||
+            destination.id !== data.source
+          )
+            return;
+        } else {
+          const matches = findLayers(snapshot.layers, source, true);
+          if (matches.length !== 1 || matches[0].instanceId !== data.instanceId) return;
+        }
+      }
+      restoreIndex = undefined;
       const file = sourceRef(source)?.file;
       if (file && restoredFiles.has(file)) return;
       if (!data.refresh) layerSelection = undefined;
       const selectedIds =
-        data.isShift || data.refresh
+        !replaced && (data.isShift || data.refresh)
           ? [...new Set([...snapshot.selectedIds, data.instanceId])]
           : [data.instanceId];
       const rect = data.rect;
@@ -755,6 +838,19 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           update({ contextMenu: { ...pendingMenu.point, instanceId: data.instanceId } });
       }
     } else if (data.type === 'tenaoshi:clear-selection') {
+      const previous = snapshot.selection;
+      let restore: Layer | undefined;
+      if (data.ambiguousInstanceId) {
+        if (
+          !previous ||
+          previous.instanceId !== data.ambiguousInstanceId ||
+          snapshot.selectedIds.length !== 1 ||
+          snapshot.selectedIds[0] !== previous.instanceId ||
+          layerPath(snapshot.layers, previous.instanceId)
+        )
+          return;
+        restore = savedReplacement(previous, 'ambiguous');
+      }
       restoreIndex = undefined;
       menuAfterSelect = undefined;
       update({
@@ -765,6 +861,12 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         contextMenu: null,
         actionError: null,
       });
+      if (restore)
+        sendToPreview({
+          type: 'tenaoshi:select-element-by-id',
+          id: restore.id,
+          instanceId: restore.instanceId,
+        });
     } else if (data.type === 'tenaoshi:element-deselected') {
       const selectedIds = snapshot.selectedIds.filter((id) => id !== data.instanceId);
       const wasPrimary = snapshot.selection?.instanceId === data.instanceId;

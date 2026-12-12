@@ -95,9 +95,29 @@ export function tenaoshiBridge(
   var selected = null;
   // Where the selection sits among the stamped elements: a remount after a save can move every stamp.
   var selectedSlot = null;
+  var selectionTreeDirty = true;
   function rememberSlot(el) {
+    // Geometry refreshes and scrolling do not change the stamp counts.
+    if (!selectionTreeDirty && selectedSlot?.id === elementInstances.identify(el)) return;
+    selectionTreeDirty = false;
     var stamped = document.querySelectorAll('[__TENAOSHI_SOURCE_ATTR__]');
-    selectedSlot = { index: Array.prototype.indexOf.call(stamped, el), count: stamped.length };
+    var selectedSource = el.getAttribute('__TENAOSHI_SOURCE_ATTR__');
+    var counts = new Map();
+    var sameTagStamps = new Set();
+    for (var i = 0; i < stamped.length; i++) {
+      var source = stamped[i].getAttribute('__TENAOSHI_SOURCE_ATTR__');
+      counts.set(source, (counts.get(source) || 0) + 1);
+      if (stamped[i].tagName === el.tagName) sameTagStamps.add(source);
+    }
+    selectedSlot = {
+      id: elementInstances.identify(el),
+      index: Array.prototype.indexOf.call(stamped, el),
+      count: stamped.length,
+      nodes: new WeakSet(stamped),
+      counts,
+      sameTagStamps,
+      uniqueSource: counts.get(selectedSource) === 1 ? selectedSource : null,
+    };
   }
 
   function deselectElement(el) {
@@ -339,6 +359,7 @@ export function tenaoshiBridge(
   });
 
   function sendDOMTree(rendered) {
+    selectionTreeDirty = true;
     var body = document.body;
     if (!body) return;
     elementInstances.reset();
@@ -378,27 +399,101 @@ export function tenaoshiBridge(
     }
   };
 
+  function stampFile(stamp) {
+    var match = /^(.*?):[0-9]+:[0-9]+(?::[a-fA-F0-9]+)?$/.exec(stamp);
+    return match && match[1];
+  }
+
+  // A render can add or remove layers from other files without changing
+  // any of the selected file's source positions or their multiplicity.
+  function sameFileStamps(src, all) {
+    var file = stampFile(src);
+    if (!file) return false;
+    var remaining = new Map();
+    selectedSlot.counts.forEach(function (count, key) {
+      if (stampFile(key) === file) remaining.set(key, count);
+    });
+    for (var i = 0; i < all.length; i++) {
+      var key = all[i].getAttribute('__TENAOSHI_SOURCE_ATTR__');
+      if (stampFile(key) !== file) continue;
+      var count = remaining.get(key);
+      if (!count) return false;
+      if (count === 1) remaining.delete(key);
+      else remaining.set(key, count - 1);
+    }
+    return remaining.size === 0;
+  }
+
   window.__tenaoshi_update_selection_node__ = function () {
     var all = document.querySelectorAll('[__TENAOSHI_SOURCE_ATTR__]');
     if (selected && selected.isConnected === false) {
       var src = selected.getAttribute('__TENAOSHI_SOURCE_ATTR__');
-      // A remount after a save can move every stamp, so another element may now carry the old one.
-      // With the same stamped elements, the selection is the element in its place.
-      var replacement =
-        selectedSlot && selectedSlot.index >= 0 && selectedSlot.count === all.length
-          ? all[selectedSlot.index]
-          : null;
-      if (!replacement && src) {
+      var replacement = null;
+      var ambiguousInstanceId;
+      if (src && selectedSlot && selectedSlot.uniqueSource === src) {
+        // Unrelated stamps can change during a reorder. Match the selected source first.
+        var matches = 0;
         for (var i = 0; i < all.length; i++) {
-          if (all[i].getAttribute('__TENAOSHI_SOURCE_ATTR__') === src) {
-            replacement = all[i];
-            break;
+          var stamp = all[i].getAttribute('__TENAOSHI_SOURCE_ATTR__');
+          if (stamp === src) {
+            matches++;
+            // A surviving sibling can inherit the source coordinates of a removed row.
+            if (!selectedSlot.nodes.has(all[i])) replacement = all[i];
+          }
+        }
+        if (matches > 1) replacement = null;
+        // A save can shift adjacent rows onto each other's coordinates. When both
+        // candidates are new and stamps changed, only the editor can verify a remap.
+        var slot = selectedSlot.count === all.length ? all[selectedSlot.index] : null;
+        var newSlot = slot && !selectedSlot.nodes.has(slot);
+        if (newSlot && matches === 0) replacement = slot;
+        else if (!slot || (newSlot && replacement && replacement !== slot)) {
+          if (!replacement || !sameFileStamps(src, all)) {
+            ambiguousInstanceId = selectedSlot.id;
+            replacement = null;
+          }
+        }
+        // A JSX swap can preserve every coordinate but change the element
+        // occupying it. Let the editor verify the move against the save.
+        if (replacement && replacement.tagName !== selected.tagName) {
+          var file = stampFile(src);
+          // Count mounted siblings too. A repeated row can reuse one old
+          // instance and mount a second instance at the same source stamp.
+          var currentCounts = new Map();
+          for (var k = 0; k < all.length; k++) {
+            var currentStamp = all[k].getAttribute('__TENAOSHI_SOURCE_ATTR__');
+            currentCounts.set(currentStamp, (currentCounts.get(currentStamp) || 0) + 1);
+          }
+          for (var j = 0; j < all.length; j++) {
+            var candidate = all[j];
+            if (candidate.tagName !== selected.tagName || selectedSlot.nodes.has(candidate))
+              continue;
+            var candidateStamp = candidate.getAttribute('__TENAOSHI_SOURCE_ATTR__');
+            // A sibling remounted at its own unique stamp with the same tag
+            // supplies no evidence of a swap.
+            if (
+              selectedSlot.counts.get(candidateStamp) === 1 &&
+              currentCounts.get(candidateStamp) === 1 &&
+              selectedSlot.sameTagStamps.has(candidateStamp)
+            )
+              continue;
+            if (stampFile(candidateStamp) === file) {
+              ambiguousInstanceId = selectedSlot.id;
+              replacement = null;
+              break;
+            }
           }
         }
       }
-      selected = replacement;
-      if (selected) selected.setAttribute('__TENAOSHI_SELECTED_ATTR__', '');
-      else window.parent.postMessage({ type: 'tenaoshi:clear-selection' }, '*');
+      if (document.querySelector('[__TENAOSHI_SELECTED_ATTR__]')) {
+        // Prefer the surviving selection over guessing a new primary in a batch.
+        deselectElement(selected);
+      } else {
+        selected = replacement;
+        if (selected) selected.setAttribute('__TENAOSHI_SELECTED_ATTR__', '');
+        else
+          window.parent.postMessage({ type: 'tenaoshi:clear-selection', ambiguousInstanceId }, '*');
+      }
     }
     if (hovered && hovered.isConnected === false) {
       var src = hovered.getAttribute('__TENAOSHI_SOURCE_ATTR__');

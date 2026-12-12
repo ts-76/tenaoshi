@@ -1063,17 +1063,20 @@ document.body.append(<section className="legacy-layout-fixture">
     .waitFor();
   await waitForStyles(card, { position: 'static' });
   await tools.getByRole('button', { name: 'Undo', exact: true }).click();
-  await waitForStyles(card, { position: 'absolute' });
+  // CSS HMR can restore absolute positioning while the old JSX still
+  // renders the card second. Wait for the first Undo's reload before
+  // issuing another Undo, which leaves the sibling order unchanged.
+  const firstCard = sourceContainer
+    .locator(':scope > div:first-child')
+    .filter({ hasText: 'Move this card' });
+  await firstCard.waitFor();
+  await waitForStyles(firstCard, { position: 'absolute' });
   assert.equal(fs.readFileSync(appFile, 'utf8'), absoluteSource);
   assert.equal(flowCss(), absoluteCss);
   await tools.getByRole('button', { name: 'Undo', exact: true }).click();
-  await sourceContainer
-    .locator(':scope > div:first-child')
-    .filter({ hasText: 'Move this card' })
-    .waitFor();
   // Distinguish a failed restore from a stale stylesheet in the iframe.
   await waitForSource(project, (css) => css === beforeFlowCss, 'fixture.css');
-  await waitForStyles(card, { position: 'static' });
+  await waitForStyles(firstCard, { position: 'static' });
   assert.equal(fs.readFileSync(appFile, 'utf8'), beforeFlow);
   assert.deepEqual(errors, []);
   console.log(
@@ -1083,7 +1086,7 @@ document.body.append(<section className="legacy-layout-fixture">
   fs.appendFileSync(
     appFile,
     `\ndocument.body.append(<section className="edge-selection-fixture"
-    style={{ position: 'fixed', left: '100px', top: '70px', display: 'flex', width: '360px', height: '70px' }}>
+    style={{ position: 'fixed', left: '100px', top: '70px', display: 'flex', width: '360px', height: '70px', zIndex: '1000' }}>
     <button type="button" style={{ width: '160px' }}>Select behind the border</button>
     <button type="button" style={{ width: '160px' }}>Second edge target</button>
   </section>);\n`,
@@ -1101,39 +1104,30 @@ document.body.append(<section className="legacy-layout-fixture">
     name: 'edge-selection-fixture',
     exact: true,
   });
+  // Let Vite finish loading the added fixture before starting the remount scenario.
   await edgeFixture.waitFor();
-  // The appended fixture arrives by HMR, and a reload that lands right after the click drops the selection.
+  // Do not carry the preceding Undo's source revision across the fixture change.
+  await page.reload();
+  await edgeFixture.waitFor();
   const edgeDraggable = edgeFixture.and(reactFrame.locator('[data-tenaoshi-workbench-draggable]'));
-  for (let attempt = 1; ; attempt += 1) {
-    await containerLayer.click();
-    try {
-      await edgeDraggable.waitFor({ timeout: 5000 });
-      break;
-    } catch (error) {
-      if (attempt === 3) {
-        // Rare on CI and not reproduced locally: record which part of selection never arrived.
-        // Each read may itself fail if the preview reloads; that must not hide the timeout.
-        const read = (promise) => promise.catch((readError) => `unreadable: ${readError.message}`);
-        const describe = (nodes) =>
-          nodes.map((node) => `${node.tagName.toLowerCase()}.${[...node.classList].join('.')}`);
-        console.error('Edge selection state at timeout:', {
-          pressedLayers: await read(
-            layersPanel
-              .getByRole('button', { pressed: true })
-              .evaluateAll((nodes) => nodes.map((node) => node.textContent?.trim())),
-          ),
-          fixtures: await read(edgeFixture.count()),
-          selected: await read(
-            reactFrame.locator('[data-tenaoshi-selected]').evaluateAll(describe),
-          ),
-          draggable: await read(
-            reactFrame.locator('[data-tenaoshi-workbench-draggable]').evaluateAll(describe),
-          ),
-        });
-        throw error;
-      }
-    }
-  }
+  await containerLayer.click();
+  await edgeDraggable.waitFor({ timeout: 5000 });
+  // Replace the selected node as a framework remount would, without copying editor state.
+  const oldInstance = await containerLayer.locator('..').getAttribute('data-layer-id');
+  assert.ok(oldInstance);
+  await edgeDraggable.evaluate((node) => {
+    const replacement = node.cloneNode(true);
+    replacement.removeAttribute('data-tenaoshi-selected');
+    replacement.removeAttribute('data-tenaoshi-workbench-draggable');
+    // The same stamp moves to a different slot without changing the number of nodes.
+    node.parentElement.prepend(replacement);
+    node.remove();
+  });
+  await edgeFixture.and(reactFrame.locator('[data-tenaoshi-selected]')).waitFor();
+  await edgeDraggable.waitFor({ timeout: 5000 });
+  await containerLayer.and(page.getByRole('button', { pressed: true })).waitFor();
+  assert.notEqual(await containerLayer.locator('..').getAttribute('data-layer-id'), oldInstance);
+  console.log('PASS: a remounted layer remains selected and draggable without a second click');
   const edgeBefore = fs.readFileSync(appFile, 'utf8');
   const edgeBox = await edgeTarget.boundingBox();
   assert.ok(edgeBox);
@@ -1153,6 +1147,114 @@ document.body.append(<section className="legacy-layout-fixture">
   console.log(
     'PASS: a short click on the move border selects the element under it without moving the layer',
   );
+
+  // Two rows now share one stamp. Removing the selected row must not promote its sibling.
+  await edgeTarget.evaluate((node) => {
+    const sibling = node.cloneNode(true);
+    sibling.removeAttribute('data-tenaoshi-selected');
+    sibling.removeAttribute('data-tenaoshi-workbench-draggable');
+    sibling.textContent = 'Surviving edge row';
+    node.after(sibling);
+  });
+  const survivor = layersPanel.getByRole('button', { name: 'Surviving edge row', exact: true });
+  await survivor.waitFor();
+  // Losing the primary row must preserve the other selected layer in both views.
+  const stableLayer = layersPanel.getByRole('button', { name: 'Second edge target', exact: true });
+  const stableNode = edgeFixture.getByRole('button', { name: 'Second edge target', exact: true });
+  await stableLayer.click();
+  await stableLayer.and(page.getByRole('button', { pressed: true })).waitFor();
+  await edgeLayer.click({ modifiers: ['Shift'] });
+  await edgeLayer.and(page.getByRole('button', { pressed: true })).waitFor();
+  await edgeTarget.evaluate((node) => {
+    const copy = node.cloneNode(true);
+    copy.removeAttribute('data-tenaoshi-selected');
+    copy.removeAttribute('data-tenaoshi-workbench-draggable');
+    node.replaceWith(copy);
+  });
+  await stableNode
+    .and(reactFrame.locator('[data-tenaoshi-selected][data-tenaoshi-workbench-draggable]'))
+    .waitFor({ timeout: 5000 });
+  assert.equal(await stableLayer.getAttribute('aria-pressed'), 'true');
+  assert.equal(await edgeLayer.getAttribute('aria-pressed'), 'false');
+  assert.equal(await survivor.getAttribute('aria-pressed'), 'false');
+  console.log('PASS: remounting a repeated primary row preserves the other selected layer');
+
+  // Both repeated nodes disappear in the same render. Only the stable layer remains.
+  await edgeLayer.click({ modifiers: ['Shift'] });
+  await edgeLayer.and(page.getByRole('button', { pressed: true })).waitFor();
+  await survivor.click({ modifiers: ['Shift'] });
+  await survivor.and(page.getByRole('button', { pressed: true })).waitFor();
+  await edgeTarget.evaluate((node) => {
+    const rows = [node, node.nextElementSibling];
+    for (const row of rows) {
+      const copy = row.cloneNode(true);
+      copy.removeAttribute('data-tenaoshi-selected');
+      copy.removeAttribute('data-tenaoshi-workbench-draggable');
+      row.replaceWith(copy);
+    }
+  });
+  await stableNode
+    .and(reactFrame.locator('[data-tenaoshi-selected][data-tenaoshi-workbench-draggable]'))
+    .waitFor({ timeout: 5000 });
+  assert.equal(await layersPanel.getByRole('button', { pressed: true }).count(), 1);
+  assert.equal(await stableLayer.getAttribute('aria-pressed'), 'true');
+  console.log('PASS: batch removal restores single-layer drag on the mounted selection');
+
+  await edgeLayer.click();
+  await edgeTarget.and(reactFrame.locator('[data-tenaoshi-selected]')).waitFor();
+  await edgeTarget.evaluate((node) => node.remove());
+  await edgeLayer.waitFor({ state: 'detached' });
+  await layersPanel.getByRole('button', { pressed: true }).waitFor({ state: 'detached' });
+  assert.equal(await survivor.getAttribute('aria-pressed'), 'false');
+  assert.equal(
+    await edgeFixture
+      .locator('[data-tenaoshi-selected], [data-tenaoshi-workbench-draggable]')
+      .count(),
+    0,
+  );
+  assert.equal(fs.readFileSync(appFile, 'utf8'), edgeBefore);
+  console.log('PASS: removing a repeated row leaves its sibling unselected');
+
+  // When every selected layer remounts, the first Shift-click must select, not deselect.
+  await survivor.click();
+  await stableLayer.click({ modifiers: ['Shift'] });
+  await page.getByText('2 layers selected', { exact: true }).waitFor();
+  await edgeFixture.evaluate((container) => {
+    for (const node of Array.from(container.children)) {
+      const copy = node.cloneNode(true);
+      copy.removeAttribute('data-tenaoshi-selected');
+      copy.removeAttribute('data-tenaoshi-workbench-draggable');
+      node.replaceWith(copy);
+    }
+  });
+  await layersPanel.getByRole('button', { pressed: true }).first().waitFor({ state: 'detached' });
+  await edgeFixture.locator('[data-tenaoshi-selected]').first().waitFor({ state: 'detached' });
+  await stableLayer.click({ modifiers: ['Shift'] });
+  await stableNode
+    .and(reactFrame.locator('[data-tenaoshi-workbench-draggable]'))
+    .waitFor({ timeout: 5000 });
+  assert.equal(await stableLayer.getAttribute('aria-pressed'), 'true');
+  console.log('PASS: a full batch remount clears preview markers before the next Shift-click');
+
+  // Unstamped rows publish a changed tree without a source render.
+  await edgeFixture.evaluate((container) => {
+    const row = document.createElement('button');
+    row.textContent = 'Temporary unstamped row';
+    container.append(row);
+  });
+  const tempRow = layersPanel.getByRole('button', { name: 'Temporary unstamped row', exact: true });
+  await tempRow.click();
+  await tempRow.and(page.getByRole('button', { pressed: true })).waitFor();
+  await stableLayer.click({ modifiers: ['Shift'] });
+  await page.getByText('2 layers selected', { exact: true }).waitFor();
+  await edgeFixture.getByText('Temporary unstamped row').evaluate((node) => node.remove());
+  await tempRow.waitFor({ state: 'detached' });
+  await stableNode
+    .and(reactFrame.locator('[data-tenaoshi-workbench-draggable]'))
+    .waitFor({ timeout: 5000 });
+  assert.equal(await layersPanel.getByRole('button', { pressed: true }).count(), 1);
+  assert.equal(fs.readFileSync(appFile, 'utf8'), edgeBefore);
+  console.log('PASS: removing an unstamped secondary restores single-layer drag');
 
   fs.appendFileSync(
     appFile,
