@@ -1,3 +1,4 @@
+import { sharedReplacement } from './annotation-edits.js';
 import postcss from 'postcss';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -25,6 +26,7 @@ export type {
 };
 type BatchRecord = Omit<AnnotationBatch, 'annotations'> & {
   ids: string[];
+  sharedBases?: { file: string; content: string }[];
   approved?: boolean | string[];
   inlineSelection?: string;
 };
@@ -316,7 +318,13 @@ export class AnnotationStore {
 
   private describe(
     state: WorkspaceAnnotations,
-    { ids, approved: _approved, inlineSelection: _selection, ...batch }: BatchRecord,
+    {
+      ids,
+      sharedBases: _bases,
+      approved: _approved,
+      inlineSelection: _selection,
+      ...batch
+    }: BatchRecord,
   ): AnnotationBatch {
     return {
       ...batch,
@@ -467,8 +475,10 @@ export class AnnotationStore {
     if (proposed.length && !results.some((result) => result?.status === 'done')) {
       throw new Error('Link the proposal to at least one completed annotation.');
     }
-    if (new Set(proposed.map((file) => file.file)).size !== proposed.length) {
-      throw new Error('A source file may appear only once in a proposal.');
+    const changeKey = (file: AnnotationFileChange) =>
+      JSON.stringify([file.file, file.annotationId]);
+    if (new Set(proposed.map(changeKey)).size !== proposed.length) {
+      throw new Error('A source file may appear only once per approval group.');
     }
     return this.change((state) => {
       const record = this.record(state, batchId);
@@ -479,9 +489,9 @@ export class AnnotationStore {
             note.id === result?.id && (note.status === 'queued' || note.status === 'running'),
         ),
       );
-      const files = new Map((record.changes ?? []).map((file) => [file.file, file]));
+      const files = new Map((record.changes ?? []).map((file) => [changeKey(file), file]));
       for (const change of proposed) {
-        const prior = files.get(change.file);
+        const prior = files.get(changeKey(change));
         if (
           (!prior &&
             (!hasNewResults ||
@@ -500,7 +510,7 @@ export class AnnotationStore {
             'A different proposal already exists. Return one coordinated change per file.',
           );
         }
-        files.set(change.file, change);
+        files.set(changeKey(change), change);
       }
       const grouped = [...files.values()].filter((file) => file.annotationId);
       if (grouped.length && grouped.length !== files.size)
@@ -544,12 +554,25 @@ export class AnnotationStore {
       )
         throw new Error('Cannot attach files to a previously completed result.');
       record.changes = [...files.values()];
+      for (const file of new Set(grouped.map((change) => change.file))) {
+        const sameFile = grouped.filter((change) => change.file === file);
+        if (sameFile.length < 2) continue;
+        const bases = (record.sharedBases ??= []);
+        let base = bases.find((item) => item.file === file);
+        if (!base) {
+          base = { file, content: this.source(file).content };
+          bases.push(base);
+        }
+        sharedReplacement(base.content, sameFile, new Set(), new Set());
+      }
       return this.describe(state, record);
     });
   }
 
   private proposal(id: string) {
-    const batch = this.getBatch(id);
+    const state = this.load();
+    const record = this.record(state, id);
+    const batch = this.describe(state, record);
     if (batch.annotations.some((note) => note.status === 'queued' || note.status === 'running')) {
       throw new Error(
         'Wait for results for all annotations before reviewing their combined changes.',
@@ -569,13 +592,41 @@ export class AnnotationStore {
       files.push(file);
       groups.set(key, files);
     }
-    return groups;
+    const applied = new Set(
+      batch.annotations.filter((note) => note.status === 'applied').map((note) => note.id),
+    );
+    const changes = batch.changes;
+    function replacements(keys: string[]) {
+      const selected = new Set(keys);
+      const files = new Map<string, AnnotationFileChange>();
+      for (const [key, items] of groups) {
+        if (!selected.has(key)) continue;
+        for (const change of items) {
+          if (files.has(change.file)) continue;
+          const base = record.sharedBases?.find((item) => item.file === change.file);
+          files.set(
+            change.file,
+            base
+              ? sharedReplacement(
+                  base.content,
+                  changes.filter((item) => item.file === change.file),
+                  applied,
+                  selected,
+                )
+              : change,
+          );
+        }
+      }
+      return [...files.values()];
+    }
+    return { groups, replacements, grouped: !!changes[0].annotationId };
   }
 
   async reviewGroups(id: string): Promise<AnnotationReviewGroup[]> {
-    const groups = this.proposal(id);
+    const { groups, replacements } = this.proposal(id);
     return Promise.all(
-      [...groups].map(async ([key, changes]) => {
+      [...groups.keys()].map(async (key) => {
+        const changes = replacements([key]);
         const result = await this.mutations.previewReplacements(changes);
         if (!result.success)
           return {
@@ -601,13 +652,13 @@ export class AnnotationStore {
 
   async apply(id: string, selected?: string[]) {
     if (this.applying.has(id)) throw new Error('This proposal is already being applied.');
-    const groups = this.proposal(id);
+    const { groups, replacements, grouped } = this.proposal(id);
     if (!groups.size) return;
     if (!selected && groups.size > 1) throw new Error('Select the independent changes to apply.');
     const keys = selected ?? [...groups.keys()];
     if (!keys.length || new Set(keys).size !== keys.length || keys.some((key) => !groups.has(key)))
       throw new Error('Selection changed. Review the remaining groups again.');
-    const proposal = [...groups].flatMap(([key, files]) => (keys.includes(key) ? files : []));
+    const proposal = replacements(keys);
     this.applying.add(id);
     try {
       const alreadyApproved = this.change((state) => {
@@ -638,7 +689,7 @@ export class AnnotationStore {
             note.batchId === id &&
             note.hasProposal &&
             note.status === 'done' &&
-            keys.includes(proposal[0].annotationId ? note.id : id)
+            keys.includes(grouped ? note.id : id)
           )
             note.status = 'applied';
         }

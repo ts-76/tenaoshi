@@ -246,7 +246,7 @@ export function createAnnotationRoutes(options: {
         'report_annotation_results',
         {
           description:
-            'Report results for individual annotations and optionally propose replacement contents for existing files. For independently applicable changes, set annotationId on every file. Files with the same ID apply together. For shared files or dependencies between annotations, omit annotationId on all files for atomic approval. Omit unchanged files.',
+            'Report results for individual annotations and optionally propose replacement contents for existing files. For independently applicable changes, set annotationId on every file. Files with the same ID apply together. For disjoint edits in the same file, send one full replacement per annotation against the same original digest, each containing only its own edit. For overlaps or dependencies, omit annotationId throughout and send one combined replacement per file for atomic approval. Omit unchanged files.',
           inputSchema: batchId.extend({
             results: z.array(result).min(1).max(100),
             changes: z.array(change).max(8).optional(),
