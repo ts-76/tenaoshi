@@ -140,6 +140,7 @@ try {
     ['Could this section animate in?', 'Replace this heading.'],
   );
   assert.equal(annotations[0].anchor.url, '/');
+  assert.match(annotations[1].sourceDigest, /^[a-f0-9]{64}$/);
   assert.match(annotations[1].anchor.source, /^App\.tsx:\d+:\d+/);
 
   await tool('begin_annotation_batch', { batchId });
@@ -273,9 +274,10 @@ try {
     await inline.getByRole('button', { name: 'Copy agent prompt (100)', exact: true }).isEnabled(),
   );
   await clearSelection.click();
+  await first.check();
   await second.check();
   await rows.filter({ hasText: 'Additional.tsx' }).getByRole('checkbox').first().check();
-  await inline.getByRole('button', { name: 'Copy agent prompt (2)', exact: true }).click();
+  await inline.getByRole('button', { name: 'Copy agent prompt (3)', exact: true }).click();
   await inline.waitFor({ state: 'hidden' });
   const [pending] = (await tool('list_annotation_batches', {})).batches;
   const { annotations: chosen } = await tool('begin_annotation_batch', {
@@ -286,15 +288,24 @@ try {
   for (const note of chosen) {
     const file = note.anchor.source.split(':')[0];
     const current = await tool('read_annotation_source', { batchId: pending.batchId, file });
+    const red = note.text.includes('color: red');
     changes.push({
       ...current,
       annotationId: note.id,
       content: current.content.replace(
-        file === 'App.tsx' ? ' style="color: blue"' : ' style="display: none"',
+        file === 'App.tsx'
+          ? red
+            ? ' style="color: red"'
+            : ' style="color: blue"'
+          : ' style="display: none"',
         '',
       ),
     });
-    results.push({ id: note.id, status: 'done', message: 'Edit ' + file });
+    results.push({
+      id: note.id,
+      status: 'done',
+      message: red ? 'Edit red paragraph' : 'Edit ' + file,
+    });
   }
   await tool('report_annotation_results', { batchId: pending.batchId, changes, results });
   const pendingReview = page
@@ -303,10 +314,21 @@ try {
     .getByRole('button', { name: 'Review changes' });
   await pendingReview.click();
   await review.getByRole('checkbox', { name: 'Edit Additional.tsx' }).uncheck();
+  await review.getByRole('checkbox', { name: 'Edit red paragraph' }).uncheck();
   await review.getByRole('button', { name: 'Apply selected (1)' }).click();
   await review.waitFor({ state: 'hidden' });
   assert.equal(await readFile(filename, 'utf8'), original.replace(' style="color: blue"', ''));
   assert.equal((await readFile(join(root, 'Additional.tsx'), 'utf8')).match(/ style=/g).length, 99);
+  await pendingReview.click();
+  await review.getByLabel('Diff for Additional.tsx').waitFor();
+  await review.getByLabel('Diff for App.tsx').waitFor();
+  await review.getByRole('checkbox', { name: 'Edit Additional.tsx' }).uncheck();
+  await review.getByRole('button', { name: 'Apply selected (1)' }).click();
+  await review.waitFor({ state: 'hidden' });
+  assert.equal(
+    await readFile(filename, 'utf8'),
+    original.replace(' style="color: blue"', '').replace(' style="color: red"', ''),
+  );
   await pendingReview.click();
   await review.getByLabel('Diff for Additional.tsx').waitFor();
   assert.equal(await review.getByLabel('Diff for App.tsx').count(), 0);
