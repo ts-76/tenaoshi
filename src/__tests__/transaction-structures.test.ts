@@ -838,6 +838,34 @@ test.each([
     false,
   ],
   ['import Heading from "./Heading"; const App = () => [layout, h(Heading)][0]', true],
+  [
+    'import Heading from "./Heading"; createRoot(b).render(h(Heading!)); createRoot(a).render(layout)',
+    false,
+  ],
+  [
+    'import Heading from "./Heading"; const Alias = Heading as React.ComponentType; createRoot(b).render(h(Alias)); createRoot(a).render(layout)',
+    false,
+  ],
+  [
+    'import {Fragment} from "react"; createRoot(b).render(h(Fragment, null, h("p", null, "Other"))); createRoot(a).render(layout)',
+    true,
+  ],
+  [
+    'import React from "react"; createRoot(b).render(h(React.Fragment, null, h("p", null, "Other"))); createRoot(a).render(layout)',
+    true,
+  ],
+  [
+    'import * as React from "react"; const F = React.Fragment!; createRoot(b).render(h(F, null, h("p"))); createRoot(a).render(layout)',
+    true,
+  ],
+  [
+    'import {Fragment as F} from "react"; createRoot(b).render(h(F, null, HEADING)); createRoot(a).render(layout)',
+    false,
+  ],
+  [
+    'import {Fragment} from "./other"; createRoot(b).render(h(Fragment)); createRoot(a).render(layout)',
+    false,
+  ],
   ['const choices = [layout, HEADING]; const App = () => choices[0]', true],
   ['const choices = [HEADING, layout] as const; const App = () => choices[1]', true],
   ['const App = () => [layout, <h2 id="title" />][0]', true],
