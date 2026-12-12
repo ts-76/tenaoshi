@@ -1209,8 +1209,8 @@ document.body.append(<section className="legacy-layout-fixture">
   fs.writeFileSync(
     inspectorCss,
     `
-.inspector-test-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.inspector-test-chip { color: rgb(12, 30, 40); }
+.inspector-test-grid { width: 300px; height: fit-content; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.inspector-test-chip { color: rgb(12, 30, 40); border: 2px solid red; border-radius: 4px; overflow: hidden; }
 @media (max-width: 600px) {
   .inspector-test-grid { grid-template-columns: 1fr; }
 }
@@ -1221,7 +1221,7 @@ document.body.append(<section className="legacy-layout-fixture">
     `
 import './inspector.css';
 document.body.append(<section className="inspector-test-grid">
-  <button className="inspector-test-chip" style={{ backgroundColor: '#2255bb', color: '#eeeeee' }}>Inspector first</button>
+  <button className="inspector-test-chip" style={{ backgroundColor: '#2255bb', color: '#eeeeee', borderTopWidth: '5px' }}>Inspector first</button>
   <button className="inspector-test-chip" style={{ backgroundColor: '#333333' }}>Inspector second</button>
   <button>Inspector third</button>
 </section>);
@@ -1382,6 +1382,69 @@ document.body.append(<section className="inspector-test-grid">
   assert.equal(fs.readFileSync(appFile, 'utf8'), beforeBatch);
   console.log(
     'PASS: staged two-layer changes appear together in the source diff and discard without touching source',
+  );
+
+  await page.reload();
+  await gridLayer.click();
+  const details = page.locator('details.property-details');
+  const inspectProperty = async (name) => {
+    if (!(await details.evaluate((el) => el.open))) await details.locator('summary').click();
+    await details.getByRole('combobox', { name: 'Inspect property' }).click();
+    await page.getByRole('option', { name, exact: true }).click();
+  };
+  const checkOrigin = async (property, from, to) => {
+    await inspectProperty(property);
+    await details.locator('dd').nth(1).filter({ hasText: from }).waitFor({ timeout: 5000 });
+    await details.locator('dd').nth(2).filter({ hasText: to }).waitFor({ timeout: 5000 });
+  };
+  const baseRule = '.inspector-test-grid · Base';
+  const mobileRule = '.inspector-test-grid · (max-width: 600px)';
+  for (const preset of ['Tablet', 'Mobile', 'Desktop']) {
+    await chooseViewport(preset);
+    const activeRule = preset === 'Mobile' ? mobileRule : baseRule;
+    await checkOrigin('width', baseRule, activeRule);
+    assert.equal(await details.locator('dd').first().textContent(), '300px');
+    await reactWidth.and(page.locator('input[value="300px"]')).waitFor({ timeout: 5000 });
+    await page
+      .getByRole('combobox', { name: 'Height mode' })
+      .getByText('Hug', { exact: true })
+      .waitFor({ timeout: 5000 });
+    await checkOrigin('grid-template-columns', activeRule, activeRule);
+    const tracks = await inspectorGrid.evaluate((el) => getComputedStyle(el).gridTemplateColumns);
+    assert.equal(await details.locator('dd').first().textContent(), tracks);
+    // The preceding staged edits changed the selected mobile rule to 50px 1fr.
+    assert.equal(tracks, preset === 'Mobile' ? '50px 240px' : '145px 145px');
+    if (preset === 'Mobile') {
+      await cssSource.click();
+      await page.getByRole('option', { name: baseRule + ' · inspector.css', exact: true }).click();
+      await details.getByText(/higher-priority rule/).waitFor({ timeout: 5000 });
+      await cssSource.click();
+      await page.getByRole('option', { name: /^Auto ·/ }).click();
+    }
+  }
+  await firstChip.click();
+  await page.getByRole('button', { name: 'Reset Fill', exact: true }).waitFor({ timeout: 5000 });
+  await checkOrigin('background-color', 'Inline style', 'inspector.css');
+  await details.getByText(/Move inline styles/).waitFor({ timeout: 5000 });
+  const chipBase = '.inspector-test-chip · Base';
+  await cssSource.click();
+  await page.getByRole('option', { name: chipBase + ' · inspector.css', exact: true }).click();
+  for (const name of ['border-color', 'border-style', 'overflow']) {
+    await checkOrigin(name, chipBase, chipBase);
+  }
+  await checkOrigin('border-width', 'Mixed sources', 'New ·');
+  await details.getByText(/Move inline styles/).waitFor({ timeout: 5000 });
+  const predicted = (await details.locator('dd').nth(2).innerText()).split(' · ')[1];
+  const borderInput = page.getByRole('textbox', { name: 'Border width', exact: true });
+  await borderInput.fill('7');
+  await borderInput.press('Enter');
+  await waitForStyles(renderedFirst, { 'border-top-width': '7px', 'border-bottom-width': '7px' });
+  await waitForStyles(renderedSecond, { 'border-top-width': '2px' });
+  assert.ok(fs.readFileSync(inspectorCss, 'utf8').includes(predicted + ' {'));
+  assert.doesNotMatch(fs.readFileSync(appFile, 'utf8'), /borderTopWidth: '5px'/);
+  assert.deepEqual(errors, []);
+  console.log(
+    'PASS: property details separate computed values, sources and responsive targets after reload',
   );
 } finally {
   await browser?.close();

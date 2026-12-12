@@ -3,63 +3,65 @@ import type { SizeAxis } from './sizing.js';
 
 /** Editor state and layer types shared by the session and the panels, with pure helpers over them. */
 
-export type StyleProperty =
-  | 'width'
-  | 'height'
-  | 'paddingTop'
-  | 'paddingRight'
-  | 'paddingBottom'
-  | 'paddingLeft'
-  | 'marginTop'
-  | 'marginRight'
-  | 'marginBottom'
-  | 'marginLeft'
-  | 'display'
-  | 'flexDirection'
-  | 'flexWrap'
-  | 'justifyContent'
-  | 'alignItems'
-  | 'rowGap'
-  | 'columnGap'
-  | 'flexGrow'
-  | 'flexShrink'
-  | 'flexBasis'
-  | 'gridTemplateColumns'
-  | 'gridTemplateRows'
-  | 'gridAutoFlow'
-  | 'minWidth'
-  | 'maxWidth'
-  | 'minHeight'
-  | 'maxHeight'
-  | 'alignSelf'
-  | 'overflow'
-  | 'borderColor'
-  | 'borderWidth'
-  | 'borderStyle'
-  | 'borderTopLeftRadius'
-  | 'borderTopRightRadius'
-  | 'borderBottomRightRadius'
-  | 'borderBottomLeftRadius'
-  | 'boxShadow'
-  | 'backgroundImage'
-  | 'fontFamily'
-  | 'letterSpacing'
-  | 'fontStyle'
-  | 'textDecorationLine'
-  | 'translate'
-  | 'position'
-  | 'top'
-  | 'right'
-  | 'bottom'
-  | 'left'
-  | 'fontSize'
-  | 'fontWeight'
-  | 'lineHeight'
-  | 'textAlign'
-  | 'color'
-  | 'backgroundColor'
-  | 'borderRadius'
-  | 'opacity';
+export const styleProperties = [
+  'width',
+  'height',
+  'paddingTop',
+  'paddingRight',
+  'paddingBottom',
+  'paddingLeft',
+  'marginTop',
+  'marginRight',
+  'marginBottom',
+  'marginLeft',
+  'display',
+  'flexDirection',
+  'flexWrap',
+  'justifyContent',
+  'alignItems',
+  'rowGap',
+  'columnGap',
+  'flexGrow',
+  'flexShrink',
+  'flexBasis',
+  'gridTemplateColumns',
+  'gridTemplateRows',
+  'gridAutoFlow',
+  'minWidth',
+  'maxWidth',
+  'minHeight',
+  'maxHeight',
+  'alignSelf',
+  'overflow',
+  'borderColor',
+  'borderWidth',
+  'borderStyle',
+  'borderTopLeftRadius',
+  'borderTopRightRadius',
+  'borderBottomRightRadius',
+  'borderBottomLeftRadius',
+  'boxShadow',
+  'backgroundImage',
+  'fontFamily',
+  'letterSpacing',
+  'fontStyle',
+  'textDecorationLine',
+  'translate',
+  'position',
+  'top',
+  'right',
+  'bottom',
+  'left',
+  'fontSize',
+  'fontWeight',
+  'lineHeight',
+  'textAlign',
+  'color',
+  'backgroundColor',
+  'borderRadius',
+  'opacity',
+] as const;
+export type StyleProperty = (typeof styleProperties)[number];
 
 export interface Layer {
   id: string;
@@ -76,7 +78,7 @@ export interface Selection {
   source: string;
   previewSource: string;
   owners?: ComponentOwner[];
-  styles: Partial<Record<StyleProperty, string>>;
+  styles: Partial<Record<StyleProperty | 'writingMode' | 'direction', string>>;
   inlineStyle?: string;
   sizing: PreviewSizing;
   size: Record<SizeAxis, number>;

@@ -515,6 +515,8 @@ export function tenaoshiBridge(
     var r = el.getBoundingClientRect();
     var cs = window.getComputedStyle(el);
     var computedStyles = {
+      writingMode: cs.writingMode,
+      direction: cs.direction,
       gridTemplateColumns: cs.gridTemplateColumns,
       gridTemplateRows: cs.gridTemplateRows,
       gridAutoFlow: cs.gridAutoFlow,
@@ -574,6 +576,8 @@ export function tenaoshiBridge(
       left: cs.left,
       flex: cs.flex,
       flexGrow: cs.flexGrow,
+      flexBasis: cs.flexBasis,
+      flexShrink: cs.flexShrink,
       alignSelf: cs.alignSelf,
       inlineStyle: el.getAttribute?.('style') ?? null,
     };

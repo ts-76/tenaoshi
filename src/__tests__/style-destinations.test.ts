@@ -7,6 +7,7 @@ import { MutationService, contentDigest } from '../../packages/server/src/mutati
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { inspectorRules } from '../../packages/core/src/inspector-rules.js';
 import type { StyleSources } from '../../packages/core/src/style-sources.js';
+import { previewOrigin } from '../../packages/overlay/src/react-editor/style-cascade.js';
 import { createEditorSession } from '../../packages/overlay/src/react-editor/session.js';
 import type { CssDestination } from '../../packages/overlay/src/react-editor/editor-model.js';
 import {
@@ -95,6 +96,74 @@ function routing(overrides: Partial<DestinationContext> = {}): DestinationContex
     ...overrides,
   };
 }
+
+test('keeps preview precedence independent of the proposed save target', () => {
+  const cascade = { properties: ['width'], important: [] };
+  const base = { ...css.rule, cascade };
+  const specific = { ...base, selector: '#card' };
+  const mobile = { ...base, media: '(width <= 600px)', matchesViewport: true as const };
+  const inactive = { ...mobile, matchesViewport: undefined };
+  expect(previewOrigin([base, inactive], undefined, 'width')).toBe(base);
+  expect(previewOrigin([base, mobile], undefined, 'width')).toBe(mobile);
+  expect(previewOrigin([specific, mobile], undefined, 'width', mobile)).toBe(specific);
+  const empty = { ...mobile, cascade: { properties: [], important: [] } };
+  expect(previewOrigin([base, empty], undefined, 'width')).toBe(base);
+  expect(previewOrigin([base, empty], undefined, 'width', empty)).toBe(empty);
+  const inline = {
+    getPropertyValue: (name: string) => (name === 'width' ? '80px' : ''),
+    getPropertyPriority: () => '',
+  } as CSSStyleDeclaration;
+  const important = { ...base, cascade: { ...cascade, important: ['width'] } };
+  expect(previewOrigin([specific, mobile], inline, 'width')).toBe('inline');
+  expect(previewOrigin([important, specific], inline, 'width')).toBe(important);
+  inline.getPropertyPriority = (name) => (name === 'width' ? 'important' : '');
+  expect(previewOrigin([important], inline, 'width')).toBe('inline');
+  expect(previewOrigin([base], inline, 'height')).toBeUndefined();
+});
+
+test('maps logical dimensions and sides to the preview writing mode before ranking edits', () => {
+  const base = {
+    ...css.rule,
+    cascade: { properties: ['width', 'height', 'padding-right'], important: [] },
+  };
+  const mobile = {
+    ...base,
+    media: '(width <= 600px)',
+    matchesViewport: true as const,
+    cascade: { properties: ['inline-size', 'padding-inline-start'], important: [] },
+  };
+  const rules = [base, mobile];
+  expect(previewOrigin(rules, undefined, 'width')).toBe(mobile);
+  expect(previewOrigin(rules, undefined, 'width', base)).toBe(mobile);
+  expect(previewOrigin(rules, undefined, 'paddingRight', undefined, { direction: 'rtl' })).toBe(
+    mobile,
+  );
+  expect(previewOrigin(rules, undefined, 'paddingRight')).toBe(base);
+  const vertical = { writingMode: 'vertical-rl' };
+  expect(previewOrigin(rules, undefined, 'width', undefined, vertical)).toBe(base);
+  expect(previewOrigin(rules, undefined, 'height', undefined, vertical)).toBe(mobile);
+  expect(previewOrigin(rules, undefined, 'paddingTop', undefined, vertical)).toBe(mobile);
+});
+
+test('reports a shorthand source only when all constituent longhands agree', () => {
+  const properties = [
+    'overflow-x',
+    'overflow-y',
+    ...['top-left', 'top-right', 'bottom-left', 'bottom-right'].map(
+      (corner) => 'border-' + corner + '-radius',
+    ),
+  ];
+  const base = { ...css.rule, cascade: { properties, important: [] } };
+  const override = {
+    ...base,
+    selector: '#other',
+    cascade: { properties: ['overflow-x', 'border-top-left-radius'], important: [] },
+  };
+  for (const property of ['borderRadius', 'overflow']) {
+    expect(previewOrigin([base], undefined, property)).toBe(base);
+    expect(previewOrigin([base, override], undefined, property, base)).toBe('mixed');
+  }
+});
 
 test('uses the largest minimum width, inclusive boundaries and base below the first breakpoint', () => {
   expect([767, 768, 1023, 1024].map((width) => tailwindBreakpoint(sources, width)?.name)).toEqual([
