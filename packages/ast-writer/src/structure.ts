@@ -503,11 +503,24 @@ export function mutateStructure(
     const frame = sectioningTags.includes(tag);
     const descendants = new Set([tag]);
     if (typeof child !== 'string') {
-      t.traverseFast(child, (node) => {
-        if (t.isJSXOpeningElement(node)) return t.traverseFast.skip;
+      function collect(node: t.Node): void | typeof t.traverseFast.skip {
+        if (t.isJSXOpeningElement(node)) {
+          if (t.isJSXIdentifier(node.name) && /^[a-z]/.test(node.name.name)) {
+            for (const attr of node.attributes) {
+              if (
+                t.isJSXAttribute(attr) &&
+                t.isJSXIdentifier(attr.name, { name: 'children' }) &&
+                attr.value
+              )
+                t.traverseFast(attr.value, collect);
+            }
+          }
+          return t.traverseFast.skip;
+        }
         if (t.isJSXElement(node) && t.isJSXIdentifier(node.openingElement.name))
           descendants.add(node.openingElement.name.name);
-      });
+      }
+      t.traverseFast(child, collect);
     }
     traverse(ast, {
       JSXElement(path: NodePath<t.JSXElement>) {
@@ -517,8 +530,17 @@ export function mutateStructure(
           if (!current.isJSXElement()) continue;
           const outer = current.node.openingElement.name;
           if (!t.isJSXIdentifier(outer) || /^[A-Z]/.test(outer.name)) break;
+          const namedForm =
+            outer.name === 'form' &&
+            current.node.openingElement.attributes.some(
+              (attr) =>
+                t.isJSXAttribute(attr) &&
+                t.isJSXIdentifier(attr.name) &&
+                ['aria-label', 'aria-labelledby', 'title'].includes(attr.name.name) &&
+                !(t.isStringLiteral(attr.value) && !attr.value.value.trim()),
+            );
           const forbidden = [...descendants].find((inner) =>
-            forbiddenFrameAncestor(inner, outer.name),
+            forbiddenFrameAncestor(inner, outer.name, namedForm),
           );
           const phrasing =
             textTags.includes(outer.name) ||
@@ -549,7 +571,13 @@ export function mutateStructure(
         .filter(
           (node) =>
             !(t.isJSXText(node) && !node.value.trim()) &&
-            !(t.isJSXExpressionContainer(node) && t.isJSXEmptyExpression(node.expression)),
+            !(
+              t.isJSXExpressionContainer(node) &&
+              (t.isJSXEmptyExpression(node.expression) ||
+                t.isNullLiteral(node.expression) ||
+                t.isBooleanLiteral(node.expression) ||
+                t.isStringLiteral(node.expression, { value: '' }))
+            ),
         )
         .at(-1);
       if (
