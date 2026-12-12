@@ -95,9 +95,23 @@ export function tenaoshiBridge(
   var selected = null;
   // Where the selection sits among the stamped elements: a remount after a save can move every stamp.
   var selectedSlot = null;
+  var selectionTreeDirty = true;
   function rememberSlot(el) {
+    // Geometry refreshes and scrolling do not change the stamp counts.
+    if (!selectionTreeDirty && selectedSlot?.id === elementInstances.identify(el)) return;
+    selectionTreeDirty = false;
     var stamped = document.querySelectorAll('[__TENAOSHI_SOURCE_ATTR__]');
-    selectedSlot = { index: Array.prototype.indexOf.call(stamped, el), count: stamped.length };
+    var counts = new Map();
+    for (var i = 0; i < stamped.length; i++) {
+      var source = stamped[i].getAttribute('__TENAOSHI_SOURCE_ATTR__');
+      counts.set(source, (counts.get(source) || 0) + 1);
+    }
+    selectedSlot = {
+      id: elementInstances.identify(el),
+      index: Array.prototype.indexOf.call(stamped, el),
+      count: stamped.length,
+      counts,
+    };
   }
 
   function deselectElement(el) {
@@ -339,6 +353,7 @@ export function tenaoshiBridge(
   });
 
   function sendDOMTree(rendered) {
+    selectionTreeDirty = true;
     var body = document.body;
     if (!body) return;
     elementInstances.reset();
@@ -382,19 +397,26 @@ export function tenaoshiBridge(
     var all = document.querySelectorAll('[__TENAOSHI_SOURCE_ATTR__]');
     if (selected && selected.isConnected === false) {
       var src = selected.getAttribute('__TENAOSHI_SOURCE_ATTR__');
-      // A remount after a save can move every stamp, so another element may now carry the old one.
-      // With the same stamped elements, the selection is the element in its place.
-      var replacement =
-        selectedSlot && selectedSlot.index >= 0 && selectedSlot.count === all.length
-          ? all[selectedSlot.index]
-          : null;
-      if (!replacement && src) {
+      var replacement = null;
+      if (src && selectedSlot && selectedSlot.counts.get(src) === 1) {
+        // Reordering preserves the stamps. A save can change them and put a different
+        // element at the old source coordinates, so retain slot recovery in that case.
+        var sameSize = selectedSlot.count === all.length;
+        var remaining = new Map(selectedSlot.counts);
+        var matches = 0;
         for (var i = 0; i < all.length; i++) {
-          if (all[i].getAttribute('__TENAOSHI_SOURCE_ATTR__') === src) {
+          var stamp = all[i].getAttribute('__TENAOSHI_SOURCE_ATTR__');
+          var count = remaining.get(stamp);
+          if (count === 1) remaining.delete(stamp);
+          else if (count) remaining.set(stamp, count - 1);
+          if (stamp === src) {
+            matches++;
             replacement = all[i];
-            break;
           }
         }
+        if (matches > 1) replacement = null;
+        else if (sameSize && remaining.size && selectedSlot.index >= 0)
+          replacement = all[selectedSlot.index];
       }
       selected = replacement;
       if (selected) selected.setAttribute('__TENAOSHI_SELECTED_ATTR__', '');
