@@ -648,3 +648,37 @@ test.each(['createElement', 'React.createElement', 'h'])(
     expect(f.history.getState().stack).toHaveLength(0);
   },
 );
+
+test.each([
+  ['import { createRoot } from "react-dom/client"; createRoot(container).render(TREE)', true],
+  [
+    'import { createRoot as mount } from "react-dom/client"; const root = mount(container); root.render(TREE)',
+    true,
+  ],
+  ['import * as Client from "react-dom/client"; Client.createRoot(container).render(TREE)', true],
+  [
+    'import { createRoot } from "react-dom/client"; createRoot(container).render(<><h2 id="title">Settings</h2>TREE</>)',
+    false,
+  ],
+  ['import { createRoot } from "other"; createRoot(container).render(TREE)', false],
+  [
+    'const App = () => h("div", null, h("h2", { id: "title" }, "Settings"), rows.map(row => TREE))',
+    false,
+  ],
+  [
+    'const App = () => React.createElement("div", null, React.createElement("h2", { id: "title" }), rows.map(function () { return TREE }))',
+    false,
+  ],
+] as const)('checks possible label siblings around %s', async (wrapper, allowed) => {
+  const code = wrapper.replace('TREE', '<div><main /><form aria-labelledby="title" /></div>');
+  const f = fixture(code);
+  const result = await f.service.execute('move', [
+    f.op('<main', { type: 'reparent', parentId: f.ref('<form') }),
+  ]);
+  expect(result.success, result.error).toBe(allowed);
+  if (!allowed) {
+    expect(result.error).toContain('<main> cannot go inside <form>');
+    expect(f.read()).toBe(code);
+    expect(f.history.getState().stack).toHaveLength(0);
+  }
+});
