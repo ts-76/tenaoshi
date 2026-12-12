@@ -179,7 +179,9 @@ test('JSX is stamped with the configured source attribute, which the bridge read
       'export const App = () => <Button size="lg" />;',
       path.join(root, 'App.tsx'),
     ).code;
-    expect(stamped).toMatch(/<Button size="lg" data-src="[^"]+App\.tsx:1:26" \/>/);
+    expect(stamped).toMatch(
+      /<Button size="lg" data-src="[^"]+App\.tsx:1:26" data-src-revision="[a-f0-9]{64}" \/>/,
+    );
     expect(stamped).not.toContain('data-gl-source');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
