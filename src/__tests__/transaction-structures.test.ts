@@ -634,3 +634,17 @@ test.each([
   expect(f.read()).toBe(code);
   expect(f.history.getState().stack).toHaveLength(0);
 });
+
+test.each(['createElement', 'React.createElement', 'h'])(
+  'preserves a form label supplied by a surrounding %s call',
+  async (factory) => {
+    const code = `const App = () => ${factory}("div", null, ${factory}("h2", { id: "settings-title" }, "Settings"), <div><main /><form aria-labelledby="settings-title" /></div>)`;
+    const f = fixture(code);
+    const result = await f.service.execute('move', [
+      f.op('<main', { type: 'reparent', parentId: f.ref('<form') }),
+    ]);
+    expect(result.error).toContain('<main> cannot go inside <form>');
+    expect(f.read()).toBe(code);
+    expect(f.history.getState().stack).toHaveLength(0);
+  },
+);
