@@ -794,3 +794,27 @@ test.each([
     expect(f.history.getState().stack).toHaveLength(0);
   }
 });
+
+test.each([
+  ['h("h2", {id: "title"}, "Settings")', false],
+  ['React.createElement("h2", {"id": "title"})', false],
+  ['h("h2", {["id"]: "title"} as const)', false],
+  ['h("h2", {id: dynamicId})', false],
+  ['h("h2", {...props})', false],
+  ['h("h2", {id: "other"})', true],
+  ['h("h2", null, "Settings")', true],
+  ['otherFactory("h2", {id: "title"})', true],
+  ['((h) => h("h2", {id: "title"}))(otherFactory)', true],
+] as const)('checks form label IDs across React roots with %s', async (heading, allowed) => {
+  const code = `import React, { createElement as h } from "react"; import { createRoot } from "react-dom/client"; const Layout = () => <div><main /><form aria-labelledby="title" /></div>; createRoot(a).render(h(Layout)); createRoot(b).render(${heading})`;
+  const f = fixture(code);
+  const result = await f.service.execute('move', [
+    f.op('<main', { type: 'reparent', parentId: f.ref('<form') }),
+  ]);
+  expect(result.success, result.error).toBe(allowed);
+  if (!allowed) {
+    expect(result.error).toContain('<main> cannot go inside <form>');
+    expect(f.read()).toBe(code);
+    expect(f.history.getState().stack).toHaveLength(0);
+  }
+});
