@@ -927,6 +927,26 @@ document.body.append(<section className="legacy-layout-fixture">
   await page.locator('.canvas-selection-size').filter({ hasText: '160 × 60' }).waitFor();
   await waitForStyles(direct, { translate: 'none' });
   assert.equal(fs.readFileSync(appFile, 'utf8'), beforeStaging);
+  for (const edge of ['left', 'right']) {
+    const box = await direct.boundingBox();
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + box.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(iframeBox.x + (edge === 'left' ? 12 : iframeBox.width - 12), y);
+    const badge = page
+      .locator('.canvas-selection-size')
+      .filter({ hasText: edge === 'left' ? 'ΔX -' : 'ΔX ' });
+    await badge.waitFor();
+    const bounds = await badge.boundingBox();
+    assert.ok(
+      bounds.x >= iframeBox.x - 1 && bounds.x + bounds.width <= iframeBox.x + iframeBox.width + 1,
+      edge,
+    );
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await waitForStyles(direct, { translate: 'none' });
+    await badge.waitFor({ state: 'hidden' });
+  }
   await dragBodyToGuide();
   await page.mouse.up();
   await waitForSource(
@@ -990,6 +1010,10 @@ document.body.append(<section className="legacy-layout-fixture">
   );
 
   fs.appendFileSync(
+    path.join(project, 'fixture.css'),
+    '\n@media (max-width: 600px) { .canvas-flow-source { display: block !important; } }\n',
+  );
+  fs.appendFileSync(
     appFile,
     `\ndocument.body.append(<section className="canvas-flow-demo" style={{ position: 'fixed', top: '70px', left: '110px', width: '440px' }}>
     <div className="canvas-flow-source" style={{ display: 'flex', gap: '12px', padding: '12px', backgroundColor: '#eee' }}>
@@ -1018,6 +1042,15 @@ document.body.append(<section className="legacy-layout-fixture">
   await flowTargetLayer.press('Shift+Enter');
   await sharedSpacing.getByRole('textbox', { name: 'Row gap' }).waitFor();
   await sharedSpacing.getByRole('textbox', { name: 'Column gap' }).waitFor();
+  await chooseViewport('Mobile');
+  await waitForStyles(sourceContainer, { display: 'block' });
+  await sharedSpacing
+    .getByText('To edit gaps together, select only flex or grid containers.')
+    .waitFor();
+  assert.equal(await sharedSpacing.getByRole('textbox', { name: 'Row gap' }).count(), 0);
+  await chooseViewport('Desktop');
+  await sharedSpacing.getByRole('textbox', { name: 'Row gap' }).waitFor();
+  assert.equal(await layersPanel.getByRole('button', { pressed: true }).count(), 2);
   console.log('PASS: keyboard multi-selection exposes gaps only for compatible containers');
   const beforeFlow = fs.readFileSync(appFile, 'utf8');
   const flowCss = () => fs.readFileSync(path.join(project, 'fixture.css'), 'utf8');
@@ -1369,7 +1402,7 @@ import './inspector.css';
 document.body.append(<section className="inspector-test-grid">
   <button className="inspector-test-chip" style={{ backgroundColor: '#2255bb', color: '#eeeeee', borderTopWidth: '5px' }}>Inspector first</button>
   <button className="inspector-test-chip" style={{ backgroundColor: '#333333' }}>Inspector second</button>
-  <button>Inspector third</button>
+  <div className="boxless-wrapper" style={{ display: 'contents' }}><button>Inspector third</button></div>
 </section>);
 `,
   );
@@ -1454,6 +1487,11 @@ document.body.append(<section className="inspector-test-grid">
     'PASS: consecutive staged edits re-read the saved CSS rule and keep the source diff accurate',
   );
 
+  const alignSelf = page.getByRole('combobox', { name: 'Align self', exact: true });
+  await layersPanel.getByRole('button', { name: 'Inspector third', exact: true }).click();
+  await alignSelf.waitFor();
+  await layersPanel.getByRole('button', { name: 'boxless-wrapper', exact: true }).click();
+  await alignSelf.waitFor({ state: 'hidden' });
   await firstChip.click();
   await page.getByRole('combobox', { name: 'Align self', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Reset Text color', exact: true }).click();
