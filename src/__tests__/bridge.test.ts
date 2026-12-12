@@ -131,7 +131,11 @@ test('recognizes a marked stylesheet-backed auto layout wrapper and legacy inlin
       'data-tenaoshi-hover',
       'data-tenaoshi-selected',
     );
+  const stamped = { 'data-gl-source': 'App.tsx:1:1', 'data-gl-source-revision': 'a'.repeat(64) };
   expect(isWrapper({ 'data-gl-auto-layout': '', class: 'layout' })).toBe(true);
+  expect(isWrapper({ ...stamped, 'data-gl-auto-layout': '', class: 'layout' })).toBe(true);
+  expect(isWrapper({ ...stamped, 'data-gl-auto-layout': '', id: 'authored' })).toBe(false);
+  expect(isWrapper(stamped, { display: 'flex', flexDirection: 'row' })).toBe(true);
   expect(
     isWrapper(
       { style: 'display:flex;flex-direction:column' },
