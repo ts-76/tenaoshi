@@ -93,6 +93,54 @@ export function tailwindBreakpoint(sources: StyleSources | undefined, width: num
   );
 }
 
+function widthLength(value: string) {
+  const match = /^(\d+(?:\.\d+)?|\.\d+)(px|em|rem)?$/.exec(value);
+  if (!match || (!match[2] && Number(match[1]) !== 0)) return NaN;
+  return Number(match[1]) * (match[2] === 'em' || match[2] === 'rem' ? 16 : 1);
+}
+
+function matchesWidthFeature(part: string, width: number) {
+  const feature = /^\(\s*([^()]+)\)$/.exec(part.trim())?.[1].trim().toLowerCase();
+  if (!feature) return false;
+  const legacy = /^(?:(min|max)-)?width\s*:\s*(.+)$/.exec(feature);
+  if (legacy) {
+    const limit = widthLength(legacy[2]);
+    if (legacy[1] === 'min') return width >= limit;
+    if (legacy[1] === 'max') return width <= limit;
+    return width === limit;
+  }
+
+  const terms = feature.split(/\s*(<=|>=|<|>|=)\s*/);
+  const [left, op, middle, next, right] = terms;
+  const compare = (a: number, operator: string, b: number) => {
+    switch (operator) {
+      case '<':
+        return a < b;
+      case '<=':
+        return a <= b;
+      case '>':
+        return a > b;
+      case '>=':
+        return a >= b;
+      default:
+        return a === b;
+    }
+  };
+  if (terms.length === 3) {
+    if (left === 'width') return compare(width, op, widthLength(middle));
+    if (middle === 'width') return compare(widthLength(left), op, width);
+  }
+  // Chained comparisons must point in the same direction.
+  return (
+    terms.length === 5 &&
+    middle === 'width' &&
+    op !== '=' &&
+    op[0] === next[0] &&
+    compare(widthLength(left), op, width) &&
+    compare(width, next, widthLength(right))
+  );
+}
+
 /** Width-only media conditions, using the default CSS media-query font size for em/rem. */
 export function matchesStyleWidth(media: string, width: number) {
   return media
@@ -103,14 +151,7 @@ export function matchesStyleWidth(media: string, width: number) {
         .trim()
         .replace(/^(?:only\s+)?(?:screen|all)\s+and\s+/i, '')
         .split(/\s+and\s+/i)
-        .every((part) => {
-          const match = /^\(\s*(min|max)-width\s*:\s*(\d+(?:\.\d+)?|\.\d+)(px|em|rem)?\s*\)$/i.exec(
-            part.trim(),
-          );
-          if (!match || (!match[3] && Number(match[2]) !== 0)) return false;
-          const limit = Number(match[2]) * (!match[3] || match[3].toLowerCase() === 'px' ? 1 : 16);
-          return match[1].toLowerCase() === 'min' ? width >= limit : width <= limit;
-        }),
+        .every((part) => matchesWidthFeature(part, width)),
     );
 }
 
@@ -129,7 +170,8 @@ export function stylexCondition(
   const mediaFrom = (keys: string[]) =>
     keys
       .flatMap((path) => {
-        const parts = path.split(' > ');
+        // StyleX joins nested keys with ' > ', also a valid width comparison.
+        const parts = path.split(/ > (?=[:@])/);
         if (parts.length > 2 || parts.some((part) => !part.startsWith('@media') && part !== pseudo))
           return [];
         const media = parts.find((part) => part.startsWith('@media'));

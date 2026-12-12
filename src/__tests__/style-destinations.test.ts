@@ -10,6 +10,7 @@ import type { StyleSources } from '../../packages/core/src/style-sources.js';
 import { createEditorSession } from '../../packages/overlay/src/react-editor/session.js';
 import type { CssDestination } from '../../packages/overlay/src/react-editor/editor-model.js';
 import {
+  authoredCssRules,
   dedicatedInlineDestination,
   destinationReadOnly,
   matchesStyleWidth,
@@ -105,6 +106,66 @@ test('uses the largest minimum width, inclusive boundaries and base below the fi
   expect(matchesStyleWidth('@media (min-width: 40rem) and (max-width: 800px)', 800)).toBe(true);
   expect(matchesStyleWidth('@media (min-width: 40rem) and (max-width: 800px)', 801)).toBe(false);
   expect(matchesStyleWidth('(min-width: 600px) and (orientation: landscape)', 800)).toBe(false);
+});
+
+test('matches inclusive and exclusive width ranges without guessing unsupported conditions', () => {
+  for (const query of [
+    '(width <= 600px)',
+    '(600px >= width)',
+    '(width = 37.5rem)',
+    '(width:600px)',
+    '(0 < width <= 600px)',
+    '(601px > width >= 30em)',
+  ]) {
+    expect(matchesStyleWidth(query, 600), query).toBe(true);
+    expect(matchesStyleWidth(query, 601), query).toBe(false);
+  }
+  for (const query of [
+    '(width < 600px)',
+    '(600px < width)',
+    '(width > 600px)',
+    '(width >= 600)',
+    '(500px < width > 400px)',
+    '(width < 800px) and (hover: hover)',
+    '(width > 0) and (width < 600px)',
+    '(width = 599px)',
+  ]) {
+    expect(matchesStyleWidth(query, 600), query).toBe(false);
+  }
+  expect(matchesStyleWidth('@media print, screen and (40rem<=width<80rem)', 640)).toBe(true);
+  expect(matchesStyleWidth('(40rem<=width<80rem)', 1280)).toBe(false);
+});
+
+test('marks a CSS module width range active only inside the viewport interval', () => {
+  const range = '(width <= 600px)';
+  const module = {
+    file: 'Card.module.css',
+    selector: '.card',
+    local: 'card',
+    editable: true,
+    conditional: false,
+    rules: [{ media: null }, { media: range }],
+  };
+  const active = (width: number) =>
+    authoredCssRules([], { ...sources, cssModules: [module] }, width)
+      .filter(({ rule }) => rule.matchesViewport)
+      .map(({ rule }) => rule.media);
+  expect(active(600)).toEqual([range]);
+  expect(active(601)).toEqual([]);
+});
+
+test('keeps a spaced greater-than operator inside StyleX media paths', () => {
+  const range = '@media (800px > width > 400px)';
+  const source = {
+    ...sources.stylex[0],
+    values: [{ property: 'color', value: 'red', conditions: { [range + ' > :hover']: 'green' } }],
+  };
+  expect(stylexCondition(source, 'color', 600, 'hover')).toEqual({
+    media: range,
+    pseudo: ':hover',
+  });
+  expect(stylexCondition(source, 'color', 800, 'hover')).toEqual({ pseudo: ':hover' });
+  expect(stylexCondition(source, 'color', 600)).toEqual({});
 });
 
 test('routes each authored property before the project default', () => {
