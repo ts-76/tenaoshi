@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type MouseEvent,
+  type ReactNode,
 } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
@@ -725,20 +726,54 @@ export function InlineStyleReview({
 function ApprovalLabel({
   annotations,
   group,
+  children,
 }: {
   annotations: Annotation[];
   group: AnnotationReviewGroup;
+  children: ReactNode;
 }) {
   const index = annotations.findIndex((note) => note.id === group.id);
   const note = annotations[index];
-  if (!note) return group.files.map((file) => file.file).join(', ');
+  const text = useRef<HTMLSpanElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [clipped, setClipped] = useState(false);
+  useEffect(() => {
+    const label = text.current;
+    if (!label || expanded) return;
+    const observer = new ResizeObserver(() => {
+      setClipped(Array.from(label.children).some((line) => line.scrollHeight > line.clientHeight));
+    });
+    observer.observe(label);
+    return () => observer.disconnect();
+  }, [expanded, note?.text, note?.message]);
   return (
-    <span className="annotation-approval-label">
-      <span>
-        #{index + 1} {note.text}
-      </span>
-      {note.message && <span>{note.message}</span>}
-    </span>
+    <>
+      <label>
+        {children}
+        <span
+          ref={text}
+          className="annotation-approval-label"
+          data-expanded={expanded}
+          id={'approval-' + group.id}
+        >
+          <span>
+            {note ? `#${index + 1} ${note.text}` : group.files.map((file) => file.file).join(', ')}
+          </span>
+          {note?.message && <span>{note.message}</span>}
+        </span>
+      </label>
+      {(clipped || expanded) && (
+        <button
+          className="annotation-expand"
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={'approval-' + group.id}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? 'Collapse request' : 'Show full request'} #{index + 1}
+        </button>
+      )}
+    </>
   );
 }
 
@@ -785,15 +820,14 @@ export function AnnotationReview({ notes, isStaged }: { notes: Annotations; isSt
                 ) : (
                   <>
                     {review.groups.length > 1 && (
-                      <label>
+                      <ApprovalLabel annotations={notes.annotations} group={group}>
                         <input
                           type="checkbox"
                           checked={review.selected.includes(group.id)}
                           disabled={pending || !group.files.length}
                           onChange={() => notes.toggleGroup(group.id)}
                         />
-                        <ApprovalLabel annotations={notes.annotations} group={group} />
-                      </label>
+                      </ApprovalLabel>
                     )}
                     {group.files.length > 1 && (
                       <p>These files are linked and must be applied together.</p>

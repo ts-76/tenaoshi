@@ -386,6 +386,10 @@
   min-width: 0;
 }
 .annotation-approval-label > span {
+  display: block;
+  white-space: pre-wrap;
+}
+.annotation-approval-label[data-expanded='false'] > span {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -394,4 +398,16 @@
 .annotation-approval-label > span + span {
   color: var(--editor-muted);
   margin-top: 2px;
+}
+
+.annotation-expand {
+  display: block;
+  margin: 0 0 8px 24px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
