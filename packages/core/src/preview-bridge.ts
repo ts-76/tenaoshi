@@ -418,9 +418,14 @@ export function tenaoshiBridge(
         else if (sameSize && remaining.size && selectedSlot.index >= 0)
           replacement = all[selectedSlot.index];
       }
-      selected = replacement;
-      if (selected) selected.setAttribute('__TENAOSHI_SELECTED_ATTR__', '');
-      else window.parent.postMessage({ type: 'tenaoshi:clear-selection' }, '*');
+      if (!replacement && document.querySelector('[__TENAOSHI_SELECTED_ATTR__]')) {
+        // Only the primary node disappeared. Keep the other selected layers in sync.
+        deselectElement(selected);
+      } else {
+        selected = replacement;
+        if (selected) selected.setAttribute('__TENAOSHI_SELECTED_ATTR__', '');
+        else window.parent.postMessage({ type: 'tenaoshi:clear-selection' }, '*');
+      }
     }
     if (hovered && hovered.isConnected === false) {
       var src = hovered.getAttribute('__TENAOSHI_SOURCE_ATTR__');
