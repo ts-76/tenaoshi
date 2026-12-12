@@ -141,6 +141,33 @@ describe('served scripts', () => {
   }
 
   test.each(bridges)(
+    'the %s keeps a unique remount when another file gains or loses a layer',
+    (_name, script) => {
+      for (const added of [true, false]) {
+        const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');
+        const other = {
+          ...el,
+          isConnected: true,
+          getAttribute: (key: string) => (key === 'data-gl-source' ? 'src/Other.tsx:10:5' : null),
+        };
+        if (!added) stamped.unshift(other);
+        click();
+        flush();
+        messages.length = 0;
+        el.isConnected = false;
+        stamped.splice(0, stamped.length, { ...el, isConnected: true });
+        if (added) stamped.unshift(other);
+        observers.forEach((fn) => fn([{ type: 'childList', target: stamped[0] }]));
+        flush();
+        expect(messages.find((m) => m.type === 'tenaoshi:overlay' && !m.isHover)?.source).toBe(
+          el.getAttribute('data-gl-source'),
+        );
+        expect(messages.some((m) => m.type === 'tenaoshi:clear-selection')).toBe(false);
+      }
+    },
+  );
+
+  test.each(bridges)(
     'the %s clears an ambiguous selection when a new row takes the selected stamp',
     (_name, script) => {
       const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');
