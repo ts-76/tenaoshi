@@ -91,6 +91,13 @@
   cursor: nesw-resize;
 }
 
+.canvas-label-host {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
 .canvas-selection-size {
   position: absolute;
   inset-inline-start: 50%;

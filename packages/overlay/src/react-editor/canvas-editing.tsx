@@ -9,6 +9,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 import type { CanvasAbsoluteBasis, CanvasBox, CanvasLanding, WorkbenchDrag } from '@tenaoshi/core';
 import {
   absoluteMoveStyles,
@@ -184,6 +185,7 @@ function movesInRule(scope: StyleScope) {
 }
 
 export function CanvasEditing({
+  labelHost,
   editor,
   snapshot,
   scale,
@@ -201,6 +203,7 @@ export function CanvasEditing({
   moveMode: MoveMode;
   styleScope: StyleScope;
   guides?: readonly CanvasGuide[];
+  labelHost: HTMLDivElement | null;
 }) {
   const { selection } = snapshot;
   const current = useRef<Drag | null>(null);
@@ -645,19 +648,34 @@ export function CanvasEditing({
           height: rect.height * scale,
         }}
       >
-        <span
-          className="canvas-selection-size"
-          data-placement={dimensionsPlacement}
-          style={{
-            // translate percentages use the actual label width, including signs and units.
-            transform: `translateX(clamp(${-centerX}px, -50%, calc(${viewportWidth * scale - centerX}px - 100%)))`,
-          }}
-          aria-hidden="true"
-        >
-          {offset && !landing?.insertion
-            ? `ΔX ${Number(offset.x.toFixed(2))} px · ΔY ${Number(offset.y.toFixed(2))} px`
-            : dimensions}
-        </span>
+        {offset && !landing?.insertion && labelHost ? (
+          createPortal(
+            <div style={{ position: 'absolute', ...layerBox(rect) }}>
+              <span
+                className="canvas-selection-size"
+                data-placement={dimensionsPlacement}
+                style={{
+                  // Center labels wider than the board. Otherwise keep both edges inside it.
+                  transform: `translateX(clamp(min(${-centerX}px, calc(${(viewportWidth * scale) / 2 - centerX}px - 50%)), -50%, calc(${viewportWidth * scale - centerX}px - 100%)))`,
+                }}
+              >
+                {`ΔX ${Number(offset.x.toFixed(2))} px · ΔY ${Number(offset.y.toFixed(2))} px`}
+              </span>
+            </div>,
+            labelHost,
+          )
+        ) : (
+          <span
+            className="canvas-selection-size"
+            data-placement={dimensionsPlacement}
+            aria-hidden="true"
+            style={{
+              transform: `translateX(clamp(${-centerX}px, -50%, calc(${viewportWidth * scale - centerX}px - 100%)))`,
+            }}
+          >
+            {dimensions}
+          </span>
+        )}
         {movement && (
           <button
             type="button"
