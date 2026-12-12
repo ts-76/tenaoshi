@@ -589,6 +589,7 @@ test.each([
   ['form aria-labelledby="title"', false],
   ['form aria-labelledby="missing title"', false],
   ['form aria-labelledby="missing"', true],
+  ['form aria-labelledby="missing" onSubmit={submit}', true],
   ['form aria-label={""}', true],
   ['form title={" "}', true],
   ['form aria-label={name}', false],
@@ -614,4 +615,22 @@ test('resolves label targets outside a conditional form', async () => {
   ]);
   expect(result.error).toContain('<main> cannot go inside <form>');
   expect(f.read()).toBe(code);
+});
+
+test.each([
+  ['const Heading = () => <h2 id="settings-title">Settings</h2>;', '<Heading />'],
+  ['const heading = <h2 id="settings-title">Settings</h2>;', '{heading}'],
+  ['import Heading from "./Heading";', '<Heading />'],
+  ['', '{props.heading}'],
+  ['', '<h2 {...attrs}>Settings</h2>'],
+  ['const AppShell = () => <><h2 id="settings-title">Settings</h2><App /></>;', ''],
+])('preserves a possible external form label in %s %s', async (setup, sibling) => {
+  const code = `${setup} const App = () => <div>${sibling}<main /><form aria-labelledby="settings-title" /></div>`;
+  const f = fixture(code);
+  const result = await f.service.execute('move', [
+    f.op('<main', { type: 'reparent', parentId: f.ref('<form') }),
+  ]);
+  expect(result.error).toContain('<main> cannot go inside <form>');
+  expect(f.read()).toBe(code);
+  expect(f.history.getState().stack).toHaveLength(0);
 });
