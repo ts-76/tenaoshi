@@ -62,7 +62,9 @@ through the prop when moving its container into a footer.
 For a main element, the guard treats blank literal form labels and titles as
 empty. For a literal aria-labelledby list, the writer searches the source
 file for matching IDs, including headings extracted into JSX variables or
-sibling components. A computed ID, component, spread or dynamic child can
+sibling components. The scan also considers IDs in props passed to React's
+imported `createElement` across roots in that file. Unknown props or spreads
+can supply an ID. A computed ID, component, spread or dynamic child can
 supply a target, so the guard refuses the move in those cases too. An enclosing
 call can add siblings, including when a callback produces the JSX. The
 guard checks imports and argument positions for React's memo component
