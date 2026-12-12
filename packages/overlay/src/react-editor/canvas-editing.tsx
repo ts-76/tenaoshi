@@ -213,7 +213,7 @@ export function CanvasEditing({
   const [landing, setLanding] = useState<CanvasLanding | null>(null);
   const [offset, setOffset] = useState<Point>();
   const [alignment, setAlignment] = useState<Partial<Point>>({});
-  const showDistance = !!offset && !landing?.insertion;
+  const showDistance = !!offset && !landing?.insertion && !snapshot.previewScrolling;
   useLayoutEffect(() => {
     const scene = labelHost?.closest<HTMLElement>('.canvas-scroll');
     if (!showDistance || !labelHost || !scene) return;
