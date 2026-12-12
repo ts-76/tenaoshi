@@ -382,6 +382,13 @@ try {
   await pendingReview.click();
   await review.getByLabel('Diff for Additional.tsx').waitFor();
   assert.equal(await review.getByLabel('Diff for App.tsx').count(), 0);
+  assert.equal(await review.getByRole('checkbox').count(), 0);
+  await review.getByRole('button', { name: /Show full request/ }).click();
+  const lastRequest = review.locator('.annotation-approval-label');
+  assert.ok(await lastRequest.getByText('Updated', { exact: true }).isVisible());
+  const remainingNote = chosen.find((note) => note.anchor.source.startsWith('Additional.tsx:'));
+  assert.ok((await lastRequest.innerText()).includes(remainingNote.text));
+  assert.ok(await review.getByRole('button', { name: 'Apply changes', exact: true }).isEnabled());
   await review.getByRole('button', { name: 'Close', exact: true }).click();
   console.log('PASS: approve one independent change and reopen the remaining diff');
   console.log('PASS: select all, clear selection, and respect the send limit');
