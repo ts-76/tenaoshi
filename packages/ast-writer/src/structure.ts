@@ -212,6 +212,7 @@ function hasFormName(form: NodePath<t.JSXElement>) {
           if (t.isJSXElement(node) || t.isJSXFragment(node))
             for (const child of node.children) unused.add(child);
           if (t.isJSXOpeningElement(node)) for (const attr of node.attributes) unused.add(attr);
+          if (t.isJSXSpreadAttribute(node) || t.isSpreadElement(node)) unused.add(node.argument);
           if (t.isJSXAttribute(node) && node.value) unused.add(node.value);
           if (t.isJSXExpressionContainer(node) || isValueWrapper(node)) unused.add(node.expression);
           if (path.isCallExpression() && callsImport(path, 'react', 'createElement'))
@@ -219,6 +220,7 @@ function hasFormName(form: NodePath<t.JSXElement>) {
           if (t.isObjectExpression(node))
             for (const prop of node.properties)
               if (t.isObjectProperty(prop)) unused.add(prop.value);
+              else if (t.isSpreadElement(prop)) unused.add(prop.argument);
           if (t.isArrayExpression(node))
             for (const entry of node.elements) if (entry) unused.add(entry);
           if (t.isConditionalExpression(node)) {
