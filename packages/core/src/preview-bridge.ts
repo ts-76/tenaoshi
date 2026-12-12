@@ -396,6 +396,31 @@ export function tenaoshiBridge(
     }
   };
 
+  function stampFile(stamp) {
+    var match = /^(.*?):[0-9]+:[0-9]+(?::[a-fA-F0-9]+)?$/.exec(stamp);
+    return match && match[1];
+  }
+
+  // A render can add or remove layers from other files without changing
+  // any of the selected file's source positions or their multiplicity.
+  function sameFileStamps(src, all) {
+    var file = stampFile(src);
+    if (!file) return false;
+    var remaining = new Map();
+    selectedSlot.counts.forEach(function (count, key) {
+      if (stampFile(key) === file) remaining.set(key, count);
+    });
+    for (var i = 0; i < all.length; i++) {
+      var key = all[i].getAttribute('__TENAOSHI_SOURCE_ATTR__');
+      if (stampFile(key) !== file) continue;
+      var count = remaining.get(key);
+      if (!count) return false;
+      if (count === 1) remaining.delete(key);
+      else remaining.set(key, count - 1);
+    }
+    return remaining.size === 0;
+  }
+
   window.__tenaoshi_update_selection_node__ = function () {
     var all = document.querySelectorAll('[__TENAOSHI_SOURCE_ATTR__]');
     if (selected && selected.isConnected === false) {
@@ -417,25 +442,12 @@ export function tenaoshiBridge(
         // A save can shift adjacent rows onto each other's coordinates. When both
         // candidates are new and stamps changed, only the editor can verify a remap.
         var slot = selectedSlot.count === all.length ? all[selectedSlot.index] : null;
-        // Inserting a row can give a new node both the old stamp and the
-        // old slot. With a changed count, defer to the saved source mapping.
-        if (selectedSlot.count !== all.length) {
-          ambiguousInstanceId = selectedSlot.id;
-          replacement = null;
-        } else if (slot && !selectedSlot.nodes.has(slot)) {
-          if (matches === 0) replacement = slot;
-          else if (replacement && replacement !== slot) {
-            var remaining = new Map(selectedSlot.counts);
-            for (var j = 0; j < all.length; j++) {
-              var key = all[j].getAttribute('__TENAOSHI_SOURCE_ATTR__');
-              var count = remaining.get(key);
-              if (!count) {
-                ambiguousInstanceId = selectedSlot.id;
-                replacement = null;
-                break;
-              }
-              remaining.set(key, count - 1);
-            }
+        var newSlot = slot && !selectedSlot.nodes.has(slot);
+        if (newSlot && matches === 0) replacement = slot;
+        else if (!slot || (newSlot && replacement && replacement !== slot)) {
+          if (!replacement || !sameFileStamps(src, all)) {
+            ambiguousInstanceId = selectedSlot.id;
+            replacement = null;
           }
         }
       }
