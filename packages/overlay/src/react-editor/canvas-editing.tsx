@@ -213,12 +213,28 @@ export function CanvasEditing({
   const [landing, setLanding] = useState<CanvasLanding | null>(null);
   const [offset, setOffset] = useState<Point>();
   const [alignment, setAlignment] = useState<Partial<Point>>({});
+  const distanceLabel = useRef<HTMLSpanElement>(null);
+  const [labelBounds, setLabelBounds] = useState<{ top: number; bottom: number; height: number }>();
   const showDistance = !!offset && !landing?.insertion && !snapshot.previewScrolling;
   useLayoutEffect(() => {
     const scene = labelHost?.closest<HTMLElement>('.canvas-scroll');
-    if (!showDistance || !labelHost || !scene) return;
+    const label = distanceLabel.current;
+    if (!showDistance || !labelHost || !scene || !label) return;
+    const dock = scene.closest('.canvas')?.querySelector('.canvas-dock');
     const measure = () => {
-      const left = scene.getBoundingClientRect().left - labelHost.getBoundingClientRect().left;
+      const view = scene.getBoundingClientRect();
+      const board = labelHost.getBoundingClientRect();
+      const left = view.left - board.left;
+      const top = view.top - board.top;
+      const bottom =
+        Math.min(view.top + scene.clientHeight, dock?.getBoundingClientRect().top ?? view.bottom) -
+        board.top;
+      const height = label.offsetHeight;
+      setLabelBounds((old) =>
+        old?.top === top && old.bottom === bottom && old.height === height
+          ? old
+          : { top, bottom, height },
+      );
       // Leave room for the panel resize handles when the label fits.
       labelHost.style.setProperty(
         '--label-inset',
@@ -231,6 +247,8 @@ export function CanvasEditing({
     const observer = new ResizeObserver(measure);
     observer.observe(scene);
     observer.observe(labelHost);
+    observer.observe(label);
+    if (dock) observer.observe(dock);
     scene.addEventListener('scroll', measure);
     return () => {
       scene.removeEventListener('scroll', measure);
@@ -604,6 +622,19 @@ export function CanvasEditing({
   const boardWidth = viewportWidth * scale;
   const leftLimit = `min(${-centerX}px, calc(${boardWidth / 2 - centerX}px - 50%))`;
   const preferred = `clamp(${leftLimit}, -50%, calc(${boardWidth - centerX}px - 100%))`;
+  // The portal can extend beyond the artboard, but not the visible canvas.
+  const layerBottom = above + rect.height * scale;
+  const labelTop =
+    labelBounds &&
+    Math.max(
+      labelBounds.top,
+      Math.min(
+        labelBounds.bottom - labelBounds.height,
+        layerBottom + 9 + labelBounds.height <= labelBounds.bottom
+          ? layerBottom + 9
+          : above - 32 - labelBounds.height,
+      ),
+    );
   const dimensionsPlacement = below >= 32 ? 'below' : above >= 52 ? 'above' : 'inside';
   const dimensions = `${Math.round(rect.width)} × ${Math.round(rect.height)}`;
   const gestureHandlers = (gesture: Gesture) => ({
@@ -680,17 +711,17 @@ export function CanvasEditing({
       >
         {showDistance && offset && labelHost ? (
           createPortal(
-            <div style={{ position: 'absolute', ...layerBox(rect) }}>
-              <span
-                className="canvas-selection-size"
-                data-placement={dimensionsPlacement}
-                style={{
-                  transform: `translateX(clamp(calc(var(--scene-left) + var(--label-inset) - ${centerX}px), ${preferred}, calc(var(--scene-right) - var(--label-inset) - ${centerX}px - 100%)))`,
-                }}
-              >
-                {`ΔX ${Number(offset.x.toFixed(2))} px · ΔY ${Number(offset.y.toFixed(2))} px`}
-              </span>
-            </div>,
+            <span
+              ref={distanceLabel}
+              className="canvas-selection-size"
+              style={{
+                left: centerX,
+                top: labelTop,
+                transform: `translateX(clamp(calc(var(--scene-left) + var(--label-inset) - ${centerX}px), ${preferred}, calc(var(--scene-right) - var(--label-inset) - ${centerX}px - 100%)))`,
+              }}
+            >
+              {`ΔX ${Number(offset.x.toFixed(2))} px · ΔY ${Number(offset.y.toFixed(2))} px`}
+            </span>,
             labelHost,
           )
         ) : (
