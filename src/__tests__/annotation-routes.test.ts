@@ -485,6 +485,7 @@ export const Card = () => <button className="card" />;`;
   fs.writeFileSync(
     path.join(path.dirname(f.filename), 'card.css'),
     `
+ @layer base, components;
  @layer components {
    .card { color:red }
    .other { color:black }
@@ -503,6 +504,7 @@ export const Card = () => <button className="card" />;`;
   const { batchId } = f.store.submit([note.id]);
   const result = (await f.tool('read_annotation_styles', { batchId, annotationId: note.id })).result
     .structuredContent;
+  expect(result.layerOrderHint).toMatch(/@layer order statements and stylesheet load order/);
   expect(result.rules).toMatchObject([
     { layers: ['components'], media: null, declarations: ['color:red'] },
     { layers: ['components', 'small'], media: '(width < 600px)', declarations: ['width:80px'] },
