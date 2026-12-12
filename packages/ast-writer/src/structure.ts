@@ -170,7 +170,9 @@ function factoryMayProvideId(call: NodePath<t.CallExpression>, ids: Set<string>)
   const seen = new Set<t.Node>();
   while (type && !seen.has(type.node)) {
     seen.add(type.node);
-    if (type.isMemberExpression()) {
+    if (isValueWrapper(type.node)) {
+      type = type.get('expression') as NodePath;
+    } else if (type.isMemberExpression()) {
       type = type.get('object');
     } else if (type.isIdentifier()) {
       const binding = type.scope.getBinding(type.node.name);
