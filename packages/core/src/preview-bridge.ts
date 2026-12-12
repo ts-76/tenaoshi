@@ -457,6 +457,13 @@ export function tenaoshiBridge(
         // occupying it. Let the editor verify the move against the save.
         if (replacement && replacement.tagName !== selected.tagName) {
           var file = stampFile(src);
+          // Count mounted siblings too. A repeated row can reuse one old
+          // instance and mount a second instance at the same source stamp.
+          var currentCounts = new Map();
+          for (var k = 0; k < all.length; k++) {
+            var currentStamp = all[k].getAttribute('__TENAOSHI_SOURCE_ATTR__');
+            currentCounts.set(currentStamp, (currentCounts.get(currentStamp) || 0) + 1);
+          }
           for (var j = 0; j < all.length; j++) {
             var candidate = all[j];
             if (candidate.tagName !== selected.tagName || selectedSlot.nodes.has(candidate))
@@ -466,6 +473,7 @@ export function tenaoshiBridge(
             // supplies no evidence of a swap.
             if (
               selectedSlot.counts.get(candidateStamp) === 1 &&
+              currentCounts.get(candidateStamp) === 1 &&
               selectedSlot.sameTagStamps.has(candidateStamp)
             )
               continue;
