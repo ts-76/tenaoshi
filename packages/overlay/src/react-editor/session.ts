@@ -584,6 +584,20 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       const signature = JSON.stringify(data.tree);
       if (signature !== treeSignature) {
         treeSignature = signature;
+        // Only the primary node emits a deselection. A render can remove multiple
+        // selected rows at once, including secondary rows that never send a message.
+        if (data.rendered && snapshot.selectedIds.length > 1) {
+          const mounted = snapshot.selectedIds.filter((id) => layerPath(data.tree, id));
+          if (mounted.length !== snapshot.selectedIds.length) {
+            const keepPrimary =
+              snapshot.selection && mounted.includes(snapshot.selection.instanceId);
+            update({
+              selectedIds: mounted,
+              contextMenu: null,
+              ...(!keepPrimary && { selection: null, sourceReady: false }),
+            });
+          }
+        }
         const selection = snapshot.selection;
         const sharedInstances = selection
           ? findLayers(data.tree, selection.source, true).length

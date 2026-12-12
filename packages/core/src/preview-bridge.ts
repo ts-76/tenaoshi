@@ -425,8 +425,8 @@ export function tenaoshiBridge(
         )
           replacement = all[selectedSlot.index];
       }
-      if (!replacement && document.querySelector('[__TENAOSHI_SELECTED_ATTR__]')) {
-        // Only the primary node disappeared. Keep the other selected layers in sync.
+      if (document.querySelector('[__TENAOSHI_SELECTED_ATTR__]')) {
+        // Prefer the surviving selection over guessing a new primary in a batch.
         deselectElement(selected);
       } else {
         selected = replacement;
