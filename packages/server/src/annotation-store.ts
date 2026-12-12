@@ -553,6 +553,7 @@ export class AnnotationStore {
         )
       )
         throw new Error('Cannot attach files to a previously completed result.');
+      const hasPriorProposal = !!record.changes?.length;
       record.changes = [...files.values()];
       for (const file of new Set(grouped.map((change) => change.file))) {
         const sameFile = grouped.filter((change) => change.file === file);
@@ -563,7 +564,7 @@ export class AnnotationStore {
           base = { file, content: this.source(file).content };
           bases.push(base);
         }
-        sharedReplacement(base.content, sameFile, new Set(), new Set());
+        sharedReplacement(base.content, sameFile, new Set(), new Set(), hasPriorProposal);
       }
       return this.describe(state, record);
     });

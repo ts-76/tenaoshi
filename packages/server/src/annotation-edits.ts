@@ -21,6 +21,7 @@ export function sharedReplacement(
   changes: AnnotationFileChange[],
   applied: Set<string>,
   selected: Set<string>,
+  hasPriorProposal = false,
 ) {
   const digest = contentDigest(base);
   if (changes.some((change) => !change.annotationId || change.expectedDigest !== digest))
@@ -40,7 +41,9 @@ export function sharedReplacement(
       throw new Error(
         'Overlapping changes in ' +
           changes[0].file +
-          '. Submit one combined replacement without annotation IDs for atomic approval.',
+          (hasPriorProposal
+            ? '. This batch already contains independent proposals. Report outstanding results as needs_review without changes. Ask the user to leave the overlapping proposal unapplied and submit both notes as follow-ups in a new batch for one combined replacement without annotation IDs.'
+            : '. Submit one combined replacement without annotation IDs for atomic approval.'),
       );
   }
   // Reconstruct the exact revision expected after earlier approvals. Never
