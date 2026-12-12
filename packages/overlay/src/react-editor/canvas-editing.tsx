@@ -126,6 +126,7 @@ function InsertCanvas({
   }
 
   function cancel() {
+    if (gesture.current) editor.previewCanvasParent();
     gesture.current = null;
     setBox(null);
   }
@@ -141,6 +142,7 @@ function InsertCanvas({
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
         gesture.current = { id: event.pointerId, start };
+        editor.previewCanvasParent(start);
       }}
       onPointerMove={(event) => {
         const active = gesture.current;
@@ -152,8 +154,9 @@ function InsertCanvas({
         const active = gesture.current;
         if (active?.id !== event.pointerId) return;
         const end = editor.canvasPoint(event.clientX, event.clientY, scale);
-        cancel();
-        if (!end) return;
+        if (!end) return cancel();
+        gesture.current = null;
+        setBox(null);
         const draw = Math.hypot(end.x - active.start.x, end.y - active.start.y) * scale >= 4;
         void editor.insertOnCanvas(tool, active.start, end, draw, moveMode === 'absolute');
       }}

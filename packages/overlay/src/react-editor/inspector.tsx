@@ -659,7 +659,11 @@ function InsertPanel({ editor, snapshot }: Pick<InspectorProps, 'editor' | 'snap
         <p className="panel-message">
           Draw on the canvas or select a parent in Layers to append a child.
         </p>
-        {parent ? (
+        {snapshot.canvasParent !== undefined ? (
+          <p className="panel-message" role="status">
+            Canvas parent · {snapshot.canvasParent}
+          </p>
+        ) : parent ? (
           <>
             <span className="selection-source" title={parent.source}>
               {path?.map((layer) => layer.className?.split(' ')[0] || layer.name).join(' › ')}

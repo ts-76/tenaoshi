@@ -126,6 +126,9 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   // Select the result of a structural edit once the preview shows the edited tree.
   let restoreStructure: { pick: StructureResult; before: string; expires: number } | undefined;
   let insertGesture: object | undefined;
+  let drawing:
+    | { start: Point; hit: Promise<ContainerHit | undefined>; source?: string }
+    | undefined;
   let frame: HTMLIFrameElement | null = null;
   let socket: WebSocket | null = null;
   let remapsWaitingForRender: SelectionRemap[][] = [];
@@ -2217,7 +2220,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   function setInsertTool(tool: InsertTool | null) {
     if (tool && !canInsert(snapshot)) return;
     if (tool !== snapshot.insertTool || !tool) insertGesture = undefined;
-    update({ insertTool: tool, contextMenu: null, frameTag: 'div' });
+    drawing = undefined;
+    update({ insertTool: tool, contextMenu: null, frameTag: 'div', canvasParent: undefined });
   }
 
   function structureTargets(action: StructureAction) {
@@ -2379,6 +2383,41 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     });
   }
 
+  function previewCanvasParent(start?: Point) {
+    if (insertGesture) return;
+    if (!start) {
+      drawing = undefined;
+      update({ canvasParent: undefined });
+      return;
+    }
+    async function resolveParent(point: Point) {
+      const deadline = Date.now() + 5000;
+      while ((restoringStructure() || restoredFiles.size) && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        if (drawing?.start !== point) return;
+      }
+      const result = await containerAt(point);
+      if (result) return result;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      if (drawing?.start === point) return containerAt(point);
+    }
+    const hit = resolveParent(start);
+    drawing = { start, hit };
+    update({ canvasParent: 'Finding canvas parent…' });
+    void hit.then((result) => {
+      if (!drawing || drawing.hit !== hit) return;
+      const matches = result && findLayers(snapshot.layers, liveSource(result.parentId), true);
+      const parent = matches?.length === 1 ? matches[0] : undefined;
+      drawing.source = result && liveSource(result.parentId);
+      const path = parent && layerPath(snapshot.layers, parent.instanceId);
+      update({
+        canvasParent: path
+          ? path.map((layer) => layer.className?.split(' ')[0] || layer.name).join(' › ')
+          : 'No unique canvas parent',
+      });
+    });
+  }
+
   function insertIntoSelection() {
     const { selection, insertTool, selectedIds, sourceReady } = snapshot;
     if (
@@ -2433,8 +2472,9 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       if (!isCurrent()) return;
-      let hit = canvas && (await containerAt(canvas.start));
-      if (canvas && !hit && isCurrent()) {
+      const preview = canvas && drawing?.start === canvas.start ? drawing : undefined;
+      let hit = canvas && (await (preview?.hit ?? containerAt(canvas.start)));
+      if (canvas && !preview && !hit && isCurrent()) {
         // The iframe can reload between the gesture and the hit test, while the edit controls stay mounted.
         await new Promise((resolve) => setTimeout(resolve, 250));
         if (isCurrent()) hit = await containerAt(canvas.start);
@@ -2464,6 +2504,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       const dy = canvas?.draw ? canvas.end.y - canvas.start.y : 0;
       const positioned = canvas?.absolute || (display !== 'flex' && display !== 'inline-flex');
       const parent = findLayers(snapshot.layers, source, true)[0];
+      if (preview?.source && preview.source !== source)
+        throw new Error('The canvas parent changed. Try drawing again.');
       const styleTarget = await structureStyleTarget({ ...ref, expectedDigest }, parent.instanceId);
       if (!isCurrent()) return;
       if (expectedDigest !== digests.get(ref.file) || !ownSource())
@@ -2594,6 +2636,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       if (snapshot.insertTool === 'frame' && !insertGesture && sectioningTags.includes(tag))
         update({ frameTag: tag });
     },
+    previewCanvasParent,
     insertIntoSelection,
     insertOnCanvas,
     canRunStructureAction: (action: StructureAction) => !!structureTargets(action),
