@@ -1204,6 +1204,27 @@ document.body.append(<section className="legacy-layout-fixture">
   assert.equal(await survivor.getAttribute('aria-pressed'), 'false');
   console.log('PASS: remounting a repeated primary row preserves the other selected layer');
 
+  // Both repeated nodes disappear in the same render. Only the stable layer remains.
+  await edgeLayer.click({ modifiers: ['Shift'] });
+  await edgeLayer.and(page.getByRole('button', { pressed: true })).waitFor();
+  await survivor.click({ modifiers: ['Shift'] });
+  await survivor.and(page.getByRole('button', { pressed: true })).waitFor();
+  await edgeTarget.evaluate((node) => {
+    const rows = [node, node.nextElementSibling];
+    for (const row of rows) {
+      const copy = row.cloneNode(true);
+      copy.removeAttribute('data-tenaoshi-selected');
+      copy.removeAttribute('data-tenaoshi-workbench-draggable');
+      row.replaceWith(copy);
+    }
+  });
+  await stableNode
+    .and(reactFrame.locator('[data-tenaoshi-selected][data-tenaoshi-workbench-draggable]'))
+    .waitFor({ timeout: 5000 });
+  assert.equal(await layersPanel.getByRole('button', { pressed: true }).count(), 1);
+  assert.equal(await stableLayer.getAttribute('aria-pressed'), 'true');
+  console.log('PASS: batch removal restores single-layer drag on the mounted selection');
+
   await edgeLayer.click();
   await edgeTarget.and(reactFrame.locator('[data-tenaoshi-selected]')).waitFor();
   await edgeTarget.evaluate((node) => node.remove());

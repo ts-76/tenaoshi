@@ -397,7 +397,13 @@ test.each(['unique', 'repeated', 'stale', 'cleared', 'multiple', 'different sour
         computedStyles: { tagName: 'span', display: 'block' },
       });
       const state = f.editor.getSnapshot();
-      expect(state.selectedIds).toEqual(scenario === 'unique' ? [next.instanceId] : before);
+      expect(state.selectedIds).toEqual(
+        scenario === 'unique'
+          ? [next.instanceId]
+          : scenario === 'multiple'
+            ? [other.instanceId]
+            : before,
+      );
       if (scenario === 'unique') {
         expect(state.selection?.instanceId).toBe(next.instanceId);
         expect(Object.keys(state.selectedStyles)).toEqual([next.instanceId]);
@@ -430,3 +436,32 @@ test('removing a selected repeated row does not select the surviving row', () =>
     f.stop();
   }
 });
+
+test.each([true, false])(
+  'prunes all removed rows from a selection (primary removed: %s)',
+  (removePrimary) => {
+    const stable = layer('stable', 5);
+    const row = layer('first', 7);
+    const other = layer('second', 7);
+    const f = connect([stable, row, other]);
+    try {
+      const order = removePrimary ? [stable, row, other] : [row, other, stable];
+      order.forEach((item, i) => f.select(item, i > 0));
+      f.preview({ type: 'tenaoshi:dom-tree', tree: [stable], rendered: true });
+      if (removePrimary)
+        f.preview({ type: 'tenaoshi:element-deselected', instanceId: other.instanceId });
+      f.preview({
+        type: 'tenaoshi:overlay',
+        source: stable.id,
+        instanceId: stable.instanceId,
+        refresh: true,
+        computedStyles: { tagName: 'span', display: 'block' },
+      });
+      expect(f.editor.getSnapshot().selectedIds).toEqual(['stable']);
+      expect(Object.keys(f.editor.getSnapshot().selectedStyles)).toEqual(['stable']);
+      expect(f.editor.getSnapshot().selection?.instanceId).toBe('stable');
+    } finally {
+      f.stop();
+    }
+  },
+);

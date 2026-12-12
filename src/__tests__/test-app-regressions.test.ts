@@ -141,6 +141,32 @@ describe('served scripts', () => {
   }
 
   test.each(bridges)(
+    'the %s never adopts a surviving sibling that inherited the selected stamp',
+    (_name, script) => {
+      const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');
+      const source = el.getAttribute('data-gl-source');
+      const node = (stamp: string) => ({
+        ...el,
+        isConnected: true,
+        getAttribute: (name: string) => (name === 'data-gl-source' ? stamp : null),
+      });
+      const first = node('src/App.tsx:11:5');
+      const second = node('src/App.tsx:12:5');
+      stamped.push(first, second);
+      click();
+      flush();
+      messages.length = 0;
+      el.isConnected = false;
+      second.getAttribute = node(source).getAttribute;
+      stamped.splice(0, 3, first, second, node('src/App.tsx:13:5'));
+      observers.forEach((fn) => fn([{ type: 'childList', target: first }]));
+      flush();
+      expect(messages.some((m) => m.type === 'tenaoshi:clear-selection')).toBe(true);
+      expect(messages.some((m) => m.type === 'tenaoshi:overlay' && !m.isHover)).toBe(false);
+    },
+  );
+
+  test.each(bridges)(
     'the %s keeps a mounted selection when a repeated row remounts',
     (_name, script) => {
       const { messages, observers, el, flush, click, stamped, document } = runBridge(
