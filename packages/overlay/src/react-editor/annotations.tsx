@@ -732,6 +732,7 @@ function ApprovalLabel({
   group: AnnotationReviewGroup;
   children: ReactNode;
 }) {
+  const Container = children ? 'label' : 'div';
   const index = annotations.findIndex((note) => note.id === group.id);
   const note = annotations[index];
   const text = useRef<HTMLSpanElement>(null);
@@ -748,7 +749,7 @@ function ApprovalLabel({
   }, [expanded, note?.text, note?.message]);
   return (
     <>
-      <label>
+      <Container className="annotation-approval-heading">
         {children}
         <span
           ref={text}
@@ -761,7 +762,7 @@ function ApprovalLabel({
           </span>
           {note?.message && <span>{note.message}</span>}
         </span>
-      </label>
+      </Container>
       {(clipped || expanded) && (
         <button
           className="annotation-expand"
@@ -813,22 +814,24 @@ export function AnnotationReview({ notes, isStaged }: { notes: Annotations; isSt
             )}
             {review.groups.map((group) => (
               <section key={group.id} className="annotation-review-group">
+                {group.id !== review.batchId && (
+                  <ApprovalLabel annotations={notes.annotations} group={group}>
+                    {review.groups.length > 1 && !group.error && (
+                      <input
+                        type="checkbox"
+                        checked={review.selected.includes(group.id)}
+                        disabled={pending || !group.files.length}
+                        onChange={() => notes.toggleGroup(group.id)}
+                      />
+                    )}
+                  </ApprovalLabel>
+                )}
                 {group.error ? (
                   <p role="alert" className="staged-error">
                     {group.error}
                   </p>
                 ) : (
                   <>
-                    {review.groups.length > 1 && (
-                      <ApprovalLabel annotations={notes.annotations} group={group}>
-                        <input
-                          type="checkbox"
-                          checked={review.selected.includes(group.id)}
-                          disabled={pending || !group.files.length}
-                          onChange={() => notes.toggleGroup(group.id)}
-                        />
-                      </ApprovalLabel>
-                    )}
                     {group.files.length > 1 && (
                       <p>These files are linked and must be applied together.</p>
                     )}

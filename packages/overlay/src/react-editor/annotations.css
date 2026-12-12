@@ -373,12 +373,14 @@
 .annotation-review-group + .annotation-review-group {
   margin-top: 20px;
 }
-.annotation-review-group label {
+label.annotation-approval-heading {
+  cursor: pointer;
+}
+.annotation-approval-heading {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-bottom: 8px;
-  cursor: pointer;
   overflow-wrap: anywhere;
 }
 
