@@ -61,22 +61,23 @@ function maySupplyLabel(node: t.Node | null): boolean {
   return true;
 }
 
-function hasFormName(form: NodePath<t.JSXElement>, file: t.Node) {
-  return form.node.openingElement.attributes.some((attr) => {
-    if (
-      !t.isJSXAttribute(attr) ||
-      !t.isJSXIdentifier(attr.name) ||
-      !['aria-label', 'aria-labelledby', 'title'].includes(attr.name.name)
-    )
-      return false;
-    const value = literalAttribute(attr)?.trim();
-    if (value === undefined) return true;
-    if (!value || attr.name.name !== 'aria-labelledby') return !!value;
-
-    // A factory such as React.createElement can add non-JSX siblings.
-    // Check the render path so aliases work without guessing factory names.
-    for (let child: NodePath = form; child.parentPath; child = child.parentPath) {
+// Follow stable local JSX values to every use, including aliases. A single
+// use alongside a factory-produced heading is enough to reject the move.
+function hasPossibleLabelSibling(form: NodePath<t.JSXElement>) {
+  const pending: NodePath[] = [form];
+  const visited = new Set<t.Node>();
+  while (pending.length) {
+    for (let child = pending.pop()!; child.parentPath; child = child.parentPath) {
+      if (visited.has(child.node)) break;
+      visited.add(child.node);
       const path = child.parentPath;
+      if (path.isVariableDeclarator() && path.node.init === child.node && !child.isFunction()) {
+        if (!t.isIdentifier(path.node.id)) return true;
+        const binding = path.scope.getBinding(path.node.id.name);
+        if (!binding?.constant) return true;
+        for (const ref of binding.referencePaths) pending.push(ref);
+        break;
+      }
       if (
         path.isArrayExpression() &&
         path.node.elements.some((sibling) => sibling !== child.node && maySupplyLabel(sibling))
@@ -92,6 +93,23 @@ function hasFormName(form: NodePath<t.JSXElement>, file: t.Node) {
         continue;
       return true;
     }
+  }
+  return false;
+}
+
+function hasFormName(form: NodePath<t.JSXElement>, file: t.Node) {
+  return form.node.openingElement.attributes.some((attr) => {
+    if (
+      !t.isJSXAttribute(attr) ||
+      !t.isJSXIdentifier(attr.name) ||
+      !['aria-label', 'aria-labelledby', 'title'].includes(attr.name.name)
+    )
+      return false;
+    const value = literalAttribute(attr)?.trim();
+    if (value === undefined) return true;
+    if (!value || attr.name.name !== 'aria-labelledby') return !!value;
+
+    if (hasPossibleLabelSibling(form)) return true;
 
     // IDs are document-wide. Only treat a reference as missing when the
     // source is static enough to rule out a label in another JSX subtree.
