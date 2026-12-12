@@ -246,7 +246,7 @@ export const App = () => <>
   fs.writeFileSync(f.filename, code);
   fs.writeFileSync(
     path.join(path.dirname(f.filename), 'app.css'),
-    '.action { color:red } .private { color:blue } @media (width < 600px) { .action { width:80px } }',
+    '.action, .private { color:red } .private { color:blue } @media (width < 600px) { .action { width:80px } }',
   );
   const [item] = f.store.scanInlineStyles().items;
   const { file, line, column, digest } = item;
@@ -263,7 +263,7 @@ export const App = () => <>
   expect(result).toMatchObject({
     viewportWidth: 390,
     rules: [
-      { selector: '.action', media: null, declarations: ['color:red'] },
+      { selector: '.action', sharedSelector: true, media: null, declarations: ['color:red'] },
       { selector: '.action', media: '(width < 600px)', declarations: ['width:80px'] },
     ],
   });
