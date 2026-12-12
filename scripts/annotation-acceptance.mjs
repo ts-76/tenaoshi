@@ -52,7 +52,19 @@ try {
     root,
     configFile: false,
     esbuild: { jsxFactory: 'h' },
-    plugins: [tenaoshiSourceStamping({ editor: false })],
+    plugins: [
+      tenaoshiSourceStamping({ editor: false }),
+      {
+        name: 'rewrite-jsx-after-stamping',
+        enforce: 'pre',
+        transform: {
+          order: 'pre',
+          handler(code, id) {
+            if (id === filename) return code + '\nwindow.__fixtureTransform = true;';
+          },
+        },
+      },
+    ],
     server: { host: '127.0.0.1', port: 0, watch: { usePolling: true } },
   });
   await vite.listen();
@@ -148,6 +160,12 @@ try {
   await page.getByRole('button', { name: 'Annotation 2, In progress', exact: true }).waitFor();
   const source = await tool('read_annotation_source', { batchId, file: 'App.tsx' });
   assert.equal(source.content, original);
+  assert.equal(
+    await heading.evaluate((el) => el.ownerDocument.defaultView.__fixtureTransform),
+    true,
+  );
+  assert.equal(annotations[1].sourceDigest, source.expectedDigest);
+  await tool('read_annotation_styles', { batchId, annotationId: annotations[1].id });
   await tool('report_annotation_results', {
     batchId,
     changes: [{ file: 'App.tsx', content: replacement, expectedDigest: source.expectedDigest }],
@@ -306,30 +324,31 @@ try {
     results.push({
       id: note.id,
       status: 'done',
-      message: red ? 'Edit red paragraph' : 'Edit ' + file,
+      message: 'Updated',
     });
   }
   await tool('report_annotation_results', { batchId: pending.batchId, changes, results });
   const pendingReview = page
     .getByRole('article')
-    .filter({ hasText: 'Edit Additional.tsx' })
+    .filter({ hasText: 'Additional.tsx' })
     .getByRole('button', { name: 'Review changes' });
   await pendingReview.click();
-  await review.getByRole('checkbox', { name: 'Edit Additional.tsx' }).uncheck();
-  await review.getByRole('checkbox', { name: 'Edit red paragraph' }).uncheck();
+  await review.getByRole('checkbox', { name: /Additional\.tsx/ }).uncheck();
+  await review.getByRole('checkbox', { name: /color: red.*Updated/ }).uncheck();
+  assert.ok(await review.getByRole('checkbox', { name: /color: blue.*Updated/ }).isChecked());
   await review.getByRole('button', { name: 'Apply selected (1)' }).click();
   await review.waitFor({ state: 'hidden' });
   assert.equal(await readFile(filename, 'utf8'), original.replace(' style="color: blue"', ''));
   assert.equal((await readFile(join(root, 'Additional.tsx'), 'utf8')).match(/ style=/g).length, 99);
   const blueReview = page
     .getByRole('article')
-    .filter({ hasText: 'Edit App.tsx' })
+    .filter({ hasText: 'color: blue' })
     .getByRole('button', { name: 'Review changes' });
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await blueReview.waitFor();
   assert.equal(await readFile(filename, 'utf8'), original);
   await pendingReview.click();
-  await review.getByRole('checkbox', { name: 'Edit red paragraph' }).waitFor();
+  await review.getByRole('checkbox', { name: /color: red.*Updated/ }).waitFor();
   assert.equal(await review.getByLabel('Diff for App.tsx').count(), 2);
   await review.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
@@ -339,7 +358,7 @@ try {
   await pendingReview.click();
   await review.getByLabel('Diff for Additional.tsx').waitFor();
   await review.getByLabel('Diff for App.tsx').waitFor();
-  await review.getByRole('checkbox', { name: 'Edit Additional.tsx' }).uncheck();
+  await review.getByRole('checkbox', { name: /Additional\.tsx/ }).uncheck();
   await review.getByRole('button', { name: 'Apply selected (1)' }).click();
   await review.waitFor({ state: 'hidden' });
   assert.equal(
@@ -390,7 +409,7 @@ try {
     },
     true,
   );
-  assert.match(lookup.content[0].text, /STALE_DIGEST/);
+  assert.match(lookup.content[0].text, /STALE_DIGEST.*tenaoshiSourceStamping.*needs_review/);
   console.log('PASS: a stale preview pin cannot read replacement CSS at the same coordinates');
   assert.deepEqual(pageErrors, []);
   console.log(
