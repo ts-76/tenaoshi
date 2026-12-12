@@ -501,3 +501,49 @@ test.each(['reparent', 'paste'])('checks nested landmarks during %s', async (typ
   expect(f.read()).toBe(code);
   expect(f.history.getState().stack).toHaveLength(0);
 });
+
+test.each(['insert', 'paste', 'reparent'])(
+  '%s keeps a trailing figure caption last',
+  async (type) => {
+    const f = fixture(
+      'const App = () => <main><section /><figure><img /><figcaption>Caption</figcaption>{/* keep */} </figure></main>',
+    );
+    const change =
+      type === 'insert'
+        ? { type, elementType: 'frame', tag: 'section', styleTarget: { kind: 'tailwind' } }
+        : type === 'paste'
+          ? { type, source: f.ref('<section') }
+          : { type, parentId: f.ref('<figure') };
+    const result = await f.service.execute(type, [
+      f.op(type === 'reparent' ? '<section' : '<figure', change),
+    ]);
+    expect(result.success, result.error).toBe(true);
+    expect(f.read()).toMatch(
+      /<figure>\s*<img\s*\/>\s*<section[^]*?<figcaption>Caption<\/figcaption>\s*\{\/\* keep \*\/\}\s*<\/figure>/,
+    );
+  },
+);
+
+test('JSX inside an attribute is not a rendered descendant of a moved frame', async () => {
+  const f = fixture(
+    'const App = () => <main><section><Panel slot={<header />} /></section><footer /></main>',
+  );
+  const result = await f.service.execute('move', [
+    f.op('<section', { type: 'reparent', parentId: f.ref('<footer') }),
+  ]);
+  expect(result.success, result.error).toBe(true);
+  expect(f.read()).toMatch(/<footer>\s*<section>/);
+});
+
+test.each([
+  ['h2', 'address'],
+  ['main', 'section'],
+])('blocks moving %s under %s through a wrapper', async (tag, outer) => {
+  const code = `const App = () => <div><${tag} /><${outer}><div id="target" /></${outer}></div>`;
+  const f = fixture(code);
+  const result = await f.service.execute('move', [
+    f.op('<' + tag, { type: 'reparent', parentId: f.ref('<div id') }),
+  ]);
+  expect(result.error).toContain(`<${tag}> cannot go inside <${outer}>`);
+  expect(f.read()).toBe(code);
+});

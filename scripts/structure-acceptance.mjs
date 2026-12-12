@@ -319,6 +319,24 @@ try {
   await frame.locator('article > div > span').waitFor({ state: 'detached' });
   await undoOnce();
 
+  // A canvas drag can land outside the selected parent. Show the hit before committing.
+  await page.getByRole('button', { name: 'aside', exact: true }).click();
+  await sourceReady(frame.locator('aside'));
+  await page.getByRole('button', { name: 'Frame', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Frame tag', exact: true }).click();
+  await page.getByRole('option', { name: '<section>', exact: true }).click();
+  await page.getByRole('button', { name: 'Insert <section> inside <aside>' }).waitFor();
+  const articleBox = await boundsOf(frame.locator('article'));
+  await page.mouse.move(articleBox.x + 10, articleBox.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(articleBox.x + 150, articleBox.y + 90, { steps: 3 });
+  await page.getByText(/Canvas parent · .*article/).waitFor();
+  assert.equal(await readFile(filename, 'utf8'), original);
+  await page.mouse.up();
+  await assertSelected('article > section');
+  assert.match(await readFile(filename, 'utf8'), /<article[^>]*>\s*<section\b/);
+  await undoOnce();
+
   // Insert into a known parent, then move the frame with its child intact.
   await page.getByRole('button', { name: 'section', exact: true }).click();
   await sourceReady(frame.locator('section'));
