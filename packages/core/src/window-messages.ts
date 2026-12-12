@@ -71,6 +71,7 @@ export function editorShortcut(event: KeyboardEvent): EditorShortcut | undefined
 }
 
 export interface PreviewSizing {
+  gridItem?: boolean;
   mainAxis: 'width' | 'height' | null;
   width: string;
   height: string;
@@ -83,9 +84,17 @@ export function previewSizing(
   element: HTMLElement | SVGElement,
   computed: CSSStyleDeclaration,
 ): PreviewSizing {
-  const parent = element.parentElement && window.getComputedStyle(element.parentElement);
-  const inFlex =
-    !!parent?.display.includes('flex') && !['absolute', 'fixed'].includes(computed.position);
+  // A display:contents wrapper contributes no box to the layout tree.
+  let ancestor = element.parentElement;
+  let parent = ancestor && window.getComputedStyle(ancestor);
+  while (ancestor && parent?.display === 'contents') {
+    ancestor = ancestor.parentElement;
+    parent = ancestor && window.getComputedStyle(ancestor);
+  }
+  const inFlow =
+    !['contents', 'none'].includes(computed.display) &&
+    !['absolute', 'fixed'].includes(computed.position);
+  const inFlex = inFlow && parent?.display.includes('flex');
   const mainAxis =
     inFlex && parent
       ? parent.flexDirection.startsWith('row') === parent.writingMode.startsWith('horizontal')
@@ -96,6 +105,7 @@ export function previewSizing(
   const styles = element.computedStyleMap?.();
   return {
     mainAxis,
+    gridItem: inFlow && !!parent?.display.includes('grid'),
     width: styles?.get('width')?.toString() || width,
     height: styles?.get('height')?.toString() || height,
     flexGrow: styles?.get('flex-grow')?.toString() || flexGrow,

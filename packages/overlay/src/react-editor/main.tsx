@@ -339,6 +339,7 @@ function Canvas({
 }) {
   const scene = useRef<HTMLDivElement>(null);
   const artboard = useRef<HTMLDivElement>(null);
+  const [labelHost, setLabelHost] = useState<HTMLDivElement | null>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [sceneSize, setSceneSize] = useState<{ width: number; height: number } | null>(null);
   const [preset, setPreset] = useState(viewportPresets[0]);
@@ -537,6 +538,7 @@ function Canvas({
                     style={{ width, height: viewport.height, transform: `scale(${scale})` }}
                   />
                   <CanvasEditing
+                    labelHost={labelHost}
                     editor={editor}
                     snapshot={snapshot}
                     scale={scale}
@@ -562,6 +564,7 @@ function Canvas({
                     </p>
                   )}
                 </Card>
+                <div ref={setLabelHost} className="canvas-label-host" aria-hidden="true" />
               </div>
             </div>
           </div>

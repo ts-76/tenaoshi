@@ -9,6 +9,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 import type { CanvasAbsoluteBasis, CanvasBox, CanvasLanding, WorkbenchDrag } from '@tenaoshi/core';
 import {
   absoluteMoveStyles,
@@ -63,7 +64,7 @@ interface Drag {
   mode: MoveMode;
   styleScope: StyleScope;
   frame?: number;
-  preview?: { styles: Styles; alignment: Partial<Point> };
+  preview?: { styles: Styles; alignment: Partial<Point>; offset?: Point };
   previewed?: boolean;
   layerMove?: LayerMove | null;
   point?: Point;
@@ -184,6 +185,7 @@ function movesInRule(scope: StyleScope) {
 }
 
 export function CanvasEditing({
+  labelHost,
   editor,
   snapshot,
   scale,
@@ -201,6 +203,7 @@ export function CanvasEditing({
   moveMode: MoveMode;
   styleScope: StyleScope;
   guides?: readonly CanvasGuide[];
+  labelHost: HTMLDivElement | null;
 }) {
   const { selection } = snapshot;
   const current = useRef<Drag | null>(null);
@@ -208,7 +211,51 @@ export function CanvasEditing({
   const settling = useRef(false);
   const targets = useMemo(() => layerMoveTargets(snapshot.layers), [snapshot.layers]);
   const [landing, setLanding] = useState<CanvasLanding | null>(null);
+  const [offset, setOffset] = useState<Point>();
   const [alignment, setAlignment] = useState<Partial<Point>>({});
+  const distanceLabel = useRef<HTMLSpanElement>(null);
+  const [labelBounds, setLabelBounds] = useState<{ top: number; bottom: number; height: number }>();
+  const showDistance = !!offset && !landing?.insertion && !snapshot.previewScrolling;
+  useLayoutEffect(() => {
+    const scene = labelHost?.closest<HTMLElement>('.canvas-scroll');
+    const label = distanceLabel.current;
+    if (!showDistance || !labelHost || !scene || !label) return;
+    const dock = scene.closest('.canvas')?.querySelector('.canvas-dock');
+    const measure = () => {
+      const view = scene.getBoundingClientRect();
+      const board = labelHost.getBoundingClientRect();
+      const left = view.left - board.left;
+      const top = view.top - board.top;
+      const bottom =
+        Math.min(view.top + scene.clientHeight, dock?.getBoundingClientRect().top ?? view.bottom) -
+        board.top;
+      const height = label.offsetHeight;
+      setLabelBounds((old) =>
+        old?.top === top && old.bottom === bottom && old.height === height
+          ? old
+          : { top, bottom, height },
+      );
+      // Leave room for the panel resize handles when the label fits.
+      labelHost.style.setProperty(
+        '--label-inset',
+        `clamp(0px, calc(${scene.clientWidth / 2}px - 50%), 8px)`,
+      );
+      labelHost.style.setProperty('--scene-left', left + 'px');
+      labelHost.style.setProperty('--scene-right', left + scene.clientWidth + 'px');
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(scene);
+    observer.observe(labelHost);
+    observer.observe(label);
+    if (dock) observer.observe(dock);
+    scene.addEventListener('scroll', measure);
+    return () => {
+      scene.removeEventListener('scroll', measure);
+      observer.disconnect();
+    };
+  }, [labelHost, showDistance]);
+
   const canEdit =
     !snapshot.insertTool &&
     !styleScope.state &&
@@ -250,6 +297,7 @@ export function CanvasEditing({
       if (cancelPreview && !resize.handle) editor.cancelCanvasDrag(resize.pointerId);
       if (resize.previewed) editor.setCanvasStylePreview(resize.target);
       setLanding(null);
+      setOffset(undefined);
       setAlignment((previous) =>
         previous.x === undefined && previous.y === undefined ? previous : {},
       );
@@ -341,6 +389,7 @@ export function CanvasEditing({
   ): {
     styles: Styles;
     alignment: Partial<Point>;
+    offset?: Point;
     destination?: Point;
   } {
     const inputScale = drag.handle ? drag.scale : 1;
@@ -365,6 +414,7 @@ export function CanvasEditing({
     return {
       styles: movement.changed || draft ? { translate: movement.translate } : {},
       alignment: movement.alignment,
+      offset: movement.offset,
       destination: { x: rect.x + movement.offset.x, y: rect.y + movement.offset.y },
     };
   }
@@ -403,6 +453,7 @@ export function CanvasEditing({
       resize.previewed = true;
       editor.setCanvasStylePreview(resize.target, resize.preview.styles);
       void inspectLanding(resize);
+      setOffset(resize.preview.offset);
       const next = resize.preview.alignment;
       setAlignment((previous) =>
         previous.x === next.x && previous.y === next.y ? previous : next,
@@ -565,6 +616,25 @@ export function CanvasEditing({
     return menu;
   const above = rect.y * scale;
   const below = (viewportHeight - rect.y - rect.height) * scale;
+  const centerX = (rect.x + rect.width / 2) * scale;
+  // Percentages in translateX refer to the label's own width. Prefer the
+  // layer center, then the board center when the label exceeds the board.
+  const boardWidth = viewportWidth * scale;
+  const leftLimit = `min(${-centerX}px, calc(${boardWidth / 2 - centerX}px - 50%))`;
+  const preferred = `clamp(${leftLimit}, -50%, calc(${boardWidth - centerX}px - 100%))`;
+  // The portal can extend beyond the artboard, but not the visible canvas.
+  const layerBottom = above + rect.height * scale;
+  const labelTop =
+    labelBounds &&
+    Math.max(
+      labelBounds.top,
+      Math.min(
+        labelBounds.bottom - labelBounds.height,
+        layerBottom + 9 + labelBounds.height <= labelBounds.bottom
+          ? layerBottom + 9
+          : above - 32 - labelBounds.height,
+      ),
+    );
   const dimensionsPlacement = below >= 32 ? 'below' : above >= 52 ? 'above' : 'inside';
   const dimensions = `${Math.round(rect.width)} × ${Math.round(rect.height)}`;
   const gestureHandlers = (gesture: Gesture) => ({
@@ -639,13 +709,33 @@ export function CanvasEditing({
           height: rect.height * scale,
         }}
       >
-        <span
-          className="canvas-selection-size"
-          data-placement={dimensionsPlacement}
-          aria-hidden="true"
-        >
-          {dimensions}
-        </span>
+        {showDistance && offset && labelHost ? (
+          createPortal(
+            <span
+              ref={distanceLabel}
+              className="canvas-selection-size"
+              style={{
+                left: centerX,
+                top: labelTop,
+                transform: `translateX(clamp(calc(var(--scene-left) + var(--label-inset) - ${centerX}px), ${preferred}, calc(var(--scene-right) - var(--label-inset) - ${centerX}px - 100%)))`,
+              }}
+            >
+              {`ΔX ${Number(offset.x.toFixed(2))} px · ΔY ${Number(offset.y.toFixed(2))} px`}
+            </span>,
+            labelHost,
+          )
+        ) : (
+          <span
+            className="canvas-selection-size"
+            data-placement={dimensionsPlacement}
+            aria-hidden="true"
+            style={{
+              transform: `translateX(clamp(${-centerX}px, -50%, calc(${viewportWidth * scale - centerX}px - 100%)))`,
+            }}
+          >
+            {dimensions}
+          </span>
+        )}
         {movement && (
           <button
             type="button"

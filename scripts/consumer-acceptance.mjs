@@ -334,6 +334,18 @@ function h(tag, attrs, ...children) {
     .getByRole('button', { name: 'Vertical', exact: true })
     .click();
   await waitForStyles(reactButton, { 'flex-direction': 'column' });
+  await page.getByRole('button', { name: 'Wrap', exact: true }).press('Space');
+  await waitForStyles(reactButton, { 'flex-wrap': 'wrap' });
+  const alignmentGrid = page.getByRole('group', { name: 'Alignment', exact: true });
+  await alignmentGrid.getByRole('button', { name: 'Top left' }).press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
+  assert.ok(
+    await alignmentGrid
+      .getByRole('button', { name: 'Middle center' })
+      .evaluate((el) => el === document.activeElement),
+  );
+  await page.keyboard.press('Enter');
+  await waitForStyles(reactButton, { 'justify-content': 'center', 'align-items': 'center' });
   for (const [label, value, style] of [
     ['Row gap', '12', 'row-gap: 12px'],
     ['Left margin', '-4', 'margin-left: -4px'],
@@ -442,6 +454,12 @@ document.body.append(<section className="legacy-layout-fixture">
   await gamma.click({ modifiers: ['Shift'] });
   await page.getByText('2 layers selected', { exact: true }).waitFor();
   await reactFrame.locator('html[data-tenaoshi-workbench-overlay="multiple"]').waitFor();
+  const sharedSpacing = page.getByRole('region', { name: 'Shared spacing' });
+  await sharedSpacing
+    .getByText('To edit gaps together, select only flex or grid containers.')
+    .waitFor();
+  assert.equal(await sharedSpacing.getByRole('textbox', { name: 'Row gap' }).count(), 0);
+  await sharedSpacing.getByRole('textbox', { name: 'Top padding' }).waitFor();
   const beforeWrap = fs.readFileSync(appFile, 'utf8');
   await page.keyboard.press('Shift+A');
   await page.getByRole('alert').filter({ hasText: 'Group only adjacent siblings' }).waitFor();
@@ -826,8 +844,107 @@ document.body.append(<section className="legacy-layout-fixture">
   assert.equal(await page.locator('.canvas-selection-size').textContent(), '160 × 60');
   assert.equal(await page.locator('.ruler-selection').count(), 2);
 
-  // With the canvas magnified, panning moves the origin ticks while the rails stay at the viewport edges.
+  // At 20% the mobile artboard is narrower than the signed distance label.
+  await chooseViewport('Mobile');
+  const zoomOut = tools.getByRole('button', { name: 'Zoom out' });
+  for (let step = 0; step < 12 && (await zoomOut.isEnabled()); step++) await zoomOut.click();
+  await tools.getByRole('button', { name: 'Zoom in' }).click();
+  await page.locator('output[aria-label="Zoom"]').filter({ hasText: '20%' }).waitFor();
+  const tinyBoard = await page.locator('iframe[title="App preview"]').boundingBox();
+  assert.ok(Math.abs(tinyBoard.width - 78) < 1);
+  const tinyLayer = await direct
+    .and(reactFrame.locator('[data-tenaoshi-workbench-draggable]'))
+    .boundingBox();
+  const center = { x: tinyLayer.x + tinyLayer.width / 2, y: tinyLayer.y + tinyLayer.height / 2 };
+  await page.mouse.move(center.x, center.y);
+  await page.mouse.down();
+  await page.mouse.move(center.x - 14, center.y + 11, { steps: 3 });
+  const distance = page.locator('.canvas-selection-size').filter({ hasText: /ΔX -.*ΔY .*px/ });
+  await distance.waitFor();
   const scene = page.locator('.canvas-scroll');
+  const visibleEnds = () =>
+    distance.evaluate((badge) => {
+      const rect = badge.getBoundingClientRect();
+      const old = badge.style.pointerEvents;
+      badge.style.pointerEvents = 'auto';
+      const visible = [rect.left + 2, rect.right - 2].map(
+        (x) => document.elementFromPoint(x, rect.top + rect.height / 2) === badge,
+      );
+      badge.style.pointerEvents = old;
+      return visible;
+    });
+  assert.deepEqual(
+    await visibleEnds(),
+    [true, true],
+    'both ends of the distance badge are visible',
+  );
+  for (const edge of ['left', 'right', 'center']) {
+    await scene.evaluate(async (element, side) => {
+      const view = element.getBoundingClientRect();
+      const board = element.querySelector('.artboard-frame').getBoundingClientRect();
+      const inset =
+        side === 'left'
+          ? 1
+          : side === 'right'
+            ? view.width - board.width - 1
+            : (view.width - board.width) / 2;
+      element.scrollLeft += board.left - view.left - inset;
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }, edge);
+    assert.deepEqual(await visibleEnds(), [true, true], edge);
+  }
+  const originalScroll = await scene.evaluate((element) => element.scrollTop);
+  for (const edge of ['bottom', 'top']) {
+    await scene.evaluate(async (element, side) => {
+      const view = element.getBoundingClientRect();
+      const layer = element.querySelector('.tenaoshi-canvas-resize').getBoundingClientRect();
+      element.scrollTop +=
+        side === 'bottom' ? layer.bottom - view.bottom + 5 : layer.top - view.top - 5;
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }, edge);
+    const layer = await scene.locator('.tenaoshi-canvas-resize').boundingBox();
+    const badge = await distance.boundingBox();
+    assert.ok(
+      edge === 'bottom' ? badge.y + badge.height <= layer.y : badge.y >= layer.y + layer.height,
+      edge,
+    );
+    assert.deepEqual(await visibleEnds(), [true, true], edge);
+  }
+  await scene.evaluate((element, top) => {
+    element.scrollTop = top;
+  }, originalScroll);
+  const duringScroll = page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const outline = document.querySelector('.tenaoshi-canvas-resize');
+        const observer = new MutationObserver(() => {
+          if (outline.dataset.scrolling !== 'true') return;
+          observer.disconnect();
+          resolve(
+            !document
+              .querySelector('.canvas-label-host .canvas-selection-size')
+              ?.checkVisibility({ visibilityProperty: true }),
+          );
+        });
+        observer.observe(outline, { attributes: true, attributeFilter: ['data-scrolling'] });
+        setTimeout(() => {
+          observer.disconnect();
+          resolve(false);
+        }, 3000);
+      }),
+  );
+  await direct.evaluate(() => window.scrollBy(0, 125));
+  assert.equal(await duringScroll, true, 'hide drag distances until scrolling settles');
+  await distance.waitFor();
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await distance.waitFor({ state: 'hidden' });
+  await chooseViewport('Desktop');
+  await tools.getByRole('button', { name: 'Fit' }).click();
+  await moveBorder.waitFor();
+  console.log('PASS: signed drag distances remain visible at 20% mobile zoom');
+
+  // With the canvas magnified, panning moves the origin ticks while the rails stay at the viewport edges.
   const topZero = page.locator('.guide-rail[data-axis="x"] .ruler-tick[data-zero]');
   for (let step = 0; step < 5; step++) await tools.getByRole('button', { name: 'Zoom in' }).click();
   // Zoom buttons keep the canvas centre in place, so bring the artboard origin back into view first.
@@ -890,6 +1007,11 @@ document.body.append(<section className="legacy-layout-fixture">
     await page.mouse.down();
     await page.mouse.move(moveX, y, { steps: 5 });
     await snapGuide.waitFor();
+    const deltaX = Number((guideX - rect.left).toFixed(2));
+    await page
+      .locator('.canvas-selection-size')
+      .filter({ hasText: `ΔX ${deltaX} px · ΔY 0 px` })
+      .waitFor();
     assert.ok(
       Math.abs(
         (await direct.evaluate((element) => element.getBoundingClientRect().left)) - guideX,
@@ -901,8 +1023,29 @@ document.body.append(<section className="legacy-layout-fixture">
   await page.keyboard.press('Escape');
   await page.mouse.up();
   await snapGuide.waitFor({ state: 'detached' });
+  await page.locator('.canvas-selection-size').filter({ hasText: '160 × 60' }).waitFor();
   await waitForStyles(direct, { translate: 'none' });
   assert.equal(fs.readFileSync(appFile, 'utf8'), beforeStaging);
+  for (const edge of ['left', 'right']) {
+    const box = await direct.boundingBox();
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + box.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(iframeBox.x + (edge === 'left' ? 12 : iframeBox.width - 12), y);
+    const badge = page
+      .locator('.canvas-selection-size')
+      .filter({ hasText: edge === 'left' ? 'ΔX -' : 'ΔX ' });
+    await badge.waitFor();
+    const bounds = await badge.boundingBox();
+    assert.ok(
+      bounds.x >= iframeBox.x - 1 && bounds.x + bounds.width <= iframeBox.x + iframeBox.width + 1,
+      edge,
+    );
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await waitForStyles(direct, { translate: 'none' });
+    await badge.waitFor({ state: 'hidden' });
+  }
   await dragBodyToGuide();
   await page.mouse.up();
   await waitForSource(
@@ -966,6 +1109,10 @@ document.body.append(<section className="legacy-layout-fixture">
   );
 
   fs.appendFileSync(
+    path.join(project, 'fixture.css'),
+    '\n@media (max-width: 600px) { .canvas-flow-source { display: block !important; } }\n',
+  );
+  fs.appendFileSync(
     appFile,
     `\ndocument.body.append(<section className="canvas-flow-demo" style={{ position: 'fixed', top: '70px', left: '110px', width: '440px' }}>
     <div className="canvas-flow-source" style={{ display: 'flex', gap: '12px', padding: '12px', backgroundColor: '#eee' }}>
@@ -981,6 +1128,29 @@ document.body.append(<section className="legacy-layout-fixture">
   const card = reactFrame.getByText('Move this card', { exact: true });
   const flowLayer = layersPanel.getByRole('button', { name: 'Move this card', exact: true });
   await card.waitFor();
+  const flowSourceLayer = layersPanel.getByRole('button', {
+    name: 'canvas-flow-source',
+    exact: true,
+  });
+  const flowTargetLayer = layersPanel.getByRole('button', {
+    name: 'canvas-flow-target',
+    exact: true,
+  });
+  await flowSourceLayer.press('Enter');
+  await flowSourceLayer.and(page.getByRole('button', { pressed: true })).waitFor();
+  await flowTargetLayer.press('Shift+Enter');
+  await sharedSpacing.getByRole('textbox', { name: 'Row gap' }).waitFor();
+  await sharedSpacing.getByRole('textbox', { name: 'Column gap' }).waitFor();
+  await chooseViewport('Mobile');
+  await waitForStyles(sourceContainer, { display: 'block' });
+  await sharedSpacing
+    .getByText('To edit gaps together, select only flex or grid containers.')
+    .waitFor();
+  assert.equal(await sharedSpacing.getByRole('textbox', { name: 'Row gap' }).count(), 0);
+  await chooseViewport('Desktop');
+  await sharedSpacing.getByRole('textbox', { name: 'Row gap' }).waitFor();
+  assert.equal(await layersPanel.getByRole('button', { pressed: true }).count(), 2);
+  console.log('PASS: keyboard multi-selection exposes gaps only for compatible containers');
   const beforeFlow = fs.readFileSync(appFile, 'utf8');
   const flowCss = () => fs.readFileSync(path.join(project, 'fixture.css'), 'utf8');
   const beforeFlowCss = flowCss();
@@ -1331,7 +1501,7 @@ import './inspector.css';
 document.body.append(<section className="inspector-test-grid">
   <button className="inspector-test-chip" style={{ backgroundColor: '#2255bb', color: '#eeeeee', borderTopWidth: '5px' }}>Inspector first</button>
   <button className="inspector-test-chip" style={{ backgroundColor: '#333333' }}>Inspector second</button>
-  <button>Inspector third</button>
+  <div className="boxless-wrapper" style={{ display: 'contents' }}><button>Inspector third</button></div>
 </section>);
 `,
   );
@@ -1416,7 +1586,13 @@ document.body.append(<section className="inspector-test-grid">
     'PASS: consecutive staged edits re-read the saved CSS rule and keep the source diff accurate',
   );
 
+  const alignSelf = page.getByRole('combobox', { name: 'Align self', exact: true });
+  await layersPanel.getByRole('button', { name: 'Inspector third', exact: true }).click();
+  await alignSelf.waitFor();
+  await layersPanel.getByRole('button', { name: 'boxless-wrapper', exact: true }).click();
+  await alignSelf.waitFor({ state: 'hidden' });
   await firstChip.click();
+  await page.getByRole('combobox', { name: 'Align self', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Reset Text color', exact: true }).click();
   await renderedFirst
     .and(reactFrame.locator('button:not([style*="color: rgb(238, 238, 238)"])'))

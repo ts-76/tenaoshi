@@ -878,7 +878,7 @@ function InspectorView({ editor, snapshot, styleScope, hasHeader = true }: Inspe
               {position && position !== 'static' && (
                 <MetricRow label="Insets" fields={insetFields} context={context} />
               )}
-              {selection.sizing.mainAxis && (
+              {(selection.sizing.mainAxis || selection.sizing.gridItem) && (
                 <StyleSelect
                   {...context}
                   property="alignSelf"
