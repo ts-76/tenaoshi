@@ -805,6 +805,32 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           update({ contextMenu: { ...pendingMenu.point, instanceId: data.instanceId } });
       }
     } else if (data.type === 'tenaoshi:clear-selection') {
+      const previous = snapshot.selection;
+      let restore: Layer | undefined;
+      if (data.ambiguousInstanceId) {
+        if (
+          !previous ||
+          previous.instanceId !== data.ambiguousInstanceId ||
+          snapshot.selectedIds.length !== 1 ||
+          snapshot.selectedIds[0] !== previous.instanceId ||
+          layerPath(snapshot.layers, previous.instanceId)
+        )
+          return;
+        // A successful save remaps source while previewSource still names the old DOM node.
+        const before = sourceRef(previous.previewSource);
+        const after = sourceRef(previous.source);
+        if (
+          before &&
+          after &&
+          before.file === after.file &&
+          after.hash &&
+          (before.line !== after.line || before.column !== after.column)
+        ) {
+          const matches = findLayers(snapshot.layers, previous.source);
+          if (matches.length === 1 && sourceRef(matches[0].id)?.hash === after.hash)
+            restore = matches[0];
+        }
+      }
       restoreIndex = undefined;
       menuAfterSelect = undefined;
       update({
@@ -815,6 +841,12 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         contextMenu: null,
         actionError: null,
       });
+      if (restore)
+        sendToPreview({
+          type: 'tenaoshi:select-element-by-id',
+          id: restore.id,
+          instanceId: restore.instanceId,
+        });
     } else if (data.type === 'tenaoshi:element-deselected') {
       const selectedIds = snapshot.selectedIds.filter((id) => id !== data.instanceId);
       const wasPrimary = snapshot.selection?.instanceId === data.instanceId;
