@@ -1210,7 +1210,7 @@ document.body.append(<section className="legacy-layout-fixture">
     inspectorCss,
     `
 .inspector-test-grid { width: 300px; height: fit-content; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.inspector-test-chip { color: rgb(12, 30, 40); }
+.inspector-test-chip { color: rgb(12, 30, 40); border: 2px solid red; border-radius: 4px; overflow: hidden; }
 @media (max-width: 600px) {
   .inspector-test-grid { grid-template-columns: 1fr; }
 }
@@ -1221,7 +1221,7 @@ document.body.append(<section className="legacy-layout-fixture">
     `
 import './inspector.css';
 document.body.append(<section className="inspector-test-grid">
-  <button className="inspector-test-chip" style={{ backgroundColor: '#2255bb', color: '#eeeeee' }}>Inspector first</button>
+  <button className="inspector-test-chip" style={{ backgroundColor: '#2255bb', color: '#eeeeee', borderTopWidth: '5px' }}>Inspector first</button>
   <button className="inspector-test-chip" style={{ backgroundColor: '#333333' }}>Inspector second</button>
   <button>Inspector third</button>
 </section>);
@@ -1426,6 +1426,22 @@ document.body.append(<section className="inspector-test-grid">
   await page.getByRole('button', { name: 'Reset Fill', exact: true }).waitFor({ timeout: 5000 });
   await checkOrigin('background-color', 'Inline style', 'inspector.css');
   await details.getByText(/Move inline styles/).waitFor({ timeout: 5000 });
+  const chipBase = '.inspector-test-chip · Base';
+  await cssSource.click();
+  await page.getByRole('option', { name: chipBase + ' · inspector.css', exact: true }).click();
+  for (const name of ['border-color', 'border-style', 'overflow']) {
+    await checkOrigin(name, chipBase, chipBase);
+  }
+  await checkOrigin('border-width', 'Mixed sources', 'New ·');
+  await details.getByText(/Move inline styles/).waitFor({ timeout: 5000 });
+  const predicted = (await details.locator('dd').nth(2).innerText()).split(' · ')[1];
+  const borderInput = page.getByRole('textbox', { name: 'Border width', exact: true });
+  await borderInput.fill('7');
+  await borderInput.press('Enter');
+  await waitForStyles(renderedFirst, { 'border-top-width': '7px', 'border-bottom-width': '7px' });
+  await waitForStyles(renderedSecond, { 'border-top-width': '2px' });
+  assert.ok(fs.readFileSync(inspectorCss, 'utf8').includes(predicted + ' {'));
+  assert.doesNotMatch(fs.readFileSync(appFile, 'utf8'), /borderTopWidth: '5px'/);
   assert.deepEqual(errors, []);
   console.log(
     'PASS: property details separate computed values, sources and responsive targets after reload',

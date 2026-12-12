@@ -121,6 +121,50 @@ test('keeps preview precedence independent of the proposed save target', () => {
   expect(previewOrigin([base], inline, 'height')).toBeUndefined();
 });
 
+test('maps logical dimensions and sides to the preview writing mode before ranking edits', () => {
+  const base = {
+    ...css.rule,
+    cascade: { properties: ['width', 'height', 'padding-right'], important: [] },
+  };
+  const mobile = {
+    ...base,
+    media: '(width <= 600px)',
+    matchesViewport: true as const,
+    cascade: { properties: ['inline-size', 'padding-inline-start'], important: [] },
+  };
+  const rules = [base, mobile];
+  expect(previewOrigin(rules, undefined, 'width')).toBe(mobile);
+  expect(previewOrigin(rules, undefined, 'width', base)).toBe(mobile);
+  expect(previewOrigin(rules, undefined, 'paddingRight', undefined, { direction: 'rtl' })).toBe(
+    mobile,
+  );
+  expect(previewOrigin(rules, undefined, 'paddingRight')).toBe(base);
+  const vertical = { writingMode: 'vertical-rl' };
+  expect(previewOrigin(rules, undefined, 'width', undefined, vertical)).toBe(base);
+  expect(previewOrigin(rules, undefined, 'height', undefined, vertical)).toBe(mobile);
+  expect(previewOrigin(rules, undefined, 'paddingTop', undefined, vertical)).toBe(mobile);
+});
+
+test('reports a shorthand source only when all constituent longhands agree', () => {
+  const properties = [
+    'overflow-x',
+    'overflow-y',
+    ...['top-left', 'top-right', 'bottom-left', 'bottom-right'].map(
+      (corner) => 'border-' + corner + '-radius',
+    ),
+  ];
+  const base = { ...css.rule, cascade: { properties, important: [] } };
+  const override = {
+    ...base,
+    selector: '#other',
+    cascade: { properties: ['overflow-x', 'border-top-left-radius'], important: [] },
+  };
+  for (const property of ['borderRadius', 'overflow']) {
+    expect(previewOrigin([base], undefined, property)).toBe(base);
+    expect(previewOrigin([base, override], undefined, property, base)).toBe('mixed');
+  }
+});
+
 test('uses the largest minimum width, inclusive boundaries and base below the first breakpoint', () => {
   expect([767, 768, 1023, 1024].map((width) => tailwindBreakpoint(sources, width)?.name)).toEqual([
     undefined,
