@@ -824,6 +824,19 @@ test.each([
   ['const choices = [HEADING, layout] as const; const App = () => choices[1]', true],
   ['const App = () => [layout, <h2 id="title" />][0]', true],
   ['const App = () => [layout, [visible ? HEADING : null] as const][0]', true],
+  [
+    'const root = createRoot(b); const App = () => [layout, h("div", null, root.render(HEADING))][0]',
+    false,
+  ],
+  ['const App = () => [layout, <div data-value={createRoot(b).render(HEADING)} />][0]', false],
+  [
+    'const App = () => [layout, <><div>{createRoot(b).render(<h2 id="title" />)}</div></>][0]',
+    false,
+  ],
+  ['const App = () => [layout, h("div", {value: createRoot(b).render(HEADING)})][0]', false],
+  ['const App = () => [layout, h("div", null, HEADING)][0]', true],
+  ['const App = () => [layout, <div data-value={HEADING}><h2 id="title" /></div>][0]', true],
+  ['const App = () => [layout, <div>{createRoot(b).render(<h2 id="other" />)}</div>][0]', true],
   ['const App = () => [layout, createRoot(b).render(HEADING)][0]', false],
   [
     'const choices = [layout, HEADING]; const App = () => choices[0]; const Other = () => choices[1]',
