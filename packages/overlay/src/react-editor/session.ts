@@ -586,8 +586,12 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         treeSignature = signature;
         // Only the primary node emits a deselection. A render can remove multiple
         // selected rows at once, including secondary rows that never send a message.
-        if (data.rendered && snapshot.selectedIds.length > 1) {
-          const mounted = snapshot.selectedIds.filter((id) => layerPath(data.tree, id));
+        if (snapshot.selectedIds.length > 1) {
+          // Removing an unstamped node also changes the tree. On these updates, keep
+          // IDs not yet listed in the previous tree until the preview reports them.
+          const mounted = snapshot.selectedIds.filter(
+            (id) => layerPath(data.tree, id) || (!data.rendered && !layerPath(snapshot.layers, id)),
+          );
           if (mounted.length !== snapshot.selectedIds.length) {
             const keepPrimary =
               snapshot.selection && mounted.includes(snapshot.selection.instanceId);
@@ -596,6 +600,11 @@ export function createEditorSession(config: EditorConfig, location: Location) {
               contextMenu: null,
               ...(!keepPrimary && { selection: null, sourceReady: false }),
             });
+            if (!mounted.length) {
+              layerSelection = undefined;
+              menuAfterSelect = undefined;
+              sendToPreview({ type: 'tenaoshi:clear-selection' });
+            }
           }
         }
         const selection = snapshot.selection;
