@@ -54,7 +54,7 @@ for (const cand of configCandidates) {
 if (!pluginFound) {
   console.log('💡 To configure, add to your vite.config.ts:');
   console.log("   import { tenaoshiSourceStamping } from 'tenaoshi/vite-plugin';");
-  console.log('   plugins: [..., tenaoshiSourceStamping()]');
+  console.log('   plugins: [tenaoshiSourceStamping(), ...]');
 }
 
 // Check skills

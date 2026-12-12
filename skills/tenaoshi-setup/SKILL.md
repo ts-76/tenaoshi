@@ -31,8 +31,7 @@ If the app does not already have Tenaoshi, build a tarball from the Tenaoshi che
 
 ### 2. Add the plugin
 
-The export is `tenaoshiSourceStamping`, from `tenaoshi/vite-plugin`. Add it to the existing
-plugin list; do not replace the framework plugin.
+The export is `tenaoshiSourceStamping`, from `tenaoshi/vite-plugin`. Place it first so it sees the original JSX. Keep the existing framework plugins after it.
 
 ```ts
 // vite.config.ts — React, Vue, Svelte, or plain HTML
@@ -40,7 +39,8 @@ import { tenaoshiSourceStamping } from 'tenaoshi/vite-plugin';
 
 export default defineConfig({
   plugins: [
-    /* the plugins already here, such as react(), vue() or svelte() */ tenaoshiSourceStamping(),
+    tenaoshiSourceStamping(),
+    /* the plugins already here, such as react(), vue() or svelte() */
   ],
 });
 ```

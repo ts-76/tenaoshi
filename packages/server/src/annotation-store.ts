@@ -385,11 +385,19 @@ export class AnnotationStore {
       throw new Error(
         'Select a submitted annotation with a verified source. Refresh the preview and place a new pin.',
       );
-    const styles = this.mutations.inspectStyleSources(match[1], {
-      line: Number(match[2]),
-      column: Number(match[3]),
-      expectedDigest: note.sourceDigest,
-    });
+    let styles;
+    try {
+      styles = this.mutations.inspectStyleSources(match[1], {
+        line: Number(match[2]),
+        column: Number(match[3]),
+        expectedDigest: note.sourceDigest,
+      });
+    } catch (error) {
+      if (!(error instanceof Error) || !error.message.startsWith('STALE_DIGEST:')) throw error;
+      throw new Error(
+        'STALE_DIGEST: Refresh the preview and place a new pin. If this persists, put tenaoshiSourceStamping() before JSX transforms in Vite, restart the dev server and repin. If preprocessing must run first, inspect the original file directly and report needs_review if the target cannot be verified.',
+      );
+    }
     const rules: {
       file: string;
       selector: string;
