@@ -407,3 +407,26 @@ test.each(['unique', 'repeated', 'stale', 'cleared', 'multiple', 'different sour
     }
   },
 );
+
+test('removing a selected repeated row does not select the surviving row', () => {
+  const removed = layer('removed', 7);
+  const survivor = layer('survivor', 7);
+  const f = connect([removed, survivor]);
+  try {
+    f.select(removed);
+    expect(f.editor.getSnapshot().selection?.sharedInstances).toBe(2);
+    f.preview({ type: 'tenaoshi:dom-tree', tree: [survivor], rendered: true });
+    f.preview({
+      type: 'tenaoshi:overlay',
+      source: survivor.id,
+      instanceId: survivor.instanceId,
+      refresh: true,
+      computedStyles: { tagName: 'span', display: 'block' },
+    });
+    expect(f.editor.getSnapshot().selectedIds).toEqual([]);
+    expect(f.editor.getSnapshot().selection).toBeNull();
+    expect(f.editor.canRunStructureAction('delete')).toBe(false);
+  } finally {
+    f.stop();
+  }
+});

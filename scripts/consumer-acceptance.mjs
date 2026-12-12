@@ -1083,7 +1083,7 @@ document.body.append(<section className="legacy-layout-fixture">
   fs.appendFileSync(
     appFile,
     `\ndocument.body.append(<section className="edge-selection-fixture"
-    style={{ position: 'fixed', left: '100px', top: '70px', display: 'flex', width: '360px', height: '70px' }}>
+    style={{ position: 'fixed', left: '100px', top: '70px', display: 'flex', width: '360px', height: '70px', zIndex: '1000' }}>
     <button type="button" style={{ width: '160px' }}>Select behind the border</button>
     <button type="button" style={{ width: '160px' }}>Second edge target</button>
   </section>);\n`,
@@ -1144,7 +1144,9 @@ document.body.append(<section className="legacy-layout-fixture">
     const replacement = node.cloneNode(true);
     replacement.removeAttribute('data-tenaoshi-selected');
     replacement.removeAttribute('data-tenaoshi-workbench-draggable');
-    node.replaceWith(replacement);
+    // The same stamp moves to a different slot without changing the number of nodes.
+    node.parentElement.prepend(replacement);
+    node.remove();
   });
   await edgeFixture.and(reactFrame.locator('[data-tenaoshi-selected]')).waitFor();
   await edgeDraggable.waitFor({ timeout: 5000 });
@@ -1170,6 +1172,31 @@ document.body.append(<section className="legacy-layout-fixture">
   console.log(
     'PASS: a short click on the move border selects the element under it without moving the layer',
   );
+
+  // Two rows now share one stamp. Removing the selected row must not promote its sibling.
+  await edgeTarget.evaluate((node) => {
+    const sibling = node.cloneNode(true);
+    sibling.removeAttribute('data-tenaoshi-selected');
+    sibling.removeAttribute('data-tenaoshi-workbench-draggable');
+    sibling.textContent = 'Surviving edge row';
+    node.after(sibling);
+  });
+  const survivor = layersPanel.getByRole('button', { name: 'Surviving edge row', exact: true });
+  await survivor.waitFor();
+  await edgeLayer.click();
+  await edgeTarget.and(reactFrame.locator('[data-tenaoshi-selected]')).waitFor();
+  await edgeTarget.evaluate((node) => node.remove());
+  await edgeLayer.waitFor({ state: 'detached' });
+  await layersPanel.getByRole('button', { pressed: true }).waitFor({ state: 'detached' });
+  assert.equal(await survivor.getAttribute('aria-pressed'), 'false');
+  assert.equal(
+    await edgeFixture
+      .locator('[data-tenaoshi-selected], [data-tenaoshi-workbench-draggable]')
+      .count(),
+    0,
+  );
+  assert.equal(fs.readFileSync(appFile, 'utf8'), edgeBefore);
+  console.log('PASS: removing a repeated row leaves its sibling unselected');
 
   fs.appendFileSync(
     appFile,

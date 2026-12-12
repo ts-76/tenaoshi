@@ -141,6 +141,38 @@ describe('served scripts', () => {
   }
 
   test.each(bridges)(
+    'the %s follows a unique stamp across a slot change and clears a removed repeated row',
+    (_name, script) => {
+      for (const repeated of [false, true]) {
+        const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');
+        const source = el.getAttribute('data-gl-source');
+        const other = {
+          ...el,
+          isConnected: true,
+          getAttribute: (name: string) =>
+            name === 'data-gl-source' && !repeated ? 'src/App.tsx:12:5' : el.getAttribute(name),
+        };
+        stamped.push(other);
+        click();
+        flush();
+        messages.length = 0;
+        el.isConnected = false;
+        stamped.shift();
+        if (!repeated) stamped.push({ ...el, isConnected: true });
+        observers.forEach((fn) => fn([{ type: 'childList', target: other }]));
+        flush();
+        const selected = messages.filter((m) => m.type === 'tenaoshi:overlay' && !m.isHover);
+        if (repeated) {
+          expect(messages.some((m) => m.type === 'tenaoshi:clear-selection')).toBe(true);
+          expect(selected).toHaveLength(0);
+        } else {
+          expect(selected.at(-1)?.source).toBe(source);
+        }
+      }
+    },
+  );
+
+  test.each(bridges)(
     'the %s keeps the selection when a remount after a save moves its stamp',
     (_name, script) => {
       const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');
