@@ -844,6 +844,42 @@ document.body.append(<section className="legacy-layout-fixture">
   assert.equal(await page.locator('.canvas-selection-size').textContent(), '160 × 60');
   assert.equal(await page.locator('.ruler-selection').count(), 2);
 
+  // At 20% the mobile artboard is narrower than the signed distance label.
+  await chooseViewport('Mobile');
+  const zoomOut = tools.getByRole('button', { name: 'Zoom out' });
+  for (let step = 0; step < 12 && (await zoomOut.isEnabled()); step++) await zoomOut.click();
+  await tools.getByRole('button', { name: 'Zoom in' }).click();
+  await page.locator('output[aria-label="Zoom"]').filter({ hasText: '20%' }).waitFor();
+  const tinyBoard = await page.locator('iframe[title="App preview"]').boundingBox();
+  assert.ok(Math.abs(tinyBoard.width - 78) < 1);
+  const tinyLayer = await direct
+    .and(reactFrame.locator('[data-tenaoshi-workbench-draggable]'))
+    .boundingBox();
+  const center = { x: tinyLayer.x + tinyLayer.width / 2, y: tinyLayer.y + tinyLayer.height / 2 };
+  await page.mouse.move(center.x, center.y);
+  await page.mouse.down();
+  await page.mouse.move(center.x - 14, center.y + 11, { steps: 3 });
+  const distance = page.locator('.canvas-selection-size').filter({ hasText: /ΔX -.*ΔY .*px/ });
+  await distance.waitFor();
+  const visibleEnds = await distance.evaluate((badge) => {
+    const rect = badge.getBoundingClientRect();
+    const old = badge.style.pointerEvents;
+    badge.style.pointerEvents = 'auto';
+    const visible = [rect.left + 2, rect.right - 2].map(
+      (x) => document.elementFromPoint(x, rect.top + rect.height / 2) === badge,
+    );
+    badge.style.pointerEvents = old;
+    return visible;
+  });
+  assert.deepEqual(visibleEnds, [true, true], 'both ends of the distance badge are visible');
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await distance.waitFor({ state: 'hidden' });
+  await chooseViewport('Desktop');
+  await tools.getByRole('button', { name: 'Fit' }).click();
+  await moveBorder.waitFor();
+  console.log('PASS: signed drag distances remain visible at 20% mobile zoom');
+
   // With the canvas magnified, panning moves the origin ticks while the rails stay at the viewport edges.
   const scene = page.locator('.canvas-scroll');
   const topZero = page.locator('.guide-rail[data-axis="x"] .ruler-tick[data-zero]');
