@@ -1240,6 +1240,47 @@ document.body.append(<section className="legacy-layout-fixture">
   assert.equal(fs.readFileSync(appFile, 'utf8'), edgeBefore);
   console.log('PASS: removing a repeated row leaves its sibling unselected');
 
+  // When every selected layer remounts, the first Shift-click must select, not deselect.
+  await survivor.click();
+  await stableLayer.click({ modifiers: ['Shift'] });
+  await page.getByText('2 layers selected', { exact: true }).waitFor();
+  await edgeFixture.evaluate((container) => {
+    for (const node of Array.from(container.children)) {
+      const copy = node.cloneNode(true);
+      copy.removeAttribute('data-tenaoshi-selected');
+      copy.removeAttribute('data-tenaoshi-workbench-draggable');
+      node.replaceWith(copy);
+    }
+  });
+  await layersPanel.getByRole('button', { pressed: true }).first().waitFor({ state: 'detached' });
+  await edgeFixture.locator('[data-tenaoshi-selected]').first().waitFor({ state: 'detached' });
+  await stableLayer.click({ modifiers: ['Shift'] });
+  await stableNode
+    .and(reactFrame.locator('[data-tenaoshi-workbench-draggable]'))
+    .waitFor({ timeout: 5000 });
+  assert.equal(await stableLayer.getAttribute('aria-pressed'), 'true');
+  console.log('PASS: a full batch remount clears preview markers before the next Shift-click');
+
+  // Unstamped rows publish a changed tree without a source render.
+  await edgeFixture.evaluate((container) => {
+    const row = document.createElement('button');
+    row.textContent = 'Temporary unstamped row';
+    container.append(row);
+  });
+  const tempRow = layersPanel.getByRole('button', { name: 'Temporary unstamped row', exact: true });
+  await tempRow.click();
+  await tempRow.and(page.getByRole('button', { pressed: true })).waitFor();
+  await stableLayer.click({ modifiers: ['Shift'] });
+  await page.getByText('2 layers selected', { exact: true }).waitFor();
+  await edgeFixture.getByText('Temporary unstamped row').evaluate((node) => node.remove());
+  await tempRow.waitFor({ state: 'detached' });
+  await stableNode
+    .and(reactFrame.locator('[data-tenaoshi-workbench-draggable]'))
+    .waitFor({ timeout: 5000 });
+  assert.equal(await layersPanel.getByRole('button', { pressed: true }).count(), 1);
+  assert.equal(fs.readFileSync(appFile, 'utf8'), edgeBefore);
+  console.log('PASS: removing an unstamped secondary restores single-layer drag');
+
   fs.appendFileSync(
     appFile,
     `\ndocument.body.append(<main className="block-reorder-example" style={{ position: 'fixed', left: '160px', top: '90px', width: '380px', zIndex: '2000' }}>

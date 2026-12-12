@@ -465,3 +465,38 @@ test.each([true, false])(
     }
   },
 );
+
+test('clears preview markers when all selected instances are replaced', () => {
+  const a = layer('a', 1),
+    b = layer('b', 7);
+  const f = connect([a, b]);
+  try {
+    f.select(a);
+    f.select(b, true);
+    f.posted.length = 0;
+    f.preview({
+      type: 'tenaoshi:dom-tree',
+      tree: [layer('new-a', 1), layer('new-b', 7)],
+      rendered: true,
+    });
+    expect(f.editor.getSnapshot().selectedIds).toEqual([]);
+    expect(f.posted).toContainEqual({ type: 'tenaoshi:clear-selection' });
+  } finally {
+    f.stop();
+  }
+});
+
+test('drops an unstamped secondary layer on a tree update without a source render', () => {
+  const secondary = { ...layer('secondary', 1), id: 'css:#temporary' };
+  const primary = layer('primary', 7);
+  const f = connect([secondary, primary]);
+  try {
+    f.select(secondary);
+    f.select(primary, true);
+    f.preview({ type: 'tenaoshi:dom-tree', tree: [primary], rendered: false });
+    expect(f.editor.getSnapshot().selectedIds).toEqual(['primary']);
+    expect(f.editor.getSnapshot().selection?.instanceId).toBe('primary');
+  } finally {
+    f.stop();
+  }
+});

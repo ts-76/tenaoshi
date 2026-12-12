@@ -141,6 +141,30 @@ describe('served scripts', () => {
   }
 
   test.each(bridges)(
+    'the %s prefers a unique stamp over an unrelated new node in the old slot',
+    (_name, script) => {
+      const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');
+      const source = el.getAttribute('data-gl-source');
+      const node = (stamp: string) => ({
+        ...el,
+        isConnected: true,
+        getAttribute: (key: string) => (key === 'data-gl-source' ? stamp : null),
+      });
+      stamped.push(node('src/App.tsx:11:5'));
+      click();
+      flush();
+      messages.length = 0;
+      el.isConnected = false;
+      stamped.splice(0, 2, node('src/App.tsx:12:5'), node(source));
+      observers.forEach((fn) => fn([{ type: 'childList', target: stamped[0] }]));
+      flush();
+      expect(
+        messages.filter((m) => m.type === 'tenaoshi:overlay' && !m.isHover).at(-1)?.source,
+      ).toBe(source);
+    },
+  );
+
+  test.each(bridges)(
     'the %s never adopts a surviving sibling that inherited the selected stamp',
     (_name, script) => {
       const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');
