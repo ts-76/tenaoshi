@@ -404,3 +404,43 @@ test.each(['first', 'second', 'both'])(
     expect(f.store.list().map((note) => note.status)).toEqual(['applied', 'applied']);
   },
 );
+
+test.each(['css', 'scss'])(
+  'scopes local CSS Module selectors in %s to the selected class',
+  async (ext) => {
+    const f = fixture();
+    const file = 'Card.module.' + ext;
+    fs.writeFileSync(
+      f.filename,
+      `import styles from './${file}';
+export const View = () => <>
+<button className={styles.card} />
+<button className={styles.other} />
+</>;`,
+    );
+    fs.writeFileSync(
+      path.join(path.dirname(f.filename), file),
+      `${ext === 'scss' ? '// SCSS comment\n' : ''}
+.card { color:red }
+:global(.card) { color:blue }
+.other { display:none }
+.card:hover { opacity:0 }
+@media (width < 600px) { :local(.card), :local(.other) { width:80px } }
+`,
+    );
+    const note = f.store.create('Inspect card', { ...pin, source: 'App.tsx:3:1' });
+    const { batchId } = f.store.submit([note.id]);
+    const result = (await f.tool('read_annotation_styles', { batchId, annotationId: note.id }))
+      .result.structuredContent;
+    expect(result.rules).toEqual([
+      { file, selector: '.card', sharedSelector: false, media: null, declarations: ['color:red'] },
+      {
+        file,
+        selector: ':local(.card)',
+        sharedSelector: true,
+        media: '(width < 600px)',
+        declarations: ['width:80px'],
+      },
+    ]);
+  },
+);
