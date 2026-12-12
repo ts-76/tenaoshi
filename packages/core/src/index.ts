@@ -57,6 +57,7 @@ export type {
   AnnotationBatch,
   AnnotationFileChange,
   AnnotationResult,
+  AnnotationReviewGroup,
   AnnotationViewport,
   InlineStyleReference,
   InlineStyleFinding,

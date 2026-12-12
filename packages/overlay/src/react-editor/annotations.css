@@ -369,3 +369,15 @@
   color: var(--editor-muted);
   white-space: pre-wrap;
 }
+
+.annotation-review-group + .annotation-review-group {
+  margin-top: 20px;
+}
+.annotation-review-group label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}

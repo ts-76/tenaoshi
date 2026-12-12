@@ -15,7 +15,7 @@ import type {
   AnnotationViewport,
   InlineStyleReference,
   InlineStyleScan,
-  SourcePreviewFile,
+  AnnotationReviewGroup,
 } from '@tenaoshi/core';
 import type { EditorConfig } from '../editor-html.js';
 import { SourceDiff } from './staged-controls.js';
@@ -33,12 +33,13 @@ type Command =
       items: InlineStyleReference[];
       viewport: AnnotationViewport;
     }
-  | { action: 'apply' | 'review'; batchId: string };
+  | { action: 'review'; batchId: string }
+  | { action: 'apply'; batchId: string; groups: string[] };
 
 type Reply = {
   annotations: Annotation[];
   annotation?: Annotation;
-  files?: SourcePreviewFile[];
+  groups?: AnnotationReviewGroup[];
   scan?: InlineStyleScan;
   batchId?: string;
   error?: string;
@@ -47,10 +48,10 @@ type Reply = {
 type AgentRequest = Extract<Command, { action: 'submit' | 'submit-inline' }>;
 type Composer = { id?: string; text: string; anchor: AnnotationAnchor };
 type Copy = { batchId: string; state: 'copied' | 'manual' };
-type Review = { batchId: string; files: SourcePreviewFile[] };
+type Review = { batchId: string; groups: AnnotationReviewGroup[]; selected: string[] };
 
 function agentPrompt(batchId: string) {
-  return `Use the Tenaoshi MCP server to process annotation batch ${batchId}. Read the selected items and their source, then return proposed changes to Tenaoshi for my review.`;
+  return `Use the Tenaoshi MCP server to process annotation batch ${batchId}. Begin that batch directly, inspect only selected items and related styles, group independent files by annotationId, then return proposed changes to Tenaoshi for my review.`;
 }
 
 /** Safari accepts a clipboard write only when it starts in the click, so the text may still be on its way. */
@@ -148,7 +149,14 @@ export function useAnnotations(config: EditorConfig, visible: boolean) {
         setLastQueuedBatch(result.batchId);
         if (result.batchId) batchWaiter.current?.resolve(result.batchId);
       } else if (command.action === 'review') {
-        setReview({ batchId: command.batchId, files: result.files ?? [] });
+        const groups = result.groups ?? [];
+        setReview({
+          batchId: command.batchId,
+          groups,
+          selected: groups
+            .filter((group) => group.files.length && !group.error)
+            .map((group) => group.id),
+        });
       } else if (command.action === 'apply') {
         setReview(undefined);
       } else if (command.action === 'delete' && command.id === focus) {
@@ -245,6 +253,17 @@ export function useAnnotations(config: EditorConfig, visible: boolean) {
     composer,
     setComposer,
     review,
+    toggleGroup(id: string) {
+      setReview(
+        (current) =>
+          current && {
+            ...current,
+            selected: current.selected.includes(id)
+              ? current.selected.filter((key) => key !== id)
+              : [...current.selected, id],
+          },
+      );
+    },
     closeReview: () => setReview(undefined),
     inlineScan,
     scanOpen,
@@ -718,8 +737,38 @@ export function AnnotationReview({ notes, isStaged }: { notes: Annotations; isSt
             />
           </header>
           <div className="staged-review">
-            <SourceDiff files={review.files} />
-            {!review.files.length && <p>No source changes.</p>}
+            {review.groups.length > 1 && (
+              <p>Choose independent changes. Unchecked changes stay available for later review.</p>
+            )}
+            {review.groups.map((group) => (
+              <section key={group.id} className="annotation-review-group">
+                {group.error ? (
+                  <p role="alert" className="staged-error">
+                    {group.error}
+                  </p>
+                ) : (
+                  <>
+                    {review.groups.length > 1 && (
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={review.selected.includes(group.id)}
+                          disabled={pending || !group.files.length}
+                          onChange={() => notes.toggleGroup(group.id)}
+                        />
+                        {notes.annotations.find((note) => note.id === group.id)?.message ||
+                          group.files.map((file) => file.file).join(', ')}
+                      </label>
+                    )}
+                    {group.files.length > 1 && (
+                      <p>These files are linked and must be applied together.</p>
+                    )}
+                    <SourceDiff files={group.files} />
+                  </>
+                )}
+              </section>
+            ))}
+            {!review.groups.length && <p>No source changes.</p>}
             {notes.error && (
               <p className="staged-error" role="alert">
                 {notes.error}
@@ -729,10 +778,16 @@ export function AnnotationReview({ notes, isStaged }: { notes: Annotations; isSt
           </div>
           <footer>
             <Button
-              label="Apply changes"
+              label={
+                review.groups.length > 1
+                  ? `Apply selected (${review.selected.length})`
+                  : 'Apply changes'
+              }
               size="sm"
-              isDisabled={pending || isStaged || !review.files.length}
-              onClick={() => notes.send({ action: 'apply', batchId: review.batchId })}
+              isDisabled={pending || isStaged || !review.selected.length}
+              onClick={() =>
+                notes.send({ action: 'apply', batchId: review.batchId, groups: review.selected })
+              }
             />
           </footer>
         </div>

@@ -42,10 +42,15 @@ const action = z.discriminatedUnion('action', [
     viewport,
   }),
   z.strictObject({ action: z.literal('review'), batchId: id }),
-  z.strictObject({ action: z.literal('apply'), batchId: id }),
+  z.strictObject({
+    action: z.literal('apply'),
+    batchId: id,
+    groups: z.array(id).min(1).max(8).optional(),
+  }),
 ]);
 const result = z.strictObject({ id, status: z.enum(['done', 'needs_review']), message: text });
 const change = z.strictObject({
+  annotationId: id.optional(),
   file,
   expectedDigest: z.string().regex(/^[0-9a-f]{64}$/),
   content: z.string().max(512 * 1024),
@@ -132,13 +137,16 @@ export function createAnnotationRoutes(options: {
             );
             return c.json({ annotations: store.list(), ...submitted });
           }
-          case 'review':
+          case 'review': {
+            const groups = await store.reviewGroups(command.batchId);
             return c.json({
               annotations: store.list(),
-              files: await store.review(command.batchId),
+              groups,
+              files: groups.flatMap((group) => group.files),
             });
+          }
           case 'apply':
-            await store.apply(command.batchId);
+            await store.apply(command.batchId, command.groups);
             break;
         }
         return c.json({ annotations: store.list() });
@@ -229,7 +237,7 @@ export function createAnnotationRoutes(options: {
         'report_annotation_results',
         {
           description:
-            'Report results for individual annotations and optionally propose replacement contents for existing files. The editor shows the proposed diff for approval.',
+            'Report results for individual annotations and optionally propose replacement contents for existing files. For independently applicable changes, set annotationId on every file. Files with the same ID apply together. For shared files or dependencies between annotations, omit annotationId on all files for atomic approval. Omit unchanged files.',
           inputSchema: batchId.extend({
             results: z.array(result).min(1).max(100),
             changes: z.array(change).max(8).optional(),

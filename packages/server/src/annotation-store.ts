@@ -8,6 +8,7 @@ import type {
   AnnotationBatch,
   AnnotationFileChange,
   AnnotationResult,
+  AnnotationReviewGroup,
   AnnotationViewport,
   InlineStyleReference,
 } from '@tenaoshi/core';
@@ -24,7 +25,7 @@ export type {
 };
 type BatchRecord = Omit<AnnotationBatch, 'annotations'> & {
   ids: string[];
-  approved?: boolean;
+  approved?: boolean | string[];
   inlineSelection?: string;
 };
 interface WorkspaceAnnotations {
@@ -434,7 +435,19 @@ export class AnnotationStore {
       bytes += Buffer.byteLength(change.content);
       if (!editableFile.test(relative) || bytes > maxSourceBytes)
         throw new Error('Propose supported source files up to 512 KiB in total.');
-      return { file: relative, expectedDigest: change.expectedDigest, content: change.content };
+      if (
+        change.annotationId !== undefined &&
+        !results.some((result) => result?.id === change.annotationId && result.status === 'done')
+      )
+        throw new Error('Link independent files to a completed annotation in this report.');
+      if (change.expectedDigest === contentDigest(change.content))
+        throw new Error('Omit unchanged files from the proposal.');
+      return {
+        file: relative,
+        expectedDigest: change.expectedDigest,
+        content: change.content,
+        annotationId: change.annotationId,
+      };
     });
     if (proposed.length && !results.some((result) => result?.status === 'done')) {
       throw new Error('Link the proposal to at least one completed annotation.');
@@ -455,9 +468,18 @@ export class AnnotationStore {
       for (const change of proposed) {
         const prior = files.get(change.file);
         if (
-          (!prior && !hasNewResults) ||
+          (!prior &&
+            (!hasNewResults ||
+              (change.annotationId &&
+                !batch.annotations.some(
+                  (note) =>
+                    note.id === change.annotationId &&
+                    (note.status === 'queued' || note.status === 'running'),
+                )))) ||
           (prior &&
-            (prior.expectedDigest !== change.expectedDigest || prior.content !== change.content))
+            (prior.annotationId !== change.annotationId ||
+              prior.expectedDigest !== change.expectedDigest ||
+              prior.content !== change.content))
         ) {
           throw new Error(
             'A different proposal already exists. Return one coordinated change per file.',
@@ -465,6 +487,11 @@ export class AnnotationStore {
         }
         files.set(change.file, change);
       }
+      const grouped = [...files.values()].filter((file) => file.annotationId);
+      if (grouped.length && grouped.length !== files.size)
+        throw new Error(
+          'Group every file by independent annotation or submit all dependent files together.',
+        );
       if (
         files.size > 8 ||
         [...files.values()].reduce((size, file) => size + Buffer.byteLength(file.content), 0) >
@@ -489,9 +516,18 @@ export class AnnotationStore {
         Object.assign(note, {
           status: result.status,
           message,
-          hasProposal: result.status === 'done' && proposed.length > 0,
+          hasProposal:
+            result.status === 'done' &&
+            proposed.some((file) => !file.annotationId || file.annotationId === result.id),
         });
       }
+      if (
+        grouped.some(
+          (file) =>
+            !batch.annotations.some((note) => note.id === file.annotationId && note.hasProposal),
+        )
+      )
+        throw new Error('Cannot attach files to a previously completed result.');
       record.changes = [...files.values()];
       return this.describe(state, record);
     });
@@ -505,26 +541,70 @@ export class AnnotationStore {
       );
     }
     if (!batch.changes?.length) throw new Error('This batch has no proposed source changes.');
-    return batch.changes;
+    const groups = new Map<string, AnnotationFileChange[]>();
+    for (const file of batch.changes) {
+      const key = file.annotationId ?? id;
+      if (
+        batch.annotations.some(
+          (note) => note.status === 'applied' && (!file.annotationId || note.id === key),
+        )
+      )
+        continue;
+      const files = groups.get(key) ?? [];
+      files.push(file);
+      groups.set(key, files);
+    }
+    return groups;
+  }
+
+  async reviewGroups(id: string): Promise<AnnotationReviewGroup[]> {
+    const groups = this.proposal(id);
+    return Promise.all(
+      [...groups].map(async ([key, changes]) => {
+        const result = await this.mutations.previewReplacements(changes);
+        if (!result.success)
+          return {
+            id: key,
+            files: [],
+            error:
+              changes.map((file) => file.file).join(', ') +
+              ' — ' +
+              result.error +
+              ' Request an updated proposal before applying this group.',
+          };
+        return { id: key, files: result.files };
+      }),
+    );
   }
 
   async review(id: string) {
-    const result = await this.mutations.previewReplacements(this.proposal(id));
-    if (!result.success) throw new Error(result.error);
-    return result.files;
+    const groups = await this.reviewGroups(id);
+    const failed = groups.find((group) => group.error);
+    if (failed) throw new Error(failed.error);
+    return groups.flatMap((group) => group.files);
   }
 
-  async apply(id: string) {
+  async apply(id: string, selected?: string[]) {
     if (this.applying.has(id)) throw new Error('This proposal is already being applied.');
-    if (this.getBatch(id).annotations.some((note) => note.status === 'applied')) return;
-    const proposal = this.proposal(id);
+    const groups = this.proposal(id);
+    if (!groups.size) return;
+    if (!selected && groups.size > 1) throw new Error('Select the independent changes to apply.');
+    const keys = selected ?? [...groups.keys()];
+    if (!keys.length || new Set(keys).size !== keys.length || keys.some((key) => !groups.has(key)))
+      throw new Error('Selection changed. Review the remaining groups again.');
+    const proposal = [...groups].flatMap(([key, files]) => (keys.includes(key) ? files : []));
     this.applying.add(id);
     try {
       const alreadyApproved = this.change((state) => {
         const batch = this.record(state, id);
         const approved = batch.approved;
-        batch.approved = true;
-        return approved;
+        batch.approved = keys;
+        return (
+          approved === true ||
+          (Array.isArray(approved) &&
+            approved.length === keys.length &&
+            keys.every((key) => approved.includes(key)))
+        );
       });
       const alreadyWritten =
         alreadyApproved &&
@@ -532,12 +612,19 @@ export class AnnotationStore {
           (file) => this.readSource(id, file.file).expectedDigest === contentDigest(file.content),
         );
       if (!alreadyWritten) {
-        const result = await this.mutations.applyReplacements('annotation:' + id, proposal);
+        const transaction =
+          'annotation:' + id + ':' + contentDigest(JSON.stringify([...keys].sort()));
+        const result = await this.mutations.applyReplacements(transaction, proposal);
         if (!result.success) throw new Error(result.error);
       }
       this.change((state) => {
         for (const note of state.annotations) {
-          if (note.batchId === id && note.hasProposal && note.status === 'done')
+          if (
+            note.batchId === id &&
+            note.hasProposal &&
+            note.status === 'done' &&
+            keys.includes(proposal[0].annotationId ? note.id : id)
+          )
             note.status = 'applied';
         }
       });
