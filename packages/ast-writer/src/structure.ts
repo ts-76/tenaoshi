@@ -12,8 +12,8 @@ function literalAttribute(attr: t.JSXAttribute) {
   return t.isStringLiteral(value) ? value.value : undefined;
 }
 
-function hasFormName(form: t.JSXElement, file: t.Node) {
-  return form.openingElement.attributes.some((attr) => {
+function hasFormName(form: NodePath<t.JSXElement>, file: t.Node) {
+  return form.node.openingElement.attributes.some((attr) => {
     if (
       !t.isJSXAttribute(attr) ||
       !t.isJSXIdentifier(attr.name) ||
@@ -23,6 +23,13 @@ function hasFormName(form: t.JSXElement, file: t.Node) {
     const value = literalAttribute(attr)?.trim();
     if (value === undefined) return true;
     if (!value || attr.name.name !== 'aria-labelledby') return !!value;
+
+    // A factory such as React.createElement can add non-JSX siblings.
+    // Check the render path so aliases work without guessing factory names.
+    for (let path: NodePath | null = form.parentPath; path; path = path.parentPath) {
+      if (path.isFunction()) break;
+      if (path.isCallExpression() || path.isOptionalCallExpression()) return true;
+    }
 
     // IDs are document-wide. Only treat a reference as missing when the
     // source is static enough to rule out a label in another JSX subtree.
@@ -575,7 +582,7 @@ export function mutateStructure(
           if (!current.isJSXElement()) continue;
           const outer = current.node.openingElement.name;
           if (!t.isJSXIdentifier(outer) || /^[A-Z]/.test(outer.name)) break;
-          const namedForm = outer.name === 'form' && hasFormName(current.node, ast);
+          const namedForm = outer.name === 'form' && hasFormName(current, ast);
           const forbidden = [...descendants].find((inner) =>
             forbiddenFrameAncestor(inner, outer.name, namedForm),
           );
