@@ -141,6 +141,43 @@ describe('served scripts', () => {
   }
 
   test.each(bridges)(
+    'the %s rejects a different tag at the old stamp when the selected tag remounts elsewhere',
+    (_name, script) => {
+      for (const scenario of ['swap', 'swap with unrelated mount', 'retag']) {
+        const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');
+        const node = (tagName: string, stamp: string) => ({
+          ...el,
+          tagName,
+          isConnected: true,
+          getAttribute: (key: string) => (key === 'data-gl-source' ? stamp : null),
+        });
+        el.tagName = 'BUTTON';
+        const sibling = node('DIV', 'src/App.tsx:11:5');
+        stamped.push(sibling);
+        click();
+        flush();
+        const id = messages.find((m) => m.type === 'tenaoshi:overlay' && !m.isHover).instanceId;
+        messages.length = 0;
+        el.isConnected = false;
+        stamped[0] = node('DIV', 'src/App.tsx:10:5');
+        if (scenario !== 'retag') stamped[1] = node('BUTTON', 'src/App.tsx:11:5');
+        if (scenario !== 'swap') stamped.push(node('BUTTON', 'src/Other.tsx:12:5'));
+        observers.forEach((fn) => fn([{ type: 'childList', target: stamped[0] }]));
+        flush();
+        const refresh = messages.find((m) => m.type === 'tenaoshi:overlay' && !m.isHover);
+        if (scenario === 'retag') {
+          expect(refresh?.source).toBe('src/App.tsx:10:5');
+        } else {
+          expect(refresh).toBeUndefined();
+          expect(messages).toContainEqual(
+            expect.objectContaining({ type: 'tenaoshi:clear-selection', ambiguousInstanceId: id }),
+          );
+        }
+      }
+    },
+  );
+
+  test.each(bridges)(
     'the %s keeps a unique remount when another file gains or loses a layer',
     (_name, script) => {
       for (const added of [true, false]) {
