@@ -72,7 +72,10 @@ including a stable variable holding the root.
 
 For a form stored in a stable local variable, the guard follows its uses
 and aliases. It checks nested sibling arrays and both result branches of
-conditional expressions. Factory calls, variables and spreads among the
+conditional expressions. For `&&`, only the right operand can yield an
+element. When every use selects the same entry by a fixed numeric index,
+other entries are alternatives. The guard still checks siblings around the
+selected value. Factory calls, variables and spreads among the
 siblings may provide labels. Plain JSX siblings go through the usual ID
 scan. A static file without a matching ID permits the move. Unrelated JSX in the same file can therefore
 block a valid move, and the writer cannot see labels supplied solely by an
