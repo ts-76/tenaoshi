@@ -110,6 +110,7 @@ export function tenaoshiBridge(
       id: elementInstances.identify(el),
       index: Array.prototype.indexOf.call(stamped, el),
       count: stamped.length,
+      nodes: new WeakSet(stamped),
       counts,
     };
   }
@@ -415,7 +416,13 @@ export function tenaoshiBridge(
           }
         }
         if (matches > 1) replacement = null;
-        else if (sameSize && remaining.size && selectedSlot.index >= 0)
+        // A node that survived the render cannot be a replacement for the detached one.
+        else if (
+          sameSize &&
+          remaining.size &&
+          selectedSlot.index >= 0 &&
+          !selectedSlot.nodes.has(all[selectedSlot.index])
+        )
           replacement = all[selectedSlot.index];
       }
       if (!replacement && document.querySelector('[__TENAOSHI_SELECTED_ATTR__]')) {
