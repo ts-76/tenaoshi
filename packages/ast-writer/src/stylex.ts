@@ -473,6 +473,16 @@ function editStyle(
   const keys = conditionKeys(condition);
   const prop = staticProperties(object).get(property);
   if (prop) assertEditableValue(prop.value, scope);
+  // New combinations use media first. Reuse a pseudo-first branch when authored.
+  if (keys.length === 2 && prop && t.isObjectExpression(prop.value)) {
+    const branches = staticProperties(prop.value);
+    const hasPath = (outer: string, inner: string) => {
+      const branch = branches.get(outer)?.value;
+      return t.isObjectExpression(branch) && staticProperties(branch).has(inner);
+    };
+    const [media, pseudo] = keys;
+    if (!hasPath(media, pseudo) && hasPath(pseudo, media)) keys.reverse();
+  }
   if (value === null && !keys.length) {
     if (prop) object.properties.splice(object.properties.indexOf(prop), 1);
     return;
