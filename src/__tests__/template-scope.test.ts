@@ -100,3 +100,43 @@ test.each([
     expect(f.history.getState().stack).toEqual([]);
   },
 );
+
+// A deliberately narrow experiment using the existing guarded replacement API.
+// This does not enable structural commands in the template editor.
+test('an explicit HTML sibling swap preserves surrounding bytes and survives reparse and Undo', async () => {
+  const source = '<section>\n  <p>First</p>\n  <p>Second</p>\n</section>\n';
+  const file = 'index.html';
+  const f = project(file, source);
+  const { default: parse } = await import('html-dom-parser');
+  function paragraphs(code: string) {
+    const [parent] = parse(code, { withStartIndices: true, withEndIndices: true });
+    if (parent.type !== 'tag' || parent.name !== 'section') throw new Error('Expected section');
+    const children = parent.children.filter((child) => child.type !== 'text' || child.data.trim());
+    expect(children).toHaveLength(2);
+    return children.map((child) => {
+      if (
+        child.type !== 'tag' ||
+        child.name !== 'p' ||
+        child.parent !== parent ||
+        child.startIndex == null ||
+        child.endIndex == null
+      )
+        throw new Error('Expected direct paragraphs');
+      const text = code.slice(child.startIndex, child.endIndex + 1);
+      expect(text).toMatch(/^<p>[^<>{}]+<\/p>$/);
+      return { text, start: child.startIndex, end: child.endIndex + 1 };
+    });
+  }
+  const [a, b] = paragraphs(source);
+  const content =
+    source.slice(0, a.start) + b.text + source.slice(a.end, b.start) + a.text + source.slice(b.end);
+  const changes = [{ file, expectedDigest: contentDigest(source), content }];
+  const preview = await f.service.previewReplacements(changes);
+  expect(preview.success).toBe(true);
+  expect(f.read()).toBe(source);
+  expect((await f.service.applyReplacements('swap', changes, [])).success).toBe(true);
+  expect(f.read()).toBe('<section>\n  <p>Second</p>\n  <p>First</p>\n</section>\n');
+  expect(paragraphs(f.read()).map((node) => node.text)).toEqual([b.text, a.text]);
+  expect((await f.service.restoreHistory('restore', f.history, 'undo')).success).toBe(true);
+  expect(f.read()).toBe(source);
+});
