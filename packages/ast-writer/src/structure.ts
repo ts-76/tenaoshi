@@ -12,6 +12,17 @@ function literalAttribute(attr: t.JSXAttribute) {
   return t.isStringLiteral(value) ? value.value : undefined;
 }
 
+function callsImport(call: NodePath<t.CallExpression>, source: string, name: string) {
+  const callee = call.get('callee');
+  return (
+    callee.referencesImport(source, name) ||
+    (callee.isMemberExpression() &&
+      !callee.node.computed &&
+      t.isIdentifier(callee.node.property, { name }) &&
+      callee.get('object').referencesImport(source, 'default'))
+  );
+}
+
 function isReactRootRender(call: NodePath<t.CallExpression>) {
   const callee = call.get('callee');
   if (
@@ -34,7 +45,9 @@ function isReactRootRender(call: NodePath<t.CallExpression>) {
     root = init;
   }
   return (
-    root.isCallExpression() && root.get('callee').referencesImport('react-dom/client', 'createRoot')
+    root.isCallExpression() &&
+    (callsImport(root, 'react-dom/client', 'createRoot') ||
+      callsImport(root, 'react-dom/client', 'hydrateRoot'))
   );
 }
 
@@ -52,11 +65,17 @@ function hasFormName(form: NodePath<t.JSXElement>, file: t.Node) {
 
     // A factory such as React.createElement can add non-JSX siblings.
     // Check the render path so aliases work without guessing factory names.
-    for (let path: NodePath | null = form.parentPath; path; path = path.parentPath) {
-      // A callback may return children to an outer factory. React's root
-      // render is a mount boundary and adds no siblings of its own.
-      if (path.isCallExpression() && isReactRootRender(path)) break;
-      if (path.isCallExpression() || path.isOptionalCallExpression()) return true;
+    for (let child: NodePath = form; child.parentPath; child = child.parentPath) {
+      const path = child.parentPath;
+      if (path.isOptionalCallExpression()) return true;
+      if (!path.isCallExpression()) continue;
+      const [first, second] = path.node.arguments;
+      if (first === child.node && isReactRootRender(path)) break;
+      if (second === child.node && callsImport(path, 'react-dom/client', 'hydrateRoot')) break;
+      // memo wraps the component definition. Keep checking outside the wrapper.
+      if (first === child.node && child.isFunction() && callsImport(path, 'react', 'memo'))
+        continue;
+      return true;
     }
 
     // IDs are document-wide. Only treat a reference as missing when the
