@@ -723,6 +723,26 @@ test.each([
   ],
   ['import {memo} from "react"; const Layout = () => TREE; const App = memo(Layout)', true],
   ['function Layout() { return TREE } const App = (Layout) => [heading, h(Layout)]', true],
+  [
+    'import {createElement as h} from "react"; import {createRoot} from "react-dom/client"; const Layout = () => TREE; createRoot(container).render(h(Layout))',
+    true,
+  ],
+  [
+    'import React from "react"; import {createRoot} from "react-dom/client"; function Layout() { return TREE } createRoot(container).render(React.createElement(Layout, null))',
+    true,
+  ],
+  [
+    'import {createElement as h} from "react"; import {createRoot} from "react-dom/client"; const Layout = () => TREE; createRoot(container).render([h("h2", {id:"title"}), h(Layout)])',
+    false,
+  ],
+  [
+    'import {createElement as h} from "react"; const Layout = () => TREE; const App = () => h(Layout, null, h("h2", {id:"title"}))',
+    false,
+  ],
+  [
+    'import {createElement as h} from "other"; const Layout = () => TREE; const App = () => h(Layout)',
+    false,
+  ],
   ['const App = () => [TREE, ...headings]', false],
   ['const App = () => [TREE, [<h2 id="other">Settings</h2>, null, "text"]]', true],
   ['const App = () => [<h2 id="title">Settings</h2>, TREE]', false],
