@@ -893,6 +893,26 @@ document.body.append(<section className="legacy-layout-fixture">
     }, edge);
     assert.deepEqual(await visibleEnds(), [true, true], edge);
   }
+  const originalScroll = await scene.evaluate((element) => element.scrollTop);
+  for (const edge of ['bottom', 'top']) {
+    await scene.evaluate(async (element, side) => {
+      const view = element.getBoundingClientRect();
+      const layer = element.querySelector('.tenaoshi-canvas-resize').getBoundingClientRect();
+      element.scrollTop +=
+        side === 'bottom' ? layer.bottom - view.bottom + 5 : layer.top - view.top - 5;
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }, edge);
+    const layer = await scene.locator('.tenaoshi-canvas-resize').boundingBox();
+    const badge = await distance.boundingBox();
+    assert.ok(
+      edge === 'bottom' ? badge.y + badge.height <= layer.y : badge.y >= layer.y + layer.height,
+      edge,
+    );
+    assert.deepEqual(await visibleEnds(), [true, true], edge);
+  }
+  await scene.evaluate((element, top) => {
+    element.scrollTop = top;
+  }, originalScroll);
   const duringScroll = page.evaluate(
     () =>
       new Promise((resolve) => {
