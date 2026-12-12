@@ -450,6 +450,23 @@ export function tenaoshiBridge(
             replacement = null;
           }
         }
+        // A JSX swap can preserve every coordinate but change the element
+        // occupying it. Let the editor verify the move against the save.
+        if (replacement && replacement.tagName !== selected.tagName) {
+          var file = stampFile(src);
+          for (var j = 0; j < all.length; j++) {
+            var candidate = all[j];
+            if (
+              candidate.tagName === selected.tagName &&
+              !selectedSlot.nodes.has(candidate) &&
+              stampFile(candidate.getAttribute('__TENAOSHI_SOURCE_ATTR__')) === file
+            ) {
+              ambiguousInstanceId = selectedSlot.id;
+              replacement = null;
+              break;
+            }
+          }
+        }
       }
       if (document.querySelector('[__TENAOSHI_SELECTED_ATTR__]')) {
         // Prefer the surviving selection over guessing a new primary in a batch.
