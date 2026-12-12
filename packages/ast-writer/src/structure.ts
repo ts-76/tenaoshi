@@ -204,26 +204,29 @@ function hasFormName(form: NodePath<t.JSXElement>) {
     form.scope.getProgramParent().path.traverse({
       enter(path: NodePath) {
         const node = path.node;
-        // Discard only the unselected element value. Other expressions in
-        // the array can still run, including independent root mounts.
+        // A discarded element still evaluates its props and children. Pass
+        // the unused flag through element construction, but never through
+        // arbitrary calls: their arguments may mount an independent root.
         if (unused.has(node)) {
-          if (
-            path.isJSXElement() ||
-            path.isJSXFragment() ||
-            (path.isCallExpression() && callsImport(path, 'react', 'createElement'))
-          ) {
-            path.skip();
-            return;
-          }
-          if (isValueWrapper(node)) unused.add(node.expression);
-          if (t.isArrayExpression(node)) {
+          if (t.isJSXElement(node)) unused.add(node.openingElement);
+          if (t.isJSXElement(node) || t.isJSXFragment(node))
+            for (const child of node.children) unused.add(child);
+          if (t.isJSXOpeningElement(node)) for (const attr of node.attributes) unused.add(attr);
+          if (t.isJSXAttribute(node) && node.value) unused.add(node.value);
+          if (t.isJSXExpressionContainer(node) || isValueWrapper(node)) unused.add(node.expression);
+          if (path.isCallExpression() && callsImport(path, 'react', 'createElement'))
+            for (const arg of path.node.arguments) unused.add(arg);
+          if (t.isObjectExpression(node))
+            for (const prop of node.properties)
+              if (t.isObjectProperty(prop)) unused.add(prop.value);
+          if (t.isArrayExpression(node))
             for (const entry of node.elements) if (entry) unused.add(entry);
-          }
           if (t.isConditionalExpression(node)) {
             unused.add(node.consequent);
             unused.add(node.alternate);
           }
           if (t.isLogicalExpression(node)) unused.add(node.right);
+          return;
         }
         if (path.isCallExpression()) possible = factoryMayProvideId(path, ids);
         else if (t.isJSXAttribute(node) && t.isJSXIdentifier(node.name, { name: 'id' })) {
