@@ -818,3 +818,32 @@ test.each([
     expect(f.history.getState().stack).toHaveLength(0);
   }
 });
+
+test.each([
+  ['const choices = [layout, HEADING]; const App = () => choices[0]', true],
+  ['const choices = [HEADING, layout] as const; const App = () => choices[1]', true],
+  ['const App = () => [layout, <h2 id="title" />][0]', true],
+  ['const App = () => [layout, [visible ? HEADING : null] as const][0]', true],
+  ['const App = () => [layout, createRoot(b).render(HEADING)][0]', false],
+  [
+    'const choices = [layout, HEADING]; const App = () => choices[0]; const Other = () => choices[1]',
+    false,
+  ],
+  ['const choices = [layout, HEADING]; const App = () => choices[i]', false],
+  [
+    'const choices = [layout, HEADING]; const App = () => choices[0]; createRoot(b).render(HEADING)',
+    false,
+  ],
+] as const)('checks which heading alternatives can render in %s', async (wrapper, allowed) => {
+  const code = `import {createElement as h} from "react"; import {createRoot} from "react-dom/client"; const layout = <div><main /><form aria-labelledby="title" /></div>; ${wrapper.replaceAll('HEADING', 'h("h2", {id:"title"}, "Settings")')}`;
+  const f = fixture(code);
+  const result = await f.service.execute('move', [
+    f.op('<main', { type: 'reparent', parentId: f.ref('<form') }),
+  ]);
+  expect(result.success, result.error).toBe(allowed);
+  if (!allowed) {
+    expect(result.error).toContain('<main> cannot go inside <form>');
+    expect(f.read()).toBe(code);
+    expect(f.history.getState().stack).toHaveLength(0);
+  }
+});
