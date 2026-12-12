@@ -84,8 +84,16 @@ export function previewSizing(
   element: HTMLElement | SVGElement,
   computed: CSSStyleDeclaration,
 ): PreviewSizing {
-  const parent = element.parentElement && window.getComputedStyle(element.parentElement);
-  const inFlow = !['absolute', 'fixed'].includes(computed.position);
+  // A display:contents wrapper contributes no box to the layout tree.
+  let ancestor = element.parentElement;
+  let parent = ancestor && window.getComputedStyle(ancestor);
+  while (ancestor && parent?.display === 'contents') {
+    ancestor = ancestor.parentElement;
+    parent = ancestor && window.getComputedStyle(ancestor);
+  }
+  const inFlow =
+    !['contents', 'none'].includes(computed.display) &&
+    !['absolute', 'fixed'].includes(computed.position);
   const inFlex = inFlow && parent?.display.includes('flex');
   const mainAxis =
     inFlex && parent
