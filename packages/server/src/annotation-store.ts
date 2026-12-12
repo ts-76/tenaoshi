@@ -365,6 +365,7 @@ export class AnnotationStore {
     const rules: {
       file: string;
       selector: string;
+      sharedSelector: boolean;
       media: string | null;
       declarations: string[];
     }[] = [];
@@ -381,7 +382,9 @@ export class AnnotationStore {
       if (!selectors.size) continue;
       const root = postcss.parse(this.source(sheet.file).content);
       root.walkRules((rule) => {
-        if (!rule.selectors.some((selector) => selectors.has(selector))) return;
+        const all = rule.selectors;
+        const matched = all.filter((selector) => selectors.has(selector));
+        if (!matched.length) return;
         const parent = rule.parent;
         const media =
           parent?.type === 'atrule' && parent.name === 'media' && parent.parent === root
@@ -391,7 +394,13 @@ export class AnnotationStore {
         const declarations = rule.nodes.flatMap((node) =>
           node.type === 'decl' ? [node.toString()] : [],
         );
-        const entry = { file: sheet.file, selector: rule.selector, media, declarations };
+        const entry = {
+          file: sheet.file,
+          selector: matched.join(', '),
+          sharedSelector: matched.length < all.length,
+          media,
+          declarations,
+        };
         remaining -= Buffer.byteLength(JSON.stringify(entry));
         if (remaining < 0) return false;
         rules.push(entry);
