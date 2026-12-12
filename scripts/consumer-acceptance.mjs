@@ -1505,7 +1505,10 @@ document.body.append(<section className="inspector-test-grid">
   await tools.getByRole('button', { name: 'Undo', exact: true }).click();
   await page
     .getByRole('alert')
-    .filter({ hasText: 'Review the current files' })
+    .filter({ hasText: 'inspector.css changed outside Tenaoshi' })
+    .filter({
+      hasText: 'To keep your external edits, manually revert the canvas change in your code editor',
+    })
     .waitFor({ timeout: 5000 });
   assert.deepEqual(historyFiles(), { ...states[3], css: externalCss });
   await waitForStyles(renderedFirst, { 'border-top-width': '7px' });

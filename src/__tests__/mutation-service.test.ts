@@ -64,6 +64,12 @@ describe('Mutation transactions', () => {
       const expectedB = f.read('B.tsx');
       const restored = await service.restoreHistory('undo', store, 'undo');
       expect(restored.success).toBe(mode === 'success');
+      if (mode === 'external') {
+        expect(restored.error).toBe('STALE_DIGEST: B.tsx changed outside Tenaoshi.');
+        const error = new Error(restored.error);
+        expect(historyErrorMessage('undo', error)).toContain('manually revert the canvas change');
+        expect(historyErrorMessage('redo', error)).toContain('manually reapply the canvas change');
+      }
       expect(store.getState().currentIndex).toBe(mode === 'success' ? -1 : 0);
       expect(f.read('A.tsx')).toBe(mode === 'success' ? f.source : after);
       expect(f.read('B.tsx')).toBe(mode === 'success' ? f.source : expectedB);
