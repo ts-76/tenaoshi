@@ -137,8 +137,69 @@ describe('served scripts', () => {
           stopPropagation() {},
         }),
       );
-    return { messages, listeners, el, observers, flush, click, stamped };
+    return { messages, listeners, el, observers, flush, click, stamped, document };
   }
+
+  test.each(bridges)(
+    'the %s keeps a mounted selection when a repeated row remounts',
+    (_name, script) => {
+      const { messages, observers, el, flush, click, stamped, document } = runBridge(
+        script(),
+        'Box',
+      );
+      const stable = {
+        ...el,
+        isConnected: true,
+        getAttribute: (name: string) => (name === 'data-gl-source' ? 'src/App.tsx:12:5' : null),
+      };
+      stamped.push({ ...el, isConnected: true }, stable);
+      click();
+      flush();
+      const removedId = messages.find(
+        (m) => m.type === 'tenaoshi:overlay' && !m.isHover,
+      ).instanceId;
+      messages.length = 0;
+      document.querySelector = (selector: string) =>
+        selector === '[data-tenaoshi-selected]' ? stable : null;
+      el.isConnected = false;
+      stamped[0] = { ...el, isConnected: true };
+      observers.forEach((fn) => fn([{ type: 'childList', target: stable }]));
+      flush();
+      expect(messages).toContainEqual(
+        expect.objectContaining({ type: 'tenaoshi:element-deselected', instanceId: removedId }),
+      );
+      expect(messages.some((m) => m.type === 'tenaoshi:clear-selection')).toBe(false);
+      expect(
+        messages.filter((m) => m.type === 'tenaoshi:overlay' && !m.isHover).at(-1)?.source,
+      ).toBe('src/App.tsx:12:5');
+    },
+  );
+
+  test.each(bridges)(
+    'the %s ignores a surviving sibling in the old slot even if its stamp changed',
+    (_name, script) => {
+      const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');
+      const source = el.getAttribute('data-gl-source');
+      let stamp = 'src/App.tsx:12:5';
+      const sibling = {
+        ...el,
+        isConnected: true,
+        getAttribute: (name: string) => (name === 'data-gl-source' ? stamp : null),
+      };
+      stamped.push(sibling);
+      click();
+      flush();
+      messages.length = 0;
+      el.isConnected = false;
+      stamp = 'src/App.tsx:13:5';
+      stamped.splice(0, 2, sibling, { ...el, isConnected: true });
+      observers.forEach((fn) => fn([{ type: 'childList', target: sibling }]));
+      flush();
+      expect(
+        messages.filter((m) => m.type === 'tenaoshi:overlay' && !m.isHover).at(-1)?.source,
+      ).toBe(source);
+    },
+  );
 
   test.each(bridges)(
     'the %s follows a unique stamp across a slot change and clears a removed repeated row',

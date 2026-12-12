@@ -1183,6 +1183,27 @@ document.body.append(<section className="legacy-layout-fixture">
   });
   const survivor = layersPanel.getByRole('button', { name: 'Surviving edge row', exact: true });
   await survivor.waitFor();
+  // Losing the primary row must preserve the other selected layer in both views.
+  const stableLayer = layersPanel.getByRole('button', { name: 'Second edge target', exact: true });
+  const stableNode = edgeFixture.getByRole('button', { name: 'Second edge target', exact: true });
+  await stableLayer.click();
+  await stableLayer.and(page.getByRole('button', { pressed: true })).waitFor();
+  await edgeLayer.click({ modifiers: ['Shift'] });
+  await edgeLayer.and(page.getByRole('button', { pressed: true })).waitFor();
+  await edgeTarget.evaluate((node) => {
+    const copy = node.cloneNode(true);
+    copy.removeAttribute('data-tenaoshi-selected');
+    copy.removeAttribute('data-tenaoshi-workbench-draggable');
+    node.replaceWith(copy);
+  });
+  await stableNode
+    .and(reactFrame.locator('[data-tenaoshi-selected][data-tenaoshi-workbench-draggable]'))
+    .waitFor({ timeout: 5000 });
+  assert.equal(await stableLayer.getAttribute('aria-pressed'), 'true');
+  assert.equal(await edgeLayer.getAttribute('aria-pressed'), 'false');
+  assert.equal(await survivor.getAttribute('aria-pressed'), 'false');
+  console.log('PASS: remounting a repeated primary row preserves the other selected layer');
+
   await edgeLayer.click();
   await edgeTarget.and(reactFrame.locator('[data-tenaoshi-selected]')).waitFor();
   await edgeTarget.evaluate((node) => node.remove());
