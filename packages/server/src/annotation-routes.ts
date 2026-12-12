@@ -227,7 +227,7 @@ export function createAnnotationRoutes(options: {
         'read_annotation_styles',
         {
           description:
-            'Read matching class rules and media queries from CSS and SCSS imported by the selected JSX target. SCSS is inspection-only. HTML, Vue, Svelte and Astro templates require direct project inspection.',
+            'Read exact class rules, cascade layers and media conditions from relative CSS and SCSS imports (./ or ../) on the selected JSX target. Inspect root-relative imports such as /card.css and aliases directly in the project. SCSS is inspection-only. HTML, Vue, Svelte and Astro templates require direct project inspection.',
           inputSchema: batchId.extend({ annotationId: id }),
           annotations: readOnly,
         },

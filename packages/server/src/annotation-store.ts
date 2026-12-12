@@ -402,6 +402,7 @@ export class AnnotationStore {
       file: string;
       selector: string;
       sharedSelector: boolean;
+      layers?: string[];
       media: string | null;
       declarations: string[];
     }[] = [];
@@ -423,12 +424,19 @@ export class AnnotationStore {
           sheet.module ? matchesLocalModuleClass(selector, selectors) : selectors.has(selector),
         );
         if (!matched.length) return;
-        const parent = rule.parent;
-        const media =
-          parent?.type === 'atrule' && parent.name === 'media' && parent.parent === root
-            ? parent.params
-            : null;
-        if (parent !== root && !media) return;
+        const layers: string[] = [];
+        let media: string | null = null;
+        // Preserve the authored layer path, including anonymous blocks.
+        // Never flatten nested selectors or unsupported conditions to base rules.
+        let parent = rule.parent;
+        while (parent?.type === 'atrule') {
+          if (parent.name.toLowerCase() === 'layer') layers.unshift(parent.params);
+          else if (parent.name.toLowerCase() === 'media' && parent.params && media === null)
+            media = parent.params;
+          else return;
+          parent = parent.parent;
+        }
+        if (parent !== root) return;
         const declarations = rule.nodes.flatMap((node) =>
           node.type === 'decl' ? [node.toString()] : [],
         );
@@ -436,6 +444,7 @@ export class AnnotationStore {
           file: sheet.file,
           selector: matched.join(', '),
           sharedSelector: matched.length < all.length,
+          ...(layers.length && { layers }),
           media,
           declarations,
         };
