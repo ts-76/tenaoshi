@@ -650,6 +650,22 @@ test.each(['createElement', 'React.createElement', 'h'])(
 );
 
 test.each([
+  ['import { memo } from "react"; const App = memo(() => TREE)', true],
+  ['import React from "react"; const App = React.memo(function App() { return TREE })', true],
+  [
+    'import { memo as wrap } from "react"; const App = wrap(() => <><h2 id="title"/>TREE</>)',
+    false,
+  ],
+  ['import { memo } from "other"; const App = memo(() => TREE)', false],
+  ['import { memo } from "react"; const App = memo(Other, () => TREE)', false],
+  ['import ReactDOM from "react-dom/client"; ReactDOM.createRoot(container).render(TREE)', true],
+  ['import { hydrateRoot } from "react-dom/client"; hydrateRoot(container, TREE)', true],
+  ['import Client from "react-dom/client"; Client.hydrateRoot(container, TREE)', true],
+  [
+    'import { hydrateRoot } from "react-dom/client"; hydrateRoot(container, <><h2 id="title"/>TREE</>)',
+    false,
+  ],
+  ['import { hydrateRoot } from "other"; hydrateRoot(container, TREE)', false],
   ['import { createRoot } from "react-dom/client"; createRoot(container).render(TREE)', true],
   [
     'import { createRoot as mount } from "react-dom/client"; const root = mount(container); root.render(TREE)',
