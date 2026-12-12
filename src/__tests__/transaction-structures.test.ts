@@ -696,6 +696,13 @@ test.each([
     'const choices = [TREE, heading] as const; const App = () => visible ? choices[0] : choices',
     false,
   ],
+  [
+    'const choices = [TREE, heading] as const; const App = () => [choices[0], [<h2 id="other" />] as const]',
+    true,
+  ],
+  ['const App = () => [TREE, ([<h2 id="other" />] as const) satisfies readonly unknown[]]', true],
+  ['const App = () => [TREE, [<h2 id="title" />] as const]', false],
+  ['const App = () => [TREE, [h("h2", {id:"title"})] as const]', false],
   ['const choices = [TREE, heading] as const; const App = () => choices[i as 0]', false],
   ['const choices = [TREE, heading] as const; const App = () => [choices[0], otherHeading]', false],
   ['const choices = [TREE, heading]; const App = () => [choices[0], choices[1]]', false],
