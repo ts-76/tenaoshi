@@ -141,13 +141,19 @@ function hasPossibleLabelSibling(form: NodePath<t.JSXElement>) {
       const [first, second] = path.node.arguments;
       if (first === child.node && isReactRootRender(path)) break;
       if (second === child.node && callsImport(path, 'react-dom/client', 'hydrateRoot')) break;
-      // memo wraps the component definition. Keep checking outside the wrapper.
-      if (
-        first === child.node &&
-        (child.isFunction() || child.isIdentifier()) &&
-        callsImport(path, 'react', 'memo')
-      )
-        continue;
+      // Wrapping or instantiating a component without props or children
+      // adds no label. Keep checking the resulting element's render context.
+      if (first === child.node && (child.isFunction() || child.isIdentifier())) {
+        if (callsImport(path, 'react', 'memo')) continue;
+        if (
+          path.node.arguments.length <= 2 &&
+          (!second ||
+            t.isNullLiteral(second) ||
+            (t.isObjectExpression(second) && !second.properties.length)) &&
+          callsImport(path, 'react', 'createElement')
+        )
+          continue;
+      }
       return true;
     }
   }
