@@ -13,7 +13,10 @@ function literalAttribute(attr: t.JSXAttribute) {
 }
 
 function callsImport(call: NodePath<t.CallExpression>, source: string, name: string) {
-  const callee = call.get('callee');
+  return isImportedValue(call.get('callee'), source, name);
+}
+
+function isImportedValue(callee: NodePath, source: string, name: string) {
   return (
     callee.referencesImport(source, name) ||
     (callee.isMemberExpression() &&
@@ -170,6 +173,8 @@ function factoryMayProvideId(call: NodePath<t.CallExpression>, ids: Set<string>)
   const seen = new Set<t.Node>();
   while (type && !seen.has(type.node)) {
     seen.add(type.node);
+    // Fragments have no host element. The visitor still checks their children.
+    if (isImportedValue(type, 'react', 'Fragment')) return false;
     if (isValueWrapper(type.node)) {
       type = type.get('expression') as NodePath;
     } else if (type.isMemberExpression()) {
