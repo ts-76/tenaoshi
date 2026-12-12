@@ -709,6 +709,20 @@ test.each([
   ['const choices = [TREE, heading]; const App = () => visible ? choices[0] : choices', false],
   ['const choices = [TREE, heading]; const App = () => [choices[0], otherHeading]', false],
   ['const choices = [TREE, heading]; const App = () => choices[i]', false],
+  [
+    'import {createElement as h} from "react"; const Layout = () => TREE; const App = () => h("div", null, h("h2", {id:"title"}), h(Layout))',
+    false,
+  ],
+  [
+    'import React from "react"; function Layout() { return TREE } const App = () => React.createElement("div", null, React.createElement("h2", {id:"title"}), React.createElement(Layout))',
+    false,
+  ],
+  [
+    'const Layout = function() { return TREE }; const Alias = Layout; const App = () => [heading, h(Alias)]',
+    false,
+  ],
+  ['import {memo} from "react"; const Layout = () => TREE; const App = memo(Layout)', true],
+  ['function Layout() { return TREE } const App = (Layout) => [heading, h(Layout)]', true],
   ['const App = () => [TREE, ...headings]', false],
   ['const App = () => [TREE, [<h2 id="other">Settings</h2>, null, "text"]]', true],
   ['const App = () => [<h2 id="title">Settings</h2>, TREE]', false],
