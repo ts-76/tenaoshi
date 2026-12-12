@@ -103,9 +103,11 @@ export function tenaoshiBridge(
     var stamped = document.querySelectorAll('[__TENAOSHI_SOURCE_ATTR__]');
     var selectedSource = el.getAttribute('__TENAOSHI_SOURCE_ATTR__');
     var counts = new Map();
+    var sameTagStamps = new Set();
     for (var i = 0; i < stamped.length; i++) {
       var source = stamped[i].getAttribute('__TENAOSHI_SOURCE_ATTR__');
       counts.set(source, (counts.get(source) || 0) + 1);
+      if (stamped[i].tagName === el.tagName) sameTagStamps.add(source);
     }
     selectedSlot = {
       id: elementInstances.identify(el),
@@ -113,6 +115,7 @@ export function tenaoshiBridge(
       count: stamped.length,
       nodes: new WeakSet(stamped),
       counts,
+      sameTagStamps,
       uniqueSource: counts.get(selectedSource) === 1 ? selectedSource : null,
     };
   }
@@ -456,11 +459,17 @@ export function tenaoshiBridge(
           var file = stampFile(src);
           for (var j = 0; j < all.length; j++) {
             var candidate = all[j];
+            if (candidate.tagName !== selected.tagName || selectedSlot.nodes.has(candidate))
+              continue;
+            var candidateStamp = candidate.getAttribute('__TENAOSHI_SOURCE_ATTR__');
+            // A sibling remounted at its own unique stamp with the same tag
+            // supplies no evidence of a swap.
             if (
-              candidate.tagName === selected.tagName &&
-              !selectedSlot.nodes.has(candidate) &&
-              stampFile(candidate.getAttribute('__TENAOSHI_SOURCE_ATTR__')) === file
-            ) {
+              selectedSlot.counts.get(candidateStamp) === 1 &&
+              selectedSlot.sameTagStamps.has(candidateStamp)
+            )
+              continue;
+            if (stampFile(candidateStamp) === file) {
               ambiguousInstanceId = selectedSlot.id;
               replacement = null;
               break;
