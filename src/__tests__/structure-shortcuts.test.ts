@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
+import { stampJSX } from '../../packages/vite-plugin/src/stamp-jsx.js';
 import { editorShortcut } from '../../packages/core/src/window-messages.js';
 import { createEditorSession } from '../../packages/overlay/src/react-editor/session.js';
 import type { Layer } from '../../packages/overlay/src/react-editor/editor-model.js';
@@ -501,19 +502,30 @@ test('drops an unstamped secondary layer on a tree update without a source rende
   }
 });
 
-test.each(['verified', 'missing', 'repeated', 'wrong hash'] as const)(
+test.each(['vite', 'verified', 'missing', 'absent', 'repeated', 'wrong hash'] as const)(
   'restores an ambiguous remount only with a unique verified save mapping (%s)',
   async (scenario) => {
-    const selected = layer('selected', 10);
-    const f = connect([layer('first', 9), selected]);
+    const rows = (indent: string, first: string, second: string) => {
+      const { code } = stampJSX(indent + '<><span/><span/></>', file, 'data-gl-source');
+      return Array.from(code.matchAll(/data-gl-source="([^"]+)"/g), ([, id], index) => ({
+        ...layer(index === 0 ? first : second, 1),
+        id,
+      }));
+    };
+    // Shift both spans by one span's width so the first inherits the second's old stamp.
+    const initial = rows('', 'first', 'selected');
+    const selected = initial[1];
+    const f = connect(initial);
     try {
       f.select(selected);
       f.server({ type: 'tree', file, requestedFile: file, digest: 'before' });
       const save = f.editor.writeText(f.editor.getSnapshot().selection!, 'after');
-      const moved = layer('moved', 11);
-      const replacement = { ...moved, id: moved.id + (scenario === 'wrong hash' ? ':bb' : ':aa') };
-      const tree = [layer('sibling', 10), replacement];
-      if (scenario === 'repeated') tree.push({ ...replacement, instanceId: 'copy' });
+      const [sibling, moved] = rows(' '.repeat('<span/>'.length), 'sibling', 'moved');
+      expect(sibling.id).toBe(selected.id);
+      const tree = scenario === 'absent' ? [sibling] : [sibling, { ...moved }];
+      if (scenario === 'verified') tree[1].id += ':aa';
+      if (scenario === 'wrong hash') tree[1].id += ':bb';
+      if (scenario === 'repeated') tree.push({ ...moved, instanceId: 'copy' });
       f.preview({ type: 'tenaoshi:dom-tree', tree, rendered: true });
       f.preview({ type: 'tenaoshi:clear-selection', ambiguousInstanceId: selected.instanceId });
       f.saved(f.sent.at(-1).batchId, scenario === 'missing' ? [] : [[selected, moved]]);
@@ -521,10 +533,16 @@ test.each(['verified', 'missing', 'repeated', 'wrong hash'] as const)(
       const restores = f.posted.filter(
         (message) => message.type === 'tenaoshi:select-element-by-id',
       );
-      expect(restores.map((message) => message.instanceId)).toEqual(
-        scenario === 'verified' ? ['moved'] : [],
-      );
-      expect(f.editor.getSnapshot().selectedIds).toEqual([]);
+      if (scenario === 'vite' || scenario === 'verified') {
+        expect(restores).toMatchObject([{ id: tree[1].id, instanceId: 'moved' }]);
+        // The bridge replies with the selected layer's raw DOM stamp.
+        f.select(tree[1]);
+        expect(f.editor.getSnapshot().selectedIds).toEqual(['moved']);
+        expect(f.editor.getSnapshot().sourceReady).toBe(true);
+      } else {
+        expect(restores).toEqual([]);
+        expect(f.editor.getSnapshot().selectedIds).toEqual([]);
+      }
     } finally {
       f.stop();
     }
