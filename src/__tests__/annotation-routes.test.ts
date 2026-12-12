@@ -309,3 +309,98 @@ test('approves independent groups once and keeps dependent files atomic on confl
   expect(await apply([a.id])).toBe(200);
   expect(f.store.list().map((note) => note.status)).toEqual(['applied', 'applied']);
 });
+
+test('follow-ups cannot authorize a different button at the old coordinates', async () => {
+  const f = fixture();
+  const buttons = ['<button className="first" />', '<button className="second" />'];
+  const view = () =>
+    `import './buttons.css';\nexport const View = () => <>\n${buttons.join('\n')}\n</>;`;
+  fs.writeFileSync(f.filename, view());
+  fs.writeFileSync(
+    path.join(path.dirname(f.filename), 'buttons.css'),
+    '@import "tailwindcss"; .first { color:red } .second { color:blue }',
+  );
+  const note = f.store.create('First', { ...pin, source: 'App.tsx:3:1' });
+  const { batchId } = f.store.submit([note.id]);
+  expect(f.store.readStyles(batchId, note.id).rules).toMatchObject([{ selector: '.first' }]);
+  f.store.report(batchId, [{ id: note.id, status: 'needs_review', message: 'Please clarify' }]);
+  buttons.reverse();
+  fs.writeFileSync(f.filename, view());
+  for (const sourceDigest of [note.sourceDigest, null]) {
+    const { annotation } = await (
+      await f.ui({ action: 'create', text: 'Follow-up', anchor: note.anchor, sourceDigest })
+    ).json();
+    const next = f.store.submit([annotation.id]);
+    expect(() => f.store.readStyles(next.batchId, annotation.id)).toThrow(
+      sourceDigest ? /STALE_DIGEST/ : /verified source/,
+    );
+  }
+});
+
+test.each(['vue', 'svelte', 'astro', 'html'])('makes unsupported %s lookup explicit', (ext) => {
+  const f = fixture();
+  const file = 'Card.' + ext;
+  fs.writeFileSync(
+    path.join(path.dirname(f.filename), file),
+    '<link rel="stylesheet" href="./card.css"><button class="card"/>',
+  );
+  const note = f.store.create('Card', { ...pin, source: file + ':1:42' });
+  const { batchId } = f.store.submit([note.id]);
+  expect(() => f.store.readStyles(batchId, note.id)).toThrow(/JSX imports only/);
+});
+
+test.each(['first', 'second', 'both'])(
+  'shared file approval preserves disjoint changes and blocks conflicts (%s)',
+  async (order) => {
+    const f = fixture();
+    const original =
+      'export const View = () => <><button>First</button><button>Second</button></>;\n';
+    fs.writeFileSync(f.filename, original);
+    const ids = ['First', 'Second'].map((text) => f.store.create(text, pin).id);
+    const { batchId } = f.store.submit(ids);
+    const base = f.store.readSource(batchId, 'App.tsx');
+    const results = ids.map((id) => ({ id, status: 'done' as const, message: 'Updated' }));
+    const changes = ids.map((annotationId, index) => ({
+      ...base,
+      annotationId,
+      content:
+        index === 0 ? original.replace('First', 'Longer title') : original.replace('Second', 'B'),
+    }));
+    expect(() =>
+      f.store.report(batchId, results, [
+        changes[0],
+        { ...changes[1], content: original.replace('First', 'Short') },
+      ]),
+    ).toThrow(/Overlapping/);
+    expect(() =>
+      f.store.report(batchId, results, [
+        changes[0],
+        { ...changes[1], expectedDigest: '0'.repeat(64) },
+      ]),
+    ).toThrow(/STALE_DIGEST/);
+    const report = await f.tool('report_annotation_results', { batchId, results, changes });
+    expect(report.result.isError).not.toBe(true);
+    expect(await f.store.reviewGroups(batchId)).toHaveLength(2);
+    const index = order === 'first' ? 0 : 1;
+    const selected = order === 'both' ? ids : [ids[index]];
+    await f.store.apply(batchId, selected);
+    if (order !== 'both') {
+      expect(fs.readFileSync(f.filename, 'utf8')).toBe(changes[index].content);
+      const root = path.dirname(f.filename);
+      const reopened = new AnnotationStore(root, new MutationService(root));
+      const remaining = await reopened.reviewGroups(batchId);
+      expect(remaining).toHaveLength(1);
+      expect(remaining[0].files).toHaveLength(1);
+      const external = '// external\n' + changes[index].content;
+      fs.writeFileSync(f.filename, external);
+      await expect(reopened.apply(batchId, [ids[1 - index]])).rejects.toThrow(/STALE_DIGEST/);
+      expect(fs.readFileSync(f.filename, 'utf8')).toBe(external);
+      fs.writeFileSync(f.filename, changes[index].content);
+      await reopened.apply(batchId, [ids[1 - index]]);
+    }
+    expect(fs.readFileSync(f.filename, 'utf8')).toBe(
+      original.replace('First', 'Longer title').replace('Second', 'B'),
+    );
+    expect(f.store.list().map((note) => note.status)).toEqual(['applied', 'applied']);
+  },
+);
