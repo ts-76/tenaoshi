@@ -84,3 +84,42 @@ test('rejects applying a proposal after the underlying source changed', async ()
   expect(f.read()).toBe('// changed externally\n' + original);
   expect(f.store.list()[0].status).toBe('done');
 });
+
+test('recovers from an overlap across reports using a new combined batch', async () => {
+  const f = fixture();
+  const notes = ['Rename', 'Relabel'].map((text) => f.store.create(text, f.anchor));
+  const { batchId } = f.store.submit(notes.map((note) => note.id));
+  const base = f.store.readSource(batchId, 'Panel.tsx');
+  const results = notes.map((note) => ({
+    id: note.id,
+    status: 'done' as const,
+    message: note.text,
+  }));
+  const changes = notes.map((note) => ({
+    ...base,
+    annotationId: note.id,
+    content: original.replace('Before', note.text),
+  }));
+  expect(() => f.store.report(batchId, results, changes)).toThrow(
+    /Submit one combined replacement/,
+  );
+  f.store.report(batchId, [results[0]], [changes[0]]);
+  expect(() => f.store.report(batchId, [results[1]], [changes[1]])).toThrow(
+    /needs_review.*new batch/,
+  );
+  f.store.report(batchId, [
+    { ...results[1], status: 'needs_review', message: 'Combine in a new batch' },
+  ]);
+  expect((await f.store.reviewGroups(batchId)).map((group) => group.id)).toEqual([notes[0].id]);
+  expect(f.read()).toBe(original);
+  const followups = notes.map((note) => f.store.create(note.text, note.anchor, note.sourceDigest));
+  const next = f.store.submit(followups.map((note) => note.id));
+  f.store.report(
+    next.batchId,
+    followups.map((note) => ({ id: note.id, status: 'done', message: 'Combined' })),
+    [{ ...base, content: replacement }],
+  );
+  await f.store.apply(next.batchId);
+  expect(f.read()).toBe(replacement);
+  expect((await f.store.reviewGroups(batchId))[0].error).toContain('STALE_DIGEST');
+});
