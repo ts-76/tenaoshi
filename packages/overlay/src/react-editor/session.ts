@@ -308,6 +308,24 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     ]);
   }
 
+  // The save remaps source while previewSource still names the old DOM node.
+  // Vite stamps only coordinates, but any supplied hash must agree with the save.
+  function savedReplacement(previous: Selection): Layer | undefined {
+    const before = sourceRef(previous.previewSource);
+    const after = sourceRef(previous.source);
+    if (
+      !before ||
+      !after?.hash ||
+      before.file !== after.file ||
+      (before.line === after.line && before.column === after.column)
+    )
+      return;
+    const matches = findLayers(snapshot.layers, previous.source);
+    if (matches.length !== 1) return;
+    const candidate = sourceRef(matches[0].id);
+    if (candidate && (!candidate.hash || candidate.hash === after.hash)) return matches[0];
+  }
+
   /**
    * After Undo or Redo the page's stamps for a file are trusted again once they match the restored source:
    * a full reload reports a rendered tree, but hot reload of a change that moved no element reports nothing.
@@ -727,12 +745,21 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           !previous ||
           snapshot.selectedIds.length !== 1 ||
           snapshot.selectedIds[0] !== previous.instanceId ||
-          previous.source !== source ||
           layerPath(snapshot.layers, previous.instanceId)
         )
           return;
-        const matches = findLayers(snapshot.layers, source, true);
-        if (matches.length !== 1 || matches[0].instanceId !== data.instanceId) return;
+        if (previous.source !== source) {
+          const destination = savedReplacement(previous);
+          if (
+            !destination ||
+            destination.instanceId !== data.instanceId ||
+            destination.id !== data.source
+          )
+            return;
+        } else {
+          const matches = findLayers(snapshot.layers, source, true);
+          if (matches.length !== 1 || matches[0].instanceId !== data.instanceId) return;
+        }
       }
       restoreIndex = undefined;
       const file = sourceRef(source)?.file;
@@ -816,25 +843,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           layerPath(snapshot.layers, previous.instanceId)
         )
           return;
-        // A successful save remaps source while previewSource still names the old DOM node.
-        const before = sourceRef(previous.previewSource);
-        const after = sourceRef(previous.source);
-        if (
-          before &&
-          after &&
-          before.file === after.file &&
-          after.hash &&
-          (before.line !== after.line || before.column !== after.column)
-        ) {
-          const matches = findLayers(snapshot.layers, previous.source);
-          // Vite stamps only file, line and column. The save remap supplies the
-          // destination. If the preview also provides a hash, it must agree.
-          if (matches.length === 1) {
-            const candidate = sourceRef(matches[0].id);
-            if (candidate && (!candidate.hash || candidate.hash === after.hash))
-              restore = matches[0];
-          }
-        }
+        restore = savedReplacement(previous);
       }
       restoreIndex = undefined;
       menuAfterSelect = undefined;
