@@ -1,3 +1,4 @@
+import { stylexCondition } from '../../packages/overlay/src/react-editor/style-destinations.js';
 import { describe, expect, it } from 'vite-plus/test';
 import { parse, print } from 'recast';
 import {
@@ -116,6 +117,25 @@ describe('StyleX source edits', () => {
     const ast = parse(code, { parser: tsxParser });
     mutateStylex(ast as any, ref, 'width', '50%');
     expect(stylexPropertyValues(print(ast).code, ref)[0].value).toBe('50%');
+  });
+
+  it.each(['pseudo', 'media'])('edits the existing %s-first StyleX range in place', (outer) => {
+    const media = '@media (800px > width > 400px)';
+    const [first, second] = outer === 'pseudo' ? [':hover', media] : [media, ':hover'];
+    const code = fixture(
+      `const styles = stylex.create({ card: { color: { default: 'red', '${first}': { default: 'blue', '${second}': 'green' } } } })`,
+    );
+    const ref = sources(code)[0];
+    const source = { ...ref, values: stylexPropertyValues(code, ref) };
+    const condition = stylexCondition(source, 'color', 600, 'hover');
+    expect(condition).toEqual({ media, pseudo: ':hover' });
+    const edited = updateStylexSource(code, ref, { color: 'yellow' }, condition);
+    expect(edited).toBe(code.replace("'green'", "'yellow'"));
+    const removed = updateStylexSource(edited, ref, { color: null }, condition);
+    expect(stylexPropertyValues(removed, ref)[0].conditions).toEqual({
+      default: 'red',
+      [first]: 'blue',
+    });
   });
 
   it('adds hover, media, and combined conditions and preserves the default', () => {
