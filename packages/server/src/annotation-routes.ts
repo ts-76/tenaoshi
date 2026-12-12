@@ -178,7 +178,7 @@ export function createAnnotationRoutes(options: {
           instructions:
             'Tenaoshi users queue selected annotations and inline styles for a coding agent. ' +
             'When asked to process a request, use the supplied batch ID or list_annotation_batches to locate it. ' +
-            'Call begin_annotation_batch directly with the supplied ID. Use read_annotation_styles for selected CSS and read_annotation_source only for files needed for the edit. ' +
+            'Call begin_annotation_batch directly with the supplied ID. Use read_annotation_styles for JSX imports only. Inspect HTML, Vue, Svelte and Astro templates directly. Use read_annotation_source only for files needed for the edit. ' +
             'Return per-item results and proposed source contents with report_annotation_results so the user can review the diff in Tenaoshi.',
         },
       );
@@ -226,7 +226,7 @@ export function createAnnotationRoutes(options: {
         'read_annotation_styles',
         {
           description:
-            'Read matching class rules and media queries for one selected annotation at its captured width.',
+            'Read matching class rules and media queries from CSS imported by the selected JSX target. HTML, Vue, Svelte and Astro templates require direct project inspection.',
           inputSchema: batchId.extend({ annotationId: id }),
           annotations: readOnly,
         },

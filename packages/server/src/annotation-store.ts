@@ -357,6 +357,10 @@ export class AnnotationStore {
   readStyles(batchId: string, annotationId: string) {
     const note = this.getBatch(batchId).annotations.find((item) => item.id === annotationId);
     const match = note?.anchor.source?.match(/^(.*?):(\d+):(\d+)(?::[a-f0-9]+)?$/i);
+    if (match && /\.(vue|astro|svelte|html)$/i.test(match[1]))
+      throw new Error(
+        'Scoped CSS lookup supports JSX imports only. Inspect the selected template and its linked styles in the project.',
+      );
     if (!match || !note?.sourceDigest)
       throw new Error('Select a submitted annotation with a verified source.');
     const styles = this.mutations.inspectStyleSources(match[1], {
@@ -373,7 +377,7 @@ export class AnnotationStore {
     }[] = [];
     let remaining = 16384;
     for (const sheet of styles.stylesheets) {
-      if (sheet.reason || !/\.css$/i.test(sheet.file)) continue;
+      if ((sheet.reason && !sheet.tailwindEntry) || !/\.css$/i.test(sheet.file)) continue;
       const selectors = new Set(
         sheet.module
           ? styles.cssModules

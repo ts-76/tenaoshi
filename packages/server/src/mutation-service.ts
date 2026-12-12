@@ -377,9 +377,10 @@ export class MutationService {
         this.assertAuthoredStylesheet(canonical);
         const root = parseStylesheet(fs.readFileSync(canonical, 'utf8'), canonical);
         for (const name of stylesheetClassNames(root, canonical)) used.add(name);
-        if (isTailwindEntry(root))
+        if (isTailwindEntry(root)) {
+          candidate.tailwindEntry = true;
           candidate.reason = 'Tailwind entry stylesheets cannot take a new rule.';
-        else if (candidate.module && !binding)
+        } else if (candidate.module && !binding)
           candidate.reason = 'The CSS Module requires an import binding.';
         else this.assertWritableStylesheet(canonical);
       } catch (error) {
