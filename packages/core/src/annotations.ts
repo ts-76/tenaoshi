@@ -39,6 +39,7 @@ export interface Annotation {
   batchId?: string;
   message?: string;
   hasProposal?: boolean;
+  sourceDigest?: string;
 }
 
 export interface AnnotationFileChange {

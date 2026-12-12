@@ -1,3 +1,4 @@
+import postcss from 'postcss';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -215,6 +216,7 @@ export class AnnotationStore {
         return {
           id: randomUUID(),
           batchId,
+          sourceDigest: digest,
           status: 'queued',
           anchor: this.anchor({
             ...viewport,
@@ -245,6 +247,14 @@ export class AnnotationStore {
       anchor: this.anchor(anchor),
       status: 'draft',
     };
+    const file = note.anchor.source?.match(/^(.*?):\d+:\d+(?::[a-f0-9]+)?$/i)?.[1];
+    if (file) {
+      try {
+        note.sourceDigest = this.source(file).expectedDigest;
+      } catch {
+        // A pin is still useful when its source cannot be inspected.
+      }
+    }
     return this.change((state) => {
       state.annotations.push(note);
       return note;
@@ -338,6 +348,59 @@ export class AnnotationStore {
 
   readSource(batchId: string, file: string) {
     this.getBatch(batchId);
+    return this.source(file);
+  }
+
+  readStyles(batchId: string, annotationId: string) {
+    const note = this.getBatch(batchId).annotations.find((item) => item.id === annotationId);
+    const match = note?.anchor.source?.match(/^(.*?):(\d+):(\d+)(?::[a-f0-9]+)?$/i);
+    if (!match || !note?.sourceDigest)
+      throw new Error('Select a submitted annotation with a verified source.');
+    const styles = this.mutations.inspectStyleSources(match[1], {
+      line: Number(match[2]),
+      column: Number(match[3]),
+      expectedDigest: note.sourceDigest,
+    });
+    const rules: {
+      file: string;
+      selector: string;
+      media: string | null;
+      declarations: string[];
+    }[] = [];
+    let remaining = 16384;
+    for (const sheet of styles.stylesheets) {
+      if (sheet.reason || !/\.css$/i.test(sheet.file)) continue;
+      const selectors = new Set(
+        sheet.module
+          ? styles.cssModules
+              .filter((ref) => ref.file === sheet.file && ref.editable)
+              .map((ref) => ref.selector)
+          : styles.staticClasses.map((name) => '.' + name),
+      );
+      if (!selectors.size) continue;
+      const root = postcss.parse(this.source(sheet.file).content);
+      root.walkRules((rule) => {
+        if (!rule.selectors.some((selector) => selectors.has(selector))) return;
+        const parent = rule.parent;
+        const media =
+          parent?.type === 'atrule' && parent.name === 'media' && parent.parent === root
+            ? parent.params
+            : null;
+        if (parent !== root && !media) return;
+        const declarations = rule.nodes.flatMap((node) =>
+          node.type === 'decl' ? [node.toString()] : [],
+        );
+        const entry = { file: sheet.file, selector: rule.selector, media, declarations };
+        remaining -= Buffer.byteLength(JSON.stringify(entry));
+        if (remaining < 0) return false;
+        rules.push(entry);
+      });
+      if (remaining < 0) break;
+    }
+    return { viewportWidth: note.anchor.viewportWidth, rules, truncated: remaining < 0 };
+  }
+
+  private source(file: string) {
     const { absolute, relative } = this.relativeSource(file);
     if (!editableFile.test(relative) || fs.statSync(absolute).size > maxSourceBytes) {
       throw new Error('Select a supported source file up to 512 KiB.');

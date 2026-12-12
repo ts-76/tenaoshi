@@ -110,6 +110,7 @@ test('advertises the annotation tools over authenticated MCP', async () => {
     'list_annotation_batches',
     'get_annotation_batch',
     'begin_annotation_batch',
+    'read_annotation_styles',
     'read_annotation_source',
     'report_annotation_results',
   ]);

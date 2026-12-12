@@ -161,7 +161,7 @@ export function createAnnotationRoutes(options: {
           instructions:
             'Tenaoshi users queue selected annotations and inline styles for a coding agent. ' +
             'When asked to process a request, use the supplied batch ID or list_annotation_batches to locate it. ' +
-            'Read the batch, mark it in progress, then read its source files with read_annotation_source. ' +
+            'Call begin_annotation_batch directly with the supplied ID. Use read_annotation_styles for selected CSS and read_annotation_source only for files needed for the edit. ' +
             'Return per-item results and proposed source contents with report_annotation_results so the user can review the diff in Tenaoshi.',
         },
       );
@@ -204,6 +204,16 @@ export function createAnnotationRoutes(options: {
           annotations: write,
         },
         ({ batchId }) => toolResult(batchSummary(store.begin(batchId))),
+      );
+      server.registerTool(
+        'read_annotation_styles',
+        {
+          description:
+            'Read matching class rules and media queries for one selected annotation at its captured width.',
+          inputSchema: batchId.extend({ annotationId: id }),
+          annotations: readOnly,
+        },
+        ({ batchId, annotationId }) => toolResult(store.readStyles(batchId, annotationId)),
       );
       server.registerTool(
         'read_annotation_source',
