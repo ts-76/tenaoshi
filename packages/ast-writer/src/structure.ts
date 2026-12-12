@@ -12,8 +12,8 @@ function literalAttribute(attr: t.JSXAttribute) {
   return t.isStringLiteral(value) ? value.value : undefined;
 }
 
-function hasFormName(form: NodePath<t.JSXElement>) {
-  return form.node.openingElement.attributes.some((attr) => {
+function hasFormName(form: t.JSXElement, file: t.Node) {
+  return form.openingElement.attributes.some((attr) => {
     if (
       !t.isJSXAttribute(attr) ||
       !t.isJSXIdentifier(attr.name) ||
@@ -24,20 +24,31 @@ function hasFormName(form: NodePath<t.JSXElement>) {
     if (value === undefined) return true;
     if (!value || attr.name.name !== 'aria-labelledby') return !!value;
 
-    // Resolve literal ID references within this JSX tree. A computed ID may match.
-    let root: NodePath = form;
-    for (let path: NodePath | null = form.parentPath; path; path = path.parentPath) {
-      if (path.isFunction() || path.isJSXAttribute()) break;
-      if (path.isJSXElement() || path.isJSXFragment()) root = path;
-    }
+    // IDs are document-wide. Only treat a reference as missing when the
+    // source is static enough to rule out a label in another JSX subtree.
     const ids = new Set(value.split(/\s+/));
-    let found = false;
-    t.traverseFast(root.node, (node) => {
-      if (!t.isJSXAttribute(node) || !t.isJSXIdentifier(node.name, { name: 'id' })) return;
-      const id = literalAttribute(node);
-      if (id === undefined || ids.has(id)) found = true;
+    let possible = false;
+    t.traverseFast(file, (node) => {
+      if (t.isJSXAttribute(node) && t.isJSXIdentifier(node.name, { name: 'id' })) {
+        const id = literalAttribute(node);
+        possible = id === undefined || ids.has(id);
+      } else if (t.isJSXOpeningElement(node)) {
+        possible = !t.isJSXIdentifier(node.name) || !/^[a-z]/.test(node.name.name);
+      } else if (t.isJSXElement(node) || t.isJSXFragment(node)) {
+        possible = node.children.some(
+          (child) =>
+            t.isJSXExpressionContainer(child) &&
+            !t.isJSXEmptyExpression(child.expression) &&
+            !t.isLiteral(child.expression),
+        );
+      } else if (t.isJSXAttribute(node) && t.isJSXIdentifier(node.name)) {
+        possible = ['children', 'dangerouslySetInnerHTML'].includes(node.name.name);
+      } else {
+        possible = t.isJSXSpreadAttribute(node) || t.isJSXSpreadChild(node);
+      }
+      if (possible) return t.traverseFast.stop;
     });
-    return found;
+    return possible;
   });
 }
 
@@ -564,7 +575,7 @@ export function mutateStructure(
           if (!current.isJSXElement()) continue;
           const outer = current.node.openingElement.name;
           if (!t.isJSXIdentifier(outer) || /^[A-Z]/.test(outer.name)) break;
-          const namedForm = outer.name === 'form' && hasFormName(current);
+          const namedForm = outer.name === 'form' && hasFormName(current.node, ast);
           const forbidden = [...descendants].find((inner) =>
             forbiddenFrameAncestor(inner, outer.name, namedForm),
           );
