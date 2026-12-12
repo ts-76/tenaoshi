@@ -70,11 +70,11 @@ callback, hydrateRoot children and root.render children. These wrappers
 alone do not block a move. Named, namespace and default imports work,
 including a stable variable holding the root.
 
-In arrays of rendered children, the guard checks
-nested sibling arrays too. Factory calls, variables and spreads may provide
-labels, while plain JSX siblings go through the usual ID scan.
-A static file without a
-matching ID permits the move. Unrelated JSX in the same file can therefore
+For a form stored in a stable local variable, the guard follows its uses
+and aliases. It checks nested sibling arrays and both result branches of
+conditional expressions. Factory calls, variables and spreads among the
+siblings may provide labels. Plain JSX siblings go through the usual ID
+scan. A static file without a matching ID permits the move. Unrelated JSX in the same file can therefore
 block a valid move, and the writer cannot see labels supplied solely by an
 external page shell. The guard does not compute the browser's accessible name. See
 `src/__tests__/transaction-structures.test.ts`.
