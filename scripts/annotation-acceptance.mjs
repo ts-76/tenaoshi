@@ -320,6 +320,21 @@ try {
   await review.waitFor({ state: 'hidden' });
   assert.equal(await readFile(filename, 'utf8'), original.replace(' style="color: blue"', ''));
   assert.equal((await readFile(join(root, 'Additional.tsx'), 'utf8')).match(/ style=/g).length, 99);
+  const blueReview = page
+    .getByRole('article')
+    .filter({ hasText: 'Edit App.tsx' })
+    .getByRole('button', { name: 'Review changes' });
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await blueReview.waitFor();
+  assert.equal(await readFile(filename, 'utf8'), original);
+  await pendingReview.click();
+  await review.getByRole('checkbox', { name: 'Edit red paragraph' }).waitFor();
+  assert.equal(await review.getByLabel('Diff for App.tsx').count(), 2);
+  await review.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await blueReview.waitFor({ state: 'hidden' });
+  assert.equal(await readFile(filename, 'utf8'), original.replace(' style="color: blue"', ''));
+  console.log('PASS: undo and redo restore shared-file approval state');
   await pendingReview.click();
   await review.getByLabel('Diff for Additional.tsx').waitFor();
   await review.getByLabel('Diff for App.tsx').waitFor();
