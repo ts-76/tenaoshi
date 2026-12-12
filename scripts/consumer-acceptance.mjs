@@ -1063,17 +1063,20 @@ document.body.append(<section className="legacy-layout-fixture">
     .waitFor();
   await waitForStyles(card, { position: 'static' });
   await tools.getByRole('button', { name: 'Undo', exact: true }).click();
-  await waitForStyles(card, { position: 'absolute' });
+  // CSS HMR can restore absolute positioning while the old JSX still
+  // renders the card second. Wait for the first Undo's reload before
+  // issuing another Undo, which leaves the sibling order unchanged.
+  const firstCard = sourceContainer
+    .locator(':scope > div:first-child')
+    .filter({ hasText: 'Move this card' });
+  await firstCard.waitFor();
+  await waitForStyles(firstCard, { position: 'absolute' });
   assert.equal(fs.readFileSync(appFile, 'utf8'), absoluteSource);
   assert.equal(flowCss(), absoluteCss);
   await tools.getByRole('button', { name: 'Undo', exact: true }).click();
-  await sourceContainer
-    .locator(':scope > div:first-child')
-    .filter({ hasText: 'Move this card' })
-    .waitFor();
   // Distinguish a failed restore from a stale stylesheet in the iframe.
   await waitForSource(project, (css) => css === beforeFlowCss, 'fixture.css');
-  await waitForStyles(card, { position: 'static' });
+  await waitForStyles(firstCard, { position: 'static' });
   assert.equal(fs.readFileSync(appFile, 'utf8'), beforeFlow);
   assert.deepEqual(errors, []);
   console.log(
