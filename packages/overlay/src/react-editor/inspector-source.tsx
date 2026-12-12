@@ -18,6 +18,8 @@ import {
   type Selection,
 } from './editor-model.js';
 import {
+  authoredInlineDeclarations,
+  overlappingInlineDeclarations,
   equivalentProperties,
   inlineDeclarations,
   inlineOverrides,
@@ -74,12 +76,14 @@ function editLabel(target?: StyleDestination) {
 }
 
 function PropertyDetails({
+  declarations,
   pending,
   selection,
   context,
   inline,
   access,
 }: {
+  declarations?: Record<string, string>;
   pending: boolean;
   selection: Selection;
   context: DestinationContext;
@@ -95,7 +99,11 @@ function PropertyDetails({
     selection.styles,
   );
   const target = resolveStyleDestination(context, property);
-  const moving = context.inlineHas(property);
+  const moving = useMemo(() => {
+    if (!declarations) return false;
+    const authored = authoredInlineDeclarations(declarations, selection.inlineStyle);
+    return authored.length > 0 && overlappingInlineDeclarations(authored, [property]).length > 0;
+  }, [declarations, selection.inlineStyle, property]);
   const destination = moving && target ? dedicatedInlineDestination(context, target) : target;
   const rule = destination?.kind === 'css' ? destination.destination.rule : undefined;
   function explain() {
@@ -629,6 +637,7 @@ export function useInspectorSource(
         </div>
         {styleAccess && (
           <PropertyDetails
+            declarations={inlineSource?.declarations}
             pending={scope.pending}
             selection={selection}
             context={destinationContext}
