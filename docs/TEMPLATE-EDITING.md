@@ -70,8 +70,8 @@ callback, hydrateRoot children and root.render children. These wrappers
 alone do not block a move. Named, namespace and default imports work,
 including a stable variable holding the root.
 
-For a form stored in a stable local variable, the guard follows its uses
-and aliases. It checks nested sibling arrays and both result branches of
+The guard follows local JSX values and component functions through stable
+bindings and aliases, including a component passed to React.createElement. It checks nested sibling arrays and both result branches of
 conditional expressions. For `&&`, only the right operand can yield an
 element. When every use selects the same entry by a fixed numeric index,
 other entries are alternatives. TypeScript wrappers such as `as const`
