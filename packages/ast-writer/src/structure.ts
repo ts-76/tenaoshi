@@ -12,6 +12,32 @@ function literalAttribute(attr: t.JSXAttribute) {
   return t.isStringLiteral(value) ? value.value : undefined;
 }
 
+function isReactRootRender(call: NodePath<t.CallExpression>) {
+  const callee = call.get('callee');
+  if (
+    !callee.isMemberExpression() ||
+    callee.node.computed ||
+    !t.isIdentifier(callee.node.property, { name: 'render' })
+  )
+    return false;
+  let root: NodePath = callee.get('object');
+  if (root.isIdentifier()) {
+    const binding = root.scope.getBinding(root.node.name);
+    if (
+      !binding?.constant ||
+      !binding.path.isVariableDeclarator() ||
+      !t.isIdentifier(binding.path.node.id)
+    )
+      return false;
+    const init = binding.path.get('init');
+    if (!init.isCallExpression()) return false;
+    root = init;
+  }
+  return (
+    root.isCallExpression() && root.get('callee').referencesImport('react-dom/client', 'createRoot')
+  );
+}
+
 function hasFormName(form: NodePath<t.JSXElement>, file: t.Node) {
   return form.node.openingElement.attributes.some((attr) => {
     if (
@@ -27,7 +53,9 @@ function hasFormName(form: NodePath<t.JSXElement>, file: t.Node) {
     // A factory such as React.createElement can add non-JSX siblings.
     // Check the render path so aliases work without guessing factory names.
     for (let path: NodePath | null = form.parentPath; path; path = path.parentPath) {
-      if (path.isFunction()) break;
+      // A callback may return children to an outer factory. React's root
+      // render is a mount boundary and adds no siblings of its own.
+      if (path.isCallExpression() && isReactRootRender(path)) break;
       if (path.isCallExpression() || path.isOptionalCallExpression()) return true;
     }
 
