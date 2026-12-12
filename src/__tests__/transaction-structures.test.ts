@@ -548,15 +548,22 @@ test.each([
   expect(f.read()).toBe(code);
 });
 
-test('checks the rendered children prop on intrinsic elements', async () => {
-  const code =
-    'const App = () => <main><section><div children={<header />} /></section><footer /></main>';
+test.each([
+  ['<div children={<header />} />', false],
+  ['<div children={<header />}>{/* comment */}</div>', false],
+  ['<div children={<header />}><span>Text</span></div>', true],
+  ['<div children={<header />}>{null}</div>', true],
+] as const)('checks rendered children of %s', async (content, allowed) => {
+  const code = `const App = () => <main><section>${content}</section><footer /></main>`;
   const f = fixture(code);
   const result = await f.service.execute('move', [
     f.op('<section', { type: 'reparent', parentId: f.ref('<footer') }),
   ]);
-  expect(result.error).toContain('<header> cannot go inside <footer>');
-  expect(f.read()).toBe(code);
+  expect(result.success, result.error).toBe(allowed);
+  if (!allowed) {
+    expect(result.error).toContain('<header> cannot go inside <footer>');
+    expect(f.read()).toBe(code);
+  }
 });
 
 test('empty expressions after a figure caption do not change the insertion point', async () => {
@@ -580,6 +587,12 @@ test.each([
   ['form', true],
   ['form aria-label="Settings"', false],
   ['form aria-labelledby="title"', false],
+  ['form aria-labelledby="missing title"', false],
+  ['form aria-labelledby="missing"', true],
+  ['form aria-label={""}', true],
+  ['form title={" "}', true],
+  ['form aria-label={name}', false],
+  ['form aria-labelledby={refId}', false],
   ['form title="Settings"', false],
   ['search', false],
 ] as const)('checks main placement inside <%s>', async (outer, allowed) => {
@@ -590,4 +603,15 @@ test.each([
   ]);
   expect(result.success, result.error).toBe(allowed);
   if (!allowed) expect(f.read()).toBe(code);
+});
+
+test('resolves label targets outside a conditional form', async () => {
+  const code =
+    'const App = () => <><span id={"title"}>Settings</span><main />{ok && <form aria-labelledby="title" />}</>';
+  const f = fixture(code);
+  const result = await f.service.execute('move', [
+    f.op('<main', { type: 'reparent', parentId: f.ref('<form') }),
+  ]);
+  expect(result.error).toContain('<main> cannot go inside <form>');
+  expect(f.read()).toBe(code);
 });
