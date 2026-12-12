@@ -17,7 +17,8 @@ function fixture() {
   writeFileSync(file, original);
   const history = new HistoryStore();
   const mutations = new MutationService(root, {
-    onPersist: (diffs) => history.push({ description: 'Apply source', diffs }),
+    onPersist: (diffs, _operations, ids) =>
+      history.push({ description: 'Apply source', diffs }, ids),
   });
   const store = new AnnotationStore(root, mutations);
   const anchor = {
@@ -83,4 +84,94 @@ test('rejects applying a proposal after the underlying source changed', async ()
   await expect(f.store.apply(batchId)).rejects.toThrow(/STALE_DIGEST/);
   expect(f.read()).toBe('// changed externally\n' + original);
   expect(f.store.list()[0].status).toBe('done');
+});
+
+test('recovers from an overlap across reports using a new combined batch', async () => {
+  const f = fixture();
+  const notes = ['Rename', 'Relabel'].map((text) => f.store.create(text, f.anchor));
+  const { batchId } = f.store.submit(notes.map((note) => note.id));
+  const base = f.store.readSource(batchId, 'Panel.tsx');
+  const results = notes.map((note) => ({
+    id: note.id,
+    status: 'done' as const,
+    message: note.text,
+  }));
+  const changes = notes.map((note) => ({
+    ...base,
+    annotationId: note.id,
+    content: original.replace('Before', note.text),
+  }));
+  expect(() => f.store.report(batchId, results, changes)).toThrow(
+    /Submit one combined replacement/,
+  );
+  f.store.report(batchId, [results[0]], [changes[0]]);
+  expect(() => f.store.report(batchId, [results[1]], [changes[1]])).toThrow(
+    /needs_review.*new batch/,
+  );
+  f.store.report(batchId, [
+    { ...results[1], status: 'needs_review', message: 'Combine in a new batch' },
+  ]);
+  expect((await f.store.reviewGroups(batchId)).map((group) => group.id)).toEqual([notes[0].id]);
+  expect(f.read()).toBe(original);
+  const followups = notes.map((note) => f.store.create(note.text, note.anchor, note.sourceDigest));
+  const next = f.store.submit(followups.map((note) => note.id));
+  f.store.report(
+    next.batchId,
+    followups.map((note) => ({ id: note.id, status: 'done', message: 'Combined' })),
+    [{ ...base, content: replacement }],
+  );
+  await f.store.apply(next.batchId);
+  expect(f.read()).toBe(replacement);
+  expect((await f.store.reviewGroups(batchId))[0].error).toContain('STALE_DIGEST');
+});
+
+test('history restores same-file approvals and reapplication writes a new revision', async () => {
+  const f = fixture();
+  const ids = ['Rename', 'Retitle'].map((text) => f.store.create(text, f.anchor).id);
+  const { batchId } = f.store.submit(ids);
+  const base = f.store.readSource(batchId, 'Panel.tsx');
+  const changes = ['Panel', 'Before'].map((word, i) => ({
+    ...base,
+    annotationId: ids[i],
+    content: original.replace(word, word + 'Changed'),
+  }));
+  f.store.report(
+    batchId,
+    ids.map((id) => ({ id, status: 'done', message: 'Updated' })),
+    changes,
+  );
+  const statuses = () => f.store.list().map((note) => note.status);
+  const restore = async (key: string, action: 'undo' | 'redo' | number) =>
+    expect(await f.mutations.restoreHistory(key, f.history, action)).toMatchObject({
+      success: true,
+    });
+  await f.store.apply(batchId, [ids[0]]);
+  writeFileSync(f.file, '// external\n' + f.read());
+  expect(await f.mutations.restoreHistory('blocked', f.history, 'undo')).toMatchObject({
+    success: false,
+  });
+  expect(statuses()).toEqual(['applied', 'done']);
+  writeFileSync(f.file, changes[0].content);
+  await restore('back', 'undo');
+  expect(statuses()).toEqual(['done', 'done']);
+  expect((await f.store.reviewGroups(batchId)).map((group) => group.files.length)).toEqual([1, 1]);
+  await restore('forward', 'redo');
+  expect(statuses()).toEqual(['applied', 'done']);
+  expect((await f.store.reviewGroups(batchId))[0].files).toHaveLength(1);
+  await restore('back-again', 'undo');
+  await f.store.apply(batchId, [ids[0]]);
+  expect(f.read()).toBe(changes[0].content);
+  await f.store.apply(batchId, [ids[1]]);
+  const both = f.read();
+  expect(both).toBe(changes[0].content.replace('Before', 'BeforeChanged'));
+  await restore('start', -1);
+  expect(f.read()).toBe(original);
+  expect(statuses()).toEqual(['done', 'done']);
+  await restore('end', 1);
+  expect(statuses()).toEqual(['applied', 'applied']);
+  expect(f.read()).toBe(both);
+  await restore('reset', -1);
+  await f.store.apply(batchId, [ids[1]]);
+  expect(f.read()).toBe(changes[1].content);
+  expect(statuses()).toEqual(['done', 'applied']);
 });

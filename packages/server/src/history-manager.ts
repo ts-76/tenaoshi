@@ -2,6 +2,8 @@ import * as crypto from 'crypto';
 import { HistoryEntry, FileDiff } from '@tenaoshi/core';
 
 export class HistoryStore {
+  // Keep approval metadata server-side and discard it with its history entry.
+  private readonly approvals = new WeakMap<HistoryEntry, readonly string[]>();
   private maxHistory = 100;
   private stack: HistoryEntry[] = [];
   private currentIndex = -1;
@@ -10,7 +12,10 @@ export class HistoryStore {
     this.maxHistory = Math.min(Math.max(limit, 1), 1000);
   }
 
-  public push(entry: Omit<HistoryEntry, 'id' | 'timestamp'>): void {
+  public push(
+    entry: Omit<HistoryEntry, 'id' | 'timestamp'>,
+    annotationIds?: readonly string[],
+  ): void {
     this.stack = this.stack.slice(0, this.currentIndex + 1);
     const now = Date.now();
 
@@ -48,6 +53,7 @@ export class HistoryStore {
       ...entry,
     };
 
+    if (annotationIds?.length) this.approvals.set(full, annotationIds);
     this.stack.push(full);
     this.currentIndex = this.stack.length - 1;
 
@@ -103,9 +109,11 @@ export class HistoryStore {
     }
     const fingerprint = JSON.stringify(this.getState());
     const writes = new Map<string, FileDiff>();
+    const annotationIds: string[] = [];
     const direction = targetIndex > this.currentIndex ? 1 : -1;
     for (let i = this.currentIndex; i !== targetIndex; i += direction) {
       const entry = this.stack[direction === 1 ? i + 1 : i];
+      annotationIds.push(...(this.approvals.get(entry) ?? []));
       for (const diff of entry.diffs) {
         const before = direction === 1 ? diff.before : diff.after;
         const after = direction === 1 ? diff.after : diff.before;
@@ -118,10 +126,11 @@ export class HistoryStore {
     }
     return {
       writes: [...writes.values()],
-      confirm: () => {
+      confirm: (restoreApprovals?: (ids: string[], applied: boolean) => void) => {
         if (JSON.stringify(this.getState()) !== fingerprint) {
           throw new Error('HISTORY_CONFLICT: History changed during restoration.');
         }
+        if (annotationIds.length) restoreApprovals?.(annotationIds, direction === 1);
         this.currentIndex = targetIndex;
       },
     };

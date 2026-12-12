@@ -195,6 +195,7 @@ export class MutationService {
   private completed = new Map<string, { signature: string; result: MutationResult }>();
   readonly projectRoot: string;
   private paths: ProjectPaths;
+  restoreApprovals?: (ids: string[], applied: boolean) => void;
 
   constructor(
     projectRoot: string,
@@ -203,6 +204,7 @@ export class MutationService {
       onPersist?: (
         diffs: { file: string; before: string; after: string }[],
         operations: MutationOperation[],
+        annotationIds?: readonly string[],
       ) => void;
       /** Tailwind theme for class edits; defaults to the project's own theme. */
       theme?: () => TailwindTheme;
@@ -377,9 +379,10 @@ export class MutationService {
         this.assertAuthoredStylesheet(canonical);
         const root = parseStylesheet(fs.readFileSync(canonical, 'utf8'), canonical);
         for (const name of stylesheetClassNames(root, canonical)) used.add(name);
-        if (isTailwindEntry(root))
+        if (isTailwindEntry(root)) {
+          candidate.tailwindEntry = true;
           candidate.reason = 'Tailwind entry stylesheets cannot take a new rule.';
-        else if (candidate.module && !binding)
+        } else if (candidate.module && !binding)
           candidate.reason = 'The CSS Module requires an import binding.';
         else this.assertWritableStylesheet(canonical);
       } catch (error) {
@@ -440,10 +443,15 @@ export class MutationService {
     return run;
   }
 
-  applyReplacements(transactionId: string, changes: AnnotationFileChange[]) {
+  applyReplacements(
+    transactionId: string,
+    changes: AnnotationFileChange[],
+    annotationIds: readonly string[],
+  ) {
     const run = this.queue.then(() =>
       this.apply(transactionId, this.replacementOperations(changes), {
         contents: changes.map((change) => change.content),
+        annotationIds,
         signature: contentDigest(JSON.stringify(changes)),
       }),
     );
@@ -850,7 +858,7 @@ export class MutationService {
       }));
       return this.apply(transactionId, operations, {
         contents: plan.writes.map((diff) => diff.after),
-        confirm: plan.confirm,
+        confirm: () => plan.confirm(this.restoreApprovals),
         signature,
       });
     });
@@ -1140,6 +1148,7 @@ export class MutationService {
     restoration?: {
       contents: string[];
       confirm?: () => void;
+      annotationIds?: readonly string[];
       signature: string;
     },
   ): MutationResult {
@@ -1200,6 +1209,7 @@ export class MutationService {
         this.options.onPersist?.(
           written.map(({ file, before, after }) => ({ file, before, after })),
           operations,
+          restoration?.annotationIds,
         );
       const result: MutationResult = {
         transactionId,

@@ -39,9 +39,18 @@ export interface Annotation {
   batchId?: string;
   message?: string;
   hasProposal?: boolean;
+  sourceDigest?: string;
+}
+
+export interface AnnotationReviewGroup {
+  id: string;
+  files: import('./staged-edits.js').SourcePreviewFile[];
+  error?: string;
 }
 
 export interface AnnotationFileChange {
+  /** Only for changes independent of all other annotations. */
+  annotationId?: string;
   file: string;
   expectedDigest: string;
   content: string;

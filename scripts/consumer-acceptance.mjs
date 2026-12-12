@@ -1274,9 +1274,13 @@ document.body.append(<section className="legacy-layout-fixture">
     name: 'edge-selection-fixture',
     exact: true,
   });
-  // Let Vite finish loading the added fixture before starting the remount scenario.
-  await edgeFixture.waitFor();
-  // Do not carry the preceding Undo's source revision across the fixture change.
+  // The Undo reload can miss the next HMR notification while the iframe reconnects.
+  // Wait for Vite to serve the new module before loading a fresh editor and preview.
+  const edgeModuleReady = await pollPreview(
+    async () => (await vite.transformRequest('/App.tsx'))?.code.includes('edge-selection-fixture'),
+    (ready) => ready === true,
+  );
+  assert.ok(edgeModuleReady, 'Vite must serve the added edge selection fixture');
   await page.reload();
   await edgeFixture.waitFor();
   const edgeDraggable = edgeFixture.and(reactFrame.locator('[data-tenaoshi-workbench-draggable]'));

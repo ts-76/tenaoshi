@@ -88,6 +88,8 @@ export interface StylesheetCandidate {
   file: string;
   /** A CSS Module (.module.css or .module.scss) bound to `binding`, e.g. `styles`. */
   module: boolean;
+  /** An authored entry can be inspected even when insertion is disabled. */
+  tailwindEntry?: boolean;
   binding?: string;
   /** The stylesheet cannot take a new authored rule (a Tailwind entry, .sass, generated, outside the project). */
   reason?: string;

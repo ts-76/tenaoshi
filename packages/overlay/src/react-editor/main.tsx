@@ -788,7 +788,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
         source: target?.source ?? (snapshotAtStart.sourceReady ? selection?.source : undefined),
         label: (target?.label ?? selection?.text ?? selection?.tag)?.trim().slice(0, 160),
       };
-      annotations.setComposer({ text: '', anchor });
+      annotations.setComposer({ text: '', anchor, sourceDigest: target?.sourceDigest ?? null });
       showAnnotationPanel();
     } finally {
       capturing.current = false;

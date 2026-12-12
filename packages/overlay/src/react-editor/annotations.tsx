@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type MouseEvent,
+  type ReactNode,
 } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
@@ -15,14 +16,14 @@ import type {
   AnnotationViewport,
   InlineStyleReference,
   InlineStyleScan,
-  SourcePreviewFile,
+  AnnotationReviewGroup,
 } from '@tenaoshi/core';
 import type { EditorConfig } from '../editor-html.js';
 import { SourceDiff } from './staged-controls.js';
 import './annotations.css';
 
 type Command =
-  | { action: 'create'; text: string; anchor: AnnotationAnchor }
+  | { action: 'create'; text: string; anchor: AnnotationAnchor; sourceDigest?: string | null }
   | { action: 'edit'; id: string; text: string }
   | { action: 'delete'; id: string }
   | { action: 'submit'; ids: string[] }
@@ -33,24 +34,30 @@ type Command =
       items: InlineStyleReference[];
       viewport: AnnotationViewport;
     }
-  | { action: 'apply' | 'review'; batchId: string };
+  | { action: 'review'; batchId: string }
+  | { action: 'apply'; batchId: string; groups: string[] };
 
 type Reply = {
   annotations: Annotation[];
   annotation?: Annotation;
-  files?: SourcePreviewFile[];
+  groups?: AnnotationReviewGroup[];
   scan?: InlineStyleScan;
   batchId?: string;
   error?: string;
 };
 
 type AgentRequest = Extract<Command, { action: 'submit' | 'submit-inline' }>;
-type Composer = { id?: string; text: string; anchor: AnnotationAnchor };
+type Composer = {
+  id?: string;
+  sourceDigest?: string | null;
+  text: string;
+  anchor: AnnotationAnchor;
+};
 type Copy = { batchId: string; state: 'copied' | 'manual' };
-type Review = { batchId: string; files: SourcePreviewFile[] };
+type Review = { batchId: string; groups: AnnotationReviewGroup[]; selected: string[] };
 
 function agentPrompt(batchId: string) {
-  return `Use the Tenaoshi MCP server to process annotation batch ${batchId}. Read the selected items and their source, then return proposed changes to Tenaoshi for my review.`;
+  return `Use the Tenaoshi MCP server to process annotation batch ${batchId}. Call begin_annotation_batch directly. Inspect only selected items and related styles using read_annotation_styles for JSX imports. Inspect templates directly. SCSS is inspection-only. If an edit requires SCSS, report needs_review and omit dependent changes. Group independent edits by annotationId, then return proposed changes to Tenaoshi for my review.`;
 }
 
 /** Safari accepts a clipboard write only when it starts in the click, so the text may still be on its way. */
@@ -148,7 +155,14 @@ export function useAnnotations(config: EditorConfig, visible: boolean) {
         setLastQueuedBatch(result.batchId);
         if (result.batchId) batchWaiter.current?.resolve(result.batchId);
       } else if (command.action === 'review') {
-        setReview({ batchId: command.batchId, files: result.files ?? [] });
+        const groups = result.groups ?? [];
+        setReview({
+          batchId: command.batchId,
+          groups,
+          selected: groups
+            .filter((group) => group.files.length && !group.error)
+            .map((group) => group.id),
+        });
       } else if (command.action === 'apply') {
         setReview(undefined);
       } else if (command.action === 'delete' && command.id === focus) {
@@ -245,6 +259,17 @@ export function useAnnotations(config: EditorConfig, visible: boolean) {
     composer,
     setComposer,
     review,
+    toggleGroup(id: string) {
+      setReview(
+        (current) =>
+          current && {
+            ...current,
+            selected: current.selected.includes(id)
+              ? current.selected.filter((key) => key !== id)
+              : [...current.selected, id],
+          },
+      );
+    },
     closeReview: () => setReview(undefined),
     inlineScan,
     scanOpen,
@@ -366,7 +391,12 @@ export function AnnotationPanel({
             notes.send(
               composer.id
                 ? { action: 'edit', id: composer.id, text: composer.text }
-                : { action: 'create', anchor: composer.anchor, text: composer.text },
+                : {
+                    action: 'create',
+                    anchor: composer.anchor,
+                    text: composer.text,
+                    sourceDigest: composer.sourceDigest,
+                  },
             );
           }}
         >
@@ -486,7 +516,13 @@ export function AnnotationPanel({
                   size="sm"
                   variant="ghost"
                   isDisabled={pending || !!composer || placing}
-                  onClick={() => notes.setComposer({ anchor: note.anchor, text: note.text })}
+                  onClick={() =>
+                    notes.setComposer({
+                      anchor: note.anchor,
+                      text: note.text,
+                      sourceDigest: note.sourceDigest ?? null,
+                    })
+                  }
                 />
                 {note.hasProposal && note.status !== 'applied' && note.batchId && (
                   <Button
@@ -687,6 +723,61 @@ export function InlineStyleReview({
   );
 }
 
+function ApprovalLabel({
+  annotations,
+  group,
+  children,
+}: {
+  annotations: Annotation[];
+  group: AnnotationReviewGroup;
+  children: ReactNode;
+}) {
+  const Container = children ? 'label' : 'div';
+  const index = annotations.findIndex((note) => note.id === group.id);
+  const note = annotations[index];
+  const text = useRef<HTMLSpanElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [clipped, setClipped] = useState(false);
+  useEffect(() => {
+    const label = text.current;
+    if (!label || expanded) return;
+    const observer = new ResizeObserver(() => {
+      setClipped(Array.from(label.children).some((line) => line.scrollHeight > line.clientHeight));
+    });
+    observer.observe(label);
+    return () => observer.disconnect();
+  }, [expanded, note?.text, note?.message]);
+  return (
+    <>
+      <Container className="annotation-approval-heading">
+        {children}
+        <span
+          ref={text}
+          className="annotation-approval-label"
+          data-expanded={expanded}
+          id={'approval-' + group.id}
+        >
+          <span>
+            {note ? `#${index + 1} ${note.text}` : group.files.map((file) => file.file).join(', ')}
+          </span>
+          {note?.message && <span>{note.message}</span>}
+        </span>
+      </Container>
+      {(clipped || expanded) && (
+        <button
+          className="annotation-expand"
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={'approval-' + group.id}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? 'Collapse request' : 'Show full request'} #{index + 1}
+        </button>
+      )}
+    </>
+  );
+}
+
 export function AnnotationReview({ notes, isStaged }: { notes: Annotations; isStaged: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { review, pending } = notes;
@@ -718,8 +809,38 @@ export function AnnotationReview({ notes, isStaged }: { notes: Annotations; isSt
             />
           </header>
           <div className="staged-review">
-            <SourceDiff files={review.files} />
-            {!review.files.length && <p>No source changes.</p>}
+            {review.groups.length > 1 && (
+              <p>Choose independent changes. Unchecked changes stay available for later review.</p>
+            )}
+            {review.groups.map((group) => (
+              <section key={group.id} className="annotation-review-group">
+                {group.id !== review.batchId && (
+                  <ApprovalLabel annotations={notes.annotations} group={group}>
+                    {review.groups.length > 1 && !group.error && (
+                      <input
+                        type="checkbox"
+                        checked={review.selected.includes(group.id)}
+                        disabled={pending || !group.files.length}
+                        onChange={() => notes.toggleGroup(group.id)}
+                      />
+                    )}
+                  </ApprovalLabel>
+                )}
+                {group.error ? (
+                  <p role="alert" className="staged-error">
+                    {group.error}
+                  </p>
+                ) : (
+                  <>
+                    {group.files.length > 1 && (
+                      <p>These files are linked and must be applied together.</p>
+                    )}
+                    <SourceDiff files={group.files} />
+                  </>
+                )}
+              </section>
+            ))}
+            {!review.groups.length && <p>No source changes.</p>}
             {notes.error && (
               <p className="staged-error" role="alert">
                 {notes.error}
@@ -729,10 +850,16 @@ export function AnnotationReview({ notes, isStaged }: { notes: Annotations; isSt
           </div>
           <footer>
             <Button
-              label="Apply changes"
+              label={
+                review.groups.length > 1
+                  ? `Apply selected (${review.selected.length})`
+                  : 'Apply changes'
+              }
               size="sm"
-              isDisabled={pending || isStaged || !review.files.length}
-              onClick={() => notes.send({ action: 'apply', batchId: review.batchId })}
+              isDisabled={pending || isStaged || !review.selected.length}
+              onClick={() =>
+                notes.send({ action: 'apply', batchId: review.batchId, groups: review.selected })
+              }
             />
           </footer>
         </div>

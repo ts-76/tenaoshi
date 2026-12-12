@@ -87,7 +87,13 @@ export function historyErrorMessage(action: HistoryAction, error: unknown) {
   return message.replace(/^[A-Z_]+: /, '') || 'Tenaoshi could not restore history.';
 }
 
-type AnnotationPoint = { x: number; y: number; source?: string; label?: string };
+type AnnotationPoint = {
+  sourceDigest?: string;
+  x: number;
+  y: number;
+  source?: string;
+  label?: string;
+};
 type InspectorResponse = {
   rules?: InspectorRule[];
   stylesheets?: string[];

@@ -30,7 +30,16 @@ const inlineStyle = z.strictObject({
   digest: z.string().regex(/^[0-9a-f]{64}$/),
 });
 const action = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('create'), text, anchor }),
+  z.strictObject({
+    action: z.literal('create'),
+    text,
+    anchor,
+    sourceDigest: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .nullable()
+      .optional(),
+  }),
   z.strictObject({ action: z.literal('edit'), id, text }),
   z.strictObject({ action: z.literal('delete'), id }),
   z.strictObject({ action: z.literal('submit'), ids: z.array(id).min(1).max(100) }),
@@ -42,10 +51,15 @@ const action = z.discriminatedUnion('action', [
     viewport,
   }),
   z.strictObject({ action: z.literal('review'), batchId: id }),
-  z.strictObject({ action: z.literal('apply'), batchId: id }),
+  z.strictObject({
+    action: z.literal('apply'),
+    batchId: id,
+    groups: z.array(id).min(1).max(8).optional(),
+  }),
 ]);
 const result = z.strictObject({ id, status: z.enum(['done', 'needs_review']), message: text });
 const change = z.strictObject({
+  annotationId: id.optional(),
   file,
   expectedDigest: z.string().regex(/^[0-9a-f]{64}$/),
   content: z.string().max(512 * 1024),
@@ -109,7 +123,7 @@ export function createAnnotationRoutes(options: {
         const command = input.data;
         switch (command.action) {
           case 'create': {
-            const annotation = store.create(command.text, command.anchor);
+            const annotation = store.create(command.text, command.anchor, command.sourceDigest);
             return c.json({ annotations: store.list(), annotation });
           }
           case 'edit':
@@ -132,13 +146,16 @@ export function createAnnotationRoutes(options: {
             );
             return c.json({ annotations: store.list(), ...submitted });
           }
-          case 'review':
+          case 'review': {
+            const groups = await store.reviewGroups(command.batchId);
             return c.json({
               annotations: store.list(),
-              files: await store.review(command.batchId),
+              groups,
+              files: groups.flatMap((group) => group.files),
             });
+          }
           case 'apply':
-            await store.apply(command.batchId);
+            await store.apply(command.batchId, command.groups);
             break;
         }
         return c.json({ annotations: store.list() });
@@ -161,7 +178,8 @@ export function createAnnotationRoutes(options: {
           instructions:
             'Tenaoshi users queue selected annotations and inline styles for a coding agent. ' +
             'When asked to process a request, use the supplied batch ID or list_annotation_batches to locate it. ' +
-            'Read the batch, mark it in progress, then read its source files with read_annotation_source. ' +
+            'Call begin_annotation_batch directly with the supplied ID. Use read_annotation_styles for JSX imports only. Inspect HTML, Vue, Svelte and Astro templates directly. Use read_annotation_source only for files needed for the edit. ' +
+            'SCSS is inspection-only. If an edit requires SCSS, report needs_review and omit all dependent changes. ' +
             'Return per-item results and proposed source contents with report_annotation_results so the user can review the diff in Tenaoshi.',
         },
       );
@@ -206,10 +224,20 @@ export function createAnnotationRoutes(options: {
         ({ batchId }) => toolResult(batchSummary(store.begin(batchId))),
       );
       server.registerTool(
+        'read_annotation_styles',
+        {
+          description:
+            'Read exact class rules, cascade layers and media conditions from relative CSS and SCSS imports (./ or ../) on the selected JSX target. The layers path describes nesting only. Inspect @layer order statements and stylesheet load order before deciding which declaration wins. Inspect root-relative imports such as /card.css and aliases directly in the project. SCSS is inspection-only. HTML, Vue, Svelte and Astro templates require direct project inspection.',
+          inputSchema: batchId.extend({ annotationId: id }),
+          annotations: readOnly,
+        },
+        ({ batchId, annotationId }) => toolResult(store.readStyles(batchId, annotationId)),
+      );
+      server.registerTool(
         'read_annotation_source',
         {
           description:
-            'Read an existing source file relative to the connected project. Use its digest when proposing code changes.',
+            'Read an existing JS, JSX, TS, TSX, CSS or HTML file relative to the connected project. SCSS is inspection-only via read_annotation_styles. Use its digest when proposing code changes.',
           inputSchema: batchId.extend({ file }),
           annotations: readOnly,
         },
@@ -219,7 +247,7 @@ export function createAnnotationRoutes(options: {
         'report_annotation_results',
         {
           description:
-            'Report results for individual annotations and optionally propose replacement contents for existing files. The editor shows the proposed diff for approval.',
+            'Report results for individual annotations and optionally propose replacement contents for existing JS, JSX, TS, TSX, CSS or HTML files. For SCSS edits, use needs_review and omit dependent changes. For independently applicable changes, set annotationId on every file. Files with the same ID apply together. For disjoint edits in the same file, send one full replacement per annotation against the same original digest, each containing only its own edit. For overlaps or dependencies, omit annotationId throughout and send one combined replacement per file for atomic approval. Omit unchanged files.',
           inputSchema: batchId.extend({
             results: z.array(result).min(1).max(100),
             changes: z.array(change).max(8).optional(),

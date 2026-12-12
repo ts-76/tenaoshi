@@ -52,7 +52,19 @@ try {
     root,
     configFile: false,
     esbuild: { jsxFactory: 'h' },
-    plugins: [tenaoshiSourceStamping({ editor: false })],
+    plugins: [
+      tenaoshiSourceStamping({ editor: false }),
+      {
+        name: 'rewrite-jsx-after-stamping',
+        enforce: 'pre',
+        transform: {
+          order: 'pre',
+          handler(code, id) {
+            if (id === filename) return code + '\nwindow.__fixtureTransform = true;';
+          },
+        },
+      },
+    ],
     server: { host: '127.0.0.1', port: 0, watch: { usePolling: true } },
   });
   await vite.listen();
@@ -61,7 +73,7 @@ try {
   await tenaoshi.start();
   const origin = `http://127.0.0.1:${port}`;
 
-  async function rpc(method, params = {}) {
+  async function rpc(method, params = {}, expectError = false) {
     const response = await fetch(origin + '/__tenaoshi/mcp', {
       method: 'POST',
       headers: {
@@ -82,7 +94,7 @@ try {
         : body,
     );
     assert.equal(message.error, undefined, JSON.stringify(message.error));
-    assert.ok(!message.result?.isError, JSON.stringify(message.result));
+    assert.equal(!!message.result?.isError, expectError, JSON.stringify(message.result));
     return message.result;
   }
 
@@ -100,6 +112,7 @@ try {
   const frame = page.frameLocator('iframe[title="App preview"]');
   const heading = frame.getByRole('heading', { name: 'Fixture heading' });
   await heading.waitFor();
+  const renderedModule = (await vite.transformRequest('/App.tsx')).code;
   await page.getByRole('tab', { name: 'Annotations', exact: true }).click();
   await page.getByRole('button', { name: 'Add pin', exact: true }).click();
   await page
@@ -140,12 +153,19 @@ try {
     ['Could this section animate in?', 'Replace this heading.'],
   );
   assert.equal(annotations[0].anchor.url, '/');
+  assert.match(annotations[1].sourceDigest, /^[a-f0-9]{64}$/);
   assert.match(annotations[1].anchor.source, /^App\.tsx:\d+:\d+/);
 
   await tool('begin_annotation_batch', { batchId });
   await page.getByRole('button', { name: 'Annotation 2, In progress', exact: true }).waitFor();
   const source = await tool('read_annotation_source', { batchId, file: 'App.tsx' });
   assert.equal(source.content, original);
+  assert.equal(
+    await heading.evaluate((el) => el.ownerDocument.defaultView.__fixtureTransform),
+    true,
+  );
+  assert.equal(annotations[1].sourceDigest, source.expectedDigest);
+  await tool('read_annotation_styles', { batchId, annotationId: annotations[1].id });
   await tool('report_annotation_results', {
     batchId,
     changes: [{ file: 'App.tsx', content: replacement, expectedDigest: source.expectedDigest }],
@@ -207,6 +227,7 @@ try {
   await page.getByRole('status').filter({ hasText: 'Prompt copied.' }).waitFor();
   let agentPrompt = await page.evaluate(() => navigator.clipboard.readText());
   assert.ok(agentPrompt.includes(inlineBatch.batchId));
+  assert.match(agentPrompt, /SCSS is inspection-only.*needs_review/);
   assert.match(agentPrompt, /return proposed changes to Tenaoshi for my review/);
   // The waiting request can be copied again, for example after the clipboard changed.
   await page.evaluate(() => navigator.clipboard.writeText(''));
@@ -272,11 +293,145 @@ try {
   assert.ok(
     await inline.getByRole('button', { name: 'Copy agent prompt (100)', exact: true }).isEnabled(),
   );
-  await inline.getByRole('button', { name: 'Close', exact: true }).click();
+  await clearSelection.click();
+  await first.check();
+  await second.check();
+  await rows.filter({ hasText: 'Additional.tsx' }).getByRole('checkbox').first().check();
+  await inline.getByRole('button', { name: 'Copy agent prompt (3)', exact: true }).click();
+  await inline.waitFor({ state: 'hidden' });
+  const [pending] = (await tool('list_annotation_batches', {})).batches;
+  const { annotations: chosen } = await tool('begin_annotation_batch', {
+    batchId: pending.batchId,
+  });
+  const changes = [];
+  const results = [];
+  for (const note of chosen) {
+    const file = note.anchor.source.split(':')[0];
+    const current = await tool('read_annotation_source', { batchId: pending.batchId, file });
+    const red = note.text.includes('color: red');
+    changes.push({
+      ...current,
+      annotationId: note.id,
+      content: current.content.replace(
+        file === 'App.tsx'
+          ? red
+            ? ' style="color: red"'
+            : ' style="color: blue"'
+          : ' style="display: none"',
+        '',
+      ),
+    });
+    results.push({
+      id: note.id,
+      status: 'done',
+      message: 'Updated',
+    });
+  }
+  await tool('report_annotation_results', { batchId: pending.batchId, changes, results });
+  const pendingReview = page
+    .getByRole('article')
+    .filter({ hasText: 'Additional.tsx' })
+    .getByRole('button', { name: 'Review changes' });
+  await pendingReview.click();
+  const redRequest = review
+    .locator('.annotation-review-group')
+    .filter({ has: page.getByRole('checkbox', { name: /color: red/ }) });
+  const redLabel = redRequest.locator('.annotation-approval-label > span').first();
+  await redRequest.getByRole('button', { name: /Show full request/ }).click();
+  assert.ok(
+    await redLabel.evaluate(
+      (el) => el.scrollHeight <= el.clientHeight && el.innerText.includes('color: red'),
+    ),
+  );
+  assert.ok(await redRequest.getByRole('checkbox').isChecked());
+  await redRequest.getByRole('button', { name: /Collapse request/ }).click();
+  assert.ok(await redRequest.getByRole('checkbox').isChecked());
+
+  await review.getByRole('checkbox', { name: /Additional\.tsx/ }).uncheck();
+  await review.getByRole('checkbox', { name: /color: red.*Updated/ }).uncheck();
+  assert.ok(await review.getByRole('checkbox', { name: /color: blue.*Updated/ }).isChecked());
+  await review.getByRole('button', { name: 'Apply selected (1)' }).click();
+  await review.waitFor({ state: 'hidden' });
+  assert.equal(await readFile(filename, 'utf8'), original.replace(' style="color: blue"', ''));
+  assert.equal((await readFile(join(root, 'Additional.tsx'), 'utf8')).match(/ style=/g).length, 99);
+  const blueReview = page
+    .getByRole('article')
+    .filter({ hasText: 'color: blue' })
+    .getByRole('button', { name: 'Review changes' });
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await blueReview.waitFor();
+  assert.equal(await readFile(filename, 'utf8'), original);
+  await pendingReview.click();
+  await review.getByRole('checkbox', { name: /color: red.*Updated/ }).waitFor();
+  assert.equal(await review.getByLabel('Diff for App.tsx').count(), 2);
+  await review.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await blueReview.waitFor({ state: 'hidden' });
+  assert.equal(await readFile(filename, 'utf8'), original.replace(' style="color: blue"', ''));
+  console.log('PASS: undo and redo restore shared-file approval state');
+  await pendingReview.click();
+  await review.getByLabel('Diff for Additional.tsx').waitFor();
+  await review.getByLabel('Diff for App.tsx').waitFor();
+  await review.getByRole('checkbox', { name: /Additional\.tsx/ }).uncheck();
+  await review.getByRole('button', { name: 'Apply selected (1)' }).click();
+  await review.waitFor({ state: 'hidden' });
+  assert.equal(
+    await readFile(filename, 'utf8'),
+    original.replace(' style="color: blue"', '').replace(' style="color: red"', ''),
+  );
+  await pendingReview.click();
+  await review.getByLabel('Diff for Additional.tsx').waitFor();
+  assert.equal(await review.getByLabel('Diff for App.tsx').count(), 0);
+  assert.equal(await review.getByRole('checkbox').count(), 0);
+  await review.getByRole('button', { name: /Show full request/ }).click();
+  const lastRequest = review.locator('.annotation-approval-label');
+  assert.ok(await lastRequest.getByText('Updated', { exact: true }).isVisible());
+  const remainingNote = chosen.find((note) => note.anchor.source.startsWith('Additional.tsx:'));
+  assert.ok((await lastRequest.innerText()).includes(remainingNote.text));
+  assert.ok(await review.getByRole('button', { name: 'Apply changes', exact: true }).isEnabled());
+  await review.getByRole('button', { name: 'Close', exact: true }).click();
+  console.log('PASS: approve one independent change and reopen the remaining diff');
   console.log('PASS: select all, clear selection, and respect the send limit');
   console.log(
     'PASS: JSX style list, opt-in selection, selected locations via MCP, and proposal review',
   );
+  // Serve the previous JSX revision to a new preview while the editor sees
+  // the replacement at the same source coordinates, as with disconnected HMR.
+  await writeFile(join(root, 'heading.css'), '.second {color:blue}');
+  await writeFile(
+    filename,
+    original.replace('<h1>Fixture heading', '<h1 className="second">Replacement') +
+      "\nimport './heading.css';\n",
+  );
+  await frame.getByRole('heading', { name: 'Replacement' }).waitFor();
+  await page.route(/\/App\.tsx(?:\?.*)?$/, (route) =>
+    route.fulfill({ contentType: 'text/javascript', body: renderedModule }),
+  );
+  await page.reload();
+  await heading.waitFor();
+  await page.getByRole('tab', { name: 'Properties', exact: true }).click();
+  await heading.click();
+  await page.getByRole('tab', { name: 'Annotations', exact: true }).click();
+  await page.getByRole('button', { name: 'Annotate layer', exact: true }).click();
+  await page.getByRole('textbox', { name: /^Annotation/ }).fill('Inspect the stale heading');
+  await page.getByRole('button', { name: 'Add annotation', exact: true }).click();
+  await page.getByRole('button', { name: 'Copy agent prompt (1)', exact: true }).click();
+  await page.getByRole('status').filter({ hasText: 'Prompt copied.' }).waitFor();
+  const [stale] = (await tool('list_annotation_batches', {})).batches;
+  const {
+    annotations: [stalePin],
+  } = await tool('get_annotation_batch', { batchId: stale.batchId });
+  assert.equal(stalePin.sourceDigest, source.expectedDigest);
+  const lookup = await rpc(
+    'tools/call',
+    {
+      name: 'read_annotation_styles',
+      arguments: { batchId: stale.batchId, annotationId: stalePin.id },
+    },
+    true,
+  );
+  assert.match(lookup.content[0].text, /STALE_DIGEST.*tenaoshiSourceStamping.*needs_review/);
+  console.log('PASS: a stale preview pin cannot read replacement CSS at the same coordinates');
   assert.deepEqual(pageErrors, []);
   console.log(
     'PASS: annotations, explicit MCP batch, independent outcomes, diff review, apply, and source undo',

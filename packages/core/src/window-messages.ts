@@ -123,7 +123,15 @@ export function isPreviewAutoLayoutWrapper(
   if (element.localName !== 'div') return false;
   const marker = 'data-gl-auto-layout';
   const marked = element.getAttribute(marker) === '';
-  const allowed = ['style', marker, source, hover, selected, ...(marked ? ['class'] : [])];
+  const allowed = [
+    'style',
+    marker,
+    source,
+    source + '-revision',
+    hover,
+    selected,
+    ...(marked ? ['class'] : []),
+  ];
   return (
     element.getAttributeNames().every((name) => allowed.includes(name)) &&
     (marked ||

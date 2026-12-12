@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, test } from 'vite-plus/test';
 import { parse } from '@babel/parser';
 import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
@@ -174,11 +175,12 @@ describe('JSX source stamping', () => {
       '\t</Panel>',
     ].join('\n');
     const stamped = stampJSX(code, filename, 'data-src');
+    const revision = createHash('sha256').update(code).digest('hex');
     expect(stamped.code).toBe(
       [
         '// keep the comment, tabs and quotes',
-        `\tconst view = <Panel {...props} title={<strong data-src="${filename}:2:40">公開</strong>} data-src="${filename}:2:15">`,
-        `\t  <Item<string> data-src="${filename}:3:4" />`,
+        `\tconst view = <Panel {...props} title={<strong data-src="${filename}:2:40" data-src-revision="${revision}">公開</strong>} data-src="${filename}:2:15" data-src-revision="${revision}">`,
+        `\t  <Item<string> data-src="${filename}:3:4" data-src-revision="${revision}" />`,
         '\t  <span data-src={provided} />',
         '\t</Panel>',
       ].join('\n'),
@@ -200,6 +202,10 @@ describe('JSX source stamping', () => {
                 {
                   name: { name: 'data-gl-source' },
                   value: { value: `${path.resolve(filename).replace(/\\/g, '/')}:1:12` },
+                },
+                {
+                  name: { name: 'data-gl-source-revision' },
+                  value: { value: expect.stringMatching(/^[a-f0-9]{64}$/) },
                 },
               ],
             },

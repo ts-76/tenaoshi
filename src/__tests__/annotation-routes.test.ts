@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { afterEach, expect, test } from 'vite-plus/test';
 import { createAnnotationRoutes } from '../../packages/server/src/annotation-routes.js';
 import { AnnotationStore } from '../../packages/server/src/annotation-store.js';
-import { MutationService } from '../../packages/server/src/mutation-service.js';
+import { MutationService, contentDigest } from '../../packages/server/src/mutation-service.js';
 
 const editorToken = 'editor-test';
 const mcpToken = 'mcp-test';
@@ -88,6 +88,7 @@ test('advertises the annotation tools over authenticated MCP', async () => {
   expect(initialize.result?.capabilities).toMatchObject({ tools: {} });
   expect(initialize.result?.capabilities.events).toBeUndefined();
   expect(initialize.result?.instructions).toContain('list_annotation_batches');
+  expect(initialize.result.instructions).toMatch(/SCSS is inspection-only.*needs_review/);
   const modern = (method: string) =>
     f.rpc(
       method,
@@ -110,6 +111,7 @@ test('advertises the annotation tools over authenticated MCP', async () => {
     'list_annotation_batches',
     'get_annotation_batch',
     'begin_annotation_batch',
+    'read_annotation_styles',
     'read_annotation_source',
     'report_annotation_results',
   ]);
@@ -233,4 +235,279 @@ test('scans explicit JSX style attributes and queues only the selected source re
   expect(batch.annotations[0].text).toContain('style={theme.styles}');
   expect(f.store.list()).toHaveLength(1);
   expect(fs.readFileSync(f.filename, 'utf8')).toBe(code);
+});
+
+test('only resolves the selected CSS and captured viewport for the requested batch', async () => {
+  const f = fixture();
+  const code = `import './app.css';
+export const App = () => <>
+<button className="action" style={{color:'red'}} />
+<div className="private" style={{color:'blue'}} />
+</>;`;
+  fs.writeFileSync(f.filename, code);
+  fs.writeFileSync(
+    path.join(path.dirname(f.filename), 'app.css'),
+    '.action, .private { color:red } .private { color:blue } @media (width < 600px) { .action { width:80px } }',
+  );
+  const [item] = f.store.scanInlineStyles().items;
+  const { file, line, column, digest } = item;
+  const { batchId } = f.store.submitInlineStyles(
+    'feeab37a-d2f0-4a1a-a0ff-a4dcd3cf7ad0',
+    [{ file, line, column, digest }],
+    { url: '/', viewportWidth: 390, viewportHeight: 844 },
+  );
+  const other = f.store.create('Private note', { ...pin, source: 'App.tsx:4:1' });
+  const batch = (await f.tool('begin_annotation_batch', { batchId })).result.structuredContent;
+  expect(JSON.stringify(batch)).not.toMatch(/blue|Private note/);
+  const args = { batchId, annotationId: batch.annotations[0].id };
+  const result = (await f.tool('read_annotation_styles', args)).result.structuredContent;
+  expect(result).toMatchObject({
+    viewportWidth: 390,
+    rules: [
+      { selector: '.action', sharedSelector: true, media: null, declarations: ['color:red'] },
+      { selector: '.action', media: '(width < 600px)', declarations: ['width:80px'] },
+    ],
+  });
+  expect(
+    (await f.tool('read_annotation_styles', { ...args, annotationId: other.id })).result.isError,
+  ).toBe(true);
+  fs.writeFileSync(f.filename, '\n' + code);
+  expect((await f.tool('read_annotation_styles', args)).result.isError).toBe(true);
+});
+
+test('approves independent groups once and keeps dependent files atomic on conflicts', async () => {
+  const f = fixture();
+  const root = path.dirname(f.filename);
+  const a = f.store.create('Change both files', pin);
+  const b = f.store.create('Change another component', pin);
+  const { batchId } = f.store.submit([a.id, b.id]);
+  fs.writeFileSync(path.join(root, 'Other.tsx'), source);
+  fs.writeFileSync(path.join(root, 'Title.tsx'), source);
+  const changes = ['App.tsx', 'Title.tsx', 'Other.tsx'].map((file, index) => ({
+    ...f.store.readSource(batchId, file),
+    annotationId: index === 2 ? b.id : a.id,
+    content: '// changed\n' + source,
+  }));
+  const results = [a, b].map((note) => ({ id: note.id, status: 'done', message: 'Updated' }));
+  const report = await f.tool('report_annotation_results', { batchId, results, changes });
+  expect(report.result.isError).not.toBe(true);
+  const review = async () => (await (await f.ui({ action: 'review', batchId })).json()).groups;
+  const apply = async (groups?: string[]) =>
+    (await f.ui({ action: 'apply', batchId, groups })).status;
+  expect((await review())[0].files).toHaveLength(2);
+  expect(await apply()).toBe(409);
+  expect(await apply([batchId])).toBe(409);
+  fs.writeFileSync(path.join(root, 'Title.tsx'), '// external\n' + source);
+  expect(await apply([a.id])).toBe(409);
+  expect(fs.readFileSync(f.filename, 'utf8')).toBe(source);
+  expect((await review())[0].error).toContain('STALE_DIGEST');
+  expect(await apply([b.id])).toBe(200);
+  expect(fs.readFileSync(path.join(root, 'Other.tsx'), 'utf8')).toBe(changes[2].content);
+  expect(f.store.list().map((note) => note.status)).toEqual(['done', 'applied']);
+  expect(await apply([b.id])).toBe(409);
+  expect(await review()).toHaveLength(1);
+  fs.writeFileSync(path.join(root, 'Title.tsx'), source);
+  expect(await apply([a.id])).toBe(200);
+  expect(f.store.list().map((note) => note.status)).toEqual(['applied', 'applied']);
+});
+
+test('follow-ups cannot authorize a different button at the old coordinates', async () => {
+  const f = fixture();
+  const buttons = ['<button className="first" />', '<button className="second" />'];
+  const view = () =>
+    `import './buttons.css';\nexport const View = () => <>\n${buttons.join('\n')}\n</>;`;
+  fs.writeFileSync(f.filename, view());
+  fs.writeFileSync(
+    path.join(path.dirname(f.filename), 'buttons.css'),
+    '@import "tailwindcss"; .first { color:red } .second { color:blue }',
+  );
+  const note = f.store.create(
+    'First',
+    { ...pin, source: 'App.tsx:3:1' },
+    contentDigest(fs.readFileSync(f.filename, 'utf8')),
+  );
+  const { batchId } = f.store.submit([note.id]);
+  expect(f.store.readStyles(batchId, note.id).rules).toMatchObject([{ selector: '.first' }]);
+  f.store.report(batchId, [{ id: note.id, status: 'needs_review', message: 'Please clarify' }]);
+  buttons.reverse();
+  fs.writeFileSync(f.filename, view());
+  for (const sourceDigest of [note.sourceDigest, null, undefined]) {
+    const { annotation } = await (
+      await f.ui({ action: 'create', text: 'Follow-up', anchor: note.anchor, sourceDigest })
+    ).json();
+    const next = f.store.submit([annotation.id]);
+    expect(() => f.store.readStyles(next.batchId, annotation.id)).toThrow(
+      sourceDigest ? /STALE_DIGEST/ : /verified source/,
+    );
+  }
+});
+
+test.each(['vue', 'svelte', 'astro', 'html'])('makes unsupported %s lookup explicit', (ext) => {
+  const f = fixture();
+  const file = 'Card.' + ext;
+  fs.writeFileSync(
+    path.join(path.dirname(f.filename), file),
+    '<link rel="stylesheet" href="./card.css"><button class="card"/>',
+  );
+  const note = f.store.create('Card', { ...pin, source: file + ':1:42' });
+  const { batchId } = f.store.submit([note.id]);
+  expect(() => f.store.readStyles(batchId, note.id)).toThrow(/JSX imports only/);
+});
+
+test.each(['first', 'second', 'both'])(
+  'shared file approval preserves disjoint changes and blocks conflicts (%s)',
+  async (order) => {
+    const f = fixture();
+    const original =
+      'export const View = () => <><button>First</button><button>Second</button></>;\n';
+    fs.writeFileSync(f.filename, original);
+    const ids = ['First', 'Second'].map((text) => f.store.create(text, pin).id);
+    const { batchId } = f.store.submit(ids);
+    const base = f.store.readSource(batchId, 'App.tsx');
+    const results = ids.map((id) => ({ id, status: 'done' as const, message: 'Updated' }));
+    const changes = ids.map((annotationId, index) => ({
+      ...base,
+      annotationId,
+      content:
+        index === 0 ? original.replace('First', 'Longer title') : original.replace('Second', 'B'),
+    }));
+    expect(() =>
+      f.store.report(batchId, results, [
+        changes[0],
+        { ...changes[1], content: original.replace('First', 'Short') },
+      ]),
+    ).toThrow(/Overlapping/);
+    expect(() =>
+      f.store.report(batchId, results, [
+        changes[0],
+        { ...changes[1], expectedDigest: '0'.repeat(64) },
+      ]),
+    ).toThrow(/STALE_DIGEST/);
+    const report = await f.tool('report_annotation_results', { batchId, results, changes });
+    expect(report.result.isError).not.toBe(true);
+    expect(await f.store.reviewGroups(batchId)).toHaveLength(2);
+    const index = order === 'first' ? 0 : 1;
+    const selected = order === 'both' ? ids : [ids[index]];
+    await f.store.apply(batchId, selected);
+    if (order !== 'both') {
+      expect(fs.readFileSync(f.filename, 'utf8')).toBe(changes[index].content);
+      const root = path.dirname(f.filename);
+      const reopened = new AnnotationStore(root, new MutationService(root));
+      const remaining = await reopened.reviewGroups(batchId);
+      expect(remaining).toHaveLength(1);
+      expect(remaining[0].files).toHaveLength(1);
+      const external = '// external\n' + changes[index].content;
+      fs.writeFileSync(f.filename, external);
+      await expect(reopened.apply(batchId, [ids[1 - index]])).rejects.toThrow(/STALE_DIGEST/);
+      expect(fs.readFileSync(f.filename, 'utf8')).toBe(external);
+      fs.writeFileSync(f.filename, changes[index].content);
+      await reopened.apply(batchId, [ids[1 - index]]);
+    }
+    expect(fs.readFileSync(f.filename, 'utf8')).toBe(
+      original.replace('First', 'Longer title').replace('Second', 'B'),
+    );
+    expect(f.store.list().map((note) => note.status)).toEqual(['applied', 'applied']);
+  },
+);
+
+test.each(['css', 'scss'])(
+  'scopes local CSS Module selectors in %s to the selected class',
+  async (ext) => {
+    const f = fixture();
+    const file = 'Card.module.' + ext;
+    fs.writeFileSync(
+      f.filename,
+      `import styles from './${file}';
+export const View = () => <>
+<button className={styles.card} />
+<button className={styles.other} />
+</>;`,
+    );
+    fs.writeFileSync(
+      path.join(path.dirname(f.filename), file),
+      `${ext === 'scss' ? '// SCSS comment\n' : ''}
+.card { color:red }
+:global(.card) { color:blue }
+.other { display:none }
+.card:hover { opacity:0 }
+@media (width < 600px) { :local(.card), :local(.other) { width:80px } }
+`,
+    );
+    const note = f.store.create(
+      'Inspect card',
+      { ...pin, source: 'App.tsx:3:1' },
+      contentDigest(fs.readFileSync(f.filename, 'utf8')),
+    );
+    const { batchId } = f.store.submit([note.id]);
+    const result = (await f.tool('read_annotation_styles', { batchId, annotationId: note.id }))
+      .result.structuredContent;
+    expect(result.rules).toEqual([
+      { file, selector: '.card', sharedSelector: false, media: null, declarations: ['color:red'] },
+      {
+        file,
+        selector: ':local(.card)',
+        sharedSelector: true,
+        media: '(width < 600px)',
+        declarations: ['width:80px'],
+      },
+    ]);
+  },
+);
+
+test('SCSS-dependent edits can be reported for review without a partial proposal', async () => {
+  const f = fixture();
+  const file = 'Card.module.scss';
+  fs.writeFileSync(path.join(path.dirname(f.filename), file), '.card {color:red}');
+  const note = f.store.create('Move inline style into SCSS', pin);
+  const { batchId } = f.store.submit([note.id]);
+  expect((await f.tool('read_annotation_source', { batchId, file })).result.isError).toBe(true);
+  const report = await f.tool('report_annotation_results', {
+    batchId,
+    results: [{ id: note.id, status: 'done', message: 'Moved' }],
+    changes: [{ file, expectedDigest: '0'.repeat(64), content: '.card {color:blue}' }],
+  });
+  expect(report.result.isError).toBe(true);
+  const result = await f.tool('report_annotation_results', {
+    batchId,
+    results: [{ id: note.id, status: 'needs_review', message: 'SCSS requires manual editing.' }],
+  });
+  expect(result.result.structuredContent).toMatchObject({
+    proposedFiles: [],
+    annotations: [{ status: 'needs_review', hasProposal: false }],
+  });
+});
+
+test('preserves enclosing cascade layers without treating unrelated conditions as base CSS', async () => {
+  const f = fixture();
+  const code = `import './card.css';
+export const Card = () => <button className="card" />;`;
+  fs.writeFileSync(f.filename, code);
+  fs.writeFileSync(
+    path.join(path.dirname(f.filename), 'card.css'),
+    `
+ @layer base, components;
+ @layer components {
+   .card { color:red }
+   .other { color:black }
+   @media (width < 600px) { @layer small { .card { width:80px } } }
+ }
+ @layer { .card { display:flex } }
+ @supports (display:grid) { @layer grid { .card { display:grid } } }
+ .other { .card { opacity:0 } }
+ `,
+  );
+  const note = f.store.create(
+    'Inspect card',
+    { ...pin, source: 'App.tsx:2:27' },
+    contentDigest(code),
+  );
+  const { batchId } = f.store.submit([note.id]);
+  const result = (await f.tool('read_annotation_styles', { batchId, annotationId: note.id })).result
+    .structuredContent;
+  expect(result.layerOrderHint).toMatch(/@layer order statements and stylesheet load order/);
+  expect(result.rules).toMatchObject([
+    { layers: ['components'], media: null, declarations: ['color:red'] },
+    { layers: ['components', 'small'], media: '(width < 600px)', declarations: ['width:80px'] },
+    { layers: [''], media: null, declarations: ['display:flex'] },
+  ]);
 });
