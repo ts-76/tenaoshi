@@ -241,7 +241,7 @@ export class AnnotationStore {
     });
   }
 
-  create(text: string, anchor: AnnotationAnchor) {
+  create(text: string, anchor: AnnotationAnchor, sourceDigest?: string | null) {
     const note: Annotation = {
       id: randomUUID(),
       text: this.text(text, 4000),
@@ -249,7 +249,9 @@ export class AnnotationStore {
       status: 'draft',
     };
     const file = note.anchor.source?.match(/^(.*?):\d+:\d+(?::[a-f0-9]+)?$/i)?.[1];
-    if (file) {
+    // A missing digest on a legacy follow-up must not bless old coordinates.
+    if (file && sourceDigest !== undefined) note.sourceDigest = sourceDigest ?? undefined;
+    else if (file) {
       try {
         note.sourceDigest = this.source(file).expectedDigest;
       } catch {

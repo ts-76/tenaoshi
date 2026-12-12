@@ -22,7 +22,7 @@ import { SourceDiff } from './staged-controls.js';
 import './annotations.css';
 
 type Command =
-  | { action: 'create'; text: string; anchor: AnnotationAnchor }
+  | { action: 'create'; text: string; anchor: AnnotationAnchor; sourceDigest?: string | null }
   | { action: 'edit'; id: string; text: string }
   | { action: 'delete'; id: string }
   | { action: 'submit'; ids: string[] }
@@ -46,7 +46,12 @@ type Reply = {
 };
 
 type AgentRequest = Extract<Command, { action: 'submit' | 'submit-inline' }>;
-type Composer = { id?: string; text: string; anchor: AnnotationAnchor };
+type Composer = {
+  id?: string;
+  sourceDigest?: string | null;
+  text: string;
+  anchor: AnnotationAnchor;
+};
 type Copy = { batchId: string; state: 'copied' | 'manual' };
 type Review = { batchId: string; groups: AnnotationReviewGroup[]; selected: string[] };
 
@@ -385,7 +390,12 @@ export function AnnotationPanel({
             notes.send(
               composer.id
                 ? { action: 'edit', id: composer.id, text: composer.text }
-                : { action: 'create', anchor: composer.anchor, text: composer.text },
+                : {
+                    action: 'create',
+                    anchor: composer.anchor,
+                    text: composer.text,
+                    sourceDigest: composer.sourceDigest,
+                  },
             );
           }}
         >
@@ -505,7 +515,13 @@ export function AnnotationPanel({
                   size="sm"
                   variant="ghost"
                   isDisabled={pending || !!composer || placing}
-                  onClick={() => notes.setComposer({ anchor: note.anchor, text: note.text })}
+                  onClick={() =>
+                    notes.setComposer({
+                      anchor: note.anchor,
+                      text: note.text,
+                      sourceDigest: note.sourceDigest ?? null,
+                    })
+                  }
                 />
                 {note.hasProposal && note.status !== 'applied' && note.batchId && (
                   <Button

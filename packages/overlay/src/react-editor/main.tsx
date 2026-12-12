@@ -788,7 +788,12 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
         source: target?.source ?? (snapshotAtStart.sourceReady ? selection?.source : undefined),
         label: (target?.label ?? selection?.text ?? selection?.tag)?.trim().slice(0, 160),
       };
-      annotations.setComposer({ text: '', anchor });
+      const file = anchor.source?.match(/^(.*?):\d+:\d+(?::[a-f0-9]+)?$/i)?.[1];
+      annotations.setComposer({
+        text: '',
+        anchor,
+        sourceDigest: file ? (editor.sourceDigest(file) ?? null) : null,
+      });
       showAnnotationPanel();
     } finally {
       capturing.current = false;

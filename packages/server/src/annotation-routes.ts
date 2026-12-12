@@ -30,7 +30,16 @@ const inlineStyle = z.strictObject({
   digest: z.string().regex(/^[0-9a-f]{64}$/),
 });
 const action = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('create'), text, anchor }),
+  z.strictObject({
+    action: z.literal('create'),
+    text,
+    anchor,
+    sourceDigest: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .nullable()
+      .optional(),
+  }),
   z.strictObject({ action: z.literal('edit'), id, text }),
   z.strictObject({ action: z.literal('delete'), id }),
   z.strictObject({ action: z.literal('submit'), ids: z.array(id).min(1).max(100) }),
@@ -114,7 +123,7 @@ export function createAnnotationRoutes(options: {
         const command = input.data;
         switch (command.action) {
           case 'create': {
-            const annotation = store.create(command.text, command.anchor);
+            const annotation = store.create(command.text, command.anchor, command.sourceDigest);
             return c.json({ annotations: store.list(), annotation });
           }
           case 'edit':
