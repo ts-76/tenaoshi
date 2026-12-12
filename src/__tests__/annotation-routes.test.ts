@@ -476,3 +476,36 @@ test('SCSS-dependent edits can be reported for review without a partial proposal
     annotations: [{ status: 'needs_review', hasProposal: false }],
   });
 });
+
+test('preserves enclosing cascade layers without treating unrelated conditions as base CSS', async () => {
+  const f = fixture();
+  const code = `import './card.css';
+export const Card = () => <button className="card" />;`;
+  fs.writeFileSync(f.filename, code);
+  fs.writeFileSync(
+    path.join(path.dirname(f.filename), 'card.css'),
+    `
+ @layer components {
+   .card { color:red }
+   .other { color:black }
+   @media (width < 600px) { @layer small { .card { width:80px } } }
+ }
+ @layer { .card { display:flex } }
+ @supports (display:grid) { @layer grid { .card { display:grid } } }
+ .other { .card { opacity:0 } }
+ `,
+  );
+  const note = f.store.create(
+    'Inspect card',
+    { ...pin, source: 'App.tsx:2:27' },
+    contentDigest(code),
+  );
+  const { batchId } = f.store.submit([note.id]);
+  const result = (await f.tool('read_annotation_styles', { batchId, annotationId: note.id })).result
+    .structuredContent;
+  expect(result.rules).toMatchObject([
+    { layers: ['components'], media: null, declarations: ['color:red'] },
+    { layers: ['components', 'small'], media: '(width < 600px)', declarations: ['width:80px'] },
+    { layers: [''], media: null, declarations: ['display:flex'] },
+  ]);
+});
