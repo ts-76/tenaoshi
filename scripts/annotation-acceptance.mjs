@@ -61,7 +61,7 @@ try {
   await tenaoshi.start();
   const origin = `http://127.0.0.1:${port}`;
 
-  async function rpc(method, params = {}) {
+  async function rpc(method, params = {}, expectError = false) {
     const response = await fetch(origin + '/__tenaoshi/mcp', {
       method: 'POST',
       headers: {
@@ -82,7 +82,7 @@ try {
         : body,
     );
     assert.equal(message.error, undefined, JSON.stringify(message.error));
-    assert.ok(!message.result?.isError, JSON.stringify(message.result));
+    assert.equal(!!message.result?.isError, expectError, JSON.stringify(message.result));
     return message.result;
   }
 
@@ -100,6 +100,7 @@ try {
   const frame = page.frameLocator('iframe[title="App preview"]');
   const heading = frame.getByRole('heading', { name: 'Fixture heading' });
   await heading.waitFor();
+  const renderedModule = (await vite.transformRequest('/App.tsx')).code;
   await page.getByRole('tab', { name: 'Annotations', exact: true }).click();
   await page.getByRole('button', { name: 'Add pin', exact: true }).click();
   await page
@@ -354,6 +355,43 @@ try {
   console.log(
     'PASS: JSX style list, opt-in selection, selected locations via MCP, and proposal review',
   );
+  // Serve the previous JSX revision to a new preview while the editor sees
+  // the replacement at the same source coordinates, as with disconnected HMR.
+  await writeFile(join(root, 'heading.css'), '.second {color:blue}');
+  await writeFile(
+    filename,
+    original.replace('<h1>Fixture heading', '<h1 className="second">Replacement') +
+      "\nimport './heading.css';\n",
+  );
+  await frame.getByRole('heading', { name: 'Replacement' }).waitFor();
+  await page.route(/\/App\.tsx(?:\?.*)?$/, (route) =>
+    route.fulfill({ contentType: 'text/javascript', body: renderedModule }),
+  );
+  await page.reload();
+  await heading.waitFor();
+  await page.getByRole('tab', { name: 'Properties', exact: true }).click();
+  await heading.click();
+  await page.getByRole('tab', { name: 'Annotations', exact: true }).click();
+  await page.getByRole('button', { name: 'Annotate layer', exact: true }).click();
+  await page.getByRole('textbox', { name: /^Annotation/ }).fill('Inspect the stale heading');
+  await page.getByRole('button', { name: 'Add annotation', exact: true }).click();
+  await page.getByRole('button', { name: 'Copy agent prompt (1)', exact: true }).click();
+  await page.getByRole('status').filter({ hasText: 'Prompt copied.' }).waitFor();
+  const [stale] = (await tool('list_annotation_batches', {})).batches;
+  const {
+    annotations: [stalePin],
+  } = await tool('get_annotation_batch', { batchId: stale.batchId });
+  assert.equal(stalePin.sourceDigest, source.expectedDigest);
+  const lookup = await rpc(
+    'tools/call',
+    {
+      name: 'read_annotation_styles',
+      arguments: { batchId: stale.batchId, annotationId: stalePin.id },
+    },
+    true,
+  );
+  assert.match(lookup.content[0].text, /STALE_DIGEST/);
+  console.log('PASS: a stale preview pin cannot read replacement CSS at the same coordinates');
   assert.deepEqual(pageErrors, []);
   console.log(
     'PASS: annotations, explicit MCP batch, independent outcomes, diff review, apply, and source undo',
