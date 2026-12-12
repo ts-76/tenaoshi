@@ -62,6 +62,22 @@ function maySupplyLabel(node: t.Node | null): boolean {
   return true;
 }
 
+function isValueWrapper(node: t.Node) {
+  return (
+    t.isTSAsExpression(node) ||
+    t.isTSSatisfiesExpression(node) ||
+    t.isTSNonNullExpression(node) ||
+    t.isTSTypeAssertion(node) ||
+    t.isParenthesizedExpression(node)
+  );
+}
+
+function outerValue(path: NodePath) {
+  while (path.parentPath && path.key === 'expression' && isValueWrapper(path.parentPath.node))
+    path = path.parentPath;
+  return path;
+}
+
 // A list of alternatives is not rendered together when every use selects
 // just this entry. The normal walk still checks siblings of the selected value.
 function selectsOnlyEntry(array: NodePath<t.ArrayExpression>, entry: t.Node) {
@@ -69,17 +85,18 @@ function selectsOnlyEntry(array: NodePath<t.ArrayExpression>, entry: t.Node) {
   if (index < 0 || array.node.elements.slice(0, index).some((node) => t.isSpreadElement(node)))
     return false;
   function selectsEntry(ref: NodePath) {
-    const access = ref.parentPath;
-    return (
-      access?.isMemberExpression() &&
-      access.node.object === ref.node &&
-      access.node.computed &&
-      t.isNumericLiteral(access.node.property, { value: index })
-    );
+    const value = outerValue(ref);
+    const access = value.parentPath;
+    if (!access?.isMemberExpression() || access.node.object !== value.node || !access.node.computed)
+      return false;
+    let key: t.Node = access.node.property;
+    while (isValueWrapper(key)) key = key.expression;
+    return t.isNumericLiteral(key, { value: index });
   }
-  const declaration = array.parentPath;
-  if (!declaration.isVariableDeclarator()) return selectsEntry(array);
-  if (declaration.node.init !== array.node || !t.isIdentifier(declaration.node.id)) return false;
+  const value = outerValue(array);
+  const declaration = value.parentPath;
+  if (!declaration?.isVariableDeclarator()) return selectsEntry(value);
+  if (declaration.node.init !== value.node || !t.isIdentifier(declaration.node.id)) return false;
   const binding = declaration.scope.getBinding(declaration.node.id.name);
   return (
     binding?.constant &&
