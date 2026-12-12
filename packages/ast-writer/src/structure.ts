@@ -504,6 +504,7 @@ export function mutateStructure(
     const descendants = new Set([tag]);
     if (typeof child !== 'string') {
       t.traverseFast(child, (node) => {
+        if (t.isJSXOpeningElement(node)) return t.traverseFast.skip;
         if (t.isJSXElement(node) && t.isJSXIdentifier(node.openingElement.name))
           descendants.add(node.openingElement.name.name);
       });
@@ -537,6 +538,27 @@ export function mutateStructure(
         path.stop();
       },
     });
+  }
+
+  function appendIndex(parent: t.JSXElement | t.JSXFragment) {
+    if (
+      t.isJSXElement(parent) &&
+      t.isJSXIdentifier(parent.openingElement.name, { name: 'figure' })
+    ) {
+      const child = parent.children
+        .filter(
+          (node) =>
+            !(t.isJSXText(node) && !node.value.trim()) &&
+            !(t.isJSXExpressionContainer(node) && t.isJSXEmptyExpression(node.expression)),
+        )
+        .at(-1);
+      if (
+        t.isJSXElement(child) &&
+        t.isJSXIdentifier(child.openingElement.name, { name: 'figcaption' })
+      )
+        return parent.children.indexOf(child);
+    }
+    return parent.children.length;
   }
 
   function openParent(parent: t.JSXElement, child: string | t.JSXElement) {
@@ -693,12 +715,14 @@ export function mutateStructure(
     if (change.detached) {
       writeStyles?.(inserted, styles);
       setWorkspace(inserted);
-      target.children.push(
+      target.children.splice(
+        appendIndex(target),
+        0,
         t.jsxExpressionContainer(t.logicalExpression('&&', t.booleanLiteral(false), inserted)),
       );
     } else {
       place(inserted, styles);
-      target.children.push(inserted);
+      target.children.splice(appendIndex(target), 0, inserted);
     }
     return;
   }
@@ -710,7 +734,7 @@ export function mutateStructure(
     if (!change.source) throw new Error('INVALID_OPERATION: Paste needs a copied source.');
     const copy = cloneStatic(resolve(change.source), true);
     openParent(target, copy);
-    target.children.push(copy);
+    target.children.splice(appendIndex(target), 0, copy);
     return;
   }
   const { parent, child } = slotOf(target);
@@ -762,7 +786,7 @@ export function mutateStructure(
     if (destination === parent) parent.children.splice(index, 1, target);
     else {
       parent.children.splice(index, 1);
-      destination.children.push(target);
+      destination.children.splice(appendIndex(destination), 0, target);
     }
     return;
   }
@@ -922,7 +946,7 @@ export function mutateStructure(
       throw new Error('INVALID_OPERATION: Invalid sibling position.');
     openParent(destination, target);
     parent.children.splice(index, 1);
-    let next = destination.children.length;
+    let next = appendIndex(destination);
     if (sibling)
       next = destination.children.indexOf(sibling) + (change.position === 'before' ? 0 : 1);
     else if (change.newIndex !== undefined) {
@@ -935,7 +959,7 @@ export function mutateStructure(
         throw new Error('INVALID_TARGET: Invalid destination index.');
       next =
         change.newIndex === children.length
-          ? destination.children.length
+          ? appendIndex(destination)
           : destination.children.indexOf(children[change.newIndex]);
     }
     destination.children.splice(next, 0, target);

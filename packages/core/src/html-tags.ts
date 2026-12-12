@@ -16,7 +16,10 @@ export const textTags = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'span', 'stron
 export function forbiddenFrameAncestor(tag: string, ancestor: string) {
   if (tag === 'header' || tag === 'footer')
     return ['header', 'footer', 'address'].includes(ancestor);
-  if (tag === 'main')
-    return ['article', 'aside', 'header', 'footer', 'nav', 'address'].includes(ancestor);
-  return ancestor === 'address' && ['section', 'article', 'nav', 'aside'].includes(tag);
+  if (tag === 'main') return !['html', 'body', 'div', 'form', 'search'].includes(ancestor);
+  return (
+    ancestor === 'address' &&
+    (/^(h[1-6]|hgroup)$/.test(tag) ||
+      ['section', 'article', 'nav', 'aside', 'address'].includes(tag))
+  );
 }
