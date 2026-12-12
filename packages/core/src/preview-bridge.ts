@@ -102,17 +102,18 @@ export function tenaoshiBridge(
     selectionTreeDirty = false;
     var stamped = document.querySelectorAll('[__TENAOSHI_SOURCE_ATTR__]');
     var selectedSource = el.getAttribute('__TENAOSHI_SOURCE_ATTR__');
-    var occurrences = 0;
+    var counts = new Map();
     for (var i = 0; i < stamped.length; i++) {
       var source = stamped[i].getAttribute('__TENAOSHI_SOURCE_ATTR__');
-      if (source === selectedSource) occurrences++;
+      counts.set(source, (counts.get(source) || 0) + 1);
     }
     selectedSlot = {
       id: elementInstances.identify(el),
       index: Array.prototype.indexOf.call(stamped, el),
       count: stamped.length,
       nodes: new WeakSet(stamped),
-      uniqueSource: occurrences === 1 ? selectedSource : null,
+      counts,
+      uniqueSource: counts.get(selectedSource) === 1 ? selectedSource : null,
     };
   }
 
@@ -400,6 +401,7 @@ export function tenaoshiBridge(
     if (selected && selected.isConnected === false) {
       var src = selected.getAttribute('__TENAOSHI_SOURCE_ATTR__');
       var replacement = null;
+      var ambiguousInstanceId;
       if (src && selectedSlot && selectedSlot.uniqueSource === src) {
         // Unrelated stamps can change during a reorder. Match the selected source first.
         var matches = 0;
@@ -412,14 +414,25 @@ export function tenaoshiBridge(
           }
         }
         if (matches > 1) replacement = null;
-        // Only fall back to position if a save moved the selected stamp.
-        else if (
-          matches === 0 &&
-          selectedSlot.count === all.length &&
-          selectedSlot.index >= 0 &&
-          !selectedSlot.nodes.has(all[selectedSlot.index])
-        )
-          replacement = all[selectedSlot.index];
+        // A save can shift adjacent rows onto each other's coordinates. When both
+        // candidates are new and stamps changed, only the editor can verify a remap.
+        var slot = selectedSlot.count === all.length ? all[selectedSlot.index] : null;
+        if (slot && !selectedSlot.nodes.has(slot)) {
+          if (matches === 0) replacement = slot;
+          else if (replacement && replacement !== slot) {
+            var remaining = new Map(selectedSlot.counts);
+            for (var j = 0; j < all.length; j++) {
+              var key = all[j].getAttribute('__TENAOSHI_SOURCE_ATTR__');
+              var count = remaining.get(key);
+              if (!count) {
+                ambiguousInstanceId = selectedSlot.id;
+                replacement = null;
+                break;
+              }
+              remaining.set(key, count - 1);
+            }
+          }
+        }
       }
       if (document.querySelector('[__TENAOSHI_SELECTED_ATTR__]')) {
         // Prefer the surviving selection over guessing a new primary in a batch.
@@ -427,7 +440,8 @@ export function tenaoshiBridge(
       } else {
         selected = replacement;
         if (selected) selected.setAttribute('__TENAOSHI_SELECTED_ATTR__', '');
-        else window.parent.postMessage({ type: 'tenaoshi:clear-selection' }, '*');
+        else
+          window.parent.postMessage({ type: 'tenaoshi:clear-selection', ambiguousInstanceId }, '*');
       }
     }
     if (hovered && hovered.isConnected === false) {
