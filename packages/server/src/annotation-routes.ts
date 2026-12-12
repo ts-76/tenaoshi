@@ -179,6 +179,7 @@ export function createAnnotationRoutes(options: {
             'Tenaoshi users queue selected annotations and inline styles for a coding agent. ' +
             'When asked to process a request, use the supplied batch ID or list_annotation_batches to locate it. ' +
             'Call begin_annotation_batch directly with the supplied ID. Use read_annotation_styles for JSX imports only. Inspect HTML, Vue, Svelte and Astro templates directly. Use read_annotation_source only for files needed for the edit. ' +
+            'SCSS is inspection-only. If an edit requires SCSS, report needs_review and omit all dependent changes. ' +
             'Return per-item results and proposed source contents with report_annotation_results so the user can review the diff in Tenaoshi.',
         },
       );
@@ -226,7 +227,7 @@ export function createAnnotationRoutes(options: {
         'read_annotation_styles',
         {
           description:
-            'Read matching class rules and media queries from CSS imported by the selected JSX target. HTML, Vue, Svelte and Astro templates require direct project inspection.',
+            'Read matching class rules and media queries from CSS and SCSS imported by the selected JSX target. SCSS is inspection-only. HTML, Vue, Svelte and Astro templates require direct project inspection.',
           inputSchema: batchId.extend({ annotationId: id }),
           annotations: readOnly,
         },
@@ -236,7 +237,7 @@ export function createAnnotationRoutes(options: {
         'read_annotation_source',
         {
           description:
-            'Read an existing source file relative to the connected project. Use its digest when proposing code changes.',
+            'Read an existing JS, JSX, TS, TSX, CSS or HTML file relative to the connected project. SCSS is inspection-only via read_annotation_styles. Use its digest when proposing code changes.',
           inputSchema: batchId.extend({ file }),
           annotations: readOnly,
         },
@@ -246,7 +247,7 @@ export function createAnnotationRoutes(options: {
         'report_annotation_results',
         {
           description:
-            'Report results for individual annotations and optionally propose replacement contents for existing files. For independently applicable changes, set annotationId on every file. Files with the same ID apply together. For disjoint edits in the same file, send one full replacement per annotation against the same original digest, each containing only its own edit. For overlaps or dependencies, omit annotationId throughout and send one combined replacement per file for atomic approval. Omit unchanged files.',
+            'Report results for individual annotations and optionally propose replacement contents for existing JS, JSX, TS, TSX, CSS or HTML files. For SCSS edits, use needs_review and omit dependent changes. For independently applicable changes, set annotationId on every file. Files with the same ID apply together. For disjoint edits in the same file, send one full replacement per annotation against the same original digest, each containing only its own edit. For overlaps or dependencies, omit annotationId throughout and send one combined replacement per file for atomic approval. Omit unchanged files.',
           inputSchema: batchId.extend({
             results: z.array(result).min(1).max(100),
             changes: z.array(change).max(8).optional(),

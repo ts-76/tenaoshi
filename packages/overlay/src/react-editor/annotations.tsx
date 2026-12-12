@@ -56,7 +56,7 @@ type Copy = { batchId: string; state: 'copied' | 'manual' };
 type Review = { batchId: string; groups: AnnotationReviewGroup[]; selected: string[] };
 
 function agentPrompt(batchId: string) {
-  return `Use the Tenaoshi MCP server to process annotation batch ${batchId}. Begin that batch directly, inspect only selected items and related styles (use read_annotation_styles for JSX imports and inspect templates directly), group independent edits by annotationId, then return proposed changes to Tenaoshi for my review.`;
+  return `Use the Tenaoshi MCP server to process annotation batch ${batchId}. Call begin_annotation_batch directly. Inspect only selected items and related styles using read_annotation_styles for JSX imports. Inspect templates directly. SCSS is inspection-only. If an edit requires SCSS, report needs_review and omit dependent changes. Group independent edits by annotationId, then return proposed changes to Tenaoshi for my review.`;
 }
 
 /** Safari accepts a clipboard write only when it starts in the click, so the text may still be on its way. */
