@@ -570,6 +570,7 @@ export function CanvasEditing({
     return menu;
   const above = rect.y * scale;
   const below = (viewportHeight - rect.y - rect.height) * scale;
+  const centerX = (rect.x + rect.width / 2) * scale;
   const dimensionsPlacement = below >= 32 ? 'below' : above >= 52 ? 'above' : 'inside';
   const dimensions = `${Math.round(rect.width)} × ${Math.round(rect.height)}`;
   const gestureHandlers = (gesture: Gesture) => ({
@@ -647,6 +648,10 @@ export function CanvasEditing({
         <span
           className="canvas-selection-size"
           data-placement={dimensionsPlacement}
+          style={{
+            // translate percentages use the actual label width, including signs and units.
+            transform: `translateX(clamp(${-centerX}px, -50%, calc(${viewportWidth * scale - centerX}px - 100%)))`,
+          }}
           aria-hidden="true"
         >
           {offset && !landing?.insertion

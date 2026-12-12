@@ -94,7 +94,6 @@
 .canvas-selection-size {
   position: absolute;
   inset-inline-start: 50%;
-  transform: translateX(-50%);
   inset-block-start: calc(100% + 9px);
   min-inline-size: max-content;
   padding: 2px 6px;
