@@ -7,6 +7,7 @@ import {
   contentDigest,
   type MutationOperation,
 } from '../../packages/server/src/mutation-service.js';
+import { historyErrorMessage } from '../../packages/overlay/src/react-editor/session.js';
 import { HistoryStore } from '../../packages/server/src/history-manager.js';
 import { sourcePreview } from '../../packages/server/src/source-preview.js';
 
@@ -68,6 +69,52 @@ describe('Mutation transactions', () => {
       expect(f.read('B.tsx')).toBe(mode === 'success' ? f.source : expectedB);
     },
   );
+
+  test.each(['undo', 'redo'] as const)(
+    'keeps external changes if a second file fails during %s',
+    async (action) => {
+      const f = fixture();
+      const store = new HistoryStore();
+      const a = path.join(f.root, 'A.tsx');
+      const b = fs.realpathSync(path.join(f.root, 'B.tsx'));
+      let inject = false;
+      const outside = '// external change\n' + f.source;
+      const service = new MutationService(f.root, {
+        onPersist: (diffs) => store.push({ description: 'Update two files', diffs }),
+        rename: (from, to) => {
+          if (inject && to === b) {
+            fs.writeFileSync(a, outside);
+            throw new Error('EACCES: write denied');
+          }
+          fs.renameSync(from, to);
+        },
+      });
+      expect(
+        (await service.execute('edit', [f.operation('A.tsx', 'a'), f.operation('B.tsx', 'b')]))
+          .success,
+      ).toBe(true);
+      if (action === 'redo')
+        expect((await service.restoreHistory('prepare', store, 'undo')).success).toBe(true);
+      const state = store.getState();
+      const beforeB = f.read('B.tsx');
+      inject = true;
+      const result = await service.restoreHistory('conflict', store, action);
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('RECOVERY_CONFLICT');
+      expect(historyErrorMessage(action, new Error(result.error))).toContain(
+        'Review all affected files',
+      );
+      expect(f.read('A.tsx')).toBe(outside);
+      expect(f.read('B.tsx')).toBe(beforeB);
+      expect(store.getState()).toEqual(state);
+      expect(fs.readdirSync(f.root).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+    },
+  );
+
+  test('gives recovery steps for write errors without masking disconnection messages', () => {
+    expect(historyErrorMessage('redo', new Error('ENOSPC: disk full'))).toContain('free space');
+    expect(historyErrorMessage('undo', new Error('Disconnected'))).toBe('Disconnected');
+  });
 
   test('resolves same-line targets before a style insertion changes coordinates', async () => {
     const f = fixture();
