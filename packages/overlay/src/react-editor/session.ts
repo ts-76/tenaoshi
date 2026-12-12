@@ -2703,6 +2703,10 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   return {
     previewUrl: preview.href,
     writeTag,
+    annotationRevision(source: string) {
+      const ref = sourceRef(source);
+      return ref ? layerRevision(ref.file) : undefined;
+    },
     async annotationPoint(point?: { x: number; y: number }, instanceId?: string) {
       return (
         await readInspector('preview', { type: 'tenaoshi:annotation-point', point, instanceId })
