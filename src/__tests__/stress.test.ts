@@ -175,7 +175,7 @@ describe('[Unit] HistoryStore: squash window collapses rapid edits', () => {
         description: `Width drag ${i}`,
         squashKey: 'node-1::width',
         squashWindowMs: 60_000, // 60 s window — all pushes collapse
-        diffs: [{ file: 'App.tsx', before: `${i}px`, after: `${i + 10}px` }],
+        diffs: [{ file: 'App.tsx', before: `${i}px`, after: `${i + 1}px` }],
       });
     };
 
@@ -188,6 +188,26 @@ describe('[Unit] HistoryStore: squash window collapses rapid edits', () => {
     expect(state.stack.length).toBe(1); // all 4 collapsed
     expect(state.currentIndex).toBe(0);
     expect(state.stack[0].description).toBe('Width drag 3'); // latest description
+  });
+
+  test('undo preserves an external change between same-key keystrokes', () => {
+    const store = new HistoryStore();
+    const push = (before: string, after: string) =>
+      store.push({
+        description: 'Typing',
+        squashKey: 'text:App.tsx:2:2:1',
+        squashWindowMs: 60000,
+        diffs: [{ file: 'App.tsx', before, after }],
+      });
+    push('a', 'ab');
+    push('// external\nab', '// external\nabc');
+    const undo = store.prepareRestore(0);
+    expect(undo.writes).toEqual([
+      { file: 'App.tsx', before: '// external\nabc', after: '// external\nab' },
+    ]);
+    expect(() => store.prepareRestore(-1)).toThrow(/HISTORY_CONFLICT/);
+    undo.confirm();
+    expect(store.prepareRestore(1).writes[0].after).toBe('// external\nabc');
   });
 
   test('different squashKeys produce distinct entries', () => {

@@ -982,6 +982,8 @@ document.body.append(<section className="legacy-layout-fixture">
   const flowLayer = layersPanel.getByRole('button', { name: 'Move this card', exact: true });
   await card.waitFor();
   const beforeFlow = fs.readFileSync(appFile, 'utf8');
+  const flowCss = () => fs.readFileSync(path.join(project, 'fixture.css'), 'utf8');
+  const beforeFlowCss = flowCss();
   async function dragLayoutCard(destination, position = 0.5) {
     await flowLayer.click();
     await card.and(reactFrame.locator('[data-tenaoshi-workbench-draggable]')).waitFor();
@@ -1050,6 +1052,7 @@ document.body.append(<section className="legacy-layout-fixture">
       Math.abs(absoluteRect.y - initial.y - 14) <= 2,
   );
   const absoluteSource = fs.readFileSync(appFile, 'utf8');
+  const absoluteCss = flowCss();
   await moveMode.click();
   await page.getByRole('option', { name: 'Auto move', exact: true }).click();
   await dragLayoutCard(sourceContainer.getByText('Stay in place', { exact: true }), 0.8);
@@ -1062,11 +1065,14 @@ document.body.append(<section className="legacy-layout-fixture">
   await tools.getByRole('button', { name: 'Undo', exact: true }).click();
   await waitForStyles(card, { position: 'absolute' });
   assert.equal(fs.readFileSync(appFile, 'utf8'), absoluteSource);
+  assert.equal(flowCss(), absoluteCss);
   await tools.getByRole('button', { name: 'Undo', exact: true }).click();
   await sourceContainer
     .locator(':scope > div:first-child')
     .filter({ hasText: 'Move this card' })
     .waitFor();
+  // Distinguish a failed restore from a stale stylesheet in the iframe.
+  await waitForSource(project, (css) => css === beforeFlowCss, 'fixture.css');
   await waitForStyles(card, { position: 'static' });
   assert.equal(fs.readFileSync(appFile, 'utf8'), beforeFlow);
   assert.deepEqual(errors, []);
@@ -1422,6 +1428,27 @@ document.body.append(<section className="inspector-test-grid">
       await page.getByRole('option', { name: /^Auto ·/ }).click();
     }
   }
+  const historyFiles = () => ({
+    jsx: fs.readFileSync(appFile, 'utf8'),
+    css: fs.readFileSync(inspectorCss, 'utf8'),
+  });
+  const states = [historyFiles()];
+  await reactWidth.fill('340');
+  await reactWidth.press('Enter');
+  await waitForStyles(inspectorGrid, { width: '340px' });
+  states.push(historyFiles());
+  assert.equal(states[1].jsx, states[0].jsx);
+  assert.match(states[1].css, /width:\s*340px/);
+
+  await secondChip.press('Alt+ArrowDown');
+  await inspectorGrid
+    .locator('button:last-child')
+    .filter({ hasText: 'Inspector second' })
+    .waitFor();
+  states.push(historyFiles());
+  assert.ok(states[2].jsx.indexOf('Inspector third') < states[2].jsx.indexOf('Inspector second'));
+  assert.equal(states[2].css, states[1].css);
+
   await firstChip.click();
   await page.getByRole('button', { name: 'Reset Fill', exact: true }).waitFor({ timeout: 5000 });
   await checkOrigin('background-color', 'Inline style', 'inspector.css');
@@ -1446,6 +1473,47 @@ document.body.append(<section className="inspector-test-grid">
   console.log(
     'PASS: property details separate computed values, sources and responsive targets after reload',
   );
+
+  states.push(historyFiles());
+  for (const [action, steps] of [
+    ['Undo', [2, 1, 0]],
+    ['Redo', [1, 2, 3]],
+  ]) {
+    for (const step of steps) {
+      await tools.getByRole('button', { name: action, exact: true }).click();
+      await waitForSource(project, (jsx) => jsx === states[step].jsx);
+      await waitForSource(project, (css) => css === states[step].css, 'inspector.css');
+      await inspectorGrid
+        .locator('button:nth-child(' + (step >= 2 ? 3 : 2) + ')')
+        .filter({ hasText: 'Inspector second' })
+        .waitFor();
+      await waitForStyles(inspectorGrid, { width: step ? '340px' : '300px' });
+      await waitForStyles(renderedFirst, {
+        'border-top-width': step === 3 ? '7px' : '5px',
+        'border-bottom-width': step === 3 ? '7px' : '2px',
+      });
+      await waitForStyles(renderedSecond, { 'border-top-width': '2px' });
+      assert.deepEqual(historyFiles(), states[step]);
+    }
+  }
+  console.log(
+    'PASS: resize, reorder and inline migration undo and redo in sync across JSX, CSS and preview',
+  );
+
+  const externalCss = states[3].css + '\n/* outside editor */\n';
+  fs.writeFileSync(inspectorCss, externalCss);
+  await tools.getByRole('button', { name: 'Undo', exact: true }).click();
+  await page
+    .getByRole('alert')
+    .filter({ hasText: 'inspector.css changed outside Tenaoshi' })
+    .filter({
+      hasText: 'To keep your external edits, manually revert the canvas change in your code editor',
+    })
+    .waitFor({ timeout: 5000 });
+  assert.deepEqual(historyFiles(), { ...states[3], css: externalCss });
+  await waitForStyles(renderedFirst, { 'border-top-width': '7px' });
+  assert.deepEqual(errors, []);
+  console.log('PASS: undo preserves an external stylesheet change and offers recovery guidance');
 } finally {
   await browser?.close();
   if (cli && cli.exitCode === null) {
