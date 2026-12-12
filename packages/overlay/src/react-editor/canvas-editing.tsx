@@ -63,7 +63,7 @@ interface Drag {
   mode: MoveMode;
   styleScope: StyleScope;
   frame?: number;
-  preview?: { styles: Styles; alignment: Partial<Point> };
+  preview?: { styles: Styles; alignment: Partial<Point>; offset?: Point };
   previewed?: boolean;
   layerMove?: LayerMove | null;
   point?: Point;
@@ -208,6 +208,7 @@ export function CanvasEditing({
   const settling = useRef(false);
   const targets = useMemo(() => layerMoveTargets(snapshot.layers), [snapshot.layers]);
   const [landing, setLanding] = useState<CanvasLanding | null>(null);
+  const [offset, setOffset] = useState<Point>();
   const [alignment, setAlignment] = useState<Partial<Point>>({});
   const canEdit =
     !snapshot.insertTool &&
@@ -250,6 +251,7 @@ export function CanvasEditing({
       if (cancelPreview && !resize.handle) editor.cancelCanvasDrag(resize.pointerId);
       if (resize.previewed) editor.setCanvasStylePreview(resize.target);
       setLanding(null);
+      setOffset(undefined);
       setAlignment((previous) =>
         previous.x === undefined && previous.y === undefined ? previous : {},
       );
@@ -341,6 +343,7 @@ export function CanvasEditing({
   ): {
     styles: Styles;
     alignment: Partial<Point>;
+    offset?: Point;
     destination?: Point;
   } {
     const inputScale = drag.handle ? drag.scale : 1;
@@ -365,6 +368,7 @@ export function CanvasEditing({
     return {
       styles: movement.changed || draft ? { translate: movement.translate } : {},
       alignment: movement.alignment,
+      offset: movement.offset,
       destination: { x: rect.x + movement.offset.x, y: rect.y + movement.offset.y },
     };
   }
@@ -403,6 +407,7 @@ export function CanvasEditing({
       resize.previewed = true;
       editor.setCanvasStylePreview(resize.target, resize.preview.styles);
       void inspectLanding(resize);
+      setOffset(resize.preview.offset);
       const next = resize.preview.alignment;
       setAlignment((previous) =>
         previous.x === next.x && previous.y === next.y ? previous : next,
@@ -644,7 +649,9 @@ export function CanvasEditing({
           data-placement={dimensionsPlacement}
           aria-hidden="true"
         >
-          {dimensions}
+          {offset && !landing?.insertion
+            ? `ΔX ${Number(offset.x.toFixed(2))} px · ΔY ${Number(offset.y.toFixed(2))} px`
+            : dimensions}
         </span>
         {movement && (
           <button
