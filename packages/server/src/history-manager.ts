@@ -17,7 +17,16 @@ export class HistoryStore {
     if (entry.squashKey && this.stack.length > 0) {
       const last = this.stack[this.stack.length - 1];
       const windowMs = entry.squashWindowMs ?? 2000;
-      if (last.squashKey === entry.squashKey && now - last.timestamp < windowMs) {
+      // A matching typing key can survive a file edit outside the editor.
+      // Never let a single Undo cross a discontinuity in the file snapshots.
+      if (
+        last.squashKey === entry.squashKey &&
+        now - last.timestamp < windowMs &&
+        entry.diffs.every((diff) => {
+          const previous = last.diffs.find((item) => item.file === diff.file);
+          return !previous || previous.after === diff.before;
+        })
+      ) {
         last.description = entry.description;
         last.timestamp = now;
         for (const newDiff of entry.diffs) {
