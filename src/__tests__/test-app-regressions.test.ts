@@ -141,6 +141,39 @@ describe('served scripts', () => {
   }
 
   test.each(bridges)(
+    'the %s does not select a div when a sibling button stamp becomes shared',
+    (_name, script) => {
+      for (const keepSibling of [true, false]) {
+        const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');
+        const node = (tagName: string, line: number) => ({
+          ...el,
+          tagName,
+          isConnected: true,
+          getAttribute: (key: string) =>
+            key === 'data-gl-source' ? 'src/App.tsx:' + line + ':5' : null,
+        });
+        el.tagName = 'BUTTON';
+        stamped.push(node('BUTTON', 11), node('DIV', 12));
+        click();
+        flush();
+        const id = messages.find((m) => m.type === 'tenaoshi:overlay' && !m.isHover).instanceId;
+        messages.length = 0;
+        el.isConnected = false;
+        // Preserve the total count while two rows now share the sibling's JSX.
+        stamped[0] = node('DIV', 10);
+        if (!keepSibling) stamped[1] = node('BUTTON', 11);
+        stamped[2] = node('BUTTON', 11);
+        observers.forEach((fn) => fn([{ type: 'childList', target: stamped[0] }]));
+        flush();
+        expect(messages.some((m) => m.type === 'tenaoshi:overlay' && !m.isHover)).toBe(false);
+        expect(messages).toContainEqual(
+          expect.objectContaining({ type: 'tenaoshi:clear-selection', ambiguousInstanceId: id }),
+        );
+      }
+    },
+  );
+
+  test.each(bridges)(
     'the %s rejects a different tag at the old stamp when the selected tag remounts elsewhere',
     (_name, script) => {
       for (const scenario of [
