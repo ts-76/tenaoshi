@@ -51,6 +51,14 @@ function isReactRootRender(call: NodePath<t.CallExpression>) {
   );
 }
 
+// The file-wide scan below already checks JSX siblings. Other expressions
+// can supply elements without leaving a JSX id attribute in this file.
+function maySupplyLabel(node: t.Node | null): boolean {
+  if (!node || t.isLiteral(node) || t.isJSXElement(node) || t.isJSXFragment(node)) return false;
+  if (t.isArrayExpression(node)) return node.elements.some(maySupplyLabel);
+  return true;
+}
+
 function hasFormName(form: NodePath<t.JSXElement>, file: t.Node) {
   return form.node.openingElement.attributes.some((attr) => {
     if (
@@ -67,6 +75,11 @@ function hasFormName(form: NodePath<t.JSXElement>, file: t.Node) {
     // Check the render path so aliases work without guessing factory names.
     for (let child: NodePath = form; child.parentPath; child = child.parentPath) {
       const path = child.parentPath;
+      if (
+        path.isArrayExpression() &&
+        path.node.elements.some((sibling) => sibling !== child.node && maySupplyLabel(sibling))
+      )
+        return true;
       if (path.isOptionalCallExpression()) return true;
       if (!path.isCallExpression()) continue;
       const [first, second] = path.node.arguments;
