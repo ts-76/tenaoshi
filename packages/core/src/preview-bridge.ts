@@ -605,7 +605,7 @@ export function tenaoshiBridge(
   }
 
   // Reports an element to the editor: its source, instance, bounds and the computed styles the inspector reads.
-  function sendMsg(type, el, isShift, refresh) {
+  function sendMsg(type, el, isShift, refresh, selectedDisplays) {
     if (type === 'tenaoshi:element-selected') rememberSlot(el);
     var r = el.getBoundingClientRect();
     var cs = window.getComputedStyle(el);
@@ -688,6 +688,7 @@ export function tenaoshiBridge(
         isHover: type === 'tenaoshi:element-hovered',
         owners: type === 'tenaoshi:element-hovered' ? [] : tenaoshiOwners(el),
         computedStyles: computedStyles,
+        selectedDisplays: selectedDisplays,
         sizing: type === 'tenaoshi:element-selected' ? previewSizing(el, cs) : null,
         textEditable:
           el instanceof HTMLElement &&
@@ -1301,7 +1302,18 @@ export function tenaoshiBridge(
   // Sync selection/hover outline on window resize events
   window.addEventListener('resize', function () {
     if (selected) {
-      sendMsg('tenaoshi:element-selected', selected, false, true);
+      // Refresh responsive layout eligibility without changing the primary selection.
+      var marked = document.querySelectorAll('[__TENAOSHI_SELECTED_ATTR__]');
+      var displays;
+      if (marked.length > 1) {
+        displays = {};
+        for (var i = 0; i < marked.length; i++) {
+          displays[elementInstances.identify(marked[i])] = window.getComputedStyle(
+            marked[i],
+          ).display;
+        }
+      }
+      sendMsg('tenaoshi:element-selected', selected, false, true, displays);
     }
     if (hovered) {
       sendMsg('tenaoshi:element-hovered', hovered);

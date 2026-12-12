@@ -776,6 +776,17 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           ? [...new Set([...snapshot.selectedIds, data.instanceId])]
           : [data.instanceId];
       const rect = data.rect;
+      const selectedStyles: EditorSnapshot['selectedStyles'] = {
+        ...snapshot.selectedStyles,
+        [data.instanceId]: data.computedStyles,
+      };
+      if (data.refresh && data.selectedDisplays) {
+        for (const id of selectedIds) {
+          const display = data.selectedDisplays[id];
+          if (typeof display === 'string' && selectedStyles[id])
+            selectedStyles[id] = { ...selectedStyles[id], display };
+        }
+      }
       update({
         selection: {
           instanceId: data.instanceId,
@@ -821,7 +832,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           sharedInstances: findLayers(snapshot.layers, source, true).length,
         },
         selectedIds,
-        selectedStyles: { ...snapshot.selectedStyles, [data.instanceId]: data.computedStyles },
+        selectedStyles,
         ...(snapshot.contextMenu &&
         !data.refresh &&
         snapshot.contextMenu.instanceId !== data.instanceId
