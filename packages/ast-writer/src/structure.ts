@@ -164,6 +164,23 @@ function hasPossibleLabelSibling(form: NodePath<t.JSXElement>, unused: Set<t.Nod
 
 function factoryMayProvideId(call: NodePath<t.CallExpression>, ids: Set<string>) {
   if (!callsImport(call, 'react', 'createElement')) return false;
+  // A component from another module may render an ID without receiving
+  // it as a prop. Follow local aliases and namespace member accesses.
+  let type: NodePath | undefined = call.get('arguments')[0];
+  const seen = new Set<t.Node>();
+  while (type && !seen.has(type.node)) {
+    seen.add(type.node);
+    if (type.isMemberExpression()) {
+      type = type.get('object');
+    } else if (type.isIdentifier()) {
+      const binding = type.scope.getBinding(type.node.name);
+      if (binding?.kind === 'module') return true;
+      if (!binding?.constant || !binding.path.isVariableDeclarator()) break;
+      const init: NodePath<t.Expression | null | undefined> = binding.path.get('init');
+      if (!init.isExpression()) break;
+      type = init;
+    } else break;
+  }
   let props: t.Node | undefined = call.node.arguments[1];
   if (!props) return false;
   while (isValueWrapper(props)) props = props.expression;
