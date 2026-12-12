@@ -827,8 +827,13 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           (before.line !== after.line || before.column !== after.column)
         ) {
           const matches = findLayers(snapshot.layers, previous.source);
-          if (matches.length === 1 && sourceRef(matches[0].id)?.hash === after.hash)
-            restore = matches[0];
+          // Vite stamps only file, line and column. The save remap supplies the
+          // destination. If the preview also provides a hash, it must agree.
+          if (matches.length === 1) {
+            const candidate = sourceRef(matches[0].id);
+            if (candidate && (!candidate.hash || candidate.hash === after.hash))
+              restore = matches[0];
+          }
         }
       }
       restoreIndex = undefined;
