@@ -87,7 +87,13 @@ function PropertyDetails({
   access: NonNullable<FieldContext['styleAccess']>;
 }) {
   const [property, setProperty] = useState<StyleProperty>('width');
-  const origin = previewOrigin(context.matchedRules ?? [], inline, property);
+  const origin = previewOrigin(
+    context.matchedRules ?? [],
+    inline,
+    property,
+    undefined,
+    selection.styles,
+  );
   const target = resolveStyleDestination(context, property);
   const moving = context.inlineHas(property);
   const destination = moving && target ? dedicatedInlineDestination(context, target) : target;
@@ -101,8 +107,14 @@ function PropertyDetails({
     if (moving)
       return 'Inline styles take precedence over normal CSS. Use Move inline styles to review the migration before editing.';
     if (!rule || !rule.cascade || context.state) return;
-    const winner = previewOrigin(context.matchedRules ?? [], inline, property, rule);
-    if (winner && winner !== 'inline' && ruleKey(winner) !== ruleKey(rule))
+    const winner = previewOrigin(
+      context.matchedRules ?? [],
+      inline,
+      property,
+      rule,
+      selection.styles,
+    );
+    if (winner && winner !== 'inline' && (winner === 'mixed' || ruleKey(winner) !== ruleKey(rule)))
       return 'A higher-priority rule overrides this edit. Choose the source rule in Edit in.';
   }
   const note = explain();
@@ -133,9 +145,11 @@ function PropertyDetails({
           <dd>
             {origin === 'inline'
               ? 'Inline style'
-              : origin
-                ? formatRule(origin)
-                : 'Computed · source unknown'}
+              : origin === 'mixed'
+                ? 'Mixed sources'
+                : origin
+                  ? formatRule(origin)
+                  : 'Computed · source unknown'}
           </dd>
           <dt>Save to</dt>
           <dd>{editLabel(destination)}</dd>
@@ -500,8 +514,14 @@ export function useInspectorSource(
               (property === 'width' || property === 'height') &&
               !selection.sizing[property]
             ) {
-              const origin = previewOrigin(scope.matchedRules ?? [], inlineCss, property);
-              if (origin && origin !== 'inline') {
+              const origin = previewOrigin(
+                scope.matchedRules ?? [],
+                inlineCss,
+                property,
+                undefined,
+                selection.styles,
+              );
+              if (origin && typeof origin !== 'string') {
                 const active = scope.destinations.find(
                   (item) => ruleKey(item.rule) === ruleKey(origin),
                 );

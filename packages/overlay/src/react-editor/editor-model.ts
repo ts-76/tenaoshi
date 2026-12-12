@@ -78,7 +78,7 @@ export interface Selection {
   source: string;
   previewSource: string;
   owners?: ComponentOwner[];
-  styles: Partial<Record<StyleProperty, string>>;
+  styles: Partial<Record<StyleProperty | 'writingMode' | 'direction', string>>;
   inlineStyle?: string;
   sizing: PreviewSizing;
   size: Record<SizeAxis, number>;

@@ -203,14 +203,79 @@ function ruleSpecificity(rule: { selector: string; matchedSelectors?: string[] }
     : specificity(rule.selector);
 }
 
+type Flow = { writingMode?: string; direction?: string };
+
+function previewNames(name: string, { writingMode = 'horizontal-tb', direction }: Flow) {
+  const vertical = /^(vertical|sideways)-/.test(writingMode);
+  const rtl = direction === 'rtl';
+  const size = /^(min-|max-)?(width|height)$/.exec(name);
+  if (size) {
+    const axis = (size[2] === 'width') !== vertical ? 'inline' : 'block';
+    return [name, (size[1] ?? '') + axis + '-size', 'all'];
+  }
+  if (name === 'overflow-x' || name === 'overflow-y')
+    return [
+      name,
+      (name === 'overflow-x') !== vertical ? 'overflow-inline' : 'overflow-block',
+      'all',
+    ];
+  const sides = ['top', 'right', 'bottom', 'left'];
+  const start = vertical
+    ? rtl !== (writingMode === 'sideways-lr')
+      ? 'bottom'
+      : 'top'
+    : rtl
+      ? 'right'
+      : 'left';
+  const block = vertical ? (writingMode.endsWith('-rl') ? 'right' : 'left') : 'top';
+  const logicalSide = (side: string) => {
+    const inline = (side === 'left' || side === 'right') !== vertical;
+    return (inline ? 'inline-' : 'block-') + (side === (inline ? start : block) ? 'start' : 'end');
+  };
+  if (sides.includes(name)) return [name, 'inset-' + logicalSide(name), 'all'];
+  const corner = /^border-(top|bottom)-(left|right)-radius$/.exec(name);
+  if (corner) {
+    const [y, x] = [logicalSide(corner[1]).split('-')[1], logicalSide(corner[2]).split('-')[1]];
+    return [name, 'border-' + (vertical ? x + '-' + y : y + '-' + x) + '-radius', 'all'];
+  }
+  const alias = name.replace(
+    /^(margin|padding|border)-(top|right|bottom|left)\b/,
+    (_, prefix, side) => prefix + '-' + logicalSide(side),
+  );
+  return [name, alias, 'all'];
+}
+
+function previewLonghands(name: string) {
+  if (name === 'overflow') return ['overflow-x', 'overflow-y'];
+  if (name === 'border-radius')
+    return ['top-left', 'top-right', 'bottom-left', 'bottom-right'].map(
+      (corner) => 'border-' + corner + '-radius',
+    );
+  if (/^border-(width|style|color)$/.test(name))
+    return ['top', 'right', 'bottom', 'left'].map((side) => 'border-' + side + name.slice(6));
+  return [name];
+}
+
 /** Only rank declarations the preview actually matched, independently of the edit target. */
 export function previewOrigin(
   rules: readonly InspectorRule[],
   inline: CSSStyleDeclaration | undefined,
   property: string,
   proposed?: InspectorRule,
+  flow: Flow = {},
 ) {
-  const names = [...equivalentProperties(camelToKebab(property)), 'all'];
+  const origins = previewLonghands(camelToKebab(property)).map((name) =>
+    longhandOrigin(rules, inline, previewNames(name, flow), proposed),
+  );
+  return origins.every((origin) => origin === origins[0]) ? origins[0] : 'mixed';
+}
+
+function longhandOrigin(
+  rules: readonly InspectorRule[],
+  inline: CSSStyleDeclaration | undefined,
+  names: string[],
+  proposed?: InspectorRule,
+): InspectorRule | 'inline' | undefined {
   const hasInline = names.some((name) => inline?.getPropertyValue(name));
   const inlineImportant = names.some((name) => inline?.getPropertyPriority(name) === 'important');
   let winner: InspectorRule | undefined;

@@ -515,6 +515,8 @@ export function tenaoshiBridge(
     var r = el.getBoundingClientRect();
     var cs = window.getComputedStyle(el);
     var computedStyles = {
+      writingMode: cs.writingMode,
+      direction: cs.direction,
       gridTemplateColumns: cs.gridTemplateColumns,
       gridTemplateRows: cs.gridTemplateRows,
       gridAutoFlow: cs.gridAutoFlow,
