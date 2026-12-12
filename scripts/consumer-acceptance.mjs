@@ -1111,7 +1111,7 @@ document.body.append(<section className="legacy-layout-fixture">
       break;
     } catch (error) {
       if (attempt === 3) {
-        // Rare on CI and not reproduced locally: record which part of selection never arrived.
+        // Distinguish a stale layer from a missing drag target on CI.
         // Each read may itself fail if the preview reloads; that must not hide the timeout.
         const read = (promise) => promise.catch((readError) => `unreadable: ${readError.message}`);
         const describe = (nodes) =>
@@ -1121,6 +1121,9 @@ document.body.append(<section className="legacy-layout-fixture">
             layersPanel
               .getByRole('button', { pressed: true })
               .evaluateAll((nodes) => nodes.map((node) => node.textContent?.trim())),
+          ),
+          layerId: await read(
+            containerLayer.locator('..').getAttribute('data-layer-id', { timeout: 500 }),
           ),
           fixtures: await read(edgeFixture.count()),
           selected: await read(
@@ -1134,6 +1137,20 @@ document.body.append(<section className="legacy-layout-fixture">
       }
     }
   }
+  // Replace the selected node as a framework remount would, without copying editor state.
+  const oldInstance = await containerLayer.locator('..').getAttribute('data-layer-id');
+  assert.ok(oldInstance);
+  await edgeDraggable.evaluate((node) => {
+    const replacement = node.cloneNode(true);
+    replacement.removeAttribute('data-tenaoshi-selected');
+    replacement.removeAttribute('data-tenaoshi-workbench-draggable');
+    node.replaceWith(replacement);
+  });
+  await edgeFixture.and(reactFrame.locator('[data-tenaoshi-selected]')).waitFor();
+  await edgeDraggable.waitFor({ timeout: 5000 });
+  await containerLayer.and(page.getByRole('button', { pressed: true })).waitFor();
+  assert.notEqual(await containerLayer.locator('..').getAttribute('data-layer-id'), oldInstance);
+  console.log('PASS: a remounted layer remains selected and draggable without a second click');
   const edgeBefore = fs.readFileSync(appFile, 'utf8');
   const edgeBox = await edgeTarget.boundingBox();
   assert.ok(edgeBox);

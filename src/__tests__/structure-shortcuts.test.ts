@@ -374,3 +374,36 @@ test('an insert waits for the editor tree when the page answers during a reload'
     f.stop();
   }
 });
+
+test.each(['unique', 'repeated', 'stale', 'cleared', 'multiple', 'different source'] as const)(
+  'matches a replacement selection only for one live instance (%s)',
+  (scenario) => {
+    const previous = layer('old', 7);
+    const next = layer('new', scenario === 'different source' ? 8 : 7);
+    const other = layer('other', 12);
+    const f = connect([previous, other]);
+    try {
+      if (scenario === 'multiple') f.select(other);
+      f.select(previous, scenario === 'multiple');
+      if (scenario === 'cleared') f.preview({ type: 'tenaoshi:clear-selection' });
+      const before = f.editor.getSnapshot().selectedIds;
+      const tree = scenario === 'repeated' ? [next, layer('another', 7)] : [next, other];
+      f.preview({ type: 'tenaoshi:dom-tree', tree, rendered: true });
+      f.preview({
+        type: 'tenaoshi:overlay',
+        source: next.id,
+        instanceId: scenario === 'stale' ? 'expired' : next.instanceId,
+        refresh: true,
+        computedStyles: { tagName: 'span', display: 'block' },
+      });
+      const state = f.editor.getSnapshot();
+      expect(state.selectedIds).toEqual(scenario === 'unique' ? [next.instanceId] : before);
+      if (scenario === 'unique') {
+        expect(state.selection?.instanceId).toBe(next.instanceId);
+        expect(Object.keys(state.selectedStyles)).toEqual([next.instanceId]);
+      }
+    } finally {
+      f.stop();
+    }
+  },
+);
