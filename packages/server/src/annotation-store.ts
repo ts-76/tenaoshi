@@ -59,6 +59,22 @@ export class AnnotationStore {
     this.paths = new ProjectPaths(root);
     this.projectId = contentDigest(this.paths.root).slice(0, 24);
     this.stateFile = path.join(stateDirectory ?? this.paths.root, '.tenaoshi-annotations.json');
+    mutations.restoreApprovals = (ids, applied) => {
+      const restored = new Set(ids);
+      this.change((state) => {
+        const affected = state.annotations.filter((note) => restored.has(note.id));
+        if (
+          affected.length !== restored.size ||
+          affected.some(
+            (note) => !note.hasProposal || note.status !== (applied ? 'done' : 'applied'),
+          )
+        )
+          throw new Error('HISTORY_CONFLICT: Annotation approvals changed outside this history.');
+        const batches = new Set(affected.map((note) => note.batchId));
+        for (const batch of state.batches) if (batches.has(batch.id)) delete batch.approved;
+        for (const note of affected) note.status = applied ? 'applied' : 'done';
+      });
+    };
   }
 
   private load(): WorkspaceAnnotations {
@@ -626,7 +642,19 @@ export class AnnotationStore {
       }
       return [...files.values()];
     }
-    return { groups, replacements, grouped: !!changes[0].annotationId };
+    return {
+      groups,
+      replacements,
+      approvalIds: (keys: string[]) =>
+        batch.annotations
+          .filter(
+            (note) =>
+              note.hasProposal &&
+              note.status === 'done' &&
+              keys.includes(changes[0].annotationId ? note.id : id),
+          )
+          .map((note) => note.id),
+    };
   }
 
   async reviewGroups(id: string): Promise<AnnotationReviewGroup[]> {
@@ -659,13 +687,14 @@ export class AnnotationStore {
 
   async apply(id: string, selected?: string[]) {
     if (this.applying.has(id)) throw new Error('This proposal is already being applied.');
-    const { groups, replacements, grouped } = this.proposal(id);
+    const { groups, replacements, approvalIds } = this.proposal(id);
     if (!groups.size) return;
     if (!selected && groups.size > 1) throw new Error('Select the independent changes to apply.');
     const keys = selected ?? [...groups.keys()];
     if (!keys.length || new Set(keys).size !== keys.length || keys.some((key) => !groups.has(key)))
       throw new Error('Selection changed. Review the remaining groups again.');
     const proposal = replacements(keys);
+    const ids = approvalIds(keys);
     this.applying.add(id);
     try {
       const alreadyApproved = this.change((state) => {
@@ -685,20 +714,14 @@ export class AnnotationStore {
           (file) => this.readSource(id, file.file).expectedDigest === contentDigest(file.content),
         );
       if (!alreadyWritten) {
-        const transaction =
-          'annotation:' + id + ':' + contentDigest(JSON.stringify([...keys].sort()));
-        const result = await this.mutations.applyReplacements(transaction, proposal);
+        // Re-approving after Undo is a new write, not a replay of the cached result.
+        const transaction = 'annotation:' + id + ':' + randomUUID();
+        const result = await this.mutations.applyReplacements(transaction, proposal, ids);
         if (!result.success) throw new Error(result.error);
       }
       this.change((state) => {
         for (const note of state.annotations) {
-          if (
-            note.batchId === id &&
-            note.hasProposal &&
-            note.status === 'done' &&
-            keys.includes(grouped ? note.id : id)
-          )
-            note.status = 'applied';
+          if (ids.includes(note.id)) note.status = 'applied';
         }
       });
     } finally {

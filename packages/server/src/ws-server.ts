@@ -375,13 +375,16 @@ export class TenaoshiServer {
   ) {
     this.projectPaths = new ProjectPaths(projectRoot);
     this.mutations = new MutationService(this.projectPaths.root, {
-      onPersist: (diffs, operations) => {
+      onPersist: (diffs, operations, annotationIds) => {
         if (!diffs.length) return;
-        this.history.push({
-          description: 'Apply source changes',
-          diffs,
-          ...typingStep(operations),
-        });
+        this.history.push(
+          {
+            description: 'Apply source changes',
+            diffs,
+            ...typingStep(operations),
+          },
+          annotationIds,
+        );
         for (const diff of diffs) this.recordSelfWrite(diff.file);
         if (operations.some((operation) => operation.change.type === 'replace-source')) {
           this.broadcast({
