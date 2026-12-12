@@ -381,3 +381,17 @@
   cursor: pointer;
   overflow-wrap: anywhere;
 }
+
+.annotation-approval-label {
+  min-width: 0;
+}
+.annotation-approval-label > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.annotation-approval-label > span + span {
+  color: var(--editor-muted);
+  margin-top: 2px;
+}

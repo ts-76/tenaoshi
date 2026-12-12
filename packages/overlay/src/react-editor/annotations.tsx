@@ -722,6 +722,26 @@ export function InlineStyleReview({
   );
 }
 
+function ApprovalLabel({
+  annotations,
+  group,
+}: {
+  annotations: Annotation[];
+  group: AnnotationReviewGroup;
+}) {
+  const index = annotations.findIndex((note) => note.id === group.id);
+  const note = annotations[index];
+  if (!note) return group.files.map((file) => file.file).join(', ');
+  return (
+    <span className="annotation-approval-label">
+      <span>
+        #{index + 1} {note.text}
+      </span>
+      {note.message && <span>{note.message}</span>}
+    </span>
+  );
+}
+
 export function AnnotationReview({ notes, isStaged }: { notes: Annotations; isStaged: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { review, pending } = notes;
@@ -772,8 +792,7 @@ export function AnnotationReview({ notes, isStaged }: { notes: Annotations; isSt
                           disabled={pending || !group.files.length}
                           onChange={() => notes.toggleGroup(group.id)}
                         />
-                        {notes.annotations.find((note) => note.id === group.id)?.message ||
-                          group.files.map((file) => file.file).join(', ')}
+                        <ApprovalLabel annotations={notes.annotations} group={group} />
                       </label>
                     )}
                     {group.files.length > 1 && (
