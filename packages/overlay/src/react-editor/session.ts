@@ -588,12 +588,26 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         const sharedInstances = selection
           ? findLayers(data.tree, selection.source, true).length
           : 0;
-        update({
-          layers: data.tree,
-          ...(selection && sharedInstances !== selection.sharedInstances
-            ? { selection: { ...selection, sharedInstances } }
-            : {}),
-        });
+        // Check the old tree before the new count makes a surviving sibling look unique.
+        if (
+          selection &&
+          snapshot.selectedIds.length === 1 &&
+          snapshot.selectedIds[0] === selection.instanceId &&
+          selection.sharedInstances !== 1 &&
+          !layerPath(data.tree, selection.instanceId)
+        ) {
+          layerSelection = undefined;
+          menuAfterSelect = undefined;
+          update({ layers: data.tree, selection: null, selectedIds: [], contextMenu: null });
+          sendToPreview({ type: 'tenaoshi:clear-selection' });
+        } else {
+          update({
+            layers: data.tree,
+            ...(selection && sharedInstances !== selection.sharedInstances
+              ? { selection: { ...selection, sharedInstances } }
+              : {}),
+          });
+        }
         refreshMapping();
       }
       if (replayStaged && data.rendered && data.tree.length) {
