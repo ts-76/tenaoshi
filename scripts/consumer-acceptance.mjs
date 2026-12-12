@@ -1101,42 +1101,14 @@ document.body.append(<section className="legacy-layout-fixture">
     name: 'edge-selection-fixture',
     exact: true,
   });
+  // Let Vite finish loading the added fixture before starting the remount scenario.
   await edgeFixture.waitFor();
-  // The appended fixture arrives by HMR, and a reload that lands right after the click drops the selection.
+  // Do not carry the preceding Undo's source revision across the fixture change.
+  await page.reload();
+  await edgeFixture.waitFor();
   const edgeDraggable = edgeFixture.and(reactFrame.locator('[data-tenaoshi-workbench-draggable]'));
-  for (let attempt = 1; ; attempt += 1) {
-    await containerLayer.click();
-    try {
-      await edgeDraggable.waitFor({ timeout: 5000 });
-      break;
-    } catch (error) {
-      if (attempt === 3) {
-        // Distinguish a stale layer from a missing drag target on CI.
-        // Each read may itself fail if the preview reloads; that must not hide the timeout.
-        const read = (promise) => promise.catch((readError) => `unreadable: ${readError.message}`);
-        const describe = (nodes) =>
-          nodes.map((node) => `${node.tagName.toLowerCase()}.${[...node.classList].join('.')}`);
-        console.error('Edge selection state at timeout:', {
-          pressedLayers: await read(
-            layersPanel
-              .getByRole('button', { pressed: true })
-              .evaluateAll((nodes) => nodes.map((node) => node.textContent?.trim())),
-          ),
-          layerId: await read(
-            containerLayer.locator('..').getAttribute('data-layer-id', { timeout: 500 }),
-          ),
-          fixtures: await read(edgeFixture.count()),
-          selected: await read(
-            reactFrame.locator('[data-tenaoshi-selected]').evaluateAll(describe),
-          ),
-          draggable: await read(
-            reactFrame.locator('[data-tenaoshi-workbench-draggable]').evaluateAll(describe),
-          ),
-        });
-        throw error;
-      }
-    }
-  }
+  await containerLayer.click();
+  await edgeDraggable.waitFor({ timeout: 5000 });
   // Replace the selected node as a framework remount would, without copying editor state.
   const oldInstance = await containerLayer.locator('..').getAttribute('data-layer-id');
   assert.ok(oldInstance);
