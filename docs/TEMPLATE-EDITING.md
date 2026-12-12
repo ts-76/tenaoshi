@@ -60,9 +60,11 @@ expression does. The placement guard still checks a header supplied only
 through the prop when moving its container into a footer.
 
 For a main element, the guard treats blank literal form labels and titles as
-empty. A literal aria-labelledby list needs at least one matching ID in the
-surrounding JSX tree. Dynamic label values and computed IDs are treated as
-possible matches. An ID in an inactive branch may block a valid move, and
-a label rendered by another component or supplied through a spread can be
-missed. The guard does not compute the browser's accessible name. See
+empty. For a literal aria-labelledby list, the writer searches the source
+file for matching IDs, including headings extracted into JSX variables or
+sibling components. A computed ID, component, spread or dynamic child can
+supply a target, so the guard refuses the move in those cases too. A static
+file without a matching ID permits the move. Unrelated JSX in the same file
+can therefore block a valid move, and the writer cannot see labels supplied
+solely by an external page shell. The guard does not compute the browser's accessible name. See
 `src/__tests__/transaction-structures.test.ts`.
