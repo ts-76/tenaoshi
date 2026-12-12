@@ -1,5 +1,9 @@
 import { sharedReplacement } from './annotation-edits.js';
-import postcss from 'postcss';
+import {
+  editableStylesheet,
+  matchesLocalModuleClass,
+  parseStylesheet,
+} from './css-rule-mutations.js';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -385,7 +389,7 @@ export class AnnotationStore {
     }[] = [];
     let remaining = 16384;
     for (const sheet of styles.stylesheets) {
-      if ((sheet.reason && !sheet.tailwindEntry) || !/\.css$/i.test(sheet.file)) continue;
+      if ((sheet.reason && !sheet.tailwindEntry) || !editableStylesheet.test(sheet.file)) continue;
       const selectors = new Set(
         sheet.module
           ? styles.cssModules
@@ -394,10 +398,12 @@ export class AnnotationStore {
           : styles.staticClasses.map((name) => '.' + name),
       );
       if (!selectors.size) continue;
-      const root = postcss.parse(this.source(sheet.file).content);
+      const root = parseStylesheet(this.source(sheet.file, editableStylesheet).content, sheet.file);
       root.walkRules((rule) => {
         const all = rule.selectors;
-        const matched = all.filter((selector) => selectors.has(selector));
+        const matched = all.filter((selector) =>
+          sheet.module ? matchesLocalModuleClass(selector, selectors) : selectors.has(selector),
+        );
         if (!matched.length) return;
         const parent = rule.parent;
         const media =
@@ -424,9 +430,9 @@ export class AnnotationStore {
     return { viewportWidth: note.anchor.viewportWidth, rules, truncated: remaining < 0 };
   }
 
-  private source(file: string) {
+  private source(file: string, allowed = editableFile) {
     const { absolute, relative } = this.relativeSource(file);
-    if (!editableFile.test(relative) || fs.statSync(absolute).size > maxSourceBytes) {
+    if (!allowed.test(relative) || fs.statSync(absolute).size > maxSourceBytes) {
       throw new Error('Select a supported source file up to 512 KiB.');
     }
     const content = fs.readFileSync(absolute, 'utf8');

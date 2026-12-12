@@ -80,6 +80,11 @@ function moduleSelector(selector: string): string {
   return selector.replace(/:(?:local|global)\(([^()]*)\)|:(?:local|global)\s+/g, '$1');
 }
 
+/** Match local classes only. A global with the same name is a different target. */
+export function matchesLocalModuleClass(selector: string, classes: ReadonlySet<string>) {
+  return !unsupportedSelector.test(selector) && classes.has(moduleSelector(selector).trim());
+}
+
 function collectRules(root: Root, targetSelector: string, file: string) {
   const isScss = /\.scss$/i.test(file);
   const isModule = /\.module\.(?:css|scss)$/i.test(file);
