@@ -116,9 +116,16 @@ function hasPossibleLabelSibling(form: NodePath<t.JSXElement>) {
       if (visited.has(child.node)) break;
       visited.add(child.node);
       const path = child.parentPath;
-      if (path.isVariableDeclarator() && path.node.init === child.node && !child.isFunction()) {
-        if (!t.isIdentifier(path.node.id)) return true;
-        const binding = path.scope.getBinding(path.node.id.name);
+      // Both a JSX value and a component that returns it can reach a
+      // factory through a local binding. Resolve declarations in their outer scope.
+      const id = child.isFunctionDeclaration()
+        ? child.node.id
+        : path.isVariableDeclarator() && path.node.init === child.node
+          ? path.node.id
+          : null;
+      if (id) {
+        if (!t.isIdentifier(id)) return true;
+        const binding = path.scope.getBinding(id.name);
         if (!binding?.constant) return true;
         for (const ref of binding.referencePaths) pending.push(ref);
         break;
@@ -135,7 +142,11 @@ function hasPossibleLabelSibling(form: NodePath<t.JSXElement>) {
       if (first === child.node && isReactRootRender(path)) break;
       if (second === child.node && callsImport(path, 'react-dom/client', 'hydrateRoot')) break;
       // memo wraps the component definition. Keep checking outside the wrapper.
-      if (first === child.node && child.isFunction() && callsImport(path, 'react', 'memo'))
+      if (
+        first === child.node &&
+        (child.isFunction() || child.isIdentifier()) &&
+        callsImport(path, 'react', 'memo')
+      )
         continue;
       return true;
     }
