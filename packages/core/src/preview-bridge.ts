@@ -101,17 +101,18 @@ export function tenaoshiBridge(
     if (!selectionTreeDirty && selectedSlot?.id === elementInstances.identify(el)) return;
     selectionTreeDirty = false;
     var stamped = document.querySelectorAll('[__TENAOSHI_SOURCE_ATTR__]');
-    var counts = new Map();
+    var selectedSource = el.getAttribute('__TENAOSHI_SOURCE_ATTR__');
+    var occurrences = 0;
     for (var i = 0; i < stamped.length; i++) {
       var source = stamped[i].getAttribute('__TENAOSHI_SOURCE_ATTR__');
-      counts.set(source, (counts.get(source) || 0) + 1);
+      if (source === selectedSource) occurrences++;
     }
     selectedSlot = {
       id: elementInstances.identify(el),
       index: Array.prototype.indexOf.call(stamped, el),
       count: stamped.length,
       nodes: new WeakSet(stamped),
-      counts,
+      uniqueSource: occurrences === 1 ? selectedSource : null,
     };
   }
 
@@ -399,17 +400,11 @@ export function tenaoshiBridge(
     if (selected && selected.isConnected === false) {
       var src = selected.getAttribute('__TENAOSHI_SOURCE_ATTR__');
       var replacement = null;
-      if (src && selectedSlot && selectedSlot.counts.get(src) === 1) {
-        // Reordering preserves the stamps. A save can change them and put a different
-        // element at the old source coordinates, so retain slot recovery in that case.
-        var sameSize = selectedSlot.count === all.length;
-        var remaining = new Map(selectedSlot.counts);
+      if (src && selectedSlot && selectedSlot.uniqueSource === src) {
+        // Unrelated stamps can change during a reorder. Match the selected source first.
         var matches = 0;
         for (var i = 0; i < all.length; i++) {
           var stamp = all[i].getAttribute('__TENAOSHI_SOURCE_ATTR__');
-          var count = remaining.get(stamp);
-          if (count === 1) remaining.delete(stamp);
-          else if (count) remaining.set(stamp, count - 1);
           if (stamp === src) {
             matches++;
             // A surviving sibling can inherit the source coordinates of a removed row.
@@ -417,10 +412,10 @@ export function tenaoshiBridge(
           }
         }
         if (matches > 1) replacement = null;
-        // A node that survived the render cannot be a replacement for the detached one.
+        // Only fall back to position if a save moved the selected stamp.
         else if (
-          sameSize &&
-          remaining.size &&
+          matches === 0 &&
+          selectedSlot.count === all.length &&
           selectedSlot.index >= 0 &&
           !selectedSlot.nodes.has(all[selectedSlot.index])
         )
