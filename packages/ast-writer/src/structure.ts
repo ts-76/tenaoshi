@@ -62,6 +62,32 @@ function maySupplyLabel(node: t.Node | null): boolean {
   return true;
 }
 
+// A list of alternatives is not rendered together when every use selects
+// just this entry. The normal walk still checks siblings of the selected value.
+function selectsOnlyEntry(array: NodePath<t.ArrayExpression>, entry: t.Node) {
+  const index = array.node.elements.findIndex((node) => node === entry);
+  if (index < 0 || array.node.elements.slice(0, index).some((node) => t.isSpreadElement(node)))
+    return false;
+  function selectsEntry(ref: NodePath) {
+    const access = ref.parentPath;
+    return (
+      access?.isMemberExpression() &&
+      access.node.object === ref.node &&
+      access.node.computed &&
+      t.isNumericLiteral(access.node.property, { value: index })
+    );
+  }
+  const declaration = array.parentPath;
+  if (!declaration.isVariableDeclarator()) return selectsEntry(array);
+  if (declaration.node.init !== array.node || !t.isIdentifier(declaration.node.id)) return false;
+  const binding = declaration.scope.getBinding(declaration.node.id.name);
+  return (
+    binding?.constant &&
+    binding.referencePaths.length > 0 &&
+    binding.referencePaths.every(selectsEntry)
+  );
+}
+
 // Follow stable local JSX values to every use, including aliases. A single
 // use alongside a factory-produced heading is enough to reject the move.
 function hasPossibleLabelSibling(form: NodePath<t.JSXElement>) {
@@ -81,7 +107,8 @@ function hasPossibleLabelSibling(form: NodePath<t.JSXElement>) {
       }
       if (
         path.isArrayExpression() &&
-        path.node.elements.some((sibling) => sibling !== child.node && maySupplyLabel(sibling))
+        path.node.elements.some((sibling) => sibling !== child.node && maySupplyLabel(sibling)) &&
+        !selectsOnlyEntry(path, child.node)
       )
         return true;
       if (path.isOptionalCallExpression()) return true;
