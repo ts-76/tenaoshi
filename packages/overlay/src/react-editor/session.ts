@@ -680,16 +680,29 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       }
       if (typeof data.source !== 'string' || !data.computedStyles) return;
       if (selectAfterRender && data.refresh) return;
-      // A refresh only updates a layer that is still selected. One sent before a clear arrives after it
-      // and must not bring back the selection that a structural edit just cleared.
-      if (data.refresh && !snapshot.selectedIds.includes(data.instanceId)) return;
-      restoreIndex = undefined;
       const source = liveSource(data.source);
+      // A remount can replace a selected DOM node without reloading the iframe. The bridge
+      // publishes the new tree first. Never revive a cleared selection or guess among repeats.
+      const replaced = data.refresh && !snapshot.selectedIds.includes(data.instanceId);
+      if (replaced) {
+        const previous = snapshot.selection;
+        if (
+          !previous ||
+          snapshot.selectedIds.length !== 1 ||
+          snapshot.selectedIds[0] !== previous.instanceId ||
+          previous.source !== source ||
+          layerPath(snapshot.layers, previous.instanceId)
+        )
+          return;
+        const matches = findLayers(snapshot.layers, source, true);
+        if (matches.length !== 1 || matches[0].instanceId !== data.instanceId) return;
+      }
+      restoreIndex = undefined;
       const file = sourceRef(source)?.file;
       if (file && restoredFiles.has(file)) return;
       if (!data.refresh) layerSelection = undefined;
       const selectedIds =
-        data.isShift || data.refresh
+        !replaced && (data.isShift || data.refresh)
           ? [...new Set([...snapshot.selectedIds, data.instanceId])]
           : [data.instanceId];
       const rect = data.rect;
