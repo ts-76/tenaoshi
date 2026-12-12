@@ -858,6 +858,11 @@ export class MutationService {
     return run;
   }
 
+  private staleHistoryFile(file: string) {
+    const relative = path.relative(this.projectRoot, file).split(path.sep).join('/');
+    return new Error(`STALE_DIGEST: ${relative} changed outside Tenaoshi.`);
+  }
+
   private resolveFile(file: string): string {
     if (/\.sass$/i.test(file)) parseStylesheet('', file);
     const resolved = this.paths.sourceFile(file);
@@ -926,6 +931,7 @@ export class MutationService {
         buffers.set(file, buffer);
       }
       if (contentDigest(buffer.before) !== op.expectedDigest) {
+        if (restorationContents && kind === 'restore') throw this.staleHistoryFile(file);
         throw new Error(`STALE_DIGEST: File changed before operation ${op.operationId}.`);
       }
       return buffer;
@@ -1177,6 +1183,7 @@ export class MutationService {
           this.resolveFile(buffer.file) !== buffer.file ||
           fs.readFileSync(buffer.file, 'utf8') !== buffer.before
         ) {
+          if (restoration?.confirm) throw this.staleHistoryFile(buffer.file);
           throw new Error('STALE_DIGEST: File changed before persistence.');
         }
       };

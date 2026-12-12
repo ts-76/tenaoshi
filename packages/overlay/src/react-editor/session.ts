@@ -75,7 +75,11 @@ export function historyErrorMessage(action: HistoryAction, error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
   if (message.includes('RECOVERY_CONFLICT:'))
     return `${label} stopped during rollback. An external edit was preserved. Review all affected files before continuing.`;
-  if (/^(STALE_DIGEST|HISTORY_CONFLICT):/.test(message))
+  if (message.startsWith('STALE_DIGEST:')) {
+    const verb = action === 'undo' ? 'revert' : 'reapply';
+    return `${label} stopped. ${message.slice('STALE_DIGEST:'.length).trim()} To keep your external edits, manually ${verb} the canvas change in your code editor.`;
+  }
+  if (message.startsWith('HISTORY_CONFLICT:'))
     return `${label} stopped because the source or history changed. Review the current files and reconcile changes in your editor before retrying.`;
   if (/^(EACCES|EPERM|EROFS|ENOSPC|EBUSY|EIO|ENOENT):/.test(message))
     return `${label} failed. Check the files, write permissions and free space, then retry. ${message}`;
