@@ -310,14 +310,20 @@ export function createEditorSession(config: EditorConfig, location: Location) {
 
   // The save remaps source while previewSource still names the old DOM node.
   // Vite stamps only coordinates, but any supplied hash must agree with the save.
-  function savedReplacement(previous: Selection): Layer | undefined {
+  function savedReplacement(
+    previous: Selection,
+    event: 'refresh' | 'ambiguous',
+  ): Layer | undefined {
     const before = sourceRef(previous.previewSource);
     const after = sourceRef(previous.source);
     if (
       !before ||
       !after?.hash ||
       before.file !== after.file ||
-      (before.line === after.line && before.column === after.column)
+      // Only a normal refresh can confirm a save at the original position.
+      (before.line === after.line &&
+        before.column === after.column &&
+        (event === 'ambiguous' || before.hash === after.hash))
     )
       return;
     const matches = findLayers(snapshot.layers, previous.source);
@@ -749,7 +755,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         )
           return;
         if (previous.source !== source) {
-          const destination = savedReplacement(previous);
+          const destination = savedReplacement(previous, 'refresh');
           if (
             !destination ||
             destination.instanceId !== data.instanceId ||
@@ -843,7 +849,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           layerPath(snapshot.layers, previous.instanceId)
         )
           return;
-        restore = savedReplacement(previous);
+        restore = savedReplacement(previous, 'ambiguous');
       }
       restoreIndex = undefined;
       menuAfterSelect = undefined;
