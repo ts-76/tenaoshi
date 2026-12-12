@@ -820,6 +820,24 @@ test.each([
 });
 
 test.each([
+  ['const App = () => [layout, <div {...{children: <h2 id="title" />}} />][0]', true],
+  ['const App = () => [layout, h("div", null, ...[HEADING])][0]', true],
+  ['const App = () => [layout, h("div", {...{children: HEADING}})][0]', true],
+  ['const App = () => [layout, <div {...{children: createRoot(b).render(HEADING)}} />][0]', false],
+  ['const App = () => [layout, h("div", null, ...[createRoot(b).render(HEADING)])][0]', false],
+  [
+    'import Heading from "./Heading"; createRoot(a).render(layout); createRoot(b).render(h(Heading))',
+    false,
+  ],
+  [
+    'import {Heading as Title} from "./Heading"; const Alias = Title; createRoot(a).render(layout); createRoot(b).render(h(Alias))',
+    false,
+  ],
+  [
+    'import * as UI from "./Heading"; createRoot(a).render(layout); createRoot(b).render(h(UI.Heading))',
+    false,
+  ],
+  ['import Heading from "./Heading"; const App = () => [layout, h(Heading)][0]', true],
   ['const choices = [layout, HEADING]; const App = () => choices[0]', true],
   ['const choices = [HEADING, layout] as const; const App = () => choices[1]', true],
   ['const App = () => [layout, <h2 id="title" />][0]', true],
