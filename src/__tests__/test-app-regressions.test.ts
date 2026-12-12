@@ -143,7 +143,12 @@ describe('served scripts', () => {
   test.each(bridges)(
     'the %s rejects a different tag at the old stamp when the selected tag remounts elsewhere',
     (_name, script) => {
-      for (const scenario of ['swap', 'swap with unrelated mount', 'retag']) {
+      for (const scenario of [
+        'swap',
+        'swap with unrelated mount',
+        'retag',
+        'retag with sibling remount',
+      ]) {
         const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');
         const node = (tagName: string, stamp: string) => ({
           ...el,
@@ -152,7 +157,10 @@ describe('served scripts', () => {
           getAttribute: (key: string) => (key === 'data-gl-source' ? stamp : null),
         });
         el.tagName = 'BUTTON';
-        const sibling = node('DIV', 'src/App.tsx:11:5');
+        const sibling = node(
+          scenario === 'retag with sibling remount' ? 'BUTTON' : 'DIV',
+          'src/App.tsx:11:5',
+        );
         stamped.push(sibling);
         click();
         flush();
@@ -161,11 +169,13 @@ describe('served scripts', () => {
         el.isConnected = false;
         stamped[0] = node('DIV', 'src/App.tsx:10:5');
         if (scenario !== 'retag') stamped[1] = node('BUTTON', 'src/App.tsx:11:5');
-        if (scenario !== 'swap') stamped.push(node('BUTTON', 'src/Other.tsx:12:5'));
+        if (scenario === 'swap with unrelated mount' || scenario === 'retag')
+          stamped.push(node('BUTTON', 'src/Other.tsx:12:5'));
         observers.forEach((fn) => fn([{ type: 'childList', target: stamped[0] }]));
         flush();
         const refresh = messages.find((m) => m.type === 'tenaoshi:overlay' && !m.isHover);
-        if (scenario === 'retag') {
+        if (scenario.startsWith('retag')) {
+          expect(messages.some((m) => m.type === 'tenaoshi:clear-selection')).toBe(false);
           expect(refresh?.source).toBe('src/App.tsx:10:5');
         } else {
           expect(refresh).toBeUndefined();
