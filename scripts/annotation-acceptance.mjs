@@ -272,7 +272,46 @@ try {
   assert.ok(
     await inline.getByRole('button', { name: 'Copy agent prompt (100)', exact: true }).isEnabled(),
   );
-  await inline.getByRole('button', { name: 'Close', exact: true }).click();
+  await clearSelection.click();
+  await second.check();
+  await rows.filter({ hasText: 'Additional.tsx' }).getByRole('checkbox').first().check();
+  await inline.getByRole('button', { name: 'Copy agent prompt (2)', exact: true }).click();
+  await inline.waitFor({ state: 'hidden' });
+  const [pending] = (await tool('list_annotation_batches', {})).batches;
+  const { annotations: chosen } = await tool('begin_annotation_batch', {
+    batchId: pending.batchId,
+  });
+  const changes = [];
+  const results = [];
+  for (const note of chosen) {
+    const file = note.anchor.source.split(':')[0];
+    const current = await tool('read_annotation_source', { batchId: pending.batchId, file });
+    changes.push({
+      ...current,
+      annotationId: note.id,
+      content: current.content.replace(
+        file === 'App.tsx' ? ' style="color: blue"' : ' style="display: none"',
+        '',
+      ),
+    });
+    results.push({ id: note.id, status: 'done', message: 'Edit ' + file });
+  }
+  await tool('report_annotation_results', { batchId: pending.batchId, changes, results });
+  const pendingReview = page
+    .getByRole('article')
+    .filter({ hasText: 'Edit Additional.tsx' })
+    .getByRole('button', { name: 'Review changes' });
+  await pendingReview.click();
+  await review.getByRole('checkbox', { name: 'Edit Additional.tsx' }).uncheck();
+  await review.getByRole('button', { name: 'Apply selected (1)' }).click();
+  await review.waitFor({ state: 'hidden' });
+  assert.equal(await readFile(filename, 'utf8'), original.replace(' style="color: blue"', ''));
+  assert.equal((await readFile(join(root, 'Additional.tsx'), 'utf8')).match(/ style=/g).length, 99);
+  await pendingReview.click();
+  await review.getByLabel('Diff for Additional.tsx').waitFor();
+  assert.equal(await review.getByLabel('Diff for App.tsx').count(), 0);
+  await review.getByRole('button', { name: 'Close', exact: true }).click();
+  console.log('PASS: approve one independent change and reopen the remaining diff');
   console.log('PASS: select all, clear selection, and respect the send limit');
   console.log(
     'PASS: JSX style list, opt-in selection, selected locations via MCP, and proposal review',

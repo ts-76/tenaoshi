@@ -235,3 +235,77 @@ test('scans explicit JSX style attributes and queues only the selected source re
   expect(f.store.list()).toHaveLength(1);
   expect(fs.readFileSync(f.filename, 'utf8')).toBe(code);
 });
+
+test('only resolves the selected CSS and captured viewport for the requested batch', async () => {
+  const f = fixture();
+  const code = `import './app.css';
+export const App = () => <>
+<button className="action" style={{color:'red'}} />
+<div className="private" style={{color:'blue'}} />
+</>;`;
+  fs.writeFileSync(f.filename, code);
+  fs.writeFileSync(
+    path.join(path.dirname(f.filename), 'app.css'),
+    '.action { color:red } .private { color:blue } @media (width < 600px) { .action { width:80px } }',
+  );
+  const [item] = f.store.scanInlineStyles().items;
+  const { file, line, column, digest } = item;
+  const { batchId } = f.store.submitInlineStyles(
+    'feeab37a-d2f0-4a1a-a0ff-a4dcd3cf7ad0',
+    [{ file, line, column, digest }],
+    { url: '/', viewportWidth: 390, viewportHeight: 844 },
+  );
+  const other = f.store.create('Private note', { ...pin, source: 'App.tsx:4:1' });
+  const batch = (await f.tool('begin_annotation_batch', { batchId })).result.structuredContent;
+  expect(JSON.stringify(batch)).not.toMatch(/blue|Private note/);
+  const args = { batchId, annotationId: batch.annotations[0].id };
+  const result = (await f.tool('read_annotation_styles', args)).result.structuredContent;
+  expect(result).toMatchObject({
+    viewportWidth: 390,
+    rules: [
+      { selector: '.action', media: null, declarations: ['color:red'] },
+      { selector: '.action', media: '(width < 600px)', declarations: ['width:80px'] },
+    ],
+  });
+  expect(
+    (await f.tool('read_annotation_styles', { ...args, annotationId: other.id })).result.isError,
+  ).toBe(true);
+  fs.writeFileSync(f.filename, '\n' + code);
+  expect((await f.tool('read_annotation_styles', args)).result.isError).toBe(true);
+});
+
+test('approves independent groups once and keeps dependent files atomic on conflicts', async () => {
+  const f = fixture();
+  const root = path.dirname(f.filename);
+  const a = f.store.create('Change both files', pin);
+  const b = f.store.create('Change another component', pin);
+  const { batchId } = f.store.submit([a.id, b.id]);
+  fs.writeFileSync(path.join(root, 'Other.tsx'), source);
+  fs.writeFileSync(path.join(root, 'Title.tsx'), source);
+  const changes = ['App.tsx', 'Title.tsx', 'Other.tsx'].map((file, index) => ({
+    ...f.store.readSource(batchId, file),
+    annotationId: index === 2 ? b.id : a.id,
+    content: '// changed\n' + source,
+  }));
+  const results = [a, b].map((note) => ({ id: note.id, status: 'done', message: 'Updated' }));
+  const report = await f.tool('report_annotation_results', { batchId, results, changes });
+  expect(report.result.isError).not.toBe(true);
+  const review = async () => (await (await f.ui({ action: 'review', batchId })).json()).groups;
+  const apply = async (groups?: string[]) =>
+    (await f.ui({ action: 'apply', batchId, groups })).status;
+  expect((await review())[0].files).toHaveLength(2);
+  expect(await apply()).toBe(409);
+  expect(await apply([batchId])).toBe(409);
+  fs.writeFileSync(path.join(root, 'Title.tsx'), '// external\n' + source);
+  expect(await apply([a.id])).toBe(409);
+  expect(fs.readFileSync(f.filename, 'utf8')).toBe(source);
+  expect((await review())[0].error).toContain('STALE_DIGEST');
+  expect(await apply([b.id])).toBe(200);
+  expect(fs.readFileSync(path.join(root, 'Other.tsx'), 'utf8')).toBe(changes[2].content);
+  expect(f.store.list().map((note) => note.status)).toEqual(['done', 'applied']);
+  expect(await apply([b.id])).toBe(409);
+  expect(await review()).toHaveLength(1);
+  fs.writeFileSync(path.join(root, 'Title.tsx'), source);
+  expect(await apply([a.id])).toBe(200);
+  expect(f.store.list().map((note) => note.status)).toEqual(['applied', 'applied']);
+});
