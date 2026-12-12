@@ -53,10 +53,10 @@ Run `npx tenaoshi install-skills` to install the bundled [editing](../skills/ten
 
 To connect an MCP client, supply a value for `TENAOSHI_MCP_TOKEN` in the environment of the editor process. Configure the client for HTTP at the editor origin plus `/__tenaoshi/mcp`, with that value as its bearer token. Use **Copy agent prompt** in **Annotations** to queue the selected notes and copy their request.
 
-1. `list_annotation_batches` lists queued batches when the request does not include a batch ID.
-2. `get_annotation_batch` reads the notes and their anchors. `begin_annotation_batch` marks them in progress.
-3. `read_annotation_source` returns a project source file and its digest.
-4. `report_annotation_results` records per-note results and can propose replacement contents for existing source files.
-5. Use **Review changes** in Tenaoshi to inspect and apply a proposal.
+1. Pass the copied batch ID to `begin_annotation_batch` to read the selected notes and viewport dimensions and mark them in progress. Use `list_annotation_batches` only if the ID is missing. For a read-only inspection, use `get_annotation_batch`.
+2. Call `read_annotation_styles` with `batchId` and `annotationId` for a selected target. It returns exact class matches from directly imported CSS and CSS Modules, including top-level media conditions. Check `truncated` for the 16 KiB limit. Dynamic classes, nested selectors and global styles from other files may require separate inspection.
+3. Use `read_annotation_source` only for files needed for the edit. This returns the full file and digest. Selection scopes the request and style lookup. It does not restrict the agent's project file access.
+4. Return results with `report_annotation_results`. For independent edits, include the corresponding `annotationId` on every changed file. All files for one ID apply together. If two notes share a file or depend on each other, omit the field throughout the batch. Return one replacement per changed file.
+5. In **Review changes**, uncheck any independent groups to leave for later. A conflict blocks the affected group. Create a follow-up for a fresh proposal if the source changed.
 
 **Find inline styles…** in **Annotations** scans JSX source files and can queue selected findings for a coding agent. **Move inline styles…** in the properties panel handles eligible declarations on the selected layer in the editor itself.
