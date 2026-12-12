@@ -547,3 +547,47 @@ test.each([
   expect(result.error).toContain(`<${tag}> cannot go inside <${outer}>`);
   expect(f.read()).toBe(code);
 });
+
+test('checks the rendered children prop on intrinsic elements', async () => {
+  const code =
+    'const App = () => <main><section><div children={<header />} /></section><footer /></main>';
+  const f = fixture(code);
+  const result = await f.service.execute('move', [
+    f.op('<section', { type: 'reparent', parentId: f.ref('<footer') }),
+  ]);
+  expect(result.error).toContain('<header> cannot go inside <footer>');
+  expect(f.read()).toBe(code);
+});
+
+test('empty expressions after a figure caption do not change the insertion point', async () => {
+  const f = fixture(
+    'const App = () => <figure><img /><figcaption>Caption</figcaption>{null}{false}{true}{""}</figure>',
+  );
+  const result = await f.service.execute('insert', [
+    f.op('<figure', {
+      type: 'insert',
+      elementType: 'frame',
+      tag: 'nav',
+      styleTarget: { kind: 'tailwind' },
+    }),
+  ]);
+  expect(result.success, result.error).toBe(true);
+  expect(f.read()).toMatch(/<img\s*\/>\s*<nav[^]*<figcaption>/);
+});
+
+test.each([
+  ['layout-shell', true],
+  ['form', true],
+  ['form aria-label="Settings"', false],
+  ['form aria-labelledby="title"', false],
+  ['form title="Settings"', false],
+  ['search', false],
+] as const)('checks main placement inside <%s>', async (outer, allowed) => {
+  const code = `const App = () => <div><main /><${outer} /></div>`;
+  const f = fixture(code);
+  const result = await f.service.execute('move', [
+    f.op('<main', { type: 'reparent', parentId: f.ref('<' + outer) }),
+  ]);
+  expect(result.success, result.error).toBe(allowed);
+  if (!allowed) expect(f.read()).toBe(code);
+});
