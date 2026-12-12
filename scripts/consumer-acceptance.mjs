@@ -861,17 +861,61 @@ document.body.append(<section className="legacy-layout-fixture">
   await page.mouse.move(center.x - 14, center.y + 11, { steps: 3 });
   const distance = page.locator('.canvas-selection-size').filter({ hasText: /ΔX -.*ΔY .*px/ });
   await distance.waitFor();
-  const visibleEnds = await distance.evaluate((badge) => {
-    const rect = badge.getBoundingClientRect();
-    const old = badge.style.pointerEvents;
-    badge.style.pointerEvents = 'auto';
-    const visible = [rect.left + 2, rect.right - 2].map(
-      (x) => document.elementFromPoint(x, rect.top + rect.height / 2) === badge,
-    );
-    badge.style.pointerEvents = old;
-    return visible;
-  });
-  assert.deepEqual(visibleEnds, [true, true], 'both ends of the distance badge are visible');
+  const scene = page.locator('.canvas-scroll');
+  const visibleEnds = () =>
+    distance.evaluate((badge) => {
+      const rect = badge.getBoundingClientRect();
+      const old = badge.style.pointerEvents;
+      badge.style.pointerEvents = 'auto';
+      const visible = [rect.left + 2, rect.right - 2].map(
+        (x) => document.elementFromPoint(x, rect.top + rect.height / 2) === badge,
+      );
+      badge.style.pointerEvents = old;
+      return visible;
+    });
+  assert.deepEqual(
+    await visibleEnds(),
+    [true, true],
+    'both ends of the distance badge are visible',
+  );
+  for (const edge of ['left', 'right', 'center']) {
+    await scene.evaluate(async (element, side) => {
+      const view = element.getBoundingClientRect();
+      const board = element.querySelector('.artboard-frame').getBoundingClientRect();
+      const inset =
+        side === 'left'
+          ? 1
+          : side === 'right'
+            ? view.width - board.width - 1
+            : (view.width - board.width) / 2;
+      element.scrollLeft += board.left - view.left - inset;
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }, edge);
+    assert.deepEqual(await visibleEnds(), [true, true], edge);
+  }
+  const duringScroll = page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const outline = document.querySelector('.tenaoshi-canvas-resize');
+        const observer = new MutationObserver(() => {
+          if (outline.dataset.scrolling !== 'true') return;
+          observer.disconnect();
+          resolve(
+            !document
+              .querySelector('.canvas-label-host .canvas-selection-size')
+              ?.checkVisibility({ visibilityProperty: true }),
+          );
+        });
+        observer.observe(outline, { attributes: true, attributeFilter: ['data-scrolling'] });
+        setTimeout(() => {
+          observer.disconnect();
+          resolve(false);
+        }, 3000);
+      }),
+  );
+  await direct.evaluate(() => window.scrollBy(0, 125));
+  assert.equal(await duringScroll, true, 'hide drag distances until scrolling settles');
+  await distance.waitFor();
   await page.keyboard.press('Escape');
   await page.mouse.up();
   await distance.waitFor({ state: 'hidden' });
@@ -881,7 +925,6 @@ document.body.append(<section className="legacy-layout-fixture">
   console.log('PASS: signed drag distances remain visible at 20% mobile zoom');
 
   // With the canvas magnified, panning moves the origin ticks while the rails stay at the viewport edges.
-  const scene = page.locator('.canvas-scroll');
   const topZero = page.locator('.guide-rail[data-axis="x"] .ruler-tick[data-zero]');
   for (let step = 0; step < 5; step++) await tools.getByRole('button', { name: 'Zoom in' }).click();
   // Zoom buttons keep the canvas centre in place, so bring the artboard origin back into view first.
