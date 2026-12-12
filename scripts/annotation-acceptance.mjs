@@ -333,6 +333,20 @@ try {
     .filter({ hasText: 'Additional.tsx' })
     .getByRole('button', { name: 'Review changes' });
   await pendingReview.click();
+  const redRequest = review
+    .locator('.annotation-review-group')
+    .filter({ has: page.getByRole('checkbox', { name: /color: red/ }) });
+  const redLabel = redRequest.locator('.annotation-approval-label > span').first();
+  await redRequest.getByRole('button', { name: /Show full request/ }).click();
+  assert.ok(
+    await redLabel.evaluate(
+      (el) => el.scrollHeight <= el.clientHeight && el.innerText.includes('color: red'),
+    ),
+  );
+  assert.ok(await redRequest.getByRole('checkbox').isChecked());
+  await redRequest.getByRole('button', { name: /Collapse request/ }).click();
+  assert.ok(await redRequest.getByRole('checkbox').isChecked());
+
   await review.getByRole('checkbox', { name: /Additional\.tsx/ }).uncheck();
   await review.getByRole('checkbox', { name: /color: red.*Updated/ }).uncheck();
   assert.ok(await review.getByRole('checkbox', { name: /color: blue.*Updated/ }).isChecked());
