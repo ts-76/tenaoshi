@@ -108,7 +108,7 @@ function selectsOnlyEntry(array: NodePath<t.ArrayExpression>, entry: t.Node) {
 
 // Follow stable local JSX values to every use, including aliases. A single
 // use alongside a factory-produced heading is enough to reject the move.
-function hasPossibleLabelSibling(form: NodePath<t.JSXElement>) {
+function hasPossibleLabelSibling(form: NodePath<t.JSXElement>, unused: Set<t.Node>) {
   const pending: NodePath[] = [form];
   const visited = new Set<t.Node>();
   while (pending.length) {
@@ -130,12 +130,14 @@ function hasPossibleLabelSibling(form: NodePath<t.JSXElement>) {
         for (const ref of binding.referencePaths) pending.push(ref);
         break;
       }
-      if (
-        path.isArrayExpression() &&
-        path.node.elements.some((sibling) => sibling !== child.node && maySupplyLabel(sibling)) &&
-        !selectsOnlyEntry(path, child.node)
-      )
-        return true;
+      if (path.isArrayExpression()) {
+        const indexed = selectsOnlyEntry(path, child.node);
+        for (const sibling of path.node.elements) {
+          if (!sibling || sibling === child.node) continue;
+          if (indexed) unused.add(sibling);
+          else if (maySupplyLabel(sibling)) return true;
+        }
+      }
       if (path.isOptionalCallExpression()) return true;
       if (!path.isCallExpression()) continue;
       const [first, second] = path.node.arguments;
@@ -192,7 +194,8 @@ function hasFormName(form: NodePath<t.JSXElement>) {
     if (value === undefined) return true;
     if (!value || attr.name.name !== 'aria-labelledby') return !!value;
 
-    if (hasPossibleLabelSibling(form)) return true;
+    const unused = new Set<t.Node>();
+    if (hasPossibleLabelSibling(form, unused)) return true;
 
     // IDs are document-wide. Only treat a reference as missing when the
     // source is static enough to rule out a label in another JSX subtree.
@@ -201,6 +204,27 @@ function hasFormName(form: NodePath<t.JSXElement>) {
     form.scope.getProgramParent().path.traverse({
       enter(path: NodePath) {
         const node = path.node;
+        // Discard only the unselected element value. Other expressions in
+        // the array can still run, including independent root mounts.
+        if (unused.has(node)) {
+          if (
+            path.isJSXElement() ||
+            path.isJSXFragment() ||
+            (path.isCallExpression() && callsImport(path, 'react', 'createElement'))
+          ) {
+            path.skip();
+            return;
+          }
+          if (isValueWrapper(node)) unused.add(node.expression);
+          if (t.isArrayExpression(node)) {
+            for (const entry of node.elements) if (entry) unused.add(entry);
+          }
+          if (t.isConditionalExpression(node)) {
+            unused.add(node.consequent);
+            unused.add(node.alternate);
+          }
+          if (t.isLogicalExpression(node)) unused.add(node.right);
+        }
         if (path.isCallExpression()) possible = factoryMayProvideId(path, ids);
         else if (t.isJSXAttribute(node) && t.isJSXIdentifier(node.name, { name: 'id' })) {
           const id = literalAttribute(node);
