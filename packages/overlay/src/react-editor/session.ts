@@ -2408,7 +2408,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       if (!drawing || drawing.hit !== hit) return;
       const matches = result && findLayers(snapshot.layers, liveSource(result.parentId), true);
       const parent = matches?.length === 1 ? matches[0] : undefined;
-      drawing.source = result && liveSource(result.parentId);
+      drawing.source = parent && liveSource(parent.id);
       const path = parent && layerPath(snapshot.layers, parent.instanceId);
       update({
         canvasParent: path
@@ -2454,6 +2454,9 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     const { previewPath, frameTag } = snapshot;
     const selected = 'selection' in placement ? placement.selection : undefined;
     const canvas = 'start' in placement ? placement : undefined;
+    const preview = canvas && drawing?.start === canvas.start ? drawing : undefined;
+    // Capture this before awaiting the bridge. A late reply was never visible during the drag.
+    const confirmParent = preview && !preview.source;
     // The preview may re-render while the bridge answers; the container is looked up again by its source.
     const isCurrent = () =>
       insertGesture === gesture &&
@@ -2472,7 +2475,6 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       if (!isCurrent()) return;
-      const preview = canvas && drawing?.start === canvas.start ? drawing : undefined;
       let hit = canvas && (await (preview?.hit ?? containerAt(canvas.start)));
       if (canvas && !preview && !hit && isCurrent()) {
         // The iframe can reload between the gesture and the hit test, while the edit controls stay mounted.
@@ -2506,6 +2508,15 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       const parent = findLayers(snapshot.layers, source, true)[0];
       if (preview?.source && preview.source !== source)
         throw new Error('The canvas parent changed. Try drawing again.');
+      if (confirmParent) {
+        const path = layerPath(snapshot.layers, parent.instanceId);
+        const destination = path
+          ?.map((layer) => layer.className?.split(' ')[0] || layer.name)
+          .join(' › ');
+        const tag = tool === 'frame' ? frameTag : tool === 'text' ? 'span' : 'div';
+        if (!window.confirm(`Insert <${tag}> inside ${destination || parent.name}?\n${source}`))
+          return;
+      }
       const styleTarget = await structureStyleTarget({ ...ref, expectedDigest }, parent.instanceId);
       if (!isCurrent()) return;
       if (expectedDigest !== digests.get(ref.file) || !ownSource())
