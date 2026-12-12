@@ -504,21 +504,21 @@ export function mutateStructure(
     const descendants = new Set([tag]);
     if (typeof child !== 'string') {
       function collect(node: t.Node): void | typeof t.traverseFast.skip {
-        if (t.isJSXOpeningElement(node)) {
-          if (t.isJSXIdentifier(node.name) && /^[a-z]/.test(node.name.name)) {
-            for (const attr of node.attributes) {
-              if (
-                t.isJSXAttribute(attr) &&
-                t.isJSXIdentifier(attr.name, { name: 'children' }) &&
-                attr.value
-              )
-                t.traverseFast(attr.value, collect);
-            }
-          }
-          return t.traverseFast.skip;
+        if (t.isJSXOpeningElement(node)) return t.traverseFast.skip;
+        if (!t.isJSXElement(node)) return;
+        const { name, attributes } = node.openingElement;
+        if (!t.isJSXIdentifier(name)) return;
+        descendants.add(name.name);
+        // Babel drops formatting whitespace and JSX comments before overriding props.
+        if (!/^[a-z]/.test(name.name) || t.react.buildChildren(node).length) return;
+        for (const attr of attributes) {
+          if (
+            t.isJSXAttribute(attr) &&
+            t.isJSXIdentifier(attr.name, { name: 'children' }) &&
+            attr.value
+          )
+            t.traverseFast(attr.value, collect);
         }
-        if (t.isJSXElement(node) && t.isJSXIdentifier(node.openingElement.name))
-          descendants.add(node.openingElement.name.name);
       }
       t.traverseFast(child, collect);
     }
