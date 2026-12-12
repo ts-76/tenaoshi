@@ -141,26 +141,56 @@ describe('served scripts', () => {
   }
 
   test.each(bridges)(
-    'the %s prefers a unique stamp over an unrelated new node in the old slot',
+    'the %s clears an ambiguous selection when adjacent rows shift on save',
     (_name, script) => {
       const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');
-      const source = el.getAttribute('data-gl-source');
-      const node = (stamp: string) => ({
+      const node = (line: number) => ({
         ...el,
         isConnected: true,
-        getAttribute: (key: string) => (key === 'data-gl-source' ? stamp : null),
+        getAttribute: (key: string) =>
+          key === 'data-gl-source' ? 'src/App.tsx:' + line + ':5' : null,
       });
-      stamped.push(node('src/App.tsx:11:5'));
+      stamped.unshift(node(9));
       click();
       flush();
+      const id = messages.find((m) => m.type === 'tenaoshi:overlay' && !m.isHover).instanceId;
       messages.length = 0;
       el.isConnected = false;
-      stamped.splice(0, 2, node('src/App.tsx:12:5'), node(source));
+      stamped.splice(0, 2, node(10), node(11));
       observers.forEach((fn) => fn([{ type: 'childList', target: stamped[0] }]));
       flush();
-      expect(
-        messages.filter((m) => m.type === 'tenaoshi:overlay' && !m.isHover).at(-1)?.source,
-      ).toBe(source);
+      expect(messages).toContainEqual(
+        expect.objectContaining({ type: 'tenaoshi:clear-selection', ambiguousInstanceId: id }),
+      );
+      expect(messages.some((m) => m.type === 'tenaoshi:overlay' && !m.isHover)).toBe(false);
+    },
+  );
+
+  test.each(bridges)(
+    'the %s distinguishes a pure reorder from a conflicting change to the old slot',
+    (_name, script) => {
+      for (const changed of [false, true]) {
+        const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');
+        const source = el.getAttribute('data-gl-source');
+        const node = (stamp: string) => ({
+          ...el,
+          isConnected: true,
+          getAttribute: (key: string) => (key === 'data-gl-source' ? stamp : null),
+        });
+        stamped.push(node('src/App.tsx:11:5'));
+        click();
+        flush();
+        messages.length = 0;
+        el.isConnected = false;
+        stamped.splice(0, 2, node(changed ? 'src/App.tsx:12:5' : 'src/App.tsx:11:5'), node(source));
+        observers.forEach((fn) => fn([{ type: 'childList', target: stamped[0] }]));
+        flush();
+        const overlays = messages.filter((m) => m.type === 'tenaoshi:overlay' && !m.isHover);
+        if (changed) {
+          expect(overlays).toHaveLength(0);
+          expect(messages.some((m) => m.type === 'tenaoshi:clear-selection')).toBe(true);
+        } else expect(overlays.at(-1)?.source).toBe(source);
+      }
     },
   );
 

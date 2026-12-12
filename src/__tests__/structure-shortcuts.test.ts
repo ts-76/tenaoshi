@@ -500,3 +500,33 @@ test('drops an unstamped secondary layer on a tree update without a source rende
     f.stop();
   }
 });
+
+test.each(['verified', 'missing', 'repeated', 'wrong hash'] as const)(
+  'restores an ambiguous remount only with a unique verified save mapping (%s)',
+  async (scenario) => {
+    const selected = layer('selected', 10);
+    const f = connect([layer('first', 9), selected]);
+    try {
+      f.select(selected);
+      f.server({ type: 'tree', file, requestedFile: file, digest: 'before' });
+      const save = f.editor.writeText(f.editor.getSnapshot().selection!, 'after');
+      const moved = layer('moved', 11);
+      const replacement = { ...moved, id: moved.id + (scenario === 'wrong hash' ? ':bb' : ':aa') };
+      const tree = [layer('sibling', 10), replacement];
+      if (scenario === 'repeated') tree.push({ ...replacement, instanceId: 'copy' });
+      f.preview({ type: 'tenaoshi:dom-tree', tree, rendered: true });
+      f.preview({ type: 'tenaoshi:clear-selection', ambiguousInstanceId: selected.instanceId });
+      f.saved(f.sent.at(-1).batchId, scenario === 'missing' ? [] : [[selected, moved]]);
+      await save;
+      const restores = f.posted.filter(
+        (message) => message.type === 'tenaoshi:select-element-by-id',
+      );
+      expect(restores.map((message) => message.instanceId)).toEqual(
+        scenario === 'verified' ? ['moved'] : [],
+      );
+      expect(f.editor.getSnapshot().selectedIds).toEqual([]);
+    } finally {
+      f.stop();
+    }
+  },
+);
