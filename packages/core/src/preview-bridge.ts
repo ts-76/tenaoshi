@@ -412,7 +412,8 @@ export function tenaoshiBridge(
           else if (count) remaining.set(stamp, count - 1);
           if (stamp === src) {
             matches++;
-            replacement = all[i];
+            // A surviving sibling can inherit the source coordinates of a removed row.
+            if (!selectedSlot.nodes.has(all[i])) replacement = all[i];
           }
         }
         if (matches > 1) replacement = null;
