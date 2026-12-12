@@ -142,6 +142,9 @@ try {
   await page.mouse.move(box.x + 40, box.y + 40);
   await page.mouse.down();
   await page.mouse.move(box.x + 160, box.y + 120, { steps: 6 });
+  await page
+    .getByText(/^Canvas parent · (?!Finding canvas parent|No unique canvas parent)/)
+    .waitFor();
   await page.mouse.up();
   await waitForSource(
     (code) => (code.match(/<div/g) || []).length >= 1,

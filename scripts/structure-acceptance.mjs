@@ -87,6 +87,28 @@ try {
   page.setDefaultTimeout(10000);
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
+  await page.addInitScript(() => {
+    function hold(event) {
+      if (
+        !window.holdHit ||
+        event.data?.type !== 'tenaoshi:query-result' ||
+        !event.data.result?.parentId
+      )
+        return;
+      event.stopImmediatePropagation();
+      window.releaseHit = () => {
+        window.removeEventListener('message', hold, true);
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data: event.data,
+            origin: event.origin,
+            source: event.source,
+          }),
+        );
+      };
+    }
+    window.addEventListener('message', hold, true);
+  });
   await page.goto(`http://127.0.0.1:${port}`);
 
   const frame = page.frameLocator('iframe[title="App preview"]');
@@ -245,6 +267,9 @@ try {
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
     await page.mouse.move(to.x, to.y, { steps: 3 });
+    await page
+      .getByText(/^Canvas parent · (?!Finding canvas parent|No unique canvas parent)/)
+      .waitFor();
     await page.mouse.up();
   }
   // Place a new frame immediately after Undo.
@@ -318,6 +343,74 @@ try {
   await waitForSource((code) => code === afterFrame, 'one Undo of the text insert');
   await frame.locator('article > div > span').waitFor({ state: 'detached' });
   await undoOnce();
+
+  // A canvas drag can land outside the selected parent. Show the hit before committing.
+  await page.getByRole('button', { name: 'aside', exact: true }).click();
+  await sourceReady(frame.locator('aside'));
+  await page.getByRole('button', { name: 'Frame', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Frame tag', exact: true }).click();
+  await page.getByRole('option', { name: '<section>', exact: true }).click();
+  await page.getByRole('button', { name: 'Insert <section> inside <aside>' }).waitFor();
+  const articleBox = await boundsOf(frame.locator('article'));
+  await page.mouse.move(articleBox.x + 10, articleBox.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(articleBox.x + 150, articleBox.y + 90, { steps: 3 });
+  await page.getByText(/Canvas parent · .*article/).waitFor();
+  assert.equal(await readFile(filename, 'utf8'), original);
+  await page.mouse.up();
+  await assertSelected('article > section');
+  assert.match(await readFile(filename, 'utf8'), /<article[^>]*>\s*<section\b/);
+  await undoOnce();
+
+  // Hold the bridge reply until after release. Cancel must leave the file unchanged.
+  await page.getByRole('button', { name: 'Frame', exact: true }).click();
+  await page.evaluate(() => {
+    window.holdHit = true;
+  });
+  const lateBox = await boundsOf(frame.locator('article'));
+  await page.mouse.move(lateBox.x + 20, lateBox.y + 20);
+  await page.mouse.down();
+  await page.waitForFunction(() => !!window.releaseHit);
+  await page.mouse.up();
+  const prompt = page.waitForEvent('dialog');
+  const released = page.evaluate(() => window.releaseHit());
+  const confirmation = await prompt;
+  const message = confirmation.message();
+  await confirmation.dismiss();
+  await released;
+  assert.match(message, /Insert <div> inside .*article/);
+  await page.getByLabel('Place frame on canvas', { exact: true }).waitFor({ state: 'detached' });
+  assert.equal(await readFile(filename, 'utf8'), original);
+
+  // Insert into a known parent, then move the frame with its child intact.
+  await page.getByRole('button', { name: 'section', exact: true }).click();
+  await sourceReady(frame.locator('section'));
+  await page.getByRole('button', { name: 'Frame', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Frame tag', exact: true }).click();
+  await page.getByRole('option', { name: '<nav>', exact: true }).click();
+  await page.getByRole('button', { name: 'Insert <nav> inside <section>' }).click();
+  await sourceReady(frame.locator('section > nav'));
+  const afterNav = await readFile(filename, 'utf8');
+  assert.match(afterNav, />B<\/span>\s*<nav\b/);
+  await page.getByRole('button', { name: 'Text', exact: true }).click();
+  await page.getByRole('button', { name: 'Insert <span> inside <nav>' }).click();
+  await sourceReady(frame.locator('section > nav > span'));
+  const afterChild = await readFile(filename, 'utf8');
+  assert.match(afterChild, /<nav[^>]*>\s*<span[^>]*>New text<\/span>/);
+  const navClass = await frame.locator('nav').getAttribute('class');
+  await page.getByRole('button', { name: navClass, exact: true }).click();
+  await sourceReady(frame.locator('nav'));
+  await page.locator('.layer-select[data-primary="true"]').press('Alt+ArrowUp');
+  await waitForSource((code) => /<\/nav>\s*<span>B/.test(code), 'move nav before B');
+  await frame.locator('section > nav:nth-child(2) > span').waitFor();
+  await undo.click();
+  await waitForSource((code) => code === afterChild, 'undo nav move');
+  await frame.locator('section > nav:nth-child(3) > span').waitFor();
+  await undo.click();
+  await waitForSource((code) => code === afterNav, 'undo nav child');
+  await frame.locator('nav > span').waitFor({ state: 'detached' });
+  await undoOnce();
+  await frame.locator('nav').waitFor({ state: 'detached' });
 
   // Layout and text elements change their tag from Properties; the writer refuses a tag their content cannot take.
   const tagField = page.getByRole('combobox', { name: 'HTML tag', exact: true });

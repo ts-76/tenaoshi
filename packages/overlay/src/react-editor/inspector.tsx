@@ -4,10 +4,11 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { Selector } from '@astryxdesign/core/Selector';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { sectioningTags, textTags } from '@tenaoshi/core';
+import { forbiddenFrameAncestor, sectioningTags, textTags } from '@tenaoshi/core';
 import { Frame, Link, MousePointer2, Unlink } from 'lucide-react';
 import type { EditorSession } from './session.js';
-import type { EditorSnapshot } from './editor-model.js';
+import { canInsert, layerPath, type EditorSnapshot } from './editor-model.js';
+import { canReparentLayer } from './layer-reorder.js';
 import { BatchInspector } from './inspector-batch.js';
 import {
   MetricRow,
@@ -614,6 +615,80 @@ function sameInspectorProps(previous: InspectorProps, next: InspectorProps) {
 
 export const Inspector = memo(InspectorView, sameInspectorProps);
 
+function InsertPanel({ editor, snapshot }: Pick<InspectorProps, 'editor' | 'snapshot'>) {
+  const { insertTool, frameTag, selection } = snapshot;
+  const path = selection && layerPath(snapshot.layers, selection.instanceId);
+  const tag = insertTool === 'frame' ? frameTag : insertTool === 'text' ? 'span' : 'div';
+  const parent =
+    selection &&
+    snapshot.selectedIds.length === 1 &&
+    selection.sharedInstances === 1 &&
+    canReparentLayer(tag, selection.tag) &&
+    /\.[jt]sx?:\d+:\d+(?::[a-f0-9]+)?$/i.test(selection.source)
+      ? selection
+      : null;
+  const conflict = parent && path?.find((layer) => forbiddenFrameAncestor(tag, layer.name));
+  return (
+    <div className="inspector-scroll">
+      <section className="inspector-section" aria-label="Insert layer">
+        <div className="inspector-section-heading">
+          <h3>Insert {insertTool}</h3>
+          <Button
+            label="Cancel"
+            size="sm"
+            variant="ghost"
+            onClick={() => editor.setInsertTool(null)}
+          />
+        </div>
+        {insertTool === 'frame' && (
+          <div className="inspector-row">
+            <span>Tag</span>
+            <Selector
+              label="Frame tag"
+              isLabelHidden
+              size="sm"
+              width="100%"
+              value={frameTag}
+              options={sectioningTags.map((value) => ({ value, label: '<' + value + '>' }))}
+              onChange={(next) => {
+                if (next) editor.setFrameTag(next);
+              }}
+            />
+          </div>
+        )}
+        <p className="panel-message">
+          Draw on the canvas or select a parent in Layers to append a child.
+        </p>
+        {snapshot.canvasParent !== undefined ? (
+          <p className="panel-message" role="status">
+            Canvas parent · {snapshot.canvasParent}
+          </p>
+        ) : parent ? (
+          <>
+            <span className="selection-source" title={parent.source}>
+              {path?.map((layer) => layer.className?.split(' ')[0] || layer.name).join(' › ')}
+            </span>
+            {conflict && (
+              <p
+                className="field-error"
+                role="alert"
+              >{`<${tag}> cannot go inside <${conflict.name}>. Choose another tag or parent.`}</p>
+            )}
+            <Button
+              label={`Insert <${tag}> inside <${parent.tag}>`}
+              size="sm"
+              isDisabled={!canInsert(snapshot) || !snapshot.sourceReady || !!conflict}
+              onClick={() => void editor.insertIntoSelection()}
+            />
+          </>
+        ) : (
+          <p className="panel-message">Select one JSX container with its own source.</p>
+        )}
+      </section>
+    </div>
+  );
+}
+
 function InspectorView({ editor, snapshot, styleScope, hasHeader = true }: InspectorProps) {
   const { selection } = snapshot;
   const baseDisabled = snapshot.connection !== 'ready' || snapshot.saving || snapshot.interacting;
@@ -644,7 +719,9 @@ function InspectorView({ editor, snapshot, styleScope, hasHeader = true }: Inspe
           <SaveHint snapshot={snapshot} />
         </div>
       )}
-      {snapshot.selectedIds.length > 1 ? (
+      {snapshot.insertTool ? (
+        <InsertPanel editor={editor} snapshot={snapshot} />
+      ) : snapshot.selectedIds.length > 1 ? (
         selection ? (
           <BatchInspector
             key={snapshot.selectedIds.slice().sort().join(',')}

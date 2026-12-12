@@ -1,6 +1,11 @@
 import * as t from '@babel/types';
 import traverseModule, { type NodePath } from '@babel/traverse';
-import { sectioningTags, textTags, type StructureStyleTarget } from '@tenaoshi/core';
+import {
+  forbiddenFrameAncestor,
+  sectioningTags,
+  textTags,
+  type StructureStyleTarget,
+} from '@tenaoshi/core';
 
 export interface StructuralChange {
   type: string;
@@ -22,7 +27,7 @@ export interface StructuralChange {
   detached?: boolean;
   workspaceId?: string;
   direction?: 'row' | 'column';
-  /** The new HTML element name for `retag`. */
+  /** The HTML element name for a frame insertion or `retag`. */
   tag?: string;
   flow?: { position?: boolean; translate?: boolean };
   styleTarget?: StructureStyleTarget;
@@ -366,7 +371,7 @@ export function mutateStructure(
           if (
             (direct && restrictedParents.has(parentName.name)) ||
             (!inlineTags.has(tag) && parentNeedsPhrasing) ||
-            (landmark && ['header', 'footer', 'address'].includes(parentName.name))
+            forbiddenFrameAncestor(tag, parentName.name)
           ) {
             throw new Error(
               `UNSUPPORTED_OPERATION: <${tag}> cannot go inside <${parentName.name}>.`,
@@ -492,7 +497,99 @@ export function mutateStructure(
     else object.properties.push(relative());
     return true;
   }
-  function openParent(parent: t.JSXElement) {
+  function checkPlacement(parent: t.JSXElement, child: string | t.JSXElement) {
+    const name = typeof child === 'string' ? child : child.openingElement.name;
+    const tag = typeof name === 'string' ? name : t.isJSXIdentifier(name) ? name.name : '';
+    const frame = sectioningTags.includes(tag);
+    const descendants = new Set([tag]);
+    if (typeof child !== 'string') {
+      function collect(node: t.Node): void | typeof t.traverseFast.skip {
+        if (t.isJSXOpeningElement(node)) {
+          if (t.isJSXIdentifier(node.name) && /^[a-z]/.test(node.name.name)) {
+            for (const attr of node.attributes) {
+              if (
+                t.isJSXAttribute(attr) &&
+                t.isJSXIdentifier(attr.name, { name: 'children' }) &&
+                attr.value
+              )
+                t.traverseFast(attr.value, collect);
+            }
+          }
+          return t.traverseFast.skip;
+        }
+        if (t.isJSXElement(node) && t.isJSXIdentifier(node.openingElement.name))
+          descendants.add(node.openingElement.name.name);
+      }
+      t.traverseFast(child, collect);
+    }
+    traverse(ast, {
+      JSXElement(path: NodePath<t.JSXElement>) {
+        if (path.node !== parent) return;
+        for (let current: NodePath | null = path; current; current = current.parentPath) {
+          if (current.isJSXAttribute() || current.isJSXSpreadAttribute()) break;
+          if (!current.isJSXElement()) continue;
+          const outer = current.node.openingElement.name;
+          if (!t.isJSXIdentifier(outer) || /^[A-Z]/.test(outer.name)) break;
+          const namedForm =
+            outer.name === 'form' &&
+            current.node.openingElement.attributes.some(
+              (attr) =>
+                t.isJSXAttribute(attr) &&
+                t.isJSXIdentifier(attr.name) &&
+                ['aria-label', 'aria-labelledby', 'title'].includes(attr.name.name) &&
+                !(t.isStringLiteral(attr.value) && !attr.value.value.trim()),
+            );
+          const forbidden = [...descendants].find((inner) =>
+            forbiddenFrameAncestor(inner, outer.name, namedForm),
+          );
+          const phrasing =
+            textTags.includes(outer.name) ||
+            (inlineTags.has(outer.name) && outer.name !== 'a') ||
+            outer.name === 'button';
+          if (
+            forbidden ||
+            (frame && phrasing) ||
+            (current === path &&
+              (frame || typeof child === 'string') &&
+              restrictedParents.has(outer.name))
+          )
+            throw new Error(
+              `UNSUPPORTED_OPERATION: <${forbidden ?? tag}> cannot go inside <${outer.name}>.`,
+            );
+        }
+        path.stop();
+      },
+    });
+  }
+
+  function appendIndex(parent: t.JSXElement | t.JSXFragment) {
+    if (
+      t.isJSXElement(parent) &&
+      t.isJSXIdentifier(parent.openingElement.name, { name: 'figure' })
+    ) {
+      const child = parent.children
+        .filter(
+          (node) =>
+            !(t.isJSXText(node) && !node.value.trim()) &&
+            !(
+              t.isJSXExpressionContainer(node) &&
+              (t.isJSXEmptyExpression(node.expression) ||
+                t.isNullLiteral(node.expression) ||
+                t.isBooleanLiteral(node.expression) ||
+                t.isStringLiteral(node.expression, { value: '' }))
+            ),
+        )
+        .at(-1);
+      if (
+        t.isJSXElement(child) &&
+        t.isJSXIdentifier(child.openingElement.name, { name: 'figcaption' })
+      )
+        return parent.children.indexOf(child);
+    }
+    return parent.children.length;
+  }
+
+  function openParent(parent: t.JSXElement, child: string | t.JSXElement) {
     const tag = parent.openingElement.name;
     if (
       !t.isJSXIdentifier(tag) ||
@@ -530,6 +627,7 @@ export function mutateStructure(
         'UNSUPPORTED_OPERATION: Destination children are controlled by props or a spread.',
       );
     }
+    checkPlacement(parent, child);
     parent.openingElement.selfClosing = false;
     parent.closingElement ||= t.jsxClosingElement(t.cloneNode(tag));
   }
@@ -593,7 +691,12 @@ export function mutateStructure(
     if (!['rectangle', 'ellipse', 'frame', 'text'].includes(change.elementType || ''))
       throw new Error('UNSUPPORTED_OPERATION: Unknown inserted element type.');
     const text = change.elementType === 'text';
-    const tag = text ? 'span' : 'div';
+    if (
+      change.tag !== undefined &&
+      (change.elementType !== 'frame' || !sectioningTags.includes(change.tag))
+    )
+      throw new Error('INVALID_OPERATION: Choose a supported frame tag.');
+    const tag = text ? 'span' : (change.tag ?? 'div');
     const styles: Record<string, string> = {
       width: `${Math.round(change.width || (text ? 120 : 100))}px`,
       height: `${Math.round(change.height || (text ? 32 : 100))}px`,
@@ -623,7 +726,7 @@ export function mutateStructure(
           ),
         ]
       : [];
-    openParent(target);
+    openParent(target, tag);
     if (
       !change.detached &&
       (change.parentX !== undefined || change.parentY !== undefined) &&
@@ -640,12 +743,14 @@ export function mutateStructure(
     if (change.detached) {
       writeStyles?.(inserted, styles);
       setWorkspace(inserted);
-      target.children.push(
+      target.children.splice(
+        appendIndex(target),
+        0,
         t.jsxExpressionContainer(t.logicalExpression('&&', t.booleanLiteral(false), inserted)),
       );
     } else {
       place(inserted, styles);
-      target.children.push(inserted);
+      target.children.splice(appendIndex(target), 0, inserted);
     }
     return;
   }
@@ -656,8 +761,8 @@ export function mutateStructure(
   if (change.type === 'paste') {
     if (!change.source) throw new Error('INVALID_OPERATION: Paste needs a copied source.');
     const copy = cloneStatic(resolve(change.source), true);
-    openParent(target);
-    target.children.push(copy);
+    openParent(target, copy);
+    target.children.splice(appendIndex(target), 0, copy);
     return;
   }
   const { parent, child } = slotOf(target);
@@ -698,7 +803,7 @@ export function mutateStructure(
         'UNSUPPORTED_OPERATION: Attaching across lexical scopes could change authored bindings.',
       );
     }
-    if (t.isJSXElement(destination)) openParent(destination);
+    if (t.isJSXElement(destination)) openParent(destination, target);
     place(target);
     target.openingElement.attributes = target.openingElement.attributes.filter(
       (item) =>
@@ -709,7 +814,7 @@ export function mutateStructure(
     if (destination === parent) parent.children.splice(index, 1, target);
     else {
       parent.children.splice(index, 1);
-      destination.children.push(target);
+      destination.children.splice(appendIndex(destination), 0, target);
     }
     return;
   }
@@ -867,9 +972,9 @@ export function mutateStructure(
       throw new Error('INVALID_TARGET: The sibling must belong to the destination.');
     if (change.position !== undefined && !['before', 'after'].includes(change.position))
       throw new Error('INVALID_OPERATION: Invalid sibling position.');
-    openParent(destination);
+    openParent(destination, target);
     parent.children.splice(index, 1);
-    let next = destination.children.length;
+    let next = appendIndex(destination);
     if (sibling)
       next = destination.children.indexOf(sibling) + (change.position === 'before' ? 0 : 1);
     else if (change.newIndex !== undefined) {
@@ -882,7 +987,7 @@ export function mutateStructure(
         throw new Error('INVALID_TARGET: Invalid destination index.');
       next =
         change.newIndex === children.length
-          ? destination.children.length
+          ? appendIndex(destination)
           : destination.children.indexOf(children[change.newIndex]);
     }
     destination.children.splice(next, 0, target);

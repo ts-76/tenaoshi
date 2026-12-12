@@ -455,3 +455,139 @@ test('a structural action still refuses other edits after it or a second structu
     expect(f.read()).toBe(source);
   }
 });
+
+test.each(['section', 'article', 'nav', 'header'])('inserts a semantic <%s> frame', async (tag) => {
+  const f = fixture();
+  const result = await f.service.execute('insert', [
+    f.op('<aside', {
+      type: 'insert',
+      elementType: 'frame',
+      tag,
+      styleTarget: { kind: 'tailwind' },
+    }),
+  ]);
+  expect(result.success, result.error).toBe(true);
+  expect(f.read()).toMatch(new RegExp('<aside>\\s*<' + tag + '\\b'));
+});
+
+test.each([
+  ['<p />', '<p', 'section'],
+  ['<button />', '<button', 'div'],
+  ['<ul />', '<ul', 'article'],
+  ['<header><div /></header>', '<div', 'footer'],
+  ['<footer><section /></footer>', '<section', 'header'],
+  ['<div />', '<div', 'script'],
+])('rejects invalid frame insertion into %s without history', async (jsx, target, tag) => {
+  const code = 'const App = () => ' + jsx;
+  const f = fixture(code);
+  const result = await f.service.execute('insert', [
+    f.op(target, { type: 'insert', elementType: 'frame', tag, styleTarget: { kind: 'tailwind' } }),
+  ]);
+  expect(result.success).toBe(false);
+  expect(f.read()).toBe(code);
+  expect(f.history.getState().stack).toHaveLength(0);
+});
+
+test.each(['reparent', 'paste'])('checks nested landmarks during %s', async (type) => {
+  const code =
+    'const App = () => <main><section><header /></section><footer><div /></footer></main>';
+  const f = fixture(code);
+  const result = await f.service.execute(type, [
+    type === 'reparent'
+      ? f.op('<section', { type, parentId: f.ref('<div') })
+      : f.op('<div', { type, source: f.ref('<section') }),
+  ]);
+  expect(result.error).toContain('<header> cannot go inside <footer>');
+  expect(f.read()).toBe(code);
+  expect(f.history.getState().stack).toHaveLength(0);
+});
+
+test.each(['insert', 'paste', 'reparent'])(
+  '%s keeps a trailing figure caption last',
+  async (type) => {
+    const f = fixture(
+      'const App = () => <main><section /><figure><img /><figcaption>Caption</figcaption>{/* keep */} </figure></main>',
+    );
+    const change =
+      type === 'insert'
+        ? { type, elementType: 'frame', tag: 'section', styleTarget: { kind: 'tailwind' } }
+        : type === 'paste'
+          ? { type, source: f.ref('<section') }
+          : { type, parentId: f.ref('<figure') };
+    const result = await f.service.execute(type, [
+      f.op(type === 'reparent' ? '<section' : '<figure', change),
+    ]);
+    expect(result.success, result.error).toBe(true);
+    expect(f.read()).toMatch(
+      /<figure>\s*<img\s*\/>\s*<section[^]*?<figcaption>Caption<\/figcaption>\s*\{\/\* keep \*\/\}\s*<\/figure>/,
+    );
+  },
+);
+
+test('JSX inside an attribute is not a rendered descendant of a moved frame', async () => {
+  const f = fixture(
+    'const App = () => <main><section><Panel slot={<header />} /></section><footer /></main>',
+  );
+  const result = await f.service.execute('move', [
+    f.op('<section', { type: 'reparent', parentId: f.ref('<footer') }),
+  ]);
+  expect(result.success, result.error).toBe(true);
+  expect(f.read()).toMatch(/<footer>\s*<section>/);
+});
+
+test.each([
+  ['h2', 'address'],
+  ['main', 'section'],
+])('blocks moving %s under %s through a wrapper', async (tag, outer) => {
+  const code = `const App = () => <div><${tag} /><${outer}><div id="target" /></${outer}></div>`;
+  const f = fixture(code);
+  const result = await f.service.execute('move', [
+    f.op('<' + tag, { type: 'reparent', parentId: f.ref('<div id') }),
+  ]);
+  expect(result.error).toContain(`<${tag}> cannot go inside <${outer}>`);
+  expect(f.read()).toBe(code);
+});
+
+test('checks the rendered children prop on intrinsic elements', async () => {
+  const code =
+    'const App = () => <main><section><div children={<header />} /></section><footer /></main>';
+  const f = fixture(code);
+  const result = await f.service.execute('move', [
+    f.op('<section', { type: 'reparent', parentId: f.ref('<footer') }),
+  ]);
+  expect(result.error).toContain('<header> cannot go inside <footer>');
+  expect(f.read()).toBe(code);
+});
+
+test('empty expressions after a figure caption do not change the insertion point', async () => {
+  const f = fixture(
+    'const App = () => <figure><img /><figcaption>Caption</figcaption>{null}{false}{true}{""}</figure>',
+  );
+  const result = await f.service.execute('insert', [
+    f.op('<figure', {
+      type: 'insert',
+      elementType: 'frame',
+      tag: 'nav',
+      styleTarget: { kind: 'tailwind' },
+    }),
+  ]);
+  expect(result.success, result.error).toBe(true);
+  expect(f.read()).toMatch(/<img\s*\/>\s*<nav[^]*<figcaption>/);
+});
+
+test.each([
+  ['layout-shell', true],
+  ['form', true],
+  ['form aria-label="Settings"', false],
+  ['form aria-labelledby="title"', false],
+  ['form title="Settings"', false],
+  ['search', false],
+] as const)('checks main placement inside <%s>', async (outer, allowed) => {
+  const code = `const App = () => <div><main /><${outer} /></div>`;
+  const f = fixture(code);
+  const result = await f.service.execute('move', [
+    f.op('<main', { type: 'reparent', parentId: f.ref('<' + outer) }),
+  ]);
+  expect(result.success, result.error).toBe(allowed);
+  if (!allowed) expect(f.read()).toBe(code);
+});

@@ -91,6 +91,8 @@ export interface Selection {
 
 export interface EditorSnapshot {
   insertTool: InsertTool | null;
+  frameTag: string;
+  canvasParent?: string;
   contextMenu: { x: number; y: number; instanceId?: string } | null;
   connection: 'connecting' | 'ready' | 'disconnected';
   layers: Layer[];
