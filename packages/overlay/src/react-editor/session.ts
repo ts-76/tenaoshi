@@ -87,7 +87,13 @@ export function historyErrorMessage(action: HistoryAction, error: unknown) {
   return message.replace(/^[A-Z_]+: /, '') || 'Tenaoshi could not restore history.';
 }
 
-type AnnotationPoint = { x: number; y: number; source?: string; label?: string };
+type AnnotationPoint = {
+  sourceDigest?: string;
+  x: number;
+  y: number;
+  source?: string;
+  label?: string;
+};
 type InspectorResponse = {
   rules?: InspectorRule[];
   stylesheets?: string[];
@@ -2703,10 +2709,6 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   return {
     previewUrl: preview.href,
     writeTag,
-    annotationRevision(source: string) {
-      const ref = sourceRef(source);
-      return ref ? layerRevision(ref.file) : undefined;
-    },
     async annotationPoint(point?: { x: number; y: number }, instanceId?: string) {
       return (
         await readInspector('preview', { type: 'tenaoshi:annotation-point', point, instanceId })

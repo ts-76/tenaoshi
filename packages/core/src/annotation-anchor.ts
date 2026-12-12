@@ -9,7 +9,9 @@ export function getAnnotationPoint(
   const element = hit?.closest('[' + sourceAttr + ']');
   const rect = element?.getBoundingClientRect();
   if (!validPoint && !rect) return undefined;
+  const revision = element?.getAttribute(sourceAttr + '-revision');
   return {
+    sourceDigest: revision && /^[a-f0-9]{64}$/.test(revision) ? revision : undefined,
     x: (validPoint ? point.x : rect!.left + rect!.width / 2) + win.scrollX,
     y: (validPoint ? point.y : rect!.top + rect!.height / 2) + win.scrollY,
     source: element?.getAttribute(sourceAttr) ?? undefined,

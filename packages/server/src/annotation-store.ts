@@ -270,16 +270,8 @@ export class AnnotationStore {
       anchor: this.anchor(anchor),
       status: 'draft',
     };
-    const file = note.anchor.source?.match(/^(.*?):\d+:\d+(?::[a-f0-9]+)?$/i)?.[1];
-    // A missing digest on a legacy follow-up must not bless old coordinates.
-    if (file && sourceDigest !== undefined) note.sourceDigest = sourceDigest ?? undefined;
-    else if (file) {
-      try {
-        note.sourceDigest = this.source(file).expectedDigest;
-      } catch {
-        // A pin is still useful when its source cannot be inspected.
-      }
-    }
+    // Only the rendered element can identify the revision behind its coordinates.
+    if (note.anchor.source && sourceDigest) note.sourceDigest = sourceDigest;
     return this.change((state) => {
       state.annotations.push(note);
       return note;
@@ -390,7 +382,9 @@ export class AnnotationStore {
         'Scoped CSS lookup supports JSX imports only. Inspect the selected template and its linked styles in the project.',
       );
     if (!match || !note?.sourceDigest)
-      throw new Error('Select a submitted annotation with a verified source.');
+      throw new Error(
+        'Select a submitted annotation with a verified source. Refresh the preview and place a new pin.',
+      );
     const styles = this.mutations.inspectStyleSources(match[1], {
       line: Number(match[2]),
       column: Number(match[3]),

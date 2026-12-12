@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { afterEach, expect, test } from 'vite-plus/test';
 import { createAnnotationRoutes } from '../../packages/server/src/annotation-routes.js';
 import { AnnotationStore } from '../../packages/server/src/annotation-store.js';
-import { MutationService } from '../../packages/server/src/mutation-service.js';
+import { MutationService, contentDigest } from '../../packages/server/src/mutation-service.js';
 
 const editorToken = 'editor-test';
 const mcpToken = 'mcp-test';
@@ -321,13 +321,17 @@ test('follow-ups cannot authorize a different button at the old coordinates', as
     path.join(path.dirname(f.filename), 'buttons.css'),
     '@import "tailwindcss"; .first { color:red } .second { color:blue }',
   );
-  const note = f.store.create('First', { ...pin, source: 'App.tsx:3:1' });
+  const note = f.store.create(
+    'First',
+    { ...pin, source: 'App.tsx:3:1' },
+    contentDigest(fs.readFileSync(f.filename, 'utf8')),
+  );
   const { batchId } = f.store.submit([note.id]);
   expect(f.store.readStyles(batchId, note.id).rules).toMatchObject([{ selector: '.first' }]);
   f.store.report(batchId, [{ id: note.id, status: 'needs_review', message: 'Please clarify' }]);
   buttons.reverse();
   fs.writeFileSync(f.filename, view());
-  for (const sourceDigest of [note.sourceDigest, null]) {
+  for (const sourceDigest of [note.sourceDigest, null, undefined]) {
     const { annotation } = await (
       await f.ui({ action: 'create', text: 'Follow-up', anchor: note.anchor, sourceDigest })
     ).json();
@@ -429,7 +433,11 @@ export const View = () => <>
 @media (width < 600px) { :local(.card), :local(.other) { width:80px } }
 `,
     );
-    const note = f.store.create('Inspect card', { ...pin, source: 'App.tsx:3:1' });
+    const note = f.store.create(
+      'Inspect card',
+      { ...pin, source: 'App.tsx:3:1' },
+      contentDigest(fs.readFileSync(f.filename, 'utf8')),
+    );
     const { batchId } = f.store.submit([note.id]);
     const result = (await f.tool('read_annotation_styles', { batchId, annotationId: note.id }))
       .result.structuredContent;
