@@ -417,7 +417,12 @@ export function tenaoshiBridge(
         // A save can shift adjacent rows onto each other's coordinates. When both
         // candidates are new and stamps changed, only the editor can verify a remap.
         var slot = selectedSlot.count === all.length ? all[selectedSlot.index] : null;
-        if (slot && !selectedSlot.nodes.has(slot)) {
+        // Inserting a row can give a new node both the old stamp and the
+        // old slot. With a changed count, defer to the saved source mapping.
+        if (selectedSlot.count !== all.length) {
+          ambiguousInstanceId = selectedSlot.id;
+          replacement = null;
+        } else if (slot && !selectedSlot.nodes.has(slot)) {
           if (matches === 0) replacement = slot;
           else if (replacement && replacement !== slot) {
             var remaining = new Map(selectedSlot.counts);
