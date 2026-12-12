@@ -208,6 +208,7 @@ try {
   await page.getByRole('status').filter({ hasText: 'Prompt copied.' }).waitFor();
   let agentPrompt = await page.evaluate(() => navigator.clipboard.readText());
   assert.ok(agentPrompt.includes(inlineBatch.batchId));
+  assert.match(agentPrompt, /SCSS is inspection-only.*needs_review/);
   assert.match(agentPrompt, /return proposed changes to Tenaoshi for my review/);
   // The waiting request can be copied again, for example after the clipboard changed.
   await page.evaluate(() => navigator.clipboard.writeText(''));

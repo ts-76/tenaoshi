@@ -88,6 +88,7 @@ test('advertises the annotation tools over authenticated MCP', async () => {
   expect(initialize.result?.capabilities).toMatchObject({ tools: {} });
   expect(initialize.result?.capabilities.events).toBeUndefined();
   expect(initialize.result?.instructions).toContain('list_annotation_batches');
+  expect(initialize.result.instructions).toMatch(/SCSS is inspection-only.*needs_review/);
   const modern = (method: string) =>
     f.rpc(
       method,
@@ -444,3 +445,26 @@ export const View = () => <>
     ]);
   },
 );
+
+test('SCSS-dependent edits can be reported for review without a partial proposal', async () => {
+  const f = fixture();
+  const file = 'Card.module.scss';
+  fs.writeFileSync(path.join(path.dirname(f.filename), file), '.card {color:red}');
+  const note = f.store.create('Move inline style into SCSS', pin);
+  const { batchId } = f.store.submit([note.id]);
+  expect((await f.tool('read_annotation_source', { batchId, file })).result.isError).toBe(true);
+  const report = await f.tool('report_annotation_results', {
+    batchId,
+    results: [{ id: note.id, status: 'done', message: 'Moved' }],
+    changes: [{ file, expectedDigest: '0'.repeat(64), content: '.card {color:blue}' }],
+  });
+  expect(report.result.isError).toBe(true);
+  const result = await f.tool('report_annotation_results', {
+    batchId,
+    results: [{ id: note.id, status: 'needs_review', message: 'SCSS requires manual editing.' }],
+  });
+  expect(result.result.structuredContent).toMatchObject({
+    proposedFiles: [],
+    annotations: [{ status: 'needs_review', hasProposal: false }],
+  });
+});
