@@ -213,6 +213,31 @@ export function CanvasEditing({
   const [landing, setLanding] = useState<CanvasLanding | null>(null);
   const [offset, setOffset] = useState<Point>();
   const [alignment, setAlignment] = useState<Partial<Point>>({});
+  const showDistance = !!offset && !landing?.insertion;
+  useLayoutEffect(() => {
+    const scene = labelHost?.closest<HTMLElement>('.canvas-scroll');
+    if (!showDistance || !labelHost || !scene) return;
+    const measure = () => {
+      const left = scene.getBoundingClientRect().left - labelHost.getBoundingClientRect().left;
+      // Leave room for the panel resize handles when the label fits.
+      labelHost.style.setProperty(
+        '--label-inset',
+        `clamp(0px, calc(${scene.clientWidth / 2}px - 50%), 8px)`,
+      );
+      labelHost.style.setProperty('--scene-left', left + 'px');
+      labelHost.style.setProperty('--scene-right', left + scene.clientWidth + 'px');
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(scene);
+    observer.observe(labelHost);
+    scene.addEventListener('scroll', measure);
+    return () => {
+      scene.removeEventListener('scroll', measure);
+      observer.disconnect();
+    };
+  }, [labelHost, showDistance]);
+
   const canEdit =
     !snapshot.insertTool &&
     !styleScope.state &&
@@ -574,6 +599,11 @@ export function CanvasEditing({
   const above = rect.y * scale;
   const below = (viewportHeight - rect.y - rect.height) * scale;
   const centerX = (rect.x + rect.width / 2) * scale;
+  // Percentages in translateX refer to the label's own width. Prefer the
+  // layer center, then the board center when the label exceeds the board.
+  const boardWidth = viewportWidth * scale;
+  const leftLimit = `min(${-centerX}px, calc(${boardWidth / 2 - centerX}px - 50%))`;
+  const preferred = `clamp(${leftLimit}, -50%, calc(${boardWidth - centerX}px - 100%))`;
   const dimensionsPlacement = below >= 32 ? 'below' : above >= 52 ? 'above' : 'inside';
   const dimensions = `${Math.round(rect.width)} × ${Math.round(rect.height)}`;
   const gestureHandlers = (gesture: Gesture) => ({
@@ -648,15 +678,14 @@ export function CanvasEditing({
           height: rect.height * scale,
         }}
       >
-        {offset && !landing?.insertion && labelHost ? (
+        {showDistance && offset && labelHost ? (
           createPortal(
             <div style={{ position: 'absolute', ...layerBox(rect) }}>
               <span
                 className="canvas-selection-size"
                 data-placement={dimensionsPlacement}
                 style={{
-                  // Center labels wider than the board. Otherwise keep both edges inside it.
-                  transform: `translateX(clamp(min(${-centerX}px, calc(${(viewportWidth * scale) / 2 - centerX}px - 50%)), -50%, calc(${viewportWidth * scale - centerX}px - 100%)))`,
+                  transform: `translateX(clamp(calc(var(--scene-left) + var(--label-inset) - ${centerX}px), ${preferred}, calc(var(--scene-right) - var(--label-inset) - ${centerX}px - 100%)))`,
                 }}
               >
                 {`ΔX ${Number(offset.x.toFixed(2))} px · ΔY ${Number(offset.y.toFixed(2))} px`}
