@@ -15,6 +15,10 @@ export function BatchInspector({
   ids: string[];
   disabled: boolean;
 }) {
+  const sharedGap = ids.every((id) => {
+    const display = editor.batchStyle(id, 'display');
+    return display?.includes('flex') || display?.includes('grid');
+  });
   const context: FieldContext = {
     editor,
     selection,
@@ -46,8 +50,16 @@ export function BatchInspector({
       </section>
       <section className="inspector-section" aria-label="Shared spacing">
         <h3>Spacing</h3>
-        <ValueRow {...context} property="rowGap" label="Row gap" />
-        <ValueRow {...context} property="columnGap" label="Column gap" />
+        {sharedGap ? (
+          <>
+            <ValueRow {...context} property="rowGap" label="Row gap" />
+            <ValueRow {...context} property="columnGap" label="Column gap" />
+          </>
+        ) : (
+          <p className="panel-message">
+            To edit gaps together, select only flex or grid containers.
+          </p>
+        )}
         <ValueRow {...context} property="paddingTop" label="Top padding" />
         <ValueRow {...context} property="paddingRight" label="Right padding" />
         <ValueRow {...context} property="paddingBottom" label="Bottom padding" />
