@@ -1,0 +1,14 @@
+{
+  "name": "tenaoshi-next-app",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --webpack",
+    "editor": "tenaoshi 3000 --no-skills"
+  },
+  "dependencies": {
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "packageManager": "pnpm@12.25.1"
+}
