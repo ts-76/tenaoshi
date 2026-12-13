@@ -414,8 +414,12 @@ function Canvas({
   const [moveMode, setMoveMode] = useState<MoveMode>('auto');
   const [guides, setGuides] = useState<Guide[]>([]);
   const showRulers = rulers && !snapshot.interacting;
-  const width =
+  const [rotated, rotate] = useState(false);
+  const baseWidth =
     preset.width ?? (preset.value === 'custom' ? (customWidth ?? viewport.width) : viewport.width);
+  const baseHeight = preset.height ?? viewport.height;
+  const width = rotated ? baseHeight : baseWidth;
+  const height = rotated ? baseWidth : baseHeight;
   const boards = comparing ? responsiveBoards(viewport.width, preset.value, width) : [];
   const totalWidth = comparing ? boards.reduce((sum, board) => sum + board.width, 0) : width;
   const gaps = comparing ? boardGap * (boards.length - 1) : 0;
@@ -423,19 +427,15 @@ function Canvas({
     ? comparisonUrl(editor.previewUrl, snapshot.previewPath, snapshot.previewSuffix)
     : '';
   const activeGuides = useMemo(
-    () =>
-      guides.filter((guide) => guide.position <= (guide.axis === 'x' ? width : viewport.height)),
-    [guides, width, viewport.height],
+    () => guides.filter((guide) => guide.position <= (guide.axis === 'x' ? width : height)),
+    [guides, width, height],
   );
   const fitScale = sceneSize
     ? Math.min(
         1,
         Math.max(
           0.1,
-          Math.min(
-            (sceneSize.width - 48 - gaps) / totalWidth,
-            (sceneSize.height - 132) / viewport.height,
-          ),
+          Math.min((sceneSize.width - 48 - gaps) / totalWidth, (sceneSize.height - 132) / height),
         ),
       )
     : 1;
@@ -462,8 +462,8 @@ function Canvas({
   );
 
   useLayoutEffect(() => {
-    onViewportChange?.({ width, height: viewport.height });
-  }, [onViewportChange, width, viewport.height]);
+    onViewportChange?.({ width, height: height });
+  }, [onViewportChange, width, height]);
 
   useEffect(() => {
     if (!scene.current) return;
@@ -482,6 +482,7 @@ function Canvas({
       setCustomWidth(Math.max(minCustomWidth, Math.min(maxCustomWidth, width)));
     }
     if (comparing) navigation.fit();
+    rotate(false);
     setPreset(nextPreset);
     setWidthDraft(null);
     setWidthError(false);
@@ -495,6 +496,7 @@ function Canvas({
       setWidthError(true);
       return;
     }
+    rotate(false);
     setCustomWidth(pixels);
     setWidthDraft(null);
     setWidthError(false);
@@ -518,6 +520,17 @@ function Canvas({
           value={preset.value}
           onChange={changePreset}
         />
+        <button
+          type="button"
+          aria-label="Rotate viewport"
+          title="Swap CSS pixel dimensions only. Device hardware and user agent are unchanged."
+          onClick={() => {
+            rotate(!rotated);
+            navigation.fit();
+          }}
+        >
+          ↻ {width} × {height}
+        </button>
         {preset.value === 'custom' && (
           <TextInput
             label="Viewport width"
@@ -525,7 +538,7 @@ function Canvas({
             size="sm"
             width={100}
             inputMode="numeric"
-            value={widthDraft ?? String(width)}
+            value={widthDraft ?? String(baseWidth)}
             onChange={(value) => {
               setWidthDraft(value);
               setWidthError(false);
@@ -629,9 +642,7 @@ function Canvas({
             >
               <div className="artboard-label">
                 <span>{comparing ? preset.label : snapshot.title}</span>
-                <span className="viewport-size">
-                  {comparing ? width : width + ' × ' + viewport.height}
-                </span>
+                <span className="viewport-size">{comparing ? width : width + ' × ' + height}</span>
               </div>
               <div className="artboard-frame" ref={artboard}>
                 <Card
@@ -639,7 +650,7 @@ function Canvas({
                   padding={0}
                   elevation="med"
                   variant="transparent"
-                  height={viewport.height * scale}
+                  height={height * scale}
                   width="100%"
                 >
                   <iframe
@@ -647,7 +658,7 @@ function Canvas({
                     onLoad={editor.verifyPreview}
                     src={editor.previewUrl}
                     title="App preview"
-                    style={{ width, height: viewport.height, transform: `scale(${scale})` }}
+                    style={{ width, height: height, transform: `scale(${scale})` }}
                   />
                   <CanvasEditing
                     labelHost={labelHost}
@@ -655,7 +666,7 @@ function Canvas({
                     snapshot={snapshot}
                     scale={scale}
                     viewportWidth={width}
-                    viewportHeight={viewport.height}
+                    viewportHeight={height}
                     moveMode={moveMode}
                     styleScope={styleScope}
                     guides={showRulers ? activeGuides : undefined}
@@ -666,7 +677,7 @@ function Canvas({
                       route={snapshot.previewPath}
                       scroll={snapshot.previewScroll}
                       width={width}
-                      height={viewport.height}
+                      height={height}
                       scale={scale}
                     />
                   )}
@@ -691,7 +702,7 @@ function Canvas({
                     <span>{board.label}</span>
                     <span className="viewport-size">{board.width}</span>
                   </div>
-                  <div className="artboard" style={{ height: viewport.height * scale }}>
+                  <div className="artboard" style={{ height: height * scale }}>
                     {/* A mounted iframe's src change would add a shared history entry. */}
                     <iframe
                       key={mirrorUrl}
@@ -702,7 +713,7 @@ function Canvas({
                       src={mirrorUrl}
                       style={{
                         width: board.width,
-                        height: viewport.height,
+                        height: height,
                         transform: 'scale(' + scale + ')',
                       }}
                     />
@@ -723,7 +734,7 @@ function Canvas({
             scene={scene}
             artboard={artboard}
             width={width}
-            height={viewport.height}
+            height={height}
             scale={scale}
             selection={snapshot.selectedIds.length === 1 ? snapshot.selection?.rect : null}
             guides={guides}
