@@ -249,6 +249,7 @@ test('hook message bytes survive cleanup with a legacy commit encoding', async (
       await reviewedFile(service, root, revision)
     )();
     expect(git('log', '-1', '--encoding=UTF-8', '--format=%s')).toBe('café');
+    expect(git('reflog', '-1', '--encoding=UTF-8', '--format=%gs')).toBe('commit: café');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

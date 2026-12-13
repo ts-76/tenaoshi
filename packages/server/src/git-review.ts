@@ -292,6 +292,16 @@ export class GitReview {
             cleaned,
           )
         ).trim();
+        const subject = (
+          await this.git(
+            'log',
+            '-1',
+            '--no-show-signature',
+            '--encoding=UTF-8',
+            '--format=%s',
+            next,
+          )
+        ).trimEnd();
         // Prepare the real index update under Git's lock. Preserve unrelated
         // staged entries and never overwrite a ref that moved during review.
         const realIndex = resolve(
@@ -312,7 +322,7 @@ export class GitReview {
           const locked = (...args: string[]) => this.exec('git', args, lock);
           await locked('diff', '--cached', '--quiet', head, '--', ...paths);
           await locked('reset', '-q', next, '--', ...paths);
-          await this.publishHead(branch, head, next, cleaned.toString('utf8').split('\n')[0]);
+          await this.publishHead(branch, head, next, subject);
           await rename(lock, realIndex);
         } catch (error) {
           await rm(lock, { force: true });
