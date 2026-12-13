@@ -4,34 +4,94 @@ Use a disposable copy of the app with its current source and assets. Keep
 the app and editor running from that copy throughout the check. A separate
 browser tab can reload the app without resetting the editor's Undo history.
 
-## Setup
+## Reproduce all five checks with the React sample
 
-1. Follow the [local installation instructions](INSTALL.md). Run the Vite
-   app with source stamping enabled. For a standalone editor, use
-   `tenaoshiSourceStamping({ editor: false })` and run
-   `pnpm exec tenaoshi <app-port>` in the app directory.
-2. Pick two elements with the same class, such as header and footer logos.
-   Use a literal width in the base rule and a different one in a narrower
-   media query. Check that no other matching rule changes the width.
-   Record both initial values, the breakpoint and the original file contents.
-3. Find a list rendered from one JSX expression. Choose a text element in
-   the second item so the test distinguishes it from its siblings.
+Follow [Install Tenaoshi](INSTALL.md#try-a-first-edit) through the
+`pnpm add -D` step in a fresh copy of the [React sample](../examples/first-edit).
+Before starting Vite, replace the entire contents of the following two files
+in the copy. Keep the sample's Vite plugin and HTML entry unchanged.
 
-For a small reproduction, use the [React sample](../examples/first-edit),
-render a second button with the same class and a different label, and add
-`@media (max-width: 600px) { .card { width: 160px; } }` after the base rule.
-Use the sample's own widths for the steps below. Check repeated JSX separately
-on a page with a list.
+**App.jsx**
+
+```jsx
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import './card.css';
+
+function App() {
+  return (
+    <>
+      <header>
+        <span className="brand-mark">A</span>
+      </header>
+      <main>
+        {[1, 2, 3, 4, 5, 6].map((id) => (
+          <article key={id}>
+            <p className="exercise-description">Description {id}</p>
+          </article>
+        ))}
+      </main>
+      <footer>
+        <span className="brand-mark">B</span>
+      </footer>
+    </>
+  );
+}
+
+createRoot(document.getElementById('root')).render(<App />);
+```
+
+**card.css**
+
+```css
+.brand-mark {
+  display: block;
+  width: 37px;
+  background: lavender;
+}
+.exercise-description {
+  margin: 8px;
+}
+@media (max-width: 600px) {
+  .brand-mark {
+    width: 32px;
+  }
+}
+```
+
+Run `cp card.css card.css.before` and `pnpm run dev`. Open the printed
+**Editor** URL and the Vite app's **Local** URL at `/` in separate Chromium
+tabs. Use the editor for selection, edits and Undo. Use the app tab with
+DevTools' responsive viewport for the reload check. The sample uses Vite
+directly and needs no Worker or standalone server.
+
+In the procedure below, use A for the header logo, B for the footer logo,
+and **Description 2** for the second card. Run `diff -u card.css.before card.css`
+after saving and `cmp card.css.before card.css` after Undo in another terminal
+in the sample directory. Stop Vite with Ctrl+C when finished.
+
+## Original site check
+
+The original check used Tenaoshi `c34f130` and a local React 19 / Void 1.12
+guide at `/` (base commit `f2f7c69` plus local edits to `pages/index.tsx` and
+`pages/style.css`). The exact working copy is external to this repository.
+The shared rule was `.brand-mark` in `pages/style.css` and the repeated
+paragraphs used `.exercise-description`.
+
+In the isolated guide copy, the Vite plugins were `voidPlugin()`,
+`voidReact({ react: { compiler: true } })` and a development-only adapter
+for `tenaoshiSourceStamping({ editor: false })`. The adapter forwarded
+`name`, `enforce`, `configResolved` and the ordered transform. It guarded
+the transform's browser-only HMR condition with `typeof window !== "undefined"`
+for Worker rendering. With the built checkout linked as `tenaoshi`, the
+two terminals ran `vp dev --host 127.0.0.1 --port 5183 --strictPort` and
+`PORT=7787 node ../tenaoshi/dist/cli.js 5183` from the guide copy.
 
 ## Procedure and observed results
 
-The observations below are from Chromium on a local React 19 and Void 1.12
-guide app with Tenaoshi at `c34f130`. The app used a standalone editor and
-its existing Vite adapter for Worker rendering. The adapter forwards the
-source transform and guards browser-only hot reload code when no window
-exists. The app is external to this repository.
+Both the guide and the React sample above produced the following results in Chromium.
 
-1. In Instant mode, select the edge of the header logo, outside its nested
+1. In Instant mode, select the edge of the header logo, outside any nested
    icon. Change the viewport without reselecting the element. Compare
    **Width**, **Edit styles in** and the rendered width.
 
