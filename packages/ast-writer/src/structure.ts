@@ -288,7 +288,13 @@ function factoryMayProvideId(
       type = init;
     } else break;
   }
-  if (inlineProp(args[1], 'dangerouslySetInnerHTML') !== undefined) return true;
+  const html = inlineProp(args[1], 'dangerouslySetInnerHTML');
+  if (html === null) return true;
+  if (html && !html.isNullLiteral()) {
+    const content = inlineProp(html, '__html');
+    if (!content || !(content.isNullLiteral() || content.isStringLiteral({ value: '' })))
+      return true;
+  }
   const idProp = inlineProp(args[1], 'id');
   if (idProp === null) return true;
   let id = idProp?.node;
