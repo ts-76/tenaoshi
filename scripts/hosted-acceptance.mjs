@@ -304,14 +304,21 @@ try {
   const initialRoute = await responsiveButton.evaluate(() => location.href);
   for (const [method, route] of [
     ['pushState', '?details=1'],
+    ['back', initialRoute],
+    ['forward', '?details=1'],
     ['replaceState', '?details=2#summary'],
     ['replaceState', initialRoute],
   ]) {
     await responsiveButton.evaluate(
-      (_, [method, route]) => history[method](history.state, '', route),
+      (_, [method, route]) => {
+        if (method === 'back' || method === 'forward') history[method]();
+        else history[method](history.state, '', route);
+      },
       [method, route],
     );
     const expected = new URL(route, initialRoute).href;
+    const appFrame = await (await reactPreview.elementHandle()).contentFrame();
+    await appFrame.waitForURL(expected, { timeout: 5000 });
     await page.waitForFunction(
       (url) => {
         const boards = document.querySelectorAll('.comparison-board iframe');
@@ -327,7 +334,9 @@ try {
       await frame.waitForURL(expected, { timeout: 5000 });
     }
   }
-  console.log('PASS: comparison frames follow pushState and replaceState without DOM changes');
+  console.log(
+    'PASS: comparison frames follow pushState, single Back and Forward, and replaceState',
+  );
   await mirror('Tablet').evaluate((el) =>
     el.ownerDocument.defaultView.parent.postMessage(
       { type: 'tenaoshi:dom-tree', tree: [], rendered: true },
