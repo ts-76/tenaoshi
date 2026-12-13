@@ -45,8 +45,11 @@ async function reservePort() {
 try {
   await writeFile(
     join(root, 'index.html'),
-    '<!doctype html><html><head></head><body><script type="module" src="/App.tsx"></script></body></html>',
+    '<!doctype html><html><head><link rel="stylesheet" href="/tokens.css"></head><body><script type="module" src="/App.tsx"></script></body></html>',
   );
+  const tokensFile = join(root, 'tokens.css');
+  const tokenCss = ':root { --accent: #123456; } h1 { color: var(--accent); }';
+  await writeFile(tokensFile, tokenCss);
   await writeFile(filename, original);
   vite = await createViteServer({
     root,
@@ -133,6 +136,34 @@ try {
   const frame = page.frameLocator('iframe[title="App preview"]');
   const heading = frame.getByRole('heading', { name: 'Fixture heading' });
   await heading.waitFor();
+  const tokens = page.getByRole('dialog', { name: 'Design tokens' });
+  for (const index of [0, 1]) {
+    await page.getByRole('button', { name: 'Design tokens', exact: true }).click();
+    await tokens.getByRole('button', { name: /--accent/ }).click();
+    await tokens.getByRole('combobox', { name: 'Apply to' }).selectOption({ index });
+    await tokens.getByLabel('New value').fill('#abcdef');
+    await tokens.getByRole('button', { name: 'Review change' }).click();
+    await tokens.getByLabel('Diff for tokens.css').waitFor();
+    assert.equal(await readFile(tokensFile, 'utf8'), tokenCss);
+    await tokens.getByRole('button', { name: 'Apply change' }).click();
+    await tokens.waitFor({ state: 'hidden' });
+    assert.equal(
+      await readFile(tokensFile, 'utf8'),
+      tokenCss.replace(index ? 'var(--accent)' : '#123456', '#abcdef'),
+    );
+    const activeApp = await (
+      await page.locator('iframe[title="App preview"]').elementHandle()
+    ).contentFrame();
+    await activeApp.waitForFunction(
+      () => getComputedStyle(document.querySelector('h1')).color === 'rgb(171, 205, 239)',
+    );
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await activeApp.waitForFunction(
+      () => getComputedStyle(document.querySelector('h1')).color === 'rgb(18, 52, 86)',
+    );
+    assert.equal(await readFile(tokensFile, 'utf8'), tokenCss);
+  }
+  console.log('PASS: shared and local token diff, live CSS and Undo');
   const renderedModule = (await vite.transformRequest('/App.tsx')).code;
   await page.getByRole('tab', { name: 'Annotations', exact: true }).click();
   await page.getByRole('button', { name: 'Add pin', exact: true }).click();
