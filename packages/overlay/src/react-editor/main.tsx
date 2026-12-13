@@ -483,7 +483,7 @@ function Canvas({
   );
 
   useLayoutEffect(() => {
-    onViewportChange?.({ width, height: height });
+    onViewportChange?.({ width, height });
   }, [onViewportChange, width, height]);
 
   useEffect(() => {
@@ -556,7 +556,6 @@ function Canvas({
       setWidthError(true);
       return;
     }
-    rotate(false);
     setCustomWidth(pixels);
     setWidthDraft(null);
     setWidthError(false);
@@ -624,6 +623,7 @@ function Canvas({
         <button
           type="button"
           aria-label="Rotate viewport"
+          aria-describedby="viewport-explanation"
           title="Swap CSS pixel dimensions only. Device hardware and user agent are unchanged."
           onClick={() => {
             rotate(!rotated);
@@ -632,9 +632,17 @@ function Canvas({
         >
           ↻ {width} × {height}
         </button>
+        <details className="viewport-help">
+          <summary aria-label="About viewport sizes">ⓘ</summary>
+          <p id="viewport-explanation">
+            Sizes are in CSS pixels. Rotating swaps width and height. This does not emulate
+            hardware, touch, pixel density or the browser user agent. In Custom mode the original
+            width becomes the height after rotation.
+          </p>
+        </details>
         {preset.value === 'custom' && (
           <TextInput
-            label="Viewport width"
+            label={rotated ? 'Viewport height' : 'Viewport width'}
             isLabelHidden
             size="sm"
             width={100}
