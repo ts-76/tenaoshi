@@ -147,6 +147,15 @@ try {
   assert.ok(await dialog.getByRole('button', { name: 'Push branch' }).isEnabled());
   assert.equal(git('diff', '--name-only', 'HEAD^', 'HEAD'), 'card.css');
   assert.equal(git('diff', '--cached', '--name-only'), 'other.txt');
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.getByRole('button', { name: 'Layers', exact: true }).click();
+  await page
+    .getByRole('complementary', { name: 'Layers panel' })
+    .getByRole('button', { name: 'Git changes' })
+    .click();
+  await dialog.getByText(/^feature\/width ·/).waitFor({ timeout: 5000 });
+  assert.ok(await dialog.getByRole('button', { name: 'Push branch' }).isEnabled());
   console.log('PASS: Git dialog commits only the reviewed CSS and preserves staged changes');
   assert.deepEqual(errors, []);
   console.log('PASS: isolated pnpm sample saves only the CSS width and reloads at 240px');
