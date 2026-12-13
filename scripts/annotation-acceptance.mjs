@@ -135,7 +135,11 @@ try {
   await page.bringToFront();
   await page.addInitScript(() => {
     window.addEventListener('message', (event) => {
-      if (window.holdVerification && event.data?.type === 'tenaoshi:verified-document') {
+      if (
+        window.holdVerification &&
+        event.data?.type === 'tenaoshi:verified-document' &&
+        event.data.challenge !== window.releaseChallenge
+      ) {
         event.stopImmediatePropagation();
         window.delayedVerification = event.data;
       }
@@ -252,22 +256,35 @@ try {
   const activeFrame = await (
     await page.locator('iframe[title="App preview"]').elementHandle()
   ).contentFrame();
-  // Delay just one bridge reply past the read deadline. Releasing the old
-  // nonce must not authorize the retry or discard the reviewed image.
+  // Hold both real replies. During the second read, deliver only the
+  // first read's expired challenge from the actual preview window.
   await page.evaluate(() => {
     window.holdVerification = true;
   });
   assert.match(await failure('capture_screenshot', { revision }), /disconnected/);
-  const delayed = await page.evaluate(() => {
-    window.holdVerification = false;
-    return window.delayedVerification;
-  });
+  const delayed = await page.evaluate(() => window.delayedVerification);
   assert.ok(delayed?.challenge);
-  await activeFrame.evaluate((reply) => window.parent.postMessage(reply, '*'), delayed);
+  const [staleError] = await Promise.all([
+    failure('capture_screenshot', { revision }),
+    (async () => {
+      await page.waitForFunction(
+        (old) => window.delayedVerification.challenge !== old,
+        delayed.challenge,
+      );
+      await page.evaluate((old) => {
+        window.releaseChallenge = old;
+      }, delayed.challenge);
+      await activeFrame.evaluate((reply) => window.parent.postMessage(reply, '*'), delayed);
+    })(),
+  ]);
+  assert.match(staleError, /disconnected/);
+  await page.evaluate(() => {
+    window.holdVerification = false;
+  });
   const retried = await rpc('tools/call', { name: 'capture_screenshot', arguments: { revision } });
   assert.ok(retried.content[1].data === reviewed.data, 'Retry must return the same approved JPEG');
   console.log(
-    'PASS: a late bridge reply fails only its read and the next read revalidates the JPEG',
+    'PASS: a stale reply cannot authorize a retry, and a fresh reply recovers the approved JPEG',
   );
   const appURL = activeFrame.url();
   async function expectDisconnected() {
