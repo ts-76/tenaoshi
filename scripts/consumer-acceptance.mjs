@@ -193,7 +193,7 @@ function h(tag, attrs, ...children) {
     }, 100);
   });
   browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1600, height: 1000 } });
   const outbound = [];
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));

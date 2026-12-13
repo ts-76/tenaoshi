@@ -47,9 +47,14 @@ try {
     ],
   });
   const page = await browser.newPage({
+    locale: 'en-US',
     colorScheme: null,
     viewport: { width: 1500, height: 1000 },
   });
+  const firstVisit = await browser.newPage({ locale: 'ja-JP' });
+  await firstVisit.goto('http://127.0.0.1:' + editor.server.address().port);
+  await firstVisit.getByRole('combobox', { name: '表示言語', exact: true }).waitFor();
+  await firstVisit.close();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.setDefaultTimeout(10000);
@@ -254,6 +259,15 @@ try {
     /201px/,
   );
   await expectFile(css, 'app.css');
+  const language = page.getByRole('combobox', { name: 'Editor language', exact: true });
+  const japanese = page.getByRole('combobox', { name: '表示言語', exact: true });
+  await language.selectOption('ja');
+  await page.locator('html[lang=ja]').waitFor();
+  await btn('変更を確認').click();
+  const jaReview = page.getByRole('dialog', { name: 'ソースの変更' });
+  await jaReview.locator('pre').filter({ hasText: '201px' }).waitFor();
+  await jaReview.getByRole('button', { name: '閉じる' }).click();
+  await japanese.selectOption('en');
   await btn('Review changes').click();
   const review = page.getByRole('dialog', { name: 'Source changes' });
   await review.locator('.shared-impact summary').click();
@@ -560,6 +574,43 @@ try {
   }
   assert.deepEqual(errors, []);
   console.log('PASS grid tracks and gap, mobile override, reload and exact Undo');
+  await language.selectOption('ja');
+  await page.reload();
+  await japanese.waitFor();
+  await page.locator('html[lang=ja]').waitFor();
+  await child.waitFor();
+  await select('Static child');
+  await page.getByRole('textbox', { name: '幅', exact: true }).waitFor();
+  await page.addStyleTag({
+    content:
+      '.workbench-panel.layers-panel {width:176px!important;max-width:176px!important} .workbench-panel.properties-panel {width:244px!important;max-width:244px!important}',
+  });
+  for (const lang of ['ja', 'en']) {
+    if (lang === 'en') await japanese.selectOption('en');
+    for (const [panel, w] of [
+      ['.layers-panel', 176],
+      ['.properties-panel', 244],
+    ]) {
+      assert.equal(Math.round((await page.locator(panel).boundingBox()).width), w);
+    }
+    const clipped = await page
+      .locator('.panel-header h2,.annotation-tab,.inspector-row > span')
+      .evaluateAll((nodes) =>
+        nodes
+          .filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 1)
+          .map((el) => el.innerText),
+      );
+    assert.deepEqual(clipped, []);
+  }
+  await page.setViewportSize({ width: 320, height: 760 });
+  await language.selectOption('ja');
+  await btn('プロパティ').click();
+  await page.getByRole('tab', { name: '注釈' }).click();
+  await btn('インライン指定を探す…').click({ trial: true });
+  await japanese.selectOption('en');
+  await btn('Add pin').waitFor();
+  assert.deepEqual(errors, []);
+  console.log('PASS language persistence, narrow panels, compact tabs and staged edits');
 } finally {
   await browser?.close();
   await editor?.stop();

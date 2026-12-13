@@ -131,7 +131,7 @@ try {
   await vite.listen();
   const port = vite.httpServer.address().port;
   browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1600, height: 1000 } });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
 
