@@ -890,3 +890,48 @@ body {
 .nested-unlock:hover {
   background: var(--editor-hover);
 }
+
+.session-history summary {
+  cursor: pointer;
+  font-size: 12px;
+}
+.session-history > section {
+  position: fixed;
+  z-index: 100;
+  right: 12px;
+  top: 52px;
+  width: min(420px, 90vw);
+  max-height: 75vh;
+  overflow: auto;
+  padding: 14px;
+  background: var(--editor-panel);
+  color: var(--color-text-primary);
+  border: 1px solid var(--editor-border);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px #0002;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.session-history button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 8px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+.session-history button:hover,
+.session-history button[aria-pressed='true'] {
+  background: var(--editor-hover);
+  border-color: var(--color-accent);
+}
+.session-history small {
+  display: block;
+  color: var(--editor-muted);
+}
+.session-history button:disabled {
+  opacity: 0.55;
+}

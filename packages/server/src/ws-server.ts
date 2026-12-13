@@ -381,7 +381,9 @@ export class TenaoshiServer {
         if (!diffs.length) return;
         this.history.push(
           {
-            description: 'Apply source changes',
+            description: operations
+              .map((op) => op.change.type + ' · ' + op.line + ':' + op.column)
+              .join(', '),
             diffs,
             ...typingStep(operations),
           },

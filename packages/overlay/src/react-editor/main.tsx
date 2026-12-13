@@ -851,6 +851,57 @@ function Canvas({
   );
 }
 
+function HistoryPanel({ editor, snapshot }: { editor: EditorSession; snapshot: Snapshot }) {
+  const { stack, currentIndex } = snapshot.history ?? { stack: [], currentIndex: -1 };
+  const [target, setTarget] = useState<string>();
+  const index = target === 'start' ? -1 : stack.findIndex((entry) => entry.id === target);
+  const valid = target === 'start' || index >= 0;
+  const between = stack.slice(Math.min(index, currentIndex) + 1, Math.max(index, currentIndex) + 1);
+  return (
+    <details className="session-history">
+      <summary>History</summary>
+      <section aria-label="Session history">
+        <strong>Saved changes</strong>
+        {[undefined, ...stack].map((entry, i) => (
+          <button
+            key={entry?.id ?? 'start'}
+            type="button"
+            aria-current={i - 1 === currentIndex ? 'step' : undefined}
+            aria-pressed={target === (entry?.id ?? 'start')}
+            onClick={() => setTarget(entry?.id ?? 'start')}
+          >
+            {i - 1 === currentIndex ? '● ' : ''}
+            {entry?.description ?? 'Start of available history'}
+            <small>{entry?.diffs.map((d) => d.file).join(', ')}</small>
+          </button>
+        ))}
+        {valid && between.length > 0 && (
+          <>
+            <p>
+              {index < currentIndex ? 'Undo' : 'Redo'} {between.length} steps ·{' '}
+              {[...new Set(between.flatMap((e) => e.diffs.map((d) => d.file)))].join(', ')}
+            </p>
+            <button
+              disabled={
+                snapshot.connection !== 'ready' ||
+                snapshot.saving ||
+                snapshot.hasDraft ||
+                snapshot.interacting ||
+                !snapshot.previewReady
+              }
+              onClick={() =>
+                void editor.changeHistory(index < currentIndex ? 'undo' : 'redo', index)
+              }
+            >
+              Restore selected point
+            </button>
+          </>
+        )}
+        {snapshot.actionError && <p role="alert">{snapshot.actionError}</p>}
+      </section>
+    </details>
+  );
+}
 function Editor({ editor, config }: { editor: EditorSession; config: EditorConfig }) {
   const snapshot = useSyncExternalStore(editor.subscribe, editor.getSnapshot);
   const compact = useSyncExternalStore(subscribeToLayout, isCompactLayout);
@@ -1056,6 +1107,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                   disabled={snapshot.connection !== 'ready' || snapshot.saving || snapshot.hasDraft}
                 />
               )}
+              <HistoryPanel editor={editor} snapshot={snapshot} />{' '}
               <StagedControls
                 controller={editor.staged}
                 disabled={snapshot.connection !== 'ready' || snapshot.saving}

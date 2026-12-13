@@ -83,7 +83,7 @@ export function historyErrorMessage(action: HistoryAction, error: unknown) {
     return `${label} stopped. ${message.slice('STALE_DIGEST:'.length).trim()} To keep your external edits, manually ${verb} the canvas change in your code editor.`;
   }
   if (message.startsWith('HISTORY_CONFLICT:'))
-    return `${label} stopped because the source or history changed. Review the current files and reconcile changes in your editor before retrying.`;
+    return `${label} stopped because the source or history changed. ${message.slice(17)} Review the current files and reconcile changes in your editor before retrying.`;
   if (/^(EACCES|EPERM|EROFS|ENOSPC|EBUSY|EIO|ENOENT):/.test(message))
     return `${label} failed. Check the files, write permissions and free space, then retry. ${message}`;
   return message.replace(/^[A-Z_]+: /, '') || 'Tenaoshi could not restore history.';
@@ -536,6 +536,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       Array.isArray(message.stack)
     ) {
       update({
+        history: { stack: message.stack, currentIndex: message.currentIndex },
         canUndo: message.currentIndex >= 0,
         canRedo: message.currentIndex < message.stack.length - 1,
       });
@@ -2320,14 +2321,14 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     }
   }
 
-  async function changeHistory(action: HistoryAction) {
+  async function changeHistory(action: HistoryAction, index?: number) {
     if (!canRunShortcut(action)) return;
     if (snapshot.insertTool) setInsertTool(null);
     layerSelection = undefined;
     update({ actionError: null });
     try {
       await submit(
-        { type: action },
+        index === undefined ? { type: action } : { type: 'JUMP_TO_HISTORY', index },
         (_remaps, files) => {
           if (!files.length) return;
           for (const file of files) {

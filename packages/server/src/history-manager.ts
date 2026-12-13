@@ -119,7 +119,7 @@ export class HistoryStore {
         const after = direction === 1 ? diff.after : diff.before;
         const previous = writes.get(diff.file);
         if (previous && previous.after !== before) {
-          throw new Error('HISTORY_CONFLICT: The snapshots contain an external change.');
+          throw new Error(`HISTORY_CONFLICT: ${diff.file} contains an external change.`);
         }
         writes.set(diff.file, { file: diff.file, before: previous?.before ?? before, after });
       }
