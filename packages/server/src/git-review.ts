@@ -109,10 +109,13 @@ export class GitReview {
       const ref = await this.git('symbolic-ref', '-q', 'HEAD').catch(() => '');
       if (ref.trim() !== 'refs/heads/' + branch) throw Error(stale);
       stdin.end('commit\n');
-      // A committed hook may time out before Git acknowledges the update.
-      // Install the prepared index only if the reviewed branch actually moved.
+      // The committed hook can rename the branch after Git has written the
+      // ref. Trust the transaction acknowledgement, not the old branch name.
+      if ((await response()) === 'commit: ok') return;
+      // A timeout may interrupt acknowledgement after the update succeeded.
+      // Follow HEAD across a rename and reconcile only the exact reviewed commit.
       await exited;
-      if ((await this.git('rev-parse', '--verify', ref.trim())).trim() !== next) throw Error(stale);
+      if ((await this.git('rev-parse', '--verify', 'HEAD')).trim() !== next) throw Error(stale);
     } finally {
       if (!stdin.writableEnded) stdin.end('abort\n');
       await exited;

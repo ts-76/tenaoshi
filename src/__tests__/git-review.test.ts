@@ -284,3 +284,34 @@ test.each(['verbose', 'slow'])(
   },
   10000,
 );
+
+test.each(['acknowledged', 'interrupted'])(
+  'a branch rename after an %s ref update preserves the reviewed index',
+  async (mode) => {
+    const { root, git, revision } = fixture();
+    const service = new GitReview(root, mode === 'interrupted' ? 1000 : 10000);
+    try {
+      writeFileSync(join(root, 'other'), 'staged');
+      git('add', 'other');
+      writeFileSync(join(root, 'other'), 'unstaged');
+      writeFileSync(
+        join(root, '.git/hooks/reference-transaction'),
+        '#!/bin/sh\nif test "$1" = committed; then\n' +
+          'git -c core.hooksPath=/dev/null branch -m renamed\n' +
+          (mode === 'interrupted' ? 'sleep 3\n' : '') +
+          'fi\n',
+        { mode: 0o755 },
+      );
+      const commit = await reviewedFile(service, root, revision);
+      const result = await commit();
+      expect(result).toMatchObject({ branch: 'renamed', head: git('rev-parse', 'HEAD') });
+      expect(git('show', 'HEAD:file')).toBe('edited');
+      expect(git('show', ':file')).toBe('edited');
+      expect(git('show', ':other')).toBe('staged');
+      expect(git('status', '--porcelain')).toBe('AM other');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+  15000,
+);
