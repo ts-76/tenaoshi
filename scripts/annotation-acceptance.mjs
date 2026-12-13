@@ -133,6 +133,14 @@ try {
   await insecure.close();
   console.log('PASS: preview loads without secure UUIDs while sharing stays disabled');
   await page.bringToFront();
+  await page.addInitScript(() => {
+    window.addEventListener('message', (event) => {
+      if (window.holdVerification && event.data?.type === 'tenaoshi:verified-document') {
+        event.stopImmediatePropagation();
+        window.delayedVerification = event.data;
+      }
+    });
+  });
   await page.goto(origin);
   const frame = page.frameLocator('iframe[title="App preview"]');
   const heading = frame.getByRole('heading', { name: 'Fixture heading' });
@@ -244,6 +252,23 @@ try {
   const activeFrame = await (
     await page.locator('iframe[title="App preview"]').elementHandle()
   ).contentFrame();
+  // Delay just one bridge reply past the read deadline. Releasing the old
+  // nonce must not authorize the retry or discard the reviewed image.
+  await page.evaluate(() => {
+    window.holdVerification = true;
+  });
+  assert.match(await failure('capture_screenshot', { revision }), /disconnected/);
+  const delayed = await page.evaluate(() => {
+    window.holdVerification = false;
+    return window.delayedVerification;
+  });
+  assert.ok(delayed?.challenge);
+  await activeFrame.evaluate((reply) => window.parent.postMessage(reply, '*'), delayed);
+  const retried = await rpc('tools/call', { name: 'capture_screenshot', arguments: { revision } });
+  assert.ok(retried.content[1].data === reviewed.data, 'Retry must return the same approved JPEG');
+  console.log(
+    'PASS: a late bridge reply fails only its read and the next read revalidates the JPEG',
+  );
   const appURL = activeFrame.url();
   async function expectDisconnected() {
     for (const [name, args] of [
