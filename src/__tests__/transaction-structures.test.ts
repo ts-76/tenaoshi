@@ -942,3 +942,28 @@ test.each([
     expect(f.history.getState().stack).toHaveLength(0);
   }
 });
+
+test.each([
+  ['h("div", null, headingProps.children)', false],
+  ['h("div", {children: headingProps.children})', false],
+  ['h("div", {children: headingProps.children}, null)', true],
+  ['h(Fragment, ...[null, <p id="other" />], null)', true],
+  ['h(Fragment, ...[null, <p id="title" />], null)', false],
+  ['h(...[Fragment, ...[null, extra]] as const)', true],
+  ['h("div", ...[{id:"title"}, extra])', false],
+  ['h(Fragment, ...unknownArgs)', false],
+  ['h(Fragment, null, typed)', true],
+  ['h(Fragment, null, typedImport)', false],
+] as const)('checks labels in factory input %s', async (element, allowed) => {
+  const code = `import {createElement as h, Fragment} from "react"; import {createRoot} from "react-dom/client"; import {headingProps, unknownArgs} from "./heading"; const extra = <p id="other" />; const typed = extra!; const typedImport = headingProps.children as React.ReactNode; const layout = <div><main /><form aria-labelledby="title" /></div>; createRoot(a).render(layout); createRoot(b).render(${element})`;
+  const f = fixture(code);
+  const result = await f.service.execute('move', [
+    f.op('<main', { type: 'reparent', parentId: f.ref('<form') }),
+  ]);
+  expect(result.success, result.error).toBe(allowed);
+  if (!allowed) {
+    expect(result.error).toContain('<main> cannot go inside <form>');
+    expect(f.read()).toBe(code);
+    expect(f.history.getState().stack).toHaveLength(0);
+  }
+});
