@@ -1,6 +1,7 @@
 import * as t from '@babel/types';
 import traverseModule, { type NodePath } from '@babel/traverse';
 import {
+  canContainImage,
   forbiddenFrameAncestor,
   sectioningTags,
   textTags,
@@ -450,6 +451,8 @@ export interface StructuralChange {
   newIndex?: number;
   action?: string;
   elementType?: string;
+  src?: string;
+  alt?: string;
   width?: number;
   height?: number;
   x?: number;
@@ -473,6 +476,7 @@ export const structuralKinds = new Set([
   'duplicate',
   'paste',
   'insert',
+  'image',
   'group',
   'auto-layout',
   'ungroup',
@@ -1111,6 +1115,69 @@ export function mutateStructure(
       }
     });
     return t.cloneNode(node, true);
+  }
+  if (change.type === 'image') {
+    const { src, alt } = change;
+    if (typeof src !== 'string' || !/^\/(?!\/)/.test(src))
+      throw new Error('INVALID_TARGET: Choose a public image.');
+    const { name, attributes } = target.openingElement;
+    if (alt === undefined) {
+      const sources = attributes.filter(
+        (a): a is t.JSXAttribute =>
+          t.isJSXAttribute(a) && t.isJSXIdentifier(a.name, { name: 'src' }),
+      );
+      const old = sources[0]?.value;
+      let picture = false;
+      traverse(ast, {
+        JSXElement(path: NodePath<t.JSXElement>) {
+          if (path.node === target) {
+            picture = !!path.findParent(
+              (p) =>
+                p.isJSXElement() &&
+                t.isJSXIdentifier(p.node.openingElement.name, { name: 'picture' }),
+            );
+            path.stop();
+          }
+        },
+      });
+      if (
+        !t.isJSXIdentifier(name, { name: 'img' }) ||
+        picture ||
+        sources.length !== 1 ||
+        !t.isStringLiteral(old) ||
+        !/^\/(?!\/)/.test(old.value) ||
+        attributes.some(
+          (a) =>
+            t.isJSXSpreadAttribute(a) ||
+            (t.isJSXIdentifier(a.name) && a.name.name.toLowerCase() === 'srcset'),
+        )
+      )
+        throw new Error(
+          'UNSUPPORTED_OPERATION: Replace a plain img with a literal /path and no spread, srcSet or picture.',
+        );
+      sources[0].value = t.stringLiteral(src);
+      return;
+    }
+    if (typeof alt !== 'string' || alt.length > 1000)
+      throw new Error('INVALID_OPERATION: Supply alternative text or mark the image decorative.');
+    if (!t.isJSXIdentifier(name) || !canContainImage(name.name))
+      throw new Error('UNSUPPORTED_OPERATION: Choose an HTML container that accepts images.');
+    openParent(target, 'img');
+    const image = t.jsxElement(
+      t.jsxOpeningElement(
+        t.jsxIdentifier('img'),
+        [
+          t.jsxAttribute(t.jsxIdentifier('src'), t.stringLiteral(src)),
+          t.jsxAttribute(t.jsxIdentifier('alt'), t.jsxExpressionContainer(t.stringLiteral(alt))),
+        ],
+        true,
+      ),
+      null,
+      [],
+      true,
+    );
+    target.children.splice(appendIndex(target), 0, image);
+    return;
   }
   if (change.type === 'insert') {
     if (!['rectangle', 'ellipse', 'frame', 'text'].includes(change.elementType || ''))

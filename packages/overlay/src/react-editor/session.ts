@@ -97,6 +97,7 @@ type AnnotationPoint = {
   label?: string;
 };
 type InspectorResponse = {
+  plainImage?: boolean;
   rules?: InspectorRule[];
   stylesheets?: string[];
   styles?: InspectorSource;
@@ -621,6 +622,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     }
     if (
       data.type === 'tenaoshi:inspector-rules-result' ||
+      data.type === 'tenaoshi:check-image-result' ||
       data.type === 'tenaoshi:annotation-point-result'
     ) {
       receiveInspector('preview', data);
@@ -882,6 +884,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           instanceId: data.instanceId,
           source,
           previewSource: data.source,
+          plainImage: data.plainImage === true,
           styles: data.computedStyles,
           owners: Array.isArray(data.owners)
             ? data.owners.slice(0, 6).flatMap((owner: ComponentOwner) =>
@@ -2813,6 +2816,43 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   return {
     previewUrl: preview.href,
     writeTag,
+    async writeImage(target: Selection, src: string, alt?: string) {
+      const anchor = target.source;
+      if (alt === undefined) {
+        const before = selectedEdit(target);
+        const check = await readInspector('preview', {
+          type: 'tenaoshi:check-image',
+          instanceId: target.instanceId,
+        });
+        if (
+          check.plainImage !== true ||
+          selectedEdit(target).expectedDigest !== before.expectedDigest
+        )
+          throw new Error('Select a current image outside picture with no srcSet.');
+      }
+      const ref = sourceRef(anchor);
+      if (
+        !canInsert(snapshot) ||
+        snapshot.insertTool ||
+        restoringStructure() ||
+        !ref ||
+        !/\.[jt]sx?$/.test(ref.file) ||
+        snapshot.selectedIds.length !== 1 ||
+        snapshot.selection?.source !== anchor ||
+        snapshot.selection.tag !== target.tag ||
+        findLayers(snapshot.layers, anchor, true).length !== 1
+      )
+        throw new Error('Select one editable JSX layer and finish any pending edits.');
+      await mutate(target, { type: 'image', src, alt }, (remaps) => {
+        const source = mapping.remap(anchor, remaps);
+        if (alt === undefined) selectAfterRender = { source, parent: false };
+        else
+          selectStructureResult((layers) => {
+            const parent = findLayers(layers, source)[0];
+            return newStructureLayer(parent?.children ?? [], source, remaps) ?? parent;
+          });
+      });
+    },
     async annotationPoint(point?: { x: number; y: number }, instanceId?: string) {
       return (
         await readInspector('preview', { type: 'tenaoshi:annotation-point', point, instanceId })

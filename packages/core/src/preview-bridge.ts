@@ -797,6 +797,7 @@ export function tenaoshiBridge(
         isHover: type === 'tenaoshi:element-hovered',
         owners: type === 'tenaoshi:element-hovered' ? [] : tenaoshiOwners(el),
         computedStyles: computedStyles,
+        plainImage: plainImage(el),
         selectedDisplays: selectedDisplays,
         sizing: type === 'tenaoshi:element-selected' ? previewSizing(el, cs) : null,
         textEditable:
@@ -809,6 +810,16 @@ export function tenaoshiBridge(
         textContent: getElementTextContent(el),
       },
       '*',
+    );
+  }
+
+  function plainImage(el) {
+    return (
+      !!el &&
+      el.isConnected &&
+      el.localName === 'img' &&
+      !el.closest('picture') &&
+      !el.hasAttribute('srcset')
     );
   }
 
@@ -1177,6 +1188,17 @@ export function tenaoshiBridge(
       var point = getAnnotationPoint(window, '__TENAOSHI_SOURCE_ATTR__', e.data.point, target);
       window.parent.postMessage(
         { type: 'tenaoshi:annotation-point-result', requestId: e.data.requestId, point },
+        e.origin,
+      );
+      return;
+    }
+    if (e.data.type === 'tenaoshi:check-image') {
+      window.parent.postMessage(
+        {
+          type: 'tenaoshi:check-image-result',
+          requestId: e.data.requestId,
+          plainImage: plainImage(elementInstances.find(e.data.instanceId)),
+        },
         e.origin,
       );
       return;

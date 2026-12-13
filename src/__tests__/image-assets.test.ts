@@ -1,0 +1,112 @@
+import { afterEach, expect, test } from 'vite-plus/test';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { scanImages } from '../../packages/server/src/image-assets.js';
+import { ProjectPaths } from '../../packages/server/src/project-paths.js';
+import { MutationService, contentDigest } from '../../packages/server/src/mutation-service.js';
+
+const roots: string[] = [];
+afterEach(() => {
+  for (const dir of roots.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+});
+function project() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tenaoshi-images-'));
+  roots.push(root);
+  const file = path.join(root, 'App.tsx');
+  const dir = path.join(root, 'public');
+  fs.mkdirSync(dir);
+  const image = path.join(dir, 'a b.png');
+  fs.writeFileSync(image, 'original');
+  const service = new MutationService(root);
+  async function edit(source: string, src: string, alt?: string) {
+    fs.writeFileSync(file, source);
+    const result = await service.execute(crypto.randomUUID(), [
+      {
+        operationId: 'one',
+        filePath: 'App.tsx',
+        line: 1,
+        column: source.indexOf(alt === undefined ? '<img' : '<') + 1,
+        expectedDigest: contentDigest(source),
+        change: { type: 'image', src, alt },
+      },
+    ]);
+    return { result, code: fs.readFileSync(file, 'utf8') };
+  }
+  return { root, dir, image, edit };
+}
+test('only existing public raster paths are accepted, without following links', async () => {
+  const { root, dir, edit } = project();
+  fs.writeFileSync(path.join(root, 'outside.png'), 'outside');
+  fs.symlinkSync(path.join(root, 'outside.png'), path.join(dir, 'link.png'));
+  fs.linkSync(path.join(root, 'outside.png'), path.join(dir, 'hard.png'));
+  fs.symlinkSync(root, path.join(dir, 'loop'));
+  fs.writeFileSync(path.join(dir, '.hidden.png'), 'hidden');
+  for (const name of ['Launch #1.png', 'Design & product.png'])
+    fs.writeFileSync(path.join(dir, name), 'asset');
+  expect(scanImages(new ProjectPaths(root)).images).toEqual(['/a%20b.png']);
+  for (const src of [
+    '/Launch%20%231.png',
+    '/Design%20%26%20product.png',
+    '/link.png',
+    '/hard.png',
+    '/loop/outside.png',
+    '/../outside.png',
+    '/%2e%2e/outside.png',
+    '//host/a.png',
+    '/gone.jpg',
+  ]) {
+    const original = 'const a=<figure/>';
+    const { result, code } = await edit(original, src, '');
+    expect(result.success).toBe(false);
+    expect(code).toBe(original);
+  }
+});
+test('insert before a caption, retain alt expressions and avoid writing image bytes', async () => {
+  const { edit, image } = project();
+  const added = await edit(
+    'const a=<figure><figcaption>A</figcaption></figure>',
+    '/a%20b.png',
+    'A "cat" & <dog>',
+  );
+  expect(added.result.success).toBe(true);
+  expect(added.code).toMatch(/<img .*?alt=.*?<figcaption>/s);
+  const replaced = await edit(
+    'const a=<img src="/old.png" alt={label} width={40} />',
+    '/a%20b.png',
+  );
+  expect(replaced.result.success).toBe(true);
+  expect(replaced.code).toContain('/a%20b.png');
+  expect(replaced.code).toContain('alt={label} width={40}');
+  expect(fs.readFileSync(image, 'utf8')).toBe('original');
+});
+test.each([
+  '<img src={logo}/>',
+  '<img src="./logo.png"/>',
+  '<img {...props} src="/a.png"/>',
+  '<img src="/a.png" srcSet={choices}/>',
+  '<picture><img src="/a.png"/></picture>',
+])('preserves unsupported references in %s', async (jsx) => {
+  const { edit } = project();
+  const original = 'const a=' + jsx;
+  const { result, code } = await edit(original, '/a%20b.png');
+  expect(result.success).toBe(false);
+  expect(code).toBe(original);
+});
+
+test.each([
+  'textarea defaultValue="note"',
+  'select',
+  'option',
+  'script',
+  'style',
+  'picture',
+  'svg',
+  'table',
+])('rejects image placement in %s', async (parent) => {
+  const { edit } = project();
+  const original = 'const a=<' + parent + '/>';
+  const { result, code } = await edit(original, '/a%20b.png', 'alt');
+  expect(result.success).toBe(false);
+  expect(code).toBe(original);
+});

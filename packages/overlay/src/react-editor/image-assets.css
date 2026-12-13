@@ -1,0 +1,48 @@
+.image-launch {
+  padding: 6px 12px;
+  border-block-end: 1px solid var(--editor-border);
+}
+.image-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(130px, 100%), 1fr));
+  gap: 10px;
+}
+.image-grid button,
+.image-description input[type='text'],
+.image-description input:not([type]) {
+  border: 1px solid var(--editor-border);
+  border-radius: 6px;
+  background: var(--editor-panel);
+  color: inherit;
+  font: inherit;
+  padding: 8px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.image-grid button {
+  cursor: pointer;
+}
+.image-grid button:hover {
+  background: var(--editor-hover);
+}
+.image-grid button[aria-pressed='true'] {
+  outline: 2px solid currentColor;
+}
+.image-grid img {
+  display: block;
+  width: 100%;
+  height: 100px;
+  object-fit: contain;
+  margin-bottom: 6px;
+}
+.image-description {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.image-description label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
