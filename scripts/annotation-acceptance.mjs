@@ -767,6 +767,23 @@ try {
     .getByRole('button', { name: 'Review changes' });
   await cssReview.click({ timeout: 8000 });
   const compareCss = review.getByRole('button', { name: 'Compare CSS' });
+  // Simulate a delayed app mount deterministically. The heading is absent
+  // during the first centering request and appears on the next frame.
+  await page.addInitScript(() => {
+    function delayHeading(event) {
+      if (event.source !== parent || event.data?.type !== 'tenaoshi:comparison-scroll') return;
+      window.removeEventListener('message', delayHeading, true);
+      const heading = document.querySelector('h1');
+      window.__delayedPin = true;
+      if (!heading) return; // The app itself has not mounted yet.
+      const placeholder = document.createComment('loading heading');
+      heading.replaceWith(placeholder);
+      requestAnimationFrame(() => {
+        placeholder.replaceWith(heading);
+      });
+    }
+    window.addEventListener('message', delayHeading, true);
+  });
   await compareCss.click({ timeout: 5000 });
   const cssView = (label) => page.frameLocator('iframe[title="' + label + ' CSS"]').locator('h1');
   const paint = (el) => [el.ownerDocument.defaultView.innerWidth, getComputedStyle(el).color];
@@ -795,7 +812,7 @@ try {
           () =>
             cssView(label).evaluate((el) => {
               const r = el.getBoundingClientRect();
-              return r.top >= 0 && r.bottom <= innerHeight;
+              return window.__delayedPin === true && r.top >= 0 && r.bottom <= innerHeight;
             }),
           Boolean,
         ),
