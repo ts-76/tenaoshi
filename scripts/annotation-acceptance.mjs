@@ -5,6 +5,7 @@ import { createServer as createPortReservation } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { pollPreview } from './acceptance-poll.mjs';
 import { createServer as createViteServer } from 'vite';
 import { TenaoshiServer } from '../dist/index.js';
 import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
@@ -133,6 +134,7 @@ try {
   await insecure.close();
   console.log('PASS: preview loads without secure UUIDs while sharing stays disabled');
   await page.bringToFront();
+  await page.clock.install();
   await page.addInitScript(() => {
     window.addEventListener('message', (event) => {
       if (
@@ -264,20 +266,31 @@ try {
   assert.match(await failure('capture_screenshot', { revision }), /disconnected/);
   const delayed = await page.evaluate(() => window.delayedVerification);
   assert.ok(delayed?.challenge);
+  // Freeze the probe deadline until the editor has processed the expired
+  // reply. Message delivery and the MCP transport continue on real time.
+  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 500));
   const [staleError] = await Promise.all([
     failure('capture_screenshot', { revision }),
     (async () => {
-      await page.waitForFunction(
-        (old) => window.delayedVerification.challenge !== old,
-        delayed.challenge,
-      );
+      const held = () => page.evaluate(() => window.delayedVerification.challenge);
+      assert.notEqual(await pollPreview(held, (id) => id !== delayed.challenge), delayed.challenge);
       await page.evaluate((old) => {
         window.releaseChallenge = old;
+        function received(event) {
+          if (event.data?.type !== 'tenaoshi:verified-document' || event.data.challenge !== old)
+            return;
+          window.removeEventListener('message', received);
+          window.replayed = true;
+        }
+        window.addEventListener('message', received);
       }, delayed.challenge);
       await activeFrame.evaluate((reply) => window.parent.postMessage(reply, '*'), delayed);
+      assert.ok(await pollPreview(() => page.evaluate(() => window.replayed), Boolean));
+      await page.clock.runFor(1001);
+      await page.clock.resume();
     })(),
   ]);
-  assert.match(staleError, /disconnected/);
+  assert.match(staleError, /Preview disconnected or changed/);
   await page.evaluate(() => {
     window.holdVerification = false;
   });
