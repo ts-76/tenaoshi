@@ -32,6 +32,11 @@ try {
   ]) {
     fs.copyFileSync(path.join(repo, 'examples/first-edit', file), path.join(app, file));
   }
+  // The server must distinguish this descendant from the editable top-level class.
+  fs.appendFileSync(
+    path.join(app, 'card.css'),
+    '\n.other { .card { animation: authored 2s infinite } }\n',
+  );
   const tarball = path.resolve(temp, packed.filename);
   execFileSync('pnpm', ['add', '-D', tarball], { cwd: app, stdio: 'inherit', timeout: 180000 });
   assert.ok(fs.existsSync(path.join(app, 'pnpm-lock.yaml')));
@@ -133,20 +138,27 @@ try {
   await page.route('**/motion-name.css', (route) =>
     route.fulfill({ contentType: 'text/css', body: '@keyframes tenaoshi-pulse {to{opacity:.7}}' }),
   );
-  async function inspectMotion(cssText) {
-    await button.evaluate(async (_, css) => {
-      const sheet = document.createElement('style');
-      sheet.id = 'motion-probe';
-      sheet.textContent = css;
-      const loaded = css.startsWith('@import')
-        ? new Promise((resolve, reject) => {
-            sheet.onload = resolve;
-            sheet.onerror = () => reject(Error('Failed motion import'));
-          })
-        : null;
-      document.head.append(sheet);
-      await loaded;
-    }, cssText);
+  const implicitRule = '@scope { > :where(.card) { animation: authored 2s } }';
+  await page.route('**/motion-scope.css', (route) =>
+    route.fulfill({ contentType: 'text/css', body: implicitRule }),
+  );
+  async function inspectMotion(cssText, container = 'head') {
+    await button.evaluate(
+      async (_, { css, container }) => {
+        const sheet = document.createElement('style');
+        sheet.id = 'motion-probe';
+        sheet.textContent = css;
+        const loaded = css.startsWith('@import')
+          ? new Promise((resolve, reject) => {
+              sheet.onload = resolve;
+              sheet.onerror = () => reject(Error('Failed motion import'));
+            })
+          : null;
+        document.querySelector(container).append(sheet);
+        await loaded;
+      },
+      { css: cssText, container },
+    );
     await openMotion.click({ timeout: 6000 });
     await motion.locator('select,[role="alert"]').first().waitFor({ timeout: 6000 });
     const blocked = await motion.getByRole('button', { name: 'Save animation' }).isDisabled();
@@ -156,6 +168,52 @@ try {
     return { blocked, hasPulse };
   }
   const checks = {
+    nestedImplicit: (await inspectMotion('@scope (body) { ' + implicitRule + ' }', '#root'))
+      .blocked,
+    importedImplicit: (await inspectMotion('@import "/motion-scope.css";', '#root')).blocked,
+    excludedImplicit: (await inspectMotion('@scope (.other) { ' + implicitRule + ' }', '#root'))
+      .blocked,
+    nestedStyleImplicit: (await inspectMotion('body { ' + implicitRule + ' }', '#root')).blocked,
+    mixedRoot: (
+      await inspectMotion('@scope (.card) { .card, :scope > .other { animation: authored 2s } }')
+    ).blocked,
+    outsideAncestor: (
+      await inspectMotion('@scope (#root) { body .card { animation: authored 2s } }')
+    ).blocked,
+    relative: (await inspectMotion('@scope (#root) { > :where(.card) { animation: authored 2s } }'))
+      .blocked,
+    relativeList: (
+      await inspectMotion('@scope (#root) { .other, > .card { animation: authored 2s } }')
+    ).blocked,
+    implicit: (await inspectMotion('@scope { :scope > .card { animation: authored 2s } }', '#root'))
+      .blocked,
+    outsideImplicit: (await inspectMotion('@scope { .card { animation: authored 2s } }', 'head'))
+      .blocked,
+    outerLimit: (
+      await inspectMotion(
+        '@scope (html) to (#root) { @scope (body) { .card { animation: authored 2s } } }',
+      )
+    ).blocked,
+    scoped: (
+      await inspectMotion('body { @scope (& .card) { & { animation: authored 2s infinite } } }')
+    ).blocked,
+    unrelatedScope: (
+      await inspectMotion('body { @scope (& .other) { & { animation: authored 2s infinite } } }')
+    ).blocked,
+    scopeRoot: (
+      await inspectMotion('@scope (.card) { :scope { animation: authored 2s infinite } }')
+    ).blocked,
+    groupedScope: (
+      await inspectMotion(
+        '@scope (.card) { @media screen { .card { animation: authored 2s infinite } } }',
+      )
+    ).blocked,
+    outsideScope: (
+      await inspectMotion('@scope (.other) { .card { animation: authored 2s infinite } }')
+    ).blocked,
+    limited: (
+      await inspectMotion('@scope (body) to (.card) { .card { animation: authored 2s infinite } }')
+    ).blocked,
     imported: (await inspectMotion('@import "/motion-import.css";')).blocked,
     keyframe: await inspectMotion('@import "/motion-name.css";'),
     unrelated: (await inspectMotion('.other { & { animation: authored 2s infinite } }')).blocked,
@@ -175,6 +233,23 @@ try {
       .blocked,
   };
   assert.deepEqual(checks, {
+    nestedImplicit: true,
+    importedImplicit: true,
+    excludedImplicit: false,
+    nestedStyleImplicit: true,
+    mixedRoot: false,
+    outsideAncestor: false,
+    relative: true,
+    relativeList: true,
+    implicit: true,
+    outsideImplicit: false,
+    outerLimit: false,
+    scoped: true,
+    unrelatedScope: false,
+    scopeRoot: true,
+    groupedScope: false,
+    outsideScope: false,
+    limited: false,
     imported: true,
     keyframe: { blocked: false, hasPulse: 0 },
     unrelated: false,

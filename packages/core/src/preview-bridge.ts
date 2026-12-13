@@ -1291,23 +1291,75 @@ export function tenaoshiBridge(
           }
           collectMotion(list, null, null);
         }
-        function motionSelector(text, parent) {
+        function motionSelector(text, parent, boundary) {
           if (!parent) return text;
-          // CSSOM makes implicit nesting explicit. Group the parent selector
-          // list and leave escaped ampersands and attribute values untouched.
-          var scope = ':is(' + parent + ')';
-          var nested = false;
-          var resolved = text.replace(
-            /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\.|&/g,
-            function (token) {
-              if (token !== '&') return token;
-              nested = true;
-              return scope;
-            },
-          );
-          return nested ? resolved : scope + ' ' + text;
+          // Resolve each list item independently. An ordinary scoped selector
+          // starts below its root, while an explicit :scope or & can match it.
+          var anchor = parent === ':scope' ? parent : ':is(' + parent + ')';
+          var depth = 0;
+          var start = 0;
+          var explicit = false;
+          var items = [];
+          function finish(end) {
+            var item = text.slice(start, end).trim();
+            var relative = /^[>+~]/.test(item);
+            if (relative || (!boundary && !explicit)) item = anchor + ' ' + item;
+            items.push(item);
+            start = end + 1;
+            explicit = false;
+          }
+          // Ignore commas and nesting markers in strings and escaped names.
+          var tokens = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\.|[(),&]|:scope\b/g;
+          var match;
+          while ((match = tokens.exec(text))) {
+            var token = match[0];
+            if (token === '(') depth++;
+            else if (token === ')') depth--;
+            else if (!depth && token === ',') finish(match.index);
+            else if (token === '&' || (token === ':scope' && parent === ':scope')) explicit = true;
+          }
+          finish(text.length);
+          return items
+            .join(', ')
+            .replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\.|&/g, function (token) {
+              return token === '&' ? anchor : token;
+            });
         }
-        function collectMotion(list, condition, parent) {
+        function implicitMotionRoot(sheet) {
+          // Imported sheets share the embedding style or link's context.
+          while (sheet && sheet.parentStyleSheet) sheet = sheet.parentStyleSheet;
+          var owner = sheet && sheet.ownerNode;
+          return (owner && owner.parentElement) || document.documentElement;
+        }
+        // Use the browser's :scope matching against each concrete root. The
+        // root itself is eligible, but descendants beyond a scope limit aren't.
+        function scopedMatch(node, selector, scope, target) {
+          if (!scope) return node.matches(selector);
+          // All enclosing limits apply to the final subject, even when an
+          // intermediate scope root is above the limit.
+          target = target || node;
+          for (var root = node; root; root = root.parentElement) {
+            if (scope.root && root !== scope.root) continue;
+            if (!scopedMatch(root, scope.start, scope.outer, target)) continue;
+            if (scope.end) {
+              var limits = root.querySelectorAll(scope.end);
+              if (
+                Array.from(limits).some(function (limit) {
+                  return limit.contains(target);
+                })
+              )
+                continue;
+            }
+            if (
+              root === node
+                ? root.matches(selector)
+                : Array.from(root.querySelectorAll(selector)).includes(node)
+            )
+              return true;
+          }
+          return false;
+        }
+        function collectMotion(list, condition, parent, scope) {
           for (var entry of list) {
             if (entry.type === 3) {
               scanMotionSheet(entry.styleSheet);
@@ -1317,7 +1369,22 @@ export function tenaoshiBridge(
               keyframes[entry.name] = (keyframes[entry.name] || 0) + 1;
               continue;
             }
-            var selector = entry.type === 1 ? motionSelector(entry.selectorText, parent) : parent;
+            if (typeof CSSScopeRule !== 'undefined' && entry instanceof CSSScopeRule) {
+              var start = entry.start
+                ? motionSelector(entry.start, parent || (scope && ':scope'), !parent)
+                : '*';
+              collectMotion(entry.cssRules, condition, null, {
+                start: start,
+                root: entry.start ? null : implicitMotionRoot(entry.parentStyleSheet),
+                end: entry.end && motionSelector(entry.end, ':scope', true),
+                outer: scope,
+              });
+              continue;
+            }
+            var selector =
+              entry.type === 1
+                ? motionSelector(entry.selectorText, parent || (scope && ':scope'))
+                : parent || (scope && entry.style && ':scope');
             // CSSNestedDeclarations inside a grouping rule inherit their enclosing selector.
             if (
               selector &&
@@ -1326,12 +1393,13 @@ export function tenaoshiBridge(
                 return /^animation(-|$)/.test(key);
               })
             )
-              animations.push({ selector: selector, condition: condition });
+              animations.push({ selector: selector, condition: condition, scope: scope });
             if (entry.cssRules)
               collectMotion(
                 entry.cssRules,
                 entry.type === 4 ? entry.conditionText : condition,
                 selector,
+                scope,
               );
           }
         }
@@ -1360,7 +1428,7 @@ export function tenaoshiBridge(
           var affected = animations.filter(function (entry) {
             try {
               return matches.some(function (node) {
-                return node.matches(entry.selector);
+                return scopedMatch(node, entry.selector, entry.scope);
               });
             } catch (_e) {
               return false;
@@ -1370,6 +1438,7 @@ export function tenaoshiBridge(
             affected.length > 1 ||
             affected.some(function (entry) {
               return (
+                entry.scope ||
                 entry.selector !== rule.selector ||
                 entry.condition !== '(prefers-reduced-motion: no-preference)'
               );
