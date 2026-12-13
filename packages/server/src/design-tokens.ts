@@ -127,6 +127,10 @@ export function scanDesignTokens(paths: ProjectPaths) {
           limited = true;
           return;
         }
+        if (node.type === 'TSSatisfiesExpression' || node.type === 'TSAsExpression') {
+          visit(node.expression, keys);
+          return;
+        }
         if (node.type === 'ObjectExpression') {
           for (const item of node.properties) {
             if (item.type !== 'ObjectProperty' || item.computed) continue;
