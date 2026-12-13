@@ -172,11 +172,33 @@ try {
     arguments: { label: '--accent · tokens.css:1', value: '#abcdef' },
   };
   await rpc('tools/call', direct, true);
-  await page.getByRole('button', { name: 'Design tokens', exact: true }).click();
-  await tokens.getByRole('button', { name: /--accent/ }).click();
-  await tokens.getByText(/MCP permission/).click();
-  await tokens.getByRole('button', { name: /Allow for 60/ }).click();
-  await page.getByRole('button', { name: /Revoke MCP/ }).waitFor();
+  async function grantToken() {
+    await page.getByRole('button', { name: 'Design tokens', exact: true }).click();
+    await tokens.getByRole('button', { name: /--accent/ }).click();
+    await tokens.getByText(/MCP permission/).click();
+    await tokens.getByRole('button', { name: /Allow for 60/ }).click();
+    await page.getByRole('button', { name: /Revoke MCP/ }).waitFor();
+  }
+  await grantToken();
+  await page.getByRole('button', { name: /Revoke MCP/ }).click();
+  await page.getByRole('button', { name: /Revoke MCP/ }).waitFor({ state: 'hidden' });
+  await rpc('tools/call', direct, true);
+  await grantToken();
+  await page.reload();
+  await heading.waitFor();
+  await rpc('tools/call', direct, true);
+  await grantToken();
+  await rpc(
+    'tools/call',
+    { ...direct, arguments: { ...direct.arguments, label: '--other · tokens.css:1' } },
+    true,
+  );
+  await writeFile(tokensFile, tokenCss + ' /* external */');
+  await rpc('tools/call', direct, true);
+  assert.equal(await readFile(tokensFile, 'utf8'), tokenCss + ' /* external */');
+  await writeFile(tokensFile, tokenCss);
+  await rpc('tools/call', direct, true);
+  await grantToken();
   await rpc('tools/call', direct);
   await rpc('tools/call', direct, true);
   assert.match(await readFile(tokensFile, 'utf8'), /#abcdef/);
