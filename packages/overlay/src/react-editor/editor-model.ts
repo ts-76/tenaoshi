@@ -105,6 +105,7 @@ export interface EditorSnapshot {
   hovered: string | null;
   previewReady: boolean;
   previewPath: string;
+  previewSuffix?: string;
   previewScroll: { x: number; y: number };
   /** The page is scrolling; it outlines the selection itself until it settles. */
   previewScrolling: boolean;

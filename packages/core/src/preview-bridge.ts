@@ -389,12 +389,23 @@ export function tenaoshiBridge(
   var lastAnnotationViewport = '';
   function sendAnnotationViewport(force) {
     if (!window.location) return;
-    var position = [window.location.pathname, window.scrollX, window.scrollY];
+    var position = [
+      window.location.pathname,
+      window.scrollX,
+      window.scrollY,
+      (window.location.search || '') + (window.location.hash || ''),
+    ];
     var signature = JSON.stringify(position);
     if (!force && signature === lastAnnotationViewport) return;
     lastAnnotationViewport = signature;
     window.parent.postMessage(
-      { type: 'tenaoshi:annotation-viewport', path: position[0], x: position[1], y: position[2] },
+      {
+        type: 'tenaoshi:annotation-viewport',
+        path: position[0],
+        x: position[1],
+        y: position[2],
+        suffix: position[3],
+      },
       '*',
     );
   }
@@ -405,6 +416,9 @@ export function tenaoshiBridge(
     },
     { passive: true },
   );
+  window.addEventListener('hashchange', function () {
+    sendAnnotationViewport(true);
+  });
   window.addEventListener('popstate', function () {
     sendAnnotationViewport(true);
   });

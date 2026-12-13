@@ -1,3 +1,4 @@
+import { viewportPresets } from './responsive-boards.js';
 import {
   useCallback,
   useDeferredValue,
@@ -359,12 +360,6 @@ function Layers({
   );
 }
 
-const viewportPresets = [
-  { value: 'desktop', label: 'Desktop' },
-  { value: 'tablet', label: 'Tablet', width: 768 },
-  { value: 'mobile', label: 'Mobile', width: 390 },
-  { value: 'custom', label: 'Custom' },
-] satisfies { value: string; label: string; width?: number }[];
 const minCustomWidth = 240;
 const maxCustomWidth = 4096;
 const moveModes = [
