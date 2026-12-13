@@ -1291,7 +1291,7 @@ export function tenaoshiBridge(
           }
           collectMotion(list, null, null);
         }
-        function motionSelector(text, parent, boundary) {
+        function motionSelector(text, parent) {
           if (!parent) return text;
           // Resolve each list item independently. An ordinary scoped selector
           // starts below its root, while an explicit :scope or & can match it.
@@ -1301,9 +1301,10 @@ export function tenaoshiBridge(
           var explicit = false;
           var items = [];
           function finish(end) {
-            var item = text.slice(start, end).trim();
-            var relative = /^[>+~]/.test(item);
-            if (relative || (!boundary && !explicit)) item = anchor + ' ' + item;
+            // Selector boundaries use the same descendant rules as styles.
+            // Keep identifier characters such as NBSP and escaped spaces.
+            var item = text.slice(start, end);
+            if (!explicit || /^[\t\n\f\r ]*[>+~]/.test(item)) item = anchor + ' ' + item;
             items.push(item);
             start = end + 1;
             explicit = false;
@@ -1371,12 +1372,12 @@ export function tenaoshiBridge(
             }
             if (typeof CSSScopeRule !== 'undefined' && entry instanceof CSSScopeRule) {
               var start = entry.start
-                ? motionSelector(entry.start, parent || (scope && ':scope'), !parent)
+                ? motionSelector(entry.start, parent || (scope && ':scope'))
                 : '*';
               collectMotion(entry.cssRules, condition, null, {
                 start: start,
                 root: entry.start ? null : implicitMotionRoot(entry.parentStyleSheet),
-                end: entry.end && motionSelector(entry.end, ':scope', true),
+                end: entry.end && motionSelector(entry.end, ':scope'),
                 outer: scope,
               });
               continue;
