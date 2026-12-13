@@ -37,6 +37,7 @@ import { readSvelteClassAt } from '@tenaoshi/adapter-svelte';
 import { readVueClass } from '@tenaoshi/adapter-vue';
 import { parse } from '@babel/parser';
 import type { HistoryStore } from './history-manager.js';
+import { scanImages } from './image-assets.js';
 import { ProjectPaths } from './project-paths.js';
 import { sourcePreview } from './source-preview.js';
 import {
@@ -976,6 +977,11 @@ export class MutationService {
         const change = edit.change;
         if (!change || typeof change.type !== 'string')
           throw new Error('INVALID_OPERATION: A change kind is required.');
+        if (
+          change.type === 'image' &&
+          (!change.src || !scanImages(this.paths).images.includes(change.src))
+        )
+          throw new Error('INVALID_TARGET: Choose an existing image from public/.');
         const refs = [
           change.source,
           change.parentId,
