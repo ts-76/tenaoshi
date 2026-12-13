@@ -1,5 +1,4 @@
 import { camelToKebab, type InspectorRule } from '@tenaoshi/core';
-import type { CssDestination } from './editor-model.js';
 import {
   propertyShorthands,
   ruleKey,
@@ -350,19 +349,23 @@ export function assertMigrationCascade(
   const keys = properties.map(camelToKebab);
   const hints = (rule: string) =>
     `(${rule}) would override this value. Choose that rule in Edit styles in.`;
-  const rules = new Map(
-    (context.matchedRules ?? []).map((rule) => [
-      ruleKey(rule),
-      { rule, source: undefined as CssDestination['source'] | undefined },
-    ]),
-  );
-  for (const { rule, source } of context.rules) rules.set(ruleKey(rule), { rule, source });
-  const ordered = [...rules.keys()];
-  const existingIndex = existing ? ordered.indexOf(ruleKey(existing.rule)) : -1;
-  for (const [index, { rule, source }] of [...rules.values()].entries()) {
+  // Keep every preview occurrence in source order. Only the first addressable
+  // occurrence can be paired with a writer destination.
+  const pending = new Map(context.rules.map((entry) => [ruleKey(entry.rule), entry]));
+  const rules = (context.matchedRules ?? []).map((rule) => {
+    const key = ruleKey(rule);
+    const source = rule.cascadeOnly ? undefined : pending.get(key)?.source;
+    if (source) pending.delete(key);
+    return { rule, source };
+  });
+  rules.push(...pending.values());
+  const existingIndex = existing
+    ? rules.findIndex(({ rule }) => !rule.cascadeOnly && ruleKey(rule) === ruleKey(existing.rule))
+    : -1;
+  for (const [index, { rule, source }] of rules.entries()) {
     if (rule.media && (options?.baseScope || (!rule.matchesViewport && !rule.matchesMedia)))
       continue;
-    const sameRule = existing && ruleKey(existing.rule) === ruleKey(rule);
+    const sameRule = index === existingIndex;
     const affects = (name: string) => keys.some((key) => overlaps(key, name));
     const important = (name: string) =>
       affects(name) &&
