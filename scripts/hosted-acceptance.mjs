@@ -37,6 +37,7 @@ document.body.append(<button style={{ width: '160px', height: '60px' }}>Hosted b
 document.body.append(<span>Hosted note</span>);
 document.body.append(<ol>{['First hosted item', 'Second hosted item', 'Third hosted item'].map(label => <li>{label}</li>)}</ol>);
 document.body.append(<button className="responsive">Responsive button</button>);
+document.body.append(<button className="shared-width mobile-height">Split dimensions</button>);
 document.body.append(<button className="conflict-a conflict-b">Overlapping rules</button>);
 document.body.append(<div className="size-parent"><button className="size-modes">Responsive size modes</button></div>);
 document.body.append(<button className="inline-conflict" style={{ width: '140px', height: '30px', margin: '4px' }}>Inline priority</button>);
@@ -54,15 +55,18 @@ fs.writeFileSync(
   path.join(project, 'responsive.css'),
   `
 .responsive { width: 220px; height: 48px; }
+.shared-width { width: 220px; }
 .inline-conflict { width: 120px; }
 .size-parent { color: rgb(16, 32, 48); }
 .size-modes { width: fit-content; height: 48px; font-size: 19px; color: rgb(8, 10, 12); }
 @media (max-width: 780px) {
   .responsive { width: 160px; }
+  .shared-width { width: 160px; }
   .size-modes { margin-left: 12px; color: inherit; }
 }
 @media (width <= 600px) {
   .responsive { width: 120px; height: 36px; }
+  .mobile-height { height: 42px; }
   .size-modes { margin-left: 18px; }
   .inline-conflict { width: 100px; height: 40px !important; margin-left: 10px; }
   .media-only { width: 80px; }
@@ -517,6 +521,51 @@ try {
   assert.equal(await removeWidth.count(), 0);
   console.log('PASS: removing Mobile width preserves Tablet and Base through reload');
   await setViewport('Mobile');
+  const split = workbenchFrame.getByRole('button', { name: 'Split dimensions', exact: true });
+  await split.click();
+  await details.locator('summary').click();
+  await details.getByText(/Shared rule for Tablet .*Mobile/).waitFor();
+  assert.equal(await removeWidth.count(), 0);
+  const beforeCorner = read('responsive.css');
+  const dialogMessage = page.waitForEvent('dialog').then(async (dialog) => {
+    const message = dialog.message();
+    await dialog.dismiss();
+    return message;
+  });
+  await details.getByRole('button', { name: 'Remove shared width override…' }).click();
+  assert.match(await dialogMessage, /Tablet .*Mobile/);
+  assert.equal(read('responsive.css'), beforeCorner);
+  const corner = page.getByRole('button', {
+    name: 'Resize from the bottom-right edge',
+    disabled: false,
+  });
+  await corner.waitFor();
+  const cornerBox = await corner.boundingBox();
+  const scale = await reactPreview.evaluate(
+    (el) => el.getBoundingClientRect().width / el.offsetWidth,
+  );
+  const x = cornerBox.x + cornerBox.width / 2;
+  const y = cornerBox.y + cornerBox.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 20 * scale, y + 10 * scale, { steps: 6 });
+  await page.mouse.up();
+  await waitForSource(
+    (css) =>
+      css ===
+      beforeCorner
+        .replace('.shared-width { width: 160px; }', '.shared-width { width: 180px; }')
+        .replace('.mobile-height { height: 42px; }', '.mobile-height { height: 52px; }'),
+    'corner resize routes each axis to its own rule',
+    'responsive.css',
+  );
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await waitForSource(
+    (css) => css === beforeCorner,
+    'one Undo restores both dimensions',
+    'responsive.css',
+  );
+  console.log('PASS: shared removal needs confirmation and split-axis resizing undoes atomically');
   await workbenchFrame.getByRole('button', { name: 'Overlapping rules', exact: true }).click();
   await expectTarget('Auto · New class in responsive.css');
   await source.click();
