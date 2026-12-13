@@ -5,15 +5,16 @@ import type { AnnotationFileChange, AnnotationReviewGroup } from '@tenaoshi/core
 // original longhand values all agree. Keep overlapping families diff-only.
 function overlaps(property: string, other: string) {
   if (property.startsWith('--')) return property === other;
-  const name = other.toLowerCase();
+  const name = other.toLowerCase().replace(/^-(?:webkit|moz)-/, '');
   if (name === property || name === 'all' || name.includes('\\')) return true;
   if (property === 'padding' || property === 'margin') return name.startsWith(property + '-');
   if (property === 'gap') return /^(?:grid-)?(?:(?:row|column)-)?gap$/.test(name);
-  if (property.startsWith('border-')) return /^(?:-webkit-)?border(?:-|$)/.test(name);
+  if (property.startsWith('border-')) return /^border(?:-|$)/.test(name);
   if (property === 'font-size' || property === 'line-height' || property === 'font-weight')
     return name === 'font';
   if (property === 'background-color') return name === 'background';
-  if (property === 'width' || property === 'height') return /^(?:inline|block)-size$/.test(name);
+  if (property === 'width' || property === 'height')
+    return /^(?:(?:inline|block)-size|logical-(?:width|height))$/.test(name);
   return false;
 }
 
