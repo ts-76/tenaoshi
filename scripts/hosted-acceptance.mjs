@@ -487,13 +487,21 @@ try {
   await details.getByText('220px', { exact: true }).waitFor();
   await details.locator('dt:has-text("Override") + dd').filter({ hasText: '150px' }).waitFor();
   const removeWidth = details.getByRole('button', { name: 'Remove width override' });
-  await removeWidth.click();
+  // The mobile rule also applies to the named phone presets.
+  const sharedWidth = details.getByRole('button', { name: 'Remove shared width override…' });
+  const acceptedRemoval = page.waitForEvent('dialog').then(async (dialog) => {
+    const message = dialog.message();
+    await dialog.accept();
+    return message;
+  });
+  await sharedWidth.click();
+  assert.match(await acceptedRemoval, /Mobile .*iPhone 14 .*Pixel 7/);
   await waitForSource(
     (css) => css === beforeDraft.replace('width: 150px; height: 42px;', 'height: 42px;'),
     'remove only the mobile width',
     'responsive.css',
   );
-  await removeWidth.waitFor({ state: 'hidden' });
+  await sharedWidth.waitFor({ state: 'hidden' });
   await expectTarget('Auto · .responsive · (width <= 600px)');
   if (!(await details.evaluate((el) => el.open))) await details.locator('summary').click();
   await details.getByText('Not set', { exact: true }).waitFor();
@@ -506,6 +514,7 @@ try {
     .filter({ hasText: '(max-width: 780px)' })
     .waitFor();
   assert.equal(await removeWidth.count(), 0);
+  assert.equal(await sharedWidth.count(), 0);
   await page.reload();
   await page.locator('.connection-label[data-state="ready"]').waitFor();
   await setViewport('Mobile');
@@ -532,7 +541,7 @@ try {
     await dialog.dismiss();
     return message;
   });
-  await details.getByRole('button', { name: 'Remove shared width override…' }).click();
+  await sharedWidth.click();
   assert.match(await dialogMessage, /Tablet .*Mobile/);
   assert.equal(read('responsive.css'), beforeCorner);
   const corner = page.getByRole('button', {
