@@ -2933,6 +2933,9 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     allowToken: (target?: string) => send({ type: 'direct-token', target }),
     previewUrl: preview.href,
     livePreviewBase: config.livePreviewOrigin ? config.livePreviewOrigin + '/' : preview.href,
+    jsxSelection: (source?: string) => {
+      selectAfterRender = source ? { source, parent: false } : undefined;
+    },
     jsxTarget: selectedEdit,
     writeTag,
     motionOptions,

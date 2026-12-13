@@ -5,8 +5,13 @@ import type { SourcePreviewFile } from '@tenaoshi/core';
 import { SourceDiff } from './staged-controls.js';
 export function JsxTools({ editor, config }: { editor: EditorSession; config: EditorConfig }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [name, rename] = useState('');
   const [items, list] = useState<{ line: number; source: string }[]>([]);
-  const [preview, review] = useState<{ body: string; files: SourcePreviewFile[] }>();
+  const [preview, review] = useState<{
+    selection?: string;
+    body: string;
+    files: SourcePreviewFile[];
+  }>();
   const [busy, wait] = useState(false);
   const [error, fail] = useState('');
   function ref() {
@@ -27,8 +32,16 @@ export function JsxTools({ editor, config }: { editor: EditorSession; config: Ed
     wait(true);
     fail('');
     try {
-      const body = JSON.stringify({ action: 'jsx', ...ref(), mode, slot, apply: false });
+      const body = JSON.stringify({
+        action: 'jsx',
+        ...ref(),
+        mode,
+        slot,
+        name: mode === 'extract' ? name : undefined,
+        apply: false,
+      });
       if (apply && body !== preview?.body) throw Error('Selection changed. Preview again.');
+      if (apply && preview?.selection) editor.jsxSelection(preview.selection);
       const response = await fetch(config.annotationsUrl!, {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + config.token, 'Content-Type': 'application/json' },
@@ -39,9 +52,10 @@ export function JsxTools({ editor, config }: { editor: EditorSession; config: Ed
       if (apply) dialog.current?.close();
       else {
         list(data.items);
-        review(data.files ? { body, files: data.files } : undefined);
+        review(data.files ? { body, files: data.files, selection: data.selection } : undefined);
       }
     } catch (e) {
+      if (apply) editor.jsxSelection();
       fail(String(e));
       review(undefined);
     } finally {
@@ -70,6 +84,18 @@ export function JsxTools({ editor, config }: { editor: EditorSession; config: Ed
           </header>
           <div className="staged-review">
             <fieldset disabled={busy}>
+              <label>
+                Component name{' '}
+                <input
+                  value={name}
+                  onChange={(e) => {
+                    rename(e.target.value);
+                    review(undefined);
+                  }}
+                  placeholder="CardTitle"
+                />
+              </label>
+              <button onClick={() => void run('extract')}>Preview extraction</button>
               <button onClick={() => void run('park')}>Park selected inline element</button>
               {items.map((item, i) => (
                 <p key={i}>

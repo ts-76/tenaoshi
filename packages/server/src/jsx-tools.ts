@@ -7,7 +7,8 @@ export const jsxAction = z.strictObject({
   expectedDigest: z.string().length(64),
   line: z.number().int().positive(),
   column: z.number().int().positive(),
-  mode: z.enum(['list', 'park', 'restore', 'move']),
+  mode: z.enum(['list', 'park', 'restore', 'move', 'extract']),
+  name: z.string().max(80).optional(),
   slot: z.number().int().nonnegative().optional(),
   apply: z.boolean(),
 });
@@ -18,9 +19,20 @@ function tag(el: JSXElement) {
   const name = el.openingElement.name;
   return name.type === 'JSXIdentifier' ? name.name : '';
 }
-function safe(el: JSXElement) {
+function safe(el: JSXElement, blocks = false) {
   if (
-    !['span', 'strong', 'em', 'b', 'i', 'small', 'code', 'br'].includes(tag(el)) ||
+    ![
+      blocks ? 'div' : '' + '!',
+      ...(blocks ? ['section', 'article', 'p', 'header', 'footer', 'aside', 'h1', 'h2', 'h3'] : []),
+      'span',
+      'strong',
+      'em',
+      'b',
+      'i',
+      'small',
+      'code',
+      'br',
+    ].includes(tag(el)) ||
     el.openingElement.attributes.some(
       (a) =>
         a.type !== 'JSXAttribute' ||
@@ -31,7 +43,7 @@ function safe(el: JSXElement) {
   )
     throw Error('Choose static inline HTML with literal classes or labels only.');
   for (const child of el.children) {
-    if (child.type === 'JSXElement') safe(child);
+    if (child.type === 'JSXElement') safe(child, blocks);
     else if (child.type !== 'JSXText') throw Error('JSX expressions may depend on local scope.');
   }
 }
@@ -78,6 +90,28 @@ export function transformJsx(code: string, input: z.infer<typeof jsxAction>) {
     (e) => e.loc!.start.line === input.line && e.loc.start.column + 1 === input.column,
   );
   if (!el) throw Error('Select the current JSX source again.');
+  if (input.mode === 'extract') {
+    const name = input.name;
+    if (!name || !/^[A-Z][A-Za-z0-9_]*$/.test(name))
+      throw Error('Choose a PascalCase component name.');
+    traverseFast(ast, (n) => {
+      if ((n.type === 'Identifier' || n.type === 'JSXIdentifier') && n.name === name)
+        throw Error('Component name already used in this file.');
+    });
+    safe(el, true);
+    const prefix =
+      code.slice(0, el.start!) +
+      '<' +
+      name +
+      ' />' +
+      code.slice(el.end!) +
+      '\n\nfunction ' +
+      name +
+      '() {\n  return (\n    ';
+    const content = prefix + code.slice(el.start!, el.end!) + '\n  );\n}\n';
+    tree(content);
+    return { items, content, selection: input.file + ':' + prefix.split('\n').length + ':5' };
+  }
   let content: string;
   if (input.mode === 'park') {
     safe(el);
