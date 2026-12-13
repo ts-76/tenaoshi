@@ -937,6 +937,8 @@ export class TenaoshiServer {
                   message.type === 'JUMP_TO_HISTORY' ? message.index : message.type.toLowerCase();
                 const transactionId = message.transactionId || randomUUID();
                 try {
+                  if (message.type === 'JUMP_TO_HISTORY' && !Number.isInteger(action))
+                    throw Error('INVALID_HISTORY: Choose an available history point.');
                   const result = await this.mutations.restoreHistory(
                     transactionId,
                     this.history,
