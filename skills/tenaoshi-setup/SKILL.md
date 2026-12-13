@@ -18,6 +18,9 @@ which looks like a broken install.
 ## Before you start
 
 - **Node.js 24.11 or later.** Check with `node -v`.
+- **Vite+ for building the archive.** [Install the global CLI](https://viteplus.dev/guide/global-cli#install)
+  and check that `vp --version` works before building from the Tenaoshi checkout.
+  Skip this step if you already have the tarball.
 - **A Vite-based project**: a Vite app or an Astro project. Look
   for `vite` or `astro` in `package.json`. Check the config that starts the development server.
 - **The package manager**: use the one whose lockfile is present (`package-lock.json` → npm,
@@ -27,7 +30,7 @@ which looks like a broken install.
 
 ### 1. Install the package
 
-If the app does not already have Tenaoshi, build a tarball from the Tenaoshi checkout using `npm ci`, `npm run build`, and `npm pack`. Install it in the app with `npm install -D /path/to/tenaoshi-0.1.0.tgz`, using the actual path printed by `npm pack`. Use the app’s package manager to add the tarball.
+If the app does not already have Tenaoshi, use a local tarball. The public npm registry returned 404 on 2026-12-13. In the Tenaoshi checkout, run `vp install`, `vp run build`, then `vp pm pack -- --ignore-scripts`. In the app, install the printed archive as a development dependency with its package manager. Default to pnpm 12 when there is no lockfile, for example `pnpm add -D /absolute/path/to/tenaoshi-0.1.0.tgz`. Keep the archive available for reinstalls. Adapt the pnpm examples below to the app’s package manager.
 
 ### 2. Add the plugin
 
@@ -66,7 +69,7 @@ tenaoshi-components.json
 
 ### 4. Start and open the editor
 
-Start the dev server as usual (`npm run dev`). The terminal prints a line like:
+Start the dev server as usual (`pnpm run dev`). The terminal prints a line like:
 
 ```
 [Tenaoshi] Editor: http://127.0.0.1:5173/__tenaoshi/
@@ -83,13 +86,13 @@ active properties panel, and a change in the panel changes the source file.
 
 ## Optional
 
-- **Skills for AI agents.** `npx tenaoshi install-skills` copies the Tenaoshi skills into
+- **Skills for AI agents.** `pnpm exec tenaoshi install-skills` copies the Tenaoshi skills into
   `.agents/skills/`, and into `.claude/skills/` when the project uses Claude Code. Add
   `--agent claude`, `--agent agents` or `--agent all` to choose. Nothing is installed unless this
   command is run.
-- **The separate command.** `npx tenaoshi` starts the editor on its own port
+- **The separate command.** `pnpm exec tenaoshi` starts the editor on its own port
   (`http://127.0.0.1:7777`) and shows the app through a proxy. With no port argument it looks for
-  the dev server on the common ports; `npx tenaoshi 4321` names one. Use this when the
+  the dev server on the common ports; `pnpm exec tenaoshi 4321` names one. Use this when the
   editor cannot be served from the dev server. Pass `tenaoshiSourceStamping({ editor: false })` to
   turn off the editor at `/__tenaoshi/` and keep only the stamps.
 - **Settings.** `tenaoshi.config.json` in the project root can set `port` (the separate command's

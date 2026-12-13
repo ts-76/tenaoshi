@@ -36,7 +36,7 @@ vp test
 vp run test:artifact
 ```
 
-Run the artifact check after building. The [test guide](src/__tests__/README.md) points to the suites for source mutation, framework templates and browser integration. `vp run verify:release` also runs the packed consumer and hosted browser checks. Those checks use Playwright Chromium.
+Run the artifact check after building. The [test guide](src/__tests__/README.md) points to the suites for source mutation, framework templates and browser integration. `vp run verify:release` also runs the packed consumer and hosted browser checks. Install Chromium with `vp exec playwright install chromium` first. The consumer checks require pnpm 12 on PATH. They install the tarball in a fresh copy of the [React sample](examples/first-edit), edit the button width in Chromium and verify the saved CSS after reload. Include the relevant regression test and verification results in your PR.
 
 ## Conventions
 
