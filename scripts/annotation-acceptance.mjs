@@ -169,6 +169,20 @@ try {
   const shot = await rpc('tools/call', { name: 'capture_screenshot', arguments: { revision } });
   assert.equal(shot.content[1].mimeType, 'image/jpeg');
   assert.ok(shot.content[1].data.startsWith('/9j/'));
+  const activeFrame = await (
+    await page.locator('iframe[title="App preview"]').elementHandle()
+  ).contentFrame();
+  const appURL = activeFrame.url();
+  await activeFrame.goto('about:blank');
+  for (const [name, args] of [
+    ['get_selection', {}],
+    ['get_tree', {}],
+    ['inspect_element', { revision, instanceId }],
+    ['capture_screenshot', { revision }],
+  ])
+    assert.match(await failure(name, args), /disconnected/);
+  await activeFrame.goto(appURL);
+  await heading.waitFor();
   await page.getByRole('button', { name: 'First style', exact: true }).click();
   await page
     .locator('iframe[title="App preview"]')
@@ -176,6 +190,13 @@ try {
     .locator('p[data-tenaoshi-selected]')
     .waitFor();
   assert.match(await failure('inspect_element', { revision, instanceId }), /Stale/);
+  const restored = await tool('get_selection', {});
+  assert.notEqual(restored.revision, revision);
+  assert.ok(restored.instanceId);
+  assert.match(
+    await failure('capture_screenshot', { revision: restored.revision }),
+    /No current screenshot/,
+  );
   await sharing.uncheck();
   assert.match(await failure('get_tree'), /No shared preview/);
   console.log(
