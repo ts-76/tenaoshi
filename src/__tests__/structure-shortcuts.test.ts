@@ -586,3 +586,29 @@ test.each(['vite', 'conflict', 'repeated', 'unmapped', 'same', 'same conflict', 
     }
   },
 );
+
+test.each(['tailwind.config.js', 'tailwind.config.ts', 'App.tsx'])(
+  'Undo waits for mounted source stamps only for components: %s',
+  async (name) => {
+    const f = connect([layer('root', 1, 'main')]);
+    try {
+      f.server({ type: 'HISTORY_UPDATE', currentIndex: 0, stack: [{}] });
+      const undo = f.editor.changeHistory('undo');
+      const { transactionId } = f.sent.at(-1);
+      expect(transactionId).toBeTruthy();
+      f.server({
+        type: 'status',
+        transactionId,
+        success: true,
+        changedFiles: [{ path: '/fixture/' + name, newDigest: 'before' }],
+      });
+      await undo;
+      f.editor.previewCanvasParent({ x: 20, y: 20 });
+      const queried = () => f.posted.some((message) => message.query === 'container-at');
+      expect(queried()).toBe(name !== 'App.tsx');
+      f.editor.previewCanvasParent(undefined);
+    } finally {
+      f.stop();
+    }
+  },
+);
