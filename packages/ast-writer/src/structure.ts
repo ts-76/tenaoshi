@@ -254,6 +254,37 @@ function inlineProp(
   return value;
 }
 
+// Local components may render any prop, not just children. Inspect only
+// effective values, so a later explicit property can replace a spread.
+function opaqueComponentProps(props: NodePath | undefined): boolean {
+  const names = new Set<string>();
+  function collect(path: NodePath): boolean {
+    while (isValueWrapper(path.node)) path = path.get('expression') as NodePath;
+    if (path.isNullLiteral()) return true;
+    if (!path.isObjectExpression()) return false;
+    for (const prop of path.get('properties')) {
+      if (prop.isSpreadElement()) {
+        if (!collect(prop.get('argument'))) return false;
+      } else if (prop.isObjectProperty()) {
+        const { key, computed } = prop.node;
+        if (t.isStringLiteral(key)) names.add(key.value);
+        else if (!computed && t.isIdentifier(key)) names.add(key.name);
+        else return false;
+      } else return false;
+    }
+    return true;
+  }
+  if (!props) return false;
+  if (!collect(props)) return true;
+  names.delete('children');
+  names.delete('key');
+  for (const name of names) {
+    const value = inlineProp(props, name);
+    if (!value || opaqueChild(value)) return true;
+  }
+  return false;
+}
+
 function factoryMayProvideId(
   call: NodePath<t.CallExpression>,
   ids: Set<string>,
@@ -288,6 +319,7 @@ function factoryMayProvideId(
       type = init;
     } else break;
   }
+  if (!type?.isStringLiteral() && opaqueComponentProps(args[1])) return true;
   const html = inlineProp(args[1], 'dangerouslySetInnerHTML');
   if (html === null) return true;
   if (html && !html.isNullLiteral()) {
