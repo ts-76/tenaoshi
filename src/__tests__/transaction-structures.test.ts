@@ -944,6 +944,13 @@ test.each([
 });
 
 test.each([
+  ['h("div", {dangerouslySetInnerHTML: headingProps.html})', false],
+  ['h("div", {["dangerouslySetInnerHTML"]: {__html: "<h2 id=title>Settings</h2>"}})', false],
+  ['h(Fragment, {children: h("div", null, headingProps.children)}, null)', true],
+  ['h("div", {["children"]: <h2 id="title" />} as const, "Other")', true],
+  ['h(Fragment, {children: h("div", null, headingProps.children)})', false],
+  ['h(Fragment, {children: createRoot(c).render(<h2 id="title" />)}, null)', false],
+  ['h("div", {children: null}, <h2 id="title" />)', false],
   ['h("div", null, headingProps.children)', false],
   ['h("div", {children: headingProps.children})', false],
   ['h("div", {children: headingProps.children}, null)', true],
