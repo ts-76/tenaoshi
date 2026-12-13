@@ -747,6 +747,45 @@ try {
   );
   assert.match(lookup.content[0].text, /STALE_DIGEST.*tenaoshiSourceStamping.*needs_review/);
   console.log('PASS: a stale preview pin cannot read replacement CSS at the same coordinates');
+  const cssSource = await tool('read_annotation_source', {
+    batchId: stale.batchId,
+    file: 'tokens.css',
+  });
+  await tool('begin_annotation_batch', { batchId: stale.batchId });
+  await tool('report_annotation_results', {
+    batchId: stale.batchId,
+    changes: [{ ...cssSource, content: tokenCss.replace('#123456', '#abcdef') }],
+    results: [{ id: stalePin.id, status: 'done', message: 'Compare the accent' }],
+  });
+  const cssReview = page
+    .getByRole('article')
+    .filter({ hasText: 'Compare the accent' })
+    .getByRole('button', { name: 'Review changes' });
+  await cssReview.click({ timeout: 8000 });
+  const compareCss = review.getByRole('button', { name: 'Compare CSS' });
+  await compareCss.click({ timeout: 5000 });
+  const cssView = (label) => page.frameLocator('iframe[title="' + label + ' CSS"]').locator('h1');
+  const paint = (el) => [el.ownerDocument.defaultView.innerWidth, getComputedStyle(el).color];
+  for (const w of [390, 768, 1280]) {
+    await review.getByLabel('Preview width').selectOption(String(w));
+    await review.locator('.css-pair').waitFor({ timeout: 6000 });
+    assert.deepEqual(await cssView('Before').evaluate(paint), [w, 'rgb(18, 52, 86)']);
+    assert.deepEqual(await cssView('After').evaluate(paint), [w, 'rgb(171, 205, 239)']);
+    assert.equal(await readFile(tokensFile, 'utf8'), tokenCss);
+  }
+  await review.getByRole('button', { name: 'Close comparison' }).click();
+  assert.equal(await review.locator('iframe').count(), 0);
+  await writeFile(tokensFile, tokenCss + ' /* external */');
+  await compareCss.click();
+  await review.getByText(/Cannot verify this route/).waitFor({ timeout: 5000 });
+  assert.equal(await review.locator('iframe').count(), 0);
+  await review.getByRole('button', { name: 'Apply changes' }).click();
+  await review
+    .getByText(/STALE_DIGEST/)
+    .first()
+    .waitFor({ timeout: 5000 });
+  assert.equal(await readFile(tokensFile, 'utf8'), tokenCss + ' /* external */');
+  console.log('PASS: isolated multi-width CSS review, discard and stale rejection');
   assert.deepEqual(pageErrors, []);
   console.log(
     'PASS: annotations, explicit MCP batch, independent outcomes, diff review, apply, and source undo',
