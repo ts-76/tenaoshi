@@ -1146,8 +1146,11 @@ export function mutateStructure(
         throw Error('UNSUPPORTED_OPERATION: Cannot replace dynamic SVG geometry.');
       attr.value = t.stringLiteral(geometry[key]);
     }
-    if (insert && ['line', 'path'].includes(draft.tool))
-      Object.assign(geometry, { fill: 'none', stroke: 'currentColor' });
+    if (insert) {
+      if (draft.tool === 'line' || draft.tool === 'path')
+        Object.assign(geometry, { fill: 'none', stroke: 'currentColor' });
+      else geometry.fill = 'currentColor';
+    }
     for (const [key, value] of Object.entries(geometry)) {
       if (!output.some((a) => t.isJSXAttribute(a) && t.isJSXIdentifier(a.name, { name: key })))
         output.push(t.jsxAttribute(t.jsxIdentifier(key), t.stringLiteral(value)));
