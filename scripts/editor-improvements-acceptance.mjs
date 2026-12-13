@@ -117,6 +117,21 @@ try {
   await btn('Properties').click();
   await btn('Fit').click();
   console.log('PASS workspace pan, zoom, panel and layer state');
+  await select('Receiver');
+  const details = page.locator('.property-details');
+  await frame.locator('.destination').evaluate((el) => {
+    const peer = document.createElement('aside');
+    peer.className = 'destination';
+    peer.id = 'peer';
+    el.after(peer);
+  });
+  await details.locator('> summary').click();
+  await details.getByText('Check impact · .destination · Base').click();
+  await details.getByText(/2 class matches/).waitFor();
+  await details.getByText('App.tsx:5').waitFor();
+  await expectFile(css, 'app.css');
+  await details.locator('> summary').click();
+  await frame.locator('#peer').evaluate((el) => el.remove());
   await select('Static child');
   const color = () => child.evaluate((el) => getComputedStyle(el).color);
   const originalColor = await color();
@@ -175,7 +190,6 @@ try {
     extra.id = 'also';
     el.after(extra);
   });
-  const details = page.locator('.property-details');
   await details.locator('> summary').click();
   await details.locator('.shared-impact summary').click();
   await details.getByText(/390px · 2 class matches/).waitFor();

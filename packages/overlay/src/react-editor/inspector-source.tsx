@@ -112,6 +112,11 @@ function PropertyDetails({
   }, [declarations, selection.inlineStyle, property]);
   const destination = moving && target ? dedicatedInlineDestination(context, target) : target;
   const rule = destination?.kind === 'css' ? destination.destination.rule : undefined;
+  // A new declaration can reuse an existing class without adding one to JSX.
+  const impactRule =
+    destination?.kind === 'new-rule' && !destination.className && !destination.module
+      ? { file: destination.file, selector: destination.selector, media: destination.media ?? null }
+      : rule;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const css = destination?.kind === 'css' ? destination.destination : undefined;
@@ -213,7 +218,7 @@ function PropertyDetails({
           <dd>{editLabel(destination)}</dd>
         </dl>
       )}
-      {!pending && rule && <SharedImpact editor={editor} rule={rule} />}
+      {!pending && impactRule && <SharedImpact editor={editor} rule={impactRule} />}
       {!pending && shared && (
         <p className="panel-message">
           Shared rule for {shared}. Removal affects all matching widths.
