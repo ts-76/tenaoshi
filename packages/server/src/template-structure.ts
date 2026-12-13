@@ -20,20 +20,34 @@ function refuse(): never {
 
 // Recognize a closed subset of markup, never skip an unfamiliar token. Adapter
 // coordinates must agree with every opening tag before and after the splice.
-function ranges(code: string, vue: boolean, list: (s: string) => Point[]) {
+function ranges(code: string, format: string, list: (s: string) => Point[]) {
   const nodes: ElementRange[] = [];
   const stack: ElementRange[] = [];
   const token =
     /<\/([a-z][a-z0-9]*)\s*>|<([a-z][a-z0-9]*)((?:\s+(?:class|style|id|title|href|type|role|aria-[a-z-]+|data-[a-z-]+)\s*=\s*(?:"[^"{}<>]*"|'[^'{}<>]*'))*)\s*>|[^<{}]+/y;
   let offset = 0;
   let limit = code.length;
-  if (vue) {
+  if (format === 'Vue') {
     const open = /^\s*<template>/.exec(code);
     const end = /<\/template>\s*$/.exec(code);
     if (!open || !end) refuse();
     offset = open[0].length;
     limit = end.index;
   }
+  if (format === 'HTML') {
+    // Keep the document shell immutable. Only parse the explicitly delimited body.
+    const shell =
+      /^\s*(?:<!doctype html>\s*)?<html(?: lang="[a-zA-Z-]+")?>\s*(?:<head>\s*(?:<meta charset="utf-8">\s*)?(?:<title>[^<{}]*<\/title>\s*)?<\/head>\s*)?<body>/i.exec(
+        code,
+      );
+    if (shell) {
+      const end = /<\/body>\s*<\/html>\s*$/i.exec(code);
+      if (!end) refuse();
+      offset = shell[0].length;
+      limit = end.index;
+    } else offset = /^\s*<!doctype html>/i.exec(code)?.[0].length ?? 0;
+  }
+  const start = offset;
   while (offset < limit) {
     token.lastIndex = offset;
     const match = token.exec(code);
@@ -58,7 +72,11 @@ function ranges(code: string, vue: boolean, list: (s: string) => Point[]) {
     offset = token.lastIndex;
   }
   if (stack.length || !nodes.length) refuse();
-  const points = list(code);
+  const points = list(
+    format === 'HTML' && start
+      ? code.slice(0, start).replace(/[^\n]/g, ' ') + code.slice(start, limit)
+      : code,
+  );
   if (points.length !== nodes.length) refuse();
   const lines = [0];
   for (let i = 0; i < code.length; i++) if (code[i] === '\n') lines.push(i + 1);
@@ -74,17 +92,17 @@ function ranges(code: string, vue: boolean, list: (s: string) => Point[]) {
 export function editTemplateStructure(
   source: string,
   edits: Edit[],
-  vue: boolean,
+  format: string,
   list: (s: string) => Point[],
 ) {
   if (edits.length !== 1) refuse();
   const { line, column, change } = edits[0];
-  const before = ranges(source, vue, list);
+  const before = ranges(source, format, list);
   const at = (line: number, column: number) =>
     before.find((node) => node.line === line && node.column === column) ?? refuse();
   const reference = (id?: string) => {
-    const parts = id?.match(/^(?:line:(\d+):col:(\d+)|.+?:(\d+):(\d+))(?::00000000)?$/);
-    if (!parts) refuse();
+    const parts = id?.match(/^(?:line:(\d+):col:(\d+)|.+?:(\d+):(\d+))(?::([a-fA-F0-9]+))?$/);
+    if (!parts || (parts[5] && parts[5] !== '00000000')) refuse();
     return parts[1] ? at(+parts[1], +parts[2] + 1) : at(+parts[3], +parts[4]);
   };
   const target = at(line, column);
@@ -164,7 +182,7 @@ export function editTemplateStructure(
       copy(Math.max(dest, target.end), source.length);
     }
   }
-  const after = ranges(code, vue, list);
+  const after = ranges(code, format, list);
   const remaps = after.flatMap(({ start, tag, line, column }) => {
     const old = origins.get(start);
     if (!old) return [];

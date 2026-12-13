@@ -201,7 +201,7 @@ export function transformTemplateBatch(
       ['insert', 'delete', 'reorder-sibling', 'reparent'].includes(change.type),
     )
   )
-    return editTemplateStructure(source, edits, writer.label === 'Vue', writer.list);
+    return editTemplateStructure(source, edits, writer.label, writer.list);
   const before = writer.list(source);
   let code = source;
   // Later positions first: an edit never moves a target that is still to come.
