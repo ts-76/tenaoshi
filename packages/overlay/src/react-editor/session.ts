@@ -17,10 +17,12 @@ import {
   type StyleSources,
   type StyleState,
 } from '@tenaoshi/core';
+import { viewportPresets } from './responsive-boards.js';
 import { createMutationTransport } from '../mutation-transport.js';
 import { createSourceMapping, type SelectionRemap } from '../source-mapping.js';
 import {
   authoredCssRules,
+  matchesStyleWidth,
   isGeneratedRuleError,
   destinationReadOnly,
   dedicatedInlineDestination,
@@ -1766,6 +1768,18 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     else await submit({ type: 'batch-edit', edits }, applied);
   }
 
+  function sharedOverrideWidths(media: string, width: number) {
+    const matches = viewportPresets.flatMap(({ value, label, width: preset }) => {
+      const size = value === 'desktop' ? config.viewport.width : preset;
+      return size && matchesStyleWidth(media, size) ? [{ label, size }] : [];
+    });
+    if (!matches.some((item) => item.size === width))
+      matches.push({ label: 'Custom', size: width });
+    return matches.length > 1
+      ? matches.map(({ label, size }) => label + ' (' + size + 'px)').join(', ')
+      : '';
+  }
+
   async function removeResponsiveOverride(
     target: Selection,
     context: DestinationContext,
@@ -1786,6 +1800,22 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     const key = camelToKebab(property);
     if (!rule.media || !rule.matchesViewport || source.declarations[key] == null)
       throw new Error('No override at this width.');
+    const shared = sharedOverrideWidths(rule.media, context.width);
+    if (
+      shared &&
+      !window.confirm(
+        'Remove ' +
+          key +
+          ' from ' +
+          rule.selector +
+          ' in ' +
+          rule.media +
+          '? This changes the shared rule for all matching widths, including ' +
+          shared +
+          '.',
+      )
+    )
+      return;
     await saveStyleEdits([cssEdit(source, rule.selector, rule.media, key, null)]);
   }
 
@@ -3139,6 +3169,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     readAuthoredCssRules,
     writeDestinationStyles,
     removeResponsiveOverride,
+    sharedOverrideWidths,
     stagedStylexValues,
     stagedTailwindValues,
     readInlineStyles,

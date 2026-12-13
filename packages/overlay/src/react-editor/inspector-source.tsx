@@ -130,6 +130,8 @@ function PropertyDetails({
     !access.reason?.(property) &&
     css.source.declarations[key] != null &&
     value != null;
+  const shared =
+    canRemove && css?.rule.media && editor.sharedOverrideWidths(css.rule.media, context.width);
   async function removeOverride() {
     setSaving(true);
     setError('');
@@ -210,11 +212,16 @@ function PropertyDetails({
           <dd>{editLabel(destination)}</dd>
         </dl>
       )}
+      {!pending && shared && (
+        <p className="panel-message">
+          Shared rule for {shared}. Removal affects all matching widths.
+        </p>
+      )}
       {!pending && canRemove && (
         <Button
           size="sm"
           variant="secondary"
-          label={'Remove ' + key + ' override'}
+          label={shared ? 'Remove shared ' + key + ' override…' : 'Remove ' + key + ' override'}
           isDisabled={disabled || saving}
           onClick={() => void removeOverride()}
         />
