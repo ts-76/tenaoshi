@@ -794,6 +794,28 @@ document.body.append(<section className="legacy-layout-fixture">
     propertiesBox && propertiesBox.x + propertiesBox.width <= 320,
     'Staged review must leave the header controls accessible',
   );
+  const sharedStatus = page.locator('.connection-label').filter({ hasText: 'MCP sharing' });
+  async function checkSharingHeader() {
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      await sharedStatus.waitFor();
+      assert.ok(
+        await sharedStatus.evaluate(
+          (el) =>
+            parseFloat(getComputedStyle(el).fontSize) >= 11 &&
+            el.scrollHeight <= el.clientHeight + 1,
+        ),
+        'MCP sharing must remain readable when Properties is closed',
+      );
+      const box = await propertiesToggle.boundingBox();
+      assert.ok(box && box.x + box.width <= width, 'Sharing must leave Properties reachable');
+    }
+  }
+  await page.setViewportSize(editorViewport);
+  await page.getByRole('tab', { name: 'Annotations', exact: true }).click();
+  const sharePreview = page.getByRole('checkbox', { name: 'Share with MCP' });
+  await sharePreview.check();
+  await checkSharingHeader();
   await review.click();
   await diff
     .getByText(/Staged canvas text/)
@@ -805,7 +827,19 @@ document.body.append(<section className="legacy-layout-fixture">
     .waitFor();
   await diff.getByRole('button', { name: 'Discard changes', exact: true }).click();
   await diff.waitFor({ state: 'hidden' });
+  await checkSharingHeader();
+  const tokenToggle = page.getByRole('button', { name: 'Design tokens', exact: true });
+  for (const control of [tokenToggle, mode, propertiesToggle]) {
+    const box = await control.boundingBox();
+    assert.ok(
+      box && box.x >= 0 && box.x + box.width <= 320,
+      'Header controls must fit after discarding a draft',
+    );
+  }
   await page.setViewportSize(editorViewport);
+  await sharePreview.uncheck();
+  await page.getByRole('tab', { name: 'Properties', exact: true }).click();
+  console.log('PASS: mobile header shows active MCP sharing during and after staged review');
   await direct.filter({ hasText: /^Edited on the canvas$/ }).waitFor();
   await waitForStyles(direct, { width: '160px' });
   assert.equal(fs.readFileSync(appFile, 'utf8'), beforeStaging);

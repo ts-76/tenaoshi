@@ -39,6 +39,14 @@ Templates also support drag and resize with eligible Tailwind classes. Use `Shif
 
 ![A selected Auto layout wrapper around the heading, with Flex and vertical direction shown in Properties](.github/assets/screenshots/auto-layout.png)
 
+### Design tokens
+
+Open **Design tokens** in the editor header, search by name, value or file and select a definition. **Apply to** lets you edit the shared definition or replace one authored reference with a literal. A rule or component used in several places changes everywhere that source is used. Check **Review change** before **Apply change**. Undo restores the file. Apply or discard staged edits first.
+
+- CSS supports top-level `:root` variables and direct `var(--name)` values on common color and spacing properties. Scoped definitions and expressions such as `calc()` stay read-only.
+- Tailwind v4 supports named `--color-*` and `--spacing-*` declarations in top-level `@theme` blocks and the base `--spacing` value. Tailwind v3 supports literal strings under `theme` or `theme.extend` in a directly exported object in the root `tailwind.config.js` or `.ts` (default export or `module.exports`). The scanner never executes config code. Restart the dev server if it does not reload config changes.
+- Use hex colors or non-negative lengths (zero, px, rem, em, %, vh, vw). Literal JSX/TSX `className` utilities such as `bg-brand` and `p-card` can be replaced with arbitrary values. Reference matches are name-based candidates. They omit variants, dynamic classes, indirect references and generated scales. Check the source diff when names overlap. Scans stop at 2,000 findings or 20,000 entries and read up to 8 MiB total, 512 KiB per file.
+
 ## Choose where styles are saved
 
 **Edit styles in** shows available destinations for the selection. Tenaoshi can update supported Tailwind utilities, StyleX declarations, CSS Modules, Sass (SCSS), and plain CSS rules. Indented `.sass` is read-only. Depending on the destination, an edit can target a breakpoint such as a CSS `@media` rule, a state such as `:hover`, or both.
