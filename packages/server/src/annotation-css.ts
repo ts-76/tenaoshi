@@ -1,6 +1,22 @@
 import postcss from 'postcss';
 import type { AnnotationFileChange, AnnotationReviewGroup } from '@tenaoshi/core';
 
+// CSSOM expands shorthands and can lose authored order even when the
+// original longhand values all agree. Keep overlapping families diff-only.
+function overlaps(property: string, other: string) {
+  if (property.startsWith('--')) return property === other;
+  const name = other.toLowerCase();
+  if (name === property || name === 'all' || name.includes('\\')) return true;
+  if (property === 'padding' || property === 'margin') return name.startsWith(property + '-');
+  if (property === 'gap') return /^(?:grid-)?(?:(?:row|column)-)?gap$/.test(name);
+  if (property.startsWith('border-')) return /^(?:-webkit-)?border(?:-|$)/.test(name);
+  if (property === 'font-size' || property === 'line-height' || property === 'font-weight')
+    return name === 'font';
+  if (property === 'background-color') return name === 'background';
+  if (property === 'width' || property === 'height') return /^(?:inline|block)-size$/.test(name);
+  return false;
+}
+
 // Never inject proposed CSS text. Only recognize a single literal value edit
 // in an existing, unambiguous top-level rule.
 export function annotationCss(
@@ -33,7 +49,7 @@ export function annotationCss(
               value,
             ),
           ) ||
-          rule.nodes.filter((n) => n.type === 'decl' && n.prop === decl.prop).length !== 1 ||
+          rule.nodes.some((n) => n !== decl && n.type === 'decl' && overlaps(decl.prop, n.prop)) ||
           root.nodes.filter((n) => n.type === 'rule' && n.selector === rule.selector).length !== 1
         )
           return;
