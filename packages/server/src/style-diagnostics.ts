@@ -39,27 +39,29 @@ const spacing =
 const length = /^[+-]?(?:\d*\.)?\d+(?:px|r?em|%|v[wh]|vmin|vmax|ch|pt)?$/i;
 
 export function diagnoseStyles(locations: Location[]) {
-  const groups = locations.map((location) =>
-    literals(location).filter(
-      ({ property, value }) => property.length <= 100 && value.length > 0 && value.length <= 160,
-    ),
-  );
   const counts = new Map<string, number>();
-  for (const group of groups) {
-    for (const declaration of group) {
-      const key = JSON.stringify(declaration);
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-  }
-  return groups.map((group) => {
-    const issues: InlineStyleFinding['issues'] = [];
-    const reported = new Set<string>();
+  const groups = locations.map((location) => {
+    const group = literals(location).filter(
+      ({ property, value }) => property.length <= 100 && value.length > 0 && value.length <= 160,
+    );
     const values = new Map<string, string[]>();
     for (const { property, value, important } of group) {
       const entries = values.get(property) ?? [];
       entries.push(important ? value + ' !important' : value);
       values.set(property, entries);
     }
+    const eligible = new Set<string>();
+    for (const declaration of group) {
+      if (values.get(declaration.property)!.length !== 1) continue;
+      const key = JSON.stringify(declaration);
+      eligible.add(key);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return { group, values, eligible };
+  });
+  return groups.map(({ group, values, eligible }) => {
+    const issues: InlineStyleFinding['issues'] = [];
+    const reported = new Set<string>();
     for (const declaration of group) {
       const key = JSON.stringify(declaration);
       if (reported.has(key)) continue;
@@ -73,8 +75,7 @@ export function diagnoseStyles(locations: Location[]) {
         value.split(/\s+/).some((part) => length.test(part) && parseFloat(part) !== 0)
       )
         issues.push({ kind: 'spacing', ...literal });
-      if (values.get(property)!.length === 1 && counts.get(key)! > 1)
-        issues.push({ kind: 'duplicate', ...literal });
+      if (eligible.has(key) && counts.get(key)! > 1) issues.push({ kind: 'duplicate', ...literal });
     }
     for (const [property, entries] of values) {
       if (entries.length > 1) issues.push({ kind: 'repeated', property, values: entries });

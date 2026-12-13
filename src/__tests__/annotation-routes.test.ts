@@ -256,6 +256,26 @@ test('keeps different CSS priorities distinct when matching duplicate declaratio
   ]);
 });
 
+test('counts only individually reportable same-file duplicates', () => {
+  const f = fixture();
+  fs.writeFileSync(
+    f.filename,
+    `const view = <>
+    <div style="display: grid; display: block" />
+    <p style={{display:'grid'}} />
+    <span style="display: block" />
+    <aside style={{display:'block'}} />
+  </>;`,
+  );
+  const duplicate = { kind: 'duplicate', property: 'display', value: 'block' };
+  expect(f.store.scanInlineStyles().items.map((item) => item.issues)).toEqual([
+    [{ kind: 'repeated', property: 'display', values: ['grid', 'block'] }],
+    [],
+    [duplicate],
+    [duplicate],
+  ]);
+});
+
 test('requests the whole repeated property in source order without unrelated styles', async () => {
   const f = fixture();
   const code = `const view = <>
