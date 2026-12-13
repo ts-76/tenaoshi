@@ -556,6 +556,10 @@ test('CSS comparisons stay independent through partial approval and reject stale
 test('unsupported CSS changes stay diff-only', async () => {
   const { annotationCss } = await import('../../packages/server/src/annotation-css.js');
   for (const [before, after] of [
+    ['h1{padding:4px;padding-left:4px}', 'h1{padding:12px;padding-left:4px}'],
+    ['h1{margin:0;MARGIN-INLINE:0}', 'h1{margin:12px;MARGIN-INLINE:0}'],
+    ['h1{gap:4px;column-gap:4px}', 'h1{gap:12px;column-gap:4px}'],
+    ['h1{border-color:red;border-left:red}', 'h1{border-color:blue;border-left:red}'],
     ['h1{color:red}', 'h1{color:red;background:url(/external)}'],
     ['h1{color:red;width:1px}', 'h1{color:blue;width:2px}'],
     ['h1{color:red}h1{color:green}', 'h1{color:blue}h1{color:green}'],

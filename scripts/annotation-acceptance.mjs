@@ -747,6 +747,10 @@ try {
   );
   assert.match(lookup.content[0].text, /STALE_DIGEST.*tenaoshiSourceStamping.*needs_review/);
   console.log('PASS: a stale preview pin cannot read replacement CSS at the same coordinates');
+  // The source pin moves below the fold at different offsets on each device.
+  const comparisonCss =
+    'body>h1,h2 { color: #123456; margin-top: 1400px; } body {padding-bottom:1600px} @media(min-width:700px){body>h1{margin-top:2400px}}';
+  await writeFile(tokensFile, comparisonCss);
   const cssSource = await tool('read_annotation_source', {
     batchId: stale.batchId,
     file: 'tokens.css',
@@ -754,7 +758,7 @@ try {
   await tool('begin_annotation_batch', { batchId: stale.batchId });
   await tool('report_annotation_results', {
     batchId: stale.batchId,
-    changes: [{ ...cssSource, content: tokenCss.replace('#123456', '#abcdef') }],
+    changes: [{ ...cssSource, content: comparisonCss.replace('#123456', '#abcdef') }],
     results: [{ id: stalePin.id, status: 'done', message: 'Compare the accent' }],
   });
   const cssReview = page
@@ -771,11 +775,42 @@ try {
     await review.locator('.css-pair').waitFor({ timeout: 6000 });
     assert.deepEqual(await cssView('Before').evaluate(paint), [w, 'rgb(18, 52, 86)']);
     assert.deepEqual(await cssView('After').evaluate(paint), [w, 'rgb(171, 205, 239)']);
-    assert.equal(await readFile(tokensFile, 'utf8'), tokenCss);
+    for (const label of ['Before', 'After']) {
+      assert.equal(
+        await pollPreview(
+          () =>
+            cssView(label).evaluate((el) => {
+              const r = el.getBoundingClientRect();
+              return r.top >= 0 && r.bottom <= innerHeight;
+            }),
+          Boolean,
+        ),
+        true,
+      );
+    }
+    await review.getByRole('button', { name: 'Page down', exact: true }).click();
+    for (const label of ['Before', 'After']) {
+      assert.equal(
+        await pollPreview(
+          () => cssView(label).evaluate((el) => el.getBoundingClientRect().bottom < 0),
+          Boolean,
+        ),
+        true,
+      );
+    }
+    await review.getByRole('button', { name: 'Show annotation' }).click();
+    assert.equal(
+      await pollPreview(
+        () => cssView('After').evaluate((el) => el.getBoundingClientRect().top > 0),
+        Boolean,
+      ),
+      true,
+    );
+    assert.equal(await readFile(tokensFile, 'utf8'), comparisonCss);
   }
   await review.getByRole('button', { name: 'Close comparison' }).click();
   assert.equal(await review.locator('iframe').count(), 0);
-  await writeFile(tokensFile, tokenCss + ' /* external */');
+  await writeFile(tokensFile, comparisonCss + ' /* external */');
   await compareCss.click();
   await review.getByText(/Cannot verify this route/).waitFor({ timeout: 5000 });
   assert.equal(await review.locator('iframe').count(), 0);
@@ -784,7 +819,7 @@ try {
     .getByText(/STALE_DIGEST/)
     .first()
     .waitFor({ timeout: 5000 });
-  assert.equal(await readFile(tokensFile, 'utf8'), tokenCss + ' /* external */');
+  assert.equal(await readFile(tokensFile, 'utf8'), comparisonCss + ' /* external */');
   console.log('PASS: isolated multi-width CSS review, discard and stale rejection');
   assert.deepEqual(pageErrors, []);
   console.log(
