@@ -339,6 +339,7 @@ export function tenaoshiBridge(
         clearCopiedHide(node);
         return {
           instanceId: elementInstances.identify(node),
+          parentId: elementInstances.identify(node.parentElement),
           id: node.getAttribute('__TENAOSHI_SOURCE_ATTR__') || '',
         };
       });

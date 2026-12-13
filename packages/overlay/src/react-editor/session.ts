@@ -235,7 +235,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   }
 
   function toggleLayer(id: string, key: LayerToggle) {
-    if (!layerPath(snapshot.layers, id) || snapshot.saving) return;
+    const deepUnlock = key === 'locked' && snapshot.protection.deepLocks.has(id);
+    if (snapshot.saving || (!deepUnlock && !layerPath(snapshot.layers, id))) return;
     if (key === 'locked' && snapshot.hasDraft) {
       reportActionError('Apply or discard staged edits before changing locks.');
       return;

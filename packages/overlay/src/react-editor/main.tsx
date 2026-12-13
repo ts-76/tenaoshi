@@ -331,6 +331,15 @@ function Layers({
         />
       </div>
       <div className="layer-scroll" ref={scroll} aria-label="Canvas layers">
+        {[...snapshot.protection.deepLocks].map(([id, source]) => (
+          <Button
+            key={id}
+            size="sm"
+            label={'Unlock nested layer · ' + (source || id)}
+            isDisabled={snapshot.saving}
+            onClick={() => editor.toggleLayer(id, 'locked')}
+          />
+        ))}
         {results.length ? (
           render(results)
         ) : (
