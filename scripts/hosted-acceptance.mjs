@@ -1090,16 +1090,35 @@ try {
   await picker.getByRole('button', { name: 'Close' }).click();
   assert.equal(read(), originalImages);
   assert.ok(!fs.existsSync(imported));
-  await container.evaluate(
-    (el, bytes) => {
-      const transfer = new DataTransfer();
-      transfer.items.add(new File([new Uint8Array(bytes)], 'new cat.png', { type: 'image/png' }));
-      el.dispatchEvent(
-        new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }),
-      );
-    },
-    [...png],
-  );
+  const dropImage = () =>
+    container.evaluate(
+      (el, bytes) => {
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([new Uint8Array(bytes)], 'new cat.png', { type: 'image/png' }));
+        el.dispatchEvent(
+          new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }),
+        );
+      },
+      [...png],
+    );
+  const sidebar = page.getByRole('button', { name: 'Properties', exact: true });
+  const propertiesTab = page.getByRole('tab', { name: 'Properties', exact: true });
+  await page.getByRole('tab', { name: 'Annotations' }).click();
+  await dropImage();
+  await picker.getByAltText('Local preview').waitFor({ timeout: 5000 });
+  await picker.getByRole('button', { name: 'Close' }).click();
+  await propertiesTab.click();
+  await sidebar.click();
+  await properties.waitFor({ state: 'hidden' });
+  await dropImage();
+  await picker.getByAltText('Local preview').waitFor({ timeout: 5000 });
+  await page.keyboard.press('Escape');
+  await picker.waitFor({ state: 'hidden' });
+  await sidebar.click();
+  await propertiesTab.waitFor();
+  assert.equal(read(), originalImages);
+  assert.ok(!fs.existsSync(imported));
+  await dropImage();
   await picker.getByAltText('Local preview').waitFor({ timeout: 5000 });
   const insertImage = picker.getByRole('button', { name: 'Insert image' });
   assert.ok(await insertImage.isDisabled());
