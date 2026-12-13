@@ -10,6 +10,28 @@ export function createPreviewSharing(
   let treeDocument: string | undefined;
   let verifiedDocument: string | undefined;
   let challenge: string | undefined;
+  const probes = new Map<string, (id?: string) => void>();
+  // A departing page can disappear before its pagehide message is delivered.
+  // A fresh nonce also distinguishes concurrent reads on the same WindowProxy.
+  async function confirmDocument(post: (message: object) => void) {
+    const before = context();
+    const expected = verifiedDocument;
+    const nonce = crypto.randomUUID();
+    const live = await new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => finish(), 1000);
+      function finish(id?: string) {
+        clearTimeout(timer);
+        probes.delete(nonce);
+        resolve(!!id && id === expected);
+      }
+      probes.set(nonce, finish);
+      post({ type: 'tenaoshi:verify-document', challenge: nonce });
+    });
+    if (!live || context().revision !== before.revision) {
+      if (!live && revision === before.revision) invalidate();
+      throw new Error('Preview disconnected or changed. Retry with the current selection.');
+    }
+  }
   let revision = '';
   let last = '';
   let image: { data: string; capturedAt: number } | undefined;
@@ -132,6 +154,7 @@ export function createPreviewSharing(
       treeDocument = id;
     },
     verified(id: string, nonce: string) {
+      probes.get(nonce)?.(id);
       if (challenge && nonce === challenge && typeof id === 'string') {
         verifiedDocument = id;
         challenge = undefined;
@@ -142,9 +165,13 @@ export function createPreviewSharing(
       invalidate();
       send({ type: 'preview-sharing', enabled });
     },
-    answer(request: { requestId: string; kind: string; args: Record<string, string> }) {
+    async answer(
+      request: { requestId: string; kind: string; args: Record<string, string> },
+      post: (message: object) => void,
+    ) {
       const reply = { type: 'preview-answer', requestId: request.requestId };
       try {
+        await confirmDocument(post);
         const value = read(request.kind, request.args);
         if (new TextEncoder().encode(JSON.stringify(value)).length > 220000)
           throw new Error('Preview response too large.');

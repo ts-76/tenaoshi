@@ -510,7 +510,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
 
   function receiveServer(event: MessageEvent) {
     const message = JSON.parse(event.data);
-    if (message.type === 'preview-read') return sharing.answer(message);
+    if (message.type === 'preview-read') return void sharing.answer(message, sendToPreview);
     if (message.type === 'authenticated') {
       update({ connection: 'ready', error: null });
       transport.connected();
