@@ -34,7 +34,7 @@ import {
   unresolvedDestination,
   type StyleDestination,
   tailwindScopeOptions,
-  defaultTailwindScope,
+  componentScope,
   type DestinationContext,
 } from './style-destinations.js';
 import type { EditorConfig } from '../editor-html.js';
@@ -1385,7 +1385,11 @@ export function createEditorSession(config: EditorConfig, location: Location) {
 
   function tailwindTarget(target: Selection, sources?: StyleSources, choice?: string) {
     const ref = selectedEdit(target);
-    if (!sources?.editScopes) return { ref };
+    if (!sources?.editScopes) {
+      if (target.owners?.length || (choice && choice !== 'element'))
+        throw new Error('The component scope could not be verified. Select the layer again.');
+      return { ref };
+    }
     if (
       scopeRevisions.get(sources) !== snapshot.styleRulesRevision ||
       JSON.stringify(target.owners) !== JSON.stringify(snapshot.selection?.owners)
@@ -1393,11 +1397,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       throw new Error('The component scopes changed. Wait for Properties to refresh.');
     }
     const options = tailwindScopeOptions(sources);
-    const scope = options.find(
-      (option) => option.value === (choice ?? defaultTailwindScope(options)),
-    );
-    if (!scope || scope.reason)
-      throw new Error(scope?.reason ?? 'Choose an available component scope.');
+    const { selected: scope, reason } = componentScope(options, choice);
+    if (!scope) throw new Error(reason);
     if (scope.usage) {
       const { file, line, column, expectedDigest } = scope.usage;
       const current = digests.get(canonical(file));
@@ -1580,6 +1581,22 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     const moving = inline.length ? overlappingInlineDeclarations(inline, properties) : [];
     const original = destination;
     const requiresDedicated = moving.length > 0 || restoreFlow;
+    if (
+      requiresDedicated &&
+      target &&
+      original.kind === 'tailwind' &&
+      context.sources?.editScopes
+    ) {
+      const { selected, reason } = componentScope(
+        tailwindScopeOptions(context.sources),
+        context.tailwindScope,
+      );
+      if (!selected) throw new Error(reason);
+      if (selected.usage || selected.variant)
+        throw new Error(
+          'Moving inline styles would also change the shared definition. Choose Definition first.',
+        );
+    }
     if (requiresDedicated) {
       destination = dedicatedInlineDestination(context, destination);
       if (!destination) throw new Error('Choose an authored stylesheet for this layer’s styles.');

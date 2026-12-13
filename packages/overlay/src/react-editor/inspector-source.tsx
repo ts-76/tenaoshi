@@ -41,7 +41,7 @@ import {
   stylexCondition,
   tailwindBreakpoint,
   tailwindScopeOptions,
-  defaultTailwindScope,
+  componentScope,
   type DestinationContext,
 } from './style-destinations.js';
 import { InlineMigration } from './inline-migration.js';
@@ -387,11 +387,9 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
                   ?.label ?? 'New class in ' + stylesheetLabel(auto.file))
               : 'Choose a source');
     const componentOptions = tailwindScopeOptions(sources);
-    const tailwindScope = componentOptions.some(
-      (option) => option.value === tailwindPreference && !option.reason,
-    )
-      ? tailwindPreference
-      : defaultTailwindScope(componentOptions);
+    const resolvedScope = componentScope(componentOptions, tailwindPreference);
+    const tailwindScope =
+      resolvedScope.selected?.value ?? (componentOptions.length ? 'choose' : tailwindPreference);
     const breakpoint = tailwindBreakpoint(sources, width);
     const targetsTailwind =
       preferred === 'tailwind' || (preferred === 'auto' && sources?.tailwind.available);
