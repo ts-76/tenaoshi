@@ -91,6 +91,7 @@ export interface MutationOperation extends Pick<
   line: number;
   column: number;
   hash?: string;
+  historyLabel?: string;
   change: JSXMutation['change'];
 }
 
@@ -449,14 +450,21 @@ export class MutationService {
     transactionId: string,
     changes: AnnotationFileChange[],
     annotationIds: readonly string[],
+    authorize?: () => void,
+    historyLabel?: string,
   ) {
-    const run = this.queue.then(() =>
-      this.apply(transactionId, this.replacementOperations(changes), {
-        contents: changes.map((change) => change.content),
-        annotationIds,
-        signature: contentDigest(JSON.stringify(changes)),
-      }),
-    );
+    const run = this.queue.then(() => {
+      authorize?.();
+      return this.apply(
+        transactionId,
+        this.replacementOperations(changes).map((op) => ({ ...op, historyLabel })),
+        {
+          contents: changes.map((change) => change.content),
+          annotationIds,
+          signature: contentDigest(JSON.stringify(changes)),
+        },
+      );
+    });
     this.queue = run.catch(() => undefined);
     return run;
   }
@@ -836,6 +844,7 @@ export class MutationService {
     transactionId: string,
     history: HistoryStore,
     action: 'undo' | 'redo' | number,
+    revision?: string,
   ): Promise<MutationResult> {
     const run = this.queue.then(() => {
       const signature = `history:${JSON.stringify(action)}`;
@@ -856,7 +865,7 @@ export class MutationService {
       if (action === 'undo' && target < -1) throw new Error('NOTHING_TO_UNDO: Nothing to undo.');
       if (action === 'redo' && target >= state.stack.length)
         throw new Error('NOTHING_TO_REDO: Nothing to redo.');
-      const plan = history.prepareRestore(target);
+      const plan = history.prepareRestore(target, revision);
       const operations = plan.writes.map((diff, index): MutationOperation => ({
         operationId: `${transactionId}:${index}`,
         filePath: diff.file,

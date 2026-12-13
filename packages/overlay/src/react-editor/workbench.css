@@ -420,6 +420,8 @@ body {
   background: var(--editor-artboard);
 }
 .artboard iframe {
+  /* Let embedded pages follow the OS independently of the editor theme. */
+  color-scheme: light dark;
   display: block;
   border: 0;
   transform-origin: top left;
@@ -811,8 +813,13 @@ body {
 }
 
 @media (max-width: 560px) {
+  .workbench {
+    --editor-header-height: 80px;
+  }
   .workbench-header {
-    gap: 4px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0 4px;
     padding-inline: 4px;
   }
   .workbench-header .document-tab,
@@ -889,4 +896,136 @@ body {
 }
 .nested-unlock:hover {
   background: var(--editor-hover);
+}
+
+.session-history summary {
+  cursor: pointer;
+  font-size: 12px;
+}
+.session-history > section {
+  position: fixed;
+  z-index: 100;
+  right: 12px;
+  top: calc(var(--editor-header-height) + 8px);
+  width: min(420px, 90vw);
+  max-height: min(75vh, calc(100dvh - var(--editor-header-height) - 16px));
+  overflow: auto;
+  padding: 14px;
+  background: var(--editor-panel);
+  color: var(--color-text-primary);
+  border: 1px solid var(--editor-border);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px #0002;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.session-history button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 8px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+.session-history button:hover,
+.session-history button[aria-pressed='true'] {
+  background: var(--editor-hover);
+  border-color: var(--color-accent);
+}
+.session-history small {
+  display: block;
+  color: var(--editor-muted);
+}
+.session-history button:disabled {
+  opacity: 0.55;
+}
+
+.exporting .artboard-frame :not(iframe):not(:has(iframe)),
+.exporting .artboard-frame ~ *,
+.exporting .ruler-surface,
+.exporting .ruler-surface *,
+.workbench:has(.exporting) .revoke-direct,
+.workbench:has(.exporting) .session-history > section {
+  visibility: hidden !important;
+}
+
+.workbench[data-appearance='dark'] .workbench-header,
+.workbench[data-appearance='dark'] .viewport-controls,
+.workbench[data-appearance='dark'] dialog {
+  color-scheme: dark;
+}
+.workbench-header > select,
+.workbench-header > button:not([class]),
+.viewport-controls > button:not([class]),
+.staged-dialog button:not([class]) {
+  border: 1px solid var(--editor-border);
+  border-radius: 6px;
+  color: var(--color-text-primary);
+  background: var(--editor-hover);
+  font: inherit;
+  font-size: 12px;
+  padding: 5px;
+  cursor: pointer;
+}
+.workbench-header > select:focus-visible {
+  outline: 2px solid var(--color-accent);
+}
+.workbench-header {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.workbench-header > .revoke-direct {
+  position: fixed;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 120;
+  background: var(--editor-panel);
+  color: var(--color-text-primary);
+  border: 2px solid var(--color-accent);
+  border-radius: 8px;
+  padding: 8px 12px;
+  max-width: 90vw;
+  overflow-wrap: anywhere;
+}
+
+.workbench[data-appearance='light'] :is(input, select, textarea) {
+  color-scheme: light;
+}
+.workbench[data-appearance='dark'] :is(input, select, textarea) {
+  color-scheme: dark;
+}
+.workbench :is(input, select, textarea, summary, pre):focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+.workbench .staged-dialog [role='alert'],
+.session-history [role='alert'] {
+  color: var(--color-text-error);
+  overflow-wrap: anywhere;
+}
+.workbench .tenaoshi-canvas-resize {
+  box-shadow:
+    0 0 0 1px #fff9,
+    0 0 0 2px #0004;
+}
+.workbench .session-history button[aria-current='step'] {
+  font-weight: 650;
+  color: var(--editor-active-text);
+}
+.workbench .source-diff-line[data-kind='add'] .source-diff-sign {
+  color: #126039;
+}
+.workbench .source-diff-line[data-kind='remove'] .source-diff-sign {
+  color: #972033;
+}
+.workbench[data-appearance='dark'] .source-diff-line[data-kind='add'] .source-diff-sign {
+  color: #8beabb;
+}
+.workbench[data-appearance='dark'] .source-diff-line[data-kind='remove'] .source-diff-sign {
+  color: #ffacb7;
 }

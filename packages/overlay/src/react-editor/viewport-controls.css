@@ -74,3 +74,19 @@
   border: 0;
   cursor: pointer;
 }
+
+.viewport-help summary {
+  cursor: pointer;
+  list-style: none;
+}
+.viewport-help p {
+  position: absolute;
+  z-index: 80;
+  width: min(280px, 65vw);
+  padding: 12px;
+  background: var(--editor-panel);
+  border: 1px solid var(--editor-border);
+  border-radius: 8px;
+  transform: translateX(-50%);
+  font-size: 12px;
+}

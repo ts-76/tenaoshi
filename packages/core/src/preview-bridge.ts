@@ -82,8 +82,8 @@ export function tenaoshiBridge(
   var style = document.createElement('style');
   style.id = '__tenaoshi_styles__';
   style.textContent = [
-    'html[data-tenaoshi-workbench-overlay]:not([data-tenaoshi-workbench-dragging]) [__TENAOSHI_HOVER_ATTR__]:not([__TENAOSHI_SELECTED_ATTR__]){outline:1px solid #5187eb!important;outline-offset:0!important;}',
-    'html[data-tenaoshi-workbench-overlay="multiple"] [__TENAOSHI_SELECTED_ATTR__], html[data-tenaoshi-scrolling] [__TENAOSHI_SELECTED_ATTR__]{outline:1px solid #3478ed!important;outline-offset:0!important;}',
+    'html:not([data-tenaoshi-export])[data-tenaoshi-workbench-overlay]:not([data-tenaoshi-workbench-dragging]) [__TENAOSHI_HOVER_ATTR__]:not([__TENAOSHI_SELECTED_ATTR__]){outline:1px solid #5187eb!important;outline-offset:0!important;}',
+    'html:not([data-tenaoshi-export])[data-tenaoshi-workbench-overlay="multiple"] [__TENAOSHI_SELECTED_ATTR__], html:not([data-tenaoshi-export])[data-tenaoshi-scrolling] [__TENAOSHI_SELECTED_ATTR__]{outline:1px solid #3478ed!important;outline-offset:0!important;}',
     // Editing must preserve authored layout, typography and gradient paint.
     'html[data-tenaoshi-design-mode] *, html[data-tenaoshi-design-mode] *::before, html[data-tenaoshi-design-mode] *::after { animation: none !important; transition: none !important; caret-color: transparent; }',
     'html[data-tenaoshi-design-mode] [contenteditable]:not([contenteditable="false"]) { caret-color: auto; }',
@@ -1551,6 +1551,10 @@ export function tenaoshiBridge(
     }
     if (e.data.type === 'tenaoshi:workbench-drag-cancel') {
       workbenchDrag.cancel(e.data.pointerId);
+      return;
+    }
+    if (e.data.type === 'tenaoshi:export-mask') {
+      document.documentElement.toggleAttribute('data-tenaoshi-export', e.data.active === true);
       return;
     }
     if (e.data.type === 'tenaoshi:workbench-overlay') {

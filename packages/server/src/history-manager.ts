@@ -1,7 +1,36 @@
 import * as crypto from 'crypto';
 import { HistoryEntry, FileDiff } from '@tenaoshi/core';
 
+import { sourcePreview } from './source-preview.js';
 export class HistoryStore {
+  private revision = crypto.randomUUID();
+  public preview(index: number, revision: string) {
+    try {
+      if (!revision) throw Error('Choose a current history point.');
+      const { writes } = this.prepareRestore(index, revision);
+      return { success: true, files: sourcePreview(writes) };
+    } catch (error) {
+      return { success: false, error: String(error instanceof Error ? error.message : error) };
+    }
+  }
+  private recent: FileDiff[] = [];
+  public review() {
+    const state = {
+      revision: this.revision,
+      currentIndex: this.currentIndex,
+      stack: this.stack.map(({ id, timestamp, description, diffs }) => ({
+        id,
+        timestamp,
+        description,
+        diffs: diffs.map(({ file }) => ({ file })),
+      })),
+    };
+    try {
+      return { ...state, recent: sourcePreview(this.recent) };
+    } catch {
+      return { ...state, recent: null };
+    }
+  }
   // Keep approval metadata server-side and discard it with its history entry.
   private readonly approvals = new WeakMap<HistoryEntry, readonly string[]>();
   private maxHistory = 100;
@@ -16,6 +45,8 @@ export class HistoryStore {
     entry: Omit<HistoryEntry, 'id' | 'timestamp'>,
     annotationIds?: readonly string[],
   ): void {
+    this.revision = crypto.randomUUID();
+    this.recent = entry.diffs;
     this.stack = this.stack.slice(0, this.currentIndex + 1);
     const now = Date.now();
 
@@ -66,12 +97,14 @@ export class HistoryStore {
   public undo(): FileDiff[] | null {
     if (this.currentIndex < 0) return null;
     const entry = this.stack[this.currentIndex];
+    this.revision = crypto.randomUUID();
     this.currentIndex -= 1;
     return entry.diffs;
   }
 
   public redo(): FileDiff[] | null {
     if (this.currentIndex >= this.stack.length - 1) return null;
+    this.revision = crypto.randomUUID();
     this.currentIndex += 1;
     const entry = this.stack[this.currentIndex];
     return entry.diffs;
@@ -95,6 +128,7 @@ export class HistoryStore {
       }
     }
 
+    this.revision = crypto.randomUUID();
     this.currentIndex = targetIndex;
     return writes;
   }
@@ -103,7 +137,9 @@ export class HistoryStore {
     return structuredClone({ stack: this.stack, currentIndex: this.currentIndex });
   }
 
-  public prepareRestore(targetIndex: number) {
+  public prepareRestore(targetIndex: number, revision?: string) {
+    if (revision !== undefined && revision !== this.revision)
+      throw Error('HISTORY_CONFLICT: History changed. Choose the restore point again.');
     if (!Number.isInteger(targetIndex) || targetIndex < -1 || targetIndex >= this.stack.length) {
       throw new Error('INVALID_HISTORY: The history index is outside the available range.');
     }
@@ -119,7 +155,7 @@ export class HistoryStore {
         const after = direction === 1 ? diff.after : diff.before;
         const previous = writes.get(diff.file);
         if (previous && previous.after !== before) {
-          throw new Error('HISTORY_CONFLICT: The snapshots contain an external change.');
+          throw new Error(`HISTORY_CONFLICT: ${diff.file} contains an external change.`);
         }
         writes.set(diff.file, { file: diff.file, before: previous?.before ?? before, after });
       }
@@ -131,12 +167,16 @@ export class HistoryStore {
           throw new Error('HISTORY_CONFLICT: History changed during restoration.');
         }
         if (annotationIds.length) restoreApprovals?.(annotationIds, direction === 1);
+        this.revision = crypto.randomUUID();
+        this.recent = [...writes.values()];
         this.currentIndex = targetIndex;
       },
     };
   }
 
   public clear(): void {
+    this.revision = crypto.randomUUID();
+    this.recent = [];
     this.stack = [];
     this.currentIndex = -1;
   }

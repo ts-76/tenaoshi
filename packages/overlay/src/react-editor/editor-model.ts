@@ -123,6 +123,13 @@ export interface EditorSnapshot {
   interacting: boolean;
   sourceReady: boolean;
   removableAutoLayout: boolean;
+  historyNotice?: string;
+  recent?: import('@tenaoshi/core').SourcePreviewFile[] | null;
+  history?: Pick<
+    import('@tenaoshi/core').HistoryUpdateMessage,
+    'stack' | 'revision' | 'currentIndex'
+  >;
+  direct?: { expires: number; label: string } | null;
   canUndo: boolean;
   canRedo: boolean;
   saving: boolean;

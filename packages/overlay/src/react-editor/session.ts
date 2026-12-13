@@ -86,7 +86,7 @@ export function historyErrorMessage(action: HistoryAction, error: unknown) {
     return `${label} stopped. ${message.slice('STALE_DIGEST:'.length).trim()} To keep your external edits, manually ${verb} the canvas change in your code editor.`;
   }
   if (message.startsWith('HISTORY_CONFLICT:'))
-    return `${label} stopped because the source or history changed. Review the current files and reconcile changes in your editor before retrying.`;
+    return `${label} stopped because the source or history changed. ${message.slice(17)} Review the current files and reconcile changes in your editor before retrying.`;
   if (/^(EACCES|EPERM|EROFS|ENOSPC|EBUSY|EIO|ENOENT):/.test(message))
     return `${label} failed. Check the files, write permissions and free space, then retry. ${message}`;
   return message.replace(/^[A-Z_]+: /, '') || 'Tenaoshi could not restore history.';
@@ -108,7 +108,13 @@ type MotionTarget = {
   authored: boolean;
   hasMotion: boolean;
 };
-type MotionSettings = { name: string; duration: number; loop: boolean; easing: string };
+type MotionSettings = {
+  range?: { start: number; end: number };
+  name: string;
+  duration: number;
+  loop: boolean;
+  easing: string;
+};
 type MotionSource = { current?: MotionSettings; available: string[]; authored: string[] };
 type InspectorResponse = {
   boxes?: LayerBox[];
@@ -302,7 +308,10 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   const sendToPreview = (message: object) =>
     frame?.contentWindow?.postMessage(message, preview.origin);
 
-  function previewBatch(edits: StagedEdit[]): Promise<SourcePreviewResult> {
+  function previewBatch(edits: StagedEdit[]) {
+    return requestDiff({ type: 'preview-batch', edits });
+  }
+  function requestDiff(message: object): Promise<SourcePreviewResult> {
     return new Promise((resolve, reject) => {
       if (snapshot.connection !== 'ready') {
         reject(new Error('Reconnect to Tenaoshi to review changes.'));
@@ -322,7 +331,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           );
       }
       sourcePreviews.set(requestId, { finish });
-      send({ type: 'preview-batch', requestId, edits });
+      send({ ...message, requestId });
     });
   }
 
@@ -506,7 +515,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     if (!write) return;
     pending = null;
     clearTimeout(write.timer);
-    update({ saving: false });
+    update({ saving: false, ...(error ? { historyNotice: 'Save not confirmed. ' + error } : {}) });
     if (error) write.reject(new Error(error));
     else write.resolve();
     const messages = held;
@@ -536,6 +545,19 @@ export function createEditorSession(config: EditorConfig, location: Location) {
 
   function receiveServer(event: MessageEvent) {
     const message = JSON.parse(event.data);
+    if (message.type === 'external-source-change' && typeof message.file === 'string') {
+      staged.invalidateReview();
+      update({
+        historyNotice:
+          'Changed outside Tenaoshi · ' + message.file + '. Saved diffs describe earlier writes.',
+      });
+      return;
+    }
+    if (message.type === 'direct-token')
+      return update({
+        direct: message.grant,
+        ...(message.error ? { actionError: message.error } : {}),
+      });
     if (message.type === 'preview-read') return void sharing.answer(message, sendToPreview);
     if (message.type === 'authenticated') {
       update({ connection: 'ready', error: null });
@@ -548,6 +570,14 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       Array.isArray(message.stack)
     ) {
       update({
+        historyNotice:
+          message.revision !== snapshot.history?.revision ? undefined : snapshot.historyNotice,
+        recent: message.recent,
+        history: {
+          revision: message.revision,
+          stack: message.stack,
+          currentIndex: message.currentIndex,
+        },
         canUndo: message.currentIndex >= 0,
         canRedo: message.currentIndex < message.stack.length - 1,
       });
@@ -2461,14 +2491,16 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     }
   }
 
-  async function changeHistory(action: HistoryAction) {
+  async function changeHistory(action: HistoryAction, index?: number) {
     if (!canRunShortcut(action)) return;
     if (snapshot.insertTool) setInsertTool(null);
     layerSelection = undefined;
     update({ actionError: null });
     try {
       await submit(
-        { type: action },
+        index === undefined
+          ? { type: action }
+          : { type: 'JUMP_TO_HISTORY', index, revision: snapshot.history?.revision },
         (_remaps, files) => {
           if (!files.length) return;
           for (const file of files) {
@@ -3083,8 +3115,15 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   }
 
   return {
+    allowToken: (target?: string) => send({ type: 'direct-token', target }),
     previewUrl: preview.href,
     livePreviewBase: config.livePreviewOrigin ? config.livePreviewOrigin + '/' : preview.href,
+    jsxSelection: (source?: string) => {
+      selectAfterRender = source ? { source, parent: false } : undefined;
+    },
+    previewHistory: (index: number, revision: string) =>
+      requestDiff({ type: 'preview-history', index, revision }),
+    jsxTarget: selectedEdit,
     writeTag,
     motionOptions,
     saveMotion,
@@ -3310,7 +3349,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         inspectorReads.forEach((request) => request.finish());
         containerQueries.forEach((complete) => complete());
         setInsertTool(null);
-        update({ connection: 'disconnected' });
+        update({ connection: 'disconnected', direct: null });
         finish(
           'Tenaoshi disconnected before confirming the save. Reload the editor to check the current source.',
         );

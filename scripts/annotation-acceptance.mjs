@@ -152,6 +152,68 @@ try {
   const heading = frame.getByRole('heading', { name: 'Fixture heading' });
   await heading.waitFor();
   const tokens = page.getByRole('dialog', { name: 'Design tokens' });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.getByLabel('Editor appearance').selectOption('system');
+  await page.locator('.workbench[data-appearance="dark"]').waitFor();
+  await page.reload();
+  await page.locator('.workbench[data-appearance="dark"]').waitFor();
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.locator('.workbench[data-appearance="light"]').waitFor();
+  await heading.waitFor();
+  const rotate = page.getByRole('button', { name: 'Rotate viewport' });
+  const board = page.locator('iframe[title="App preview"]');
+  const width = await board.evaluate((el) => el.clientWidth);
+  await rotate.click();
+  assert.equal(await board.evaluate((el) => el.clientHeight), width);
+  await rotate.click();
+  console.log('PASS: system appearance survives reload and rotation swaps iframe dimensions');
+  const direct = {
+    name: 'apply_permitted_token',
+    arguments: { label: '--accent · tokens.css:1', value: '#abcdef' },
+  };
+  await rpc('tools/call', direct, true);
+  async function grantToken() {
+    await page.getByRole('button', { name: 'Design tokens', exact: true }).click();
+    await tokens.getByRole('button', { name: /--accent/ }).click();
+    await tokens.getByText(/MCP permission/).click();
+    await tokens.getByRole('button', { name: /Allow for 60/ }).click();
+    await page.getByRole('button', { name: /Revoke MCP/ }).waitFor();
+  }
+  await grantToken();
+  await page.getByRole('button', { name: /Revoke MCP/ }).click();
+  await page.getByRole('button', { name: /Revoke MCP/ }).waitFor({ state: 'hidden' });
+  await rpc('tools/call', direct, true);
+  await grantToken();
+  await page.reload();
+  await heading.waitFor();
+  await rpc('tools/call', direct, true);
+  await grantToken();
+  await rpc(
+    'tools/call',
+    { ...direct, arguments: { ...direct.arguments, label: '--other · tokens.css:1' } },
+    true,
+  );
+  await writeFile(tokensFile, tokenCss + ' /* external */');
+  await rpc('tools/call', direct, true);
+  assert.equal(await readFile(tokensFile, 'utf8'), tokenCss + ' /* external */');
+  await writeFile(tokensFile, tokenCss);
+  await rpc('tools/call', direct, true);
+  await grantToken();
+  await rpc('tools/call', direct);
+  await rpc('tools/call', direct, true);
+  assert.match(await readFile(tokensFile, 'utf8'), /#abcdef/);
+  await page.locator('.session-history summary').click();
+  const historyPanel = page.getByLabel('Session history');
+  await historyPanel.locator('pre').filter({ hasText: '#abcdef' }).waitFor();
+  await historyPanel.getByRole('button', { name: /Start of available history/ }).click();
+  await historyPanel.getByRole('button', { name: 'Restore selected point' }).click();
+  await historyPanel
+    .locator('[aria-current=step]')
+    .filter({ hasText: 'Start of available history' })
+    .waitFor();
+  assert.equal(await readFile(tokensFile, 'utf8'), tokenCss);
+  await page.locator('.session-history summary').click();
+  console.log('PASS: one-shot MCP write, saved diff and history jump');
   for (const index of [0, 1]) {
     await page.getByRole('button', { name: 'Design tokens', exact: true }).click();
     await tokens.getByRole('button', { name: /--accent/ }).click();

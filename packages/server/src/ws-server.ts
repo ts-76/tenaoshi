@@ -1,3 +1,4 @@
+import { DirectToken } from './direct-token.js';
 import { GitReview } from './git-review.js';
 import { PreviewReads } from './preview-reads.js';
 import { getRequestListener } from '@hono/node-server';
@@ -12,7 +13,7 @@ import {
 } from 'http';
 import type { Duplex } from 'stream';
 import * as fs from 'fs';
-import { randomUUID, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomUUID, randomBytes, timingSafeEqual } from 'node:crypto';
 import { homedir } from 'node:os';
 import { getEditorHTML } from '@tenaoshi/overlay';
 import {
@@ -381,7 +382,29 @@ export class TenaoshiServer {
         if (!diffs.length) return;
         this.history.push(
           {
-            description: 'Apply source changes',
+            description: operations
+              .map((op) => {
+                const change = op.change;
+                const location = path.relative(this.projectPaths.root, op.filePath);
+                if (change.type === 'replace-source') {
+                  const diff = diffs.find((item) => item.file === op.filePath);
+                  let line = 1;
+                  if (diff) {
+                    const before = diff.before.split('\n'),
+                      after = diff.after.split('\n');
+                    while (line <= before.length && before[line - 1] === after[line - 1]) line++;
+                  }
+                  return (op.historyLabel ?? 'Apply proposal') + ' · ' + location + ':' + line;
+                }
+                const value = 'value' in change ? change.value : undefined;
+                const target =
+                  value && typeof value === 'object' && 'selector' in value
+                    ? String(value.selector) +
+                      ('property' in value ? ' · ' + String(value.property) : '')
+                    : op.line + ':' + op.column;
+                return change.type.replaceAll('-', ' ') + ' · ' + location + ' · ' + target;
+              })
+              .join(', '),
             diffs,
             ...typingStep(operations),
           },
@@ -393,7 +416,7 @@ export class TenaoshiServer {
             type: 'annotation-source-changed',
             files: diffs.map((diff) => diff.file),
           });
-          this.broadcast({ type: 'HISTORY_UPDATE', ...this.history.getState() });
+          this.broadcast({ type: 'HISTORY_UPDATE', ...this.history.review() });
         }
       },
     });
@@ -453,13 +476,21 @@ export class TenaoshiServer {
           contentDigest(this.projectPaths.root).slice(0, 24),
         );
         const previewReads = new PreviewReads();
+        const direct = new DirectToken();
+        let annotationStore: AnnotationStore | undefined;
         let annotationListener: ReturnType<typeof getRequestListener> | undefined;
         try {
           fs.mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
+          annotationStore = new AnnotationStore(
+            this.projectPaths.root,
+            this.mutations,
+            stateDirectory,
+          );
           const routes = createAnnotationRoutes({
+            direct,
             git: this.isolated() ? new GitReview(this.projectPaths.root) : undefined,
             previewReads,
-            store: new AnnotationStore(this.projectPaths.root, this.mutations, stateDirectory),
+            store: annotationStore,
             editorToken: this.sessionToken,
             mcpToken,
           });
@@ -548,6 +579,7 @@ export class TenaoshiServer {
             res.end(
               getEditorHTML(this.config, this.sessionToken, {
                 hosted: !!this.hosted,
+                workspaceId: createHash('sha256').update(this.projectPaths.root).digest('hex'),
                 previewOrigin,
                 annotationsUrl: annotationListener ? '/__tenaoshi/api/annotations' : undefined,
               }),
@@ -607,6 +639,11 @@ export class TenaoshiServer {
             `[Tenaoshi] File drift detected on ${normPath}, bumping generation counter to ${this.fileGenerations.get(normPath)}`,
           );
 
+          if (/\.(?:[cm]?[jt]sx?|s?css|vue|svelte|astro|html)$/i.test(filePath))
+            this.broadcast({
+              type: 'external-source-change',
+              file: path.relative(this.projectPaths.root, filePath),
+            });
           // Bidirectional sync: parse JSX elements on drift and broadcast scene_update to overlay
           try {
             if (fs.existsSync(filePath)) {
@@ -709,6 +746,7 @@ export class TenaoshiServer {
           ws.on('close', () => {
             clearTimeout(timer);
             previewReads.disconnect(ws);
+            direct.revoke(ws);
           });
 
           ws.on('message', async (data: string) => {
@@ -747,6 +785,11 @@ export class TenaoshiServer {
                 return;
               }
 
+              if (message.type === 'direct-token' && annotationStore) {
+                if (message.target) direct.allow(ws, message.target, annotationStore);
+                else direct.revoke(ws);
+                return;
+              }
               if (previewReads.receive(ws, message)) return;
               if (
                 [
@@ -764,6 +807,17 @@ export class TenaoshiServer {
                 return;
               }
 
+              if (message.type === 'preview-history') {
+                if (typeof message.requestId === 'string' && message.requestId.length <= 128)
+                  ws.send(
+                    JSON.stringify({
+                      type: 'source-preview',
+                      requestId: message.requestId,
+                      ...this.history.preview(message.index, message.revision),
+                    }),
+                  );
+                return;
+              }
               if (message.type === 'preview-batch') {
                 const { requestId, edits } = message;
                 if (typeof requestId !== 'string' || !/^[\w-]{1,128}$/.test(requestId)) return;
@@ -887,14 +941,17 @@ export class TenaoshiServer {
                   message.type === 'JUMP_TO_HISTORY' ? message.index : message.type.toLowerCase();
                 const transactionId = message.transactionId || randomUUID();
                 try {
+                  if (message.type === 'JUMP_TO_HISTORY' && !Number.isInteger(action))
+                    throw Error('INVALID_HISTORY: Choose an available history point.');
                   const result = await this.mutations.restoreHistory(
                     transactionId,
                     this.history,
                     action,
+                    message.revision,
                   );
                   if (result.success) {
                     for (const file of result.changedFiles) this.recordSelfWrite(file.path);
-                    ws.send(JSON.stringify({ type: 'HISTORY_UPDATE', ...this.history.getState() }));
+                    this.broadcast({ type: 'HISTORY_UPDATE', ...this.history.review() });
                   }
                   ws.send(JSON.stringify({ type: 'status', action, ...result }));
                 } catch (err: any) {
@@ -915,7 +972,7 @@ export class TenaoshiServer {
                 ws.send(
                   JSON.stringify({
                     type: 'HISTORY_UPDATE',
-                    ...this.history.getState(),
+                    ...this.history.review(),
                   }),
                 );
                 return;
@@ -1098,8 +1155,7 @@ export class TenaoshiServer {
         count: result.success ? result.operationResults.length : 0,
       }),
     );
-    if (result.success)
-      ws.send(JSON.stringify({ type: 'HISTORY_UPDATE', ...this.history.getState() }));
+    if (result.success) this.broadcast({ type: 'HISTORY_UPDATE', ...this.history.review() });
   }
 
   private sourceOperations(edits: any[], transactionId: string): MutationOperation[] {

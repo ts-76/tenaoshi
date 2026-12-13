@@ -7,6 +7,7 @@ import {
   type PointerEvent,
   type RefObject,
 } from 'react';
+import { workspace, remember } from './workspace.js';
 import { flushSync } from 'react-dom';
 import {
   canvasGestureMessage,
@@ -93,7 +94,10 @@ export function useCanvasNavigation({
   multiple,
   select,
 }: Options) {
-  const [view, setView] = useState<{ zoom: number | null; anchor?: Anchor }>({ zoom: null });
+  const [view, setView] = useState<{ zoom: number | null; anchor?: Anchor }>({
+    zoom: workspace.view?.zoom ?? null,
+  });
+  const initial = useRef(workspace.view);
   const [handOn, setHand] = useState(false);
   const [wasPlacing, setWasPlacing] = useState(placing);
   if (placing !== wasPlacing) {
@@ -112,6 +116,11 @@ export function useCanvasNavigation({
     const area = scene.current;
     const board = artboard.current;
     if (!area || !board || !sceneSize) return;
+    if (initial.current) {
+      area.scrollTo(initial.current.x, initial.current.y);
+      initial.current = undefined;
+      return;
+    }
     if (view.zoom === null) {
       area.scrollTo(sceneSize.width, sceneSize.height);
     } else if (view.anchor) {
@@ -125,6 +134,26 @@ export function useCanvasNavigation({
     }
   }, [scene, artboard, sceneSize, scale, view]);
 
+  useEffect(() => {
+    const area = scene.current;
+    if (!area || !sceneSize) return;
+    function save() {
+      if (area) remember({ view: { zoom: view.zoom, ...scrollPosition(area) } });
+    }
+    let timer = 0;
+    function schedule() {
+      clearTimeout(timer);
+      timer = window.setTimeout(save, 150);
+    }
+    schedule();
+    area.addEventListener('scroll', schedule);
+    window.addEventListener('pagehide', save);
+    return () => {
+      clearTimeout(timer);
+      area.removeEventListener('scroll', schedule);
+      window.removeEventListener('pagehide', save);
+    };
+  }, [scene, sceneSize, view]);
   function center(area: HTMLDivElement, bottomInset = 0): Point {
     const bounds = area.getBoundingClientRect();
     return {

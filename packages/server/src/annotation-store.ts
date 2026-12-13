@@ -1,3 +1,4 @@
+import { transformJsx } from './jsx-tools.js';
 import { scanImages } from './image-assets.js';
 import { scanDesignTokens, tokenChange } from './design-tokens.js';
 import { sharedReplacement } from './annotation-edits.js';
@@ -198,6 +199,28 @@ export class AnnotationStore {
     return this.load().annotations;
   }
 
+  async jsx(input: Parameters<typeof transformJsx>[1]) {
+    const original = this.source(input.file, /\.[jt]sx$/i);
+    if (original.expectedDigest !== input.expectedDigest)
+      throw Error('Source changed. Select the element again.');
+    const { content, items, selection } = transformJsx(original.content, input);
+    if (input.mode === 'list') return { items, file: original.file };
+    const changes = [{ ...original, content }];
+    if (input.apply) {
+      const result = await this.mutations.applyReplacements(
+        randomUUID(),
+        changes,
+        [],
+        undefined,
+        input.mode + ' JSX · ' + (input.name ?? input.line + ':' + input.column),
+      );
+      if (!result.success) throw Error(result.error);
+      return { items };
+    }
+    const result = await this.mutations.previewReplacements(changes);
+    if (!result.success) throw Error(result.error);
+    return { items, file: original.file, files: result.files, selection };
+  }
   imageAssets() {
     return scanImages(this.paths);
   }
@@ -205,14 +228,20 @@ export class AnnotationStore {
     return scanDesignTokens(this.paths).result;
   }
 
-  async editToken(id: string, value: string, apply: boolean) {
+  async editToken(id: string, value: string, apply: boolean, authorize?: () => void) {
     const changes = [tokenChange(this.paths, id, value)];
     if (!apply) {
       const result = await this.mutations.previewReplacements(changes);
       if (!result.success) throw new Error(result.error);
       return result.files;
     }
-    const result = await this.mutations.applyReplacements(randomUUID(), changes, []);
+    const result = await this.mutations.applyReplacements(
+      randomUUID(),
+      changes,
+      [],
+      authorize,
+      authorize ? 'MCP · change token' : 'Change token',
+    );
     if (!result.success) throw new Error(result.error);
     return [];
   }

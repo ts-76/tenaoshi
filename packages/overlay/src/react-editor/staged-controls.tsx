@@ -5,9 +5,37 @@ import type { StagedChanges } from './staged.js';
 import './staged-controls.css';
 
 export function SourceDiff({ files }: { files: SourcePreviewFile[] }) {
+  const [error, setError] = useState('');
+  async function copy(file: SourcePreviewFile) {
+    try {
+      await navigator.clipboard.writeText(
+        '--- ' +
+          file.file +
+          '\n+++ ' +
+          file.file +
+          '\n' +
+          file.hunks
+            .map(
+              (h) =>
+                `@@ -${h.beforeStart} +${h.afterStart} @@\n` +
+                h.lines
+                  .map((l) => (l.kind === 'add' ? '+' : l.kind === 'remove' ? '-' : ' ') + l.text)
+                  .join('\n'),
+            )
+            .join('\n'),
+      );
+      setError('');
+    } catch {
+      setError(file.file);
+    }
+  }
   return files.map(({ file, hunks }) => (
     <section className="source-diff-file" key={file} aria-label={file}>
       <h3>{file}</h3>
+      <button type="button" onClick={() => void copy({ file, hunks })}>
+        Copy diff
+      </button>
+      {error === file && <p role="alert">Select the diff and copy manually.</p>}
       <pre tabIndex={0} aria-label={`Diff for ${file}`}>
         <code>
           {hunks.map(({ beforeStart, afterStart, lines }) => (

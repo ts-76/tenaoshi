@@ -1,6 +1,7 @@
 import type { TenaoshiConfig } from '@tenaoshi/core';
 
 export interface EditorConfig {
+  workspaceId?: string;
   token: string;
   hosted: boolean;
   previewUrl: string;
@@ -23,10 +24,16 @@ function livePreviewOrigin(config: TenaoshiConfig) {
 export function getEditorHTML(
   config: TenaoshiConfig,
   token: string,
-  options: { hosted: boolean; previewOrigin?: string; annotationsUrl?: string },
+  options: {
+    workspaceId?: string;
+    hosted: boolean;
+    previewOrigin?: string;
+    annotationsUrl?: string;
+  },
 ) {
   const data: EditorConfig = {
     token,
+    workspaceId: options.workspaceId,
     hosted: options.hosted,
     previewUrl: options.hosted ? '/' : (options.previewOrigin || '') + '/__tenaoshi_proxy__/',
     livePreviewOrigin: options.hosted ? undefined : livePreviewOrigin(config),

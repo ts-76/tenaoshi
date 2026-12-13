@@ -3,13 +3,17 @@ export const viewportPresets = [
   { value: 'tablet', label: 'Tablet', width: 768 },
   { value: 'mobile', label: 'Mobile', width: 390 },
   { value: 'custom', label: 'Custom' },
-] satisfies { value: string; label: string; width?: number }[];
+  { value: 'phone', label: 'iPhone 14', width: 390, height: 844 },
+  { value: 'pixel', label: 'Pixel 7', width: 412, height: 915 },
+  { value: 'ipad', label: 'iPad Air', width: 820, height: 1180 },
+  { value: 'laptop', label: 'Laptop', width: 1440, height: 900 },
+] satisfies { value: string; label: string; width?: number; height?: number }[];
 
 export const boardGap = 16;
 
 export function responsiveBoards(desktop: number, active: string, width: number) {
   return viewportPresets.flatMap((preset, order) => {
-    if (preset.value === 'custom' && active !== 'custom') return [];
+    if ((preset.value === 'custom' || preset.height) && active !== preset.value) return [];
     return [
       { ...preset, order, width: preset.value === active ? width : (preset.width ?? desktop) },
     ];

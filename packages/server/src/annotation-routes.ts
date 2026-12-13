@@ -1,3 +1,4 @@
+import { jsxAction } from './jsx-tools.js';
 import { gitCommand, type GitReview } from './git-review.js';
 import { PreviewReads } from './preview-reads.js';
 import { createHash, timingSafeEqual } from 'node:crypto';
@@ -32,6 +33,7 @@ const inlineStyle = z.strictObject({
   digest: z.string().regex(/^[0-9a-f]{64}$/),
 });
 const action = z.discriminatedUnion('action', [
+  jsxAction,
   gitCommand,
   z.strictObject({
     action: z.literal('create'),
@@ -98,6 +100,7 @@ function batchSummary(batch: AnnotationBatch) {
 export function createAnnotationRoutes(options: {
   git?: GitReview;
   previewReads?: PreviewReads;
+  direct?: import('./direct-token.js').DirectToken;
   store: AnnotationStore;
   editorToken: string;
   mcpToken: string;
@@ -135,6 +138,8 @@ export function createAnnotationRoutes(options: {
       try {
         const command = input.data;
         switch (command.action) {
+          case 'jsx':
+            return c.json(await store.jsx(command));
           case 'git':
             if (!options.git)
               return c.json({ error: 'Git is only available in local sessions.' }, 403);
@@ -208,6 +213,20 @@ export function createAnnotationRoutes(options: {
             'Return per-item results and proposed source contents with report_annotation_results so the user can review the diff in Tenaoshi.',
         },
       );
+      if (options.direct)
+        server.registerTool(
+          'apply_permitted_token',
+          {
+            description:
+              'Apply one explicitly permitted design token change. Use the exact label supplied by the user (name · file:line). Permission expires after 60 seconds. Otherwise propose changes for approval.',
+            inputSchema: z.strictObject({ label: z.string().max(2048), value: z.string().max(64) }),
+            annotations: write,
+          },
+          async ({ label, value }) => {
+            await options.direct!.apply(store, label, value);
+            return toolResult({ applied: true });
+          },
+        );
       const revision = z.strictObject({ revision: id });
       server.registerTool(
         'get_selection',

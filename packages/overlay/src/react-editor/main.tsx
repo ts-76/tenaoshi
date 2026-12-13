@@ -16,6 +16,10 @@ import {
   useSyncExternalStore,
   type CSSProperties,
 } from 'react';
+import { workspace, loadWorkspace, remember, resetWorkspace } from './workspace.js';
+import { LocalExport } from './local-export.js';
+import { captureBoard } from './preview-sharing.js';
+import { JsxTools } from './jsx-tools.js';
 import { createRoot } from 'react-dom/client';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
@@ -49,7 +53,6 @@ import {
   ListOrdered,
   Maximize,
   Minus,
-  Moon,
   MousePointer2,
   PanelLeft,
   PanelRight,
@@ -58,7 +61,6 @@ import {
   Redo2,
   Ruler,
   Search,
-  Sun,
   Type,
   Undo2,
 } from 'lucide-react';
@@ -75,7 +77,7 @@ import { InsertToolButtons } from './insert-tools.js';
 import { MAX_CANVAS_ZOOM, MIN_CANVAS_ZOOM, useCanvasNavigation } from './canvas-navigation.js';
 import type { MoveMode } from './canvas-move.js';
 import { RulerGuides, type Guide } from './ruler-guides.js';
-import { StagedControls } from './staged-controls.js';
+import { SourceDiff, StagedControls } from './staged-controls.js';
 import { createEditorSession, type EditorSession } from './session.js';
 import type { EditorSnapshot, Layer } from './editor-model.js';
 import {
@@ -96,6 +98,11 @@ type AnnotationCanvasProps = Pick<
   'notes' | 'placing' | 'onPlace' | 'onSelect' | 'center'
 >;
 
+const darkMode = window.matchMedia('(prefers-color-scheme: dark)');
+function subscribeTheme(fn: () => void) {
+  darkMode.addEventListener('change', fn);
+  return () => darkMode.removeEventListener('change', fn);
+}
 const compactLayout = window.matchMedia('(max-width: 840px)');
 function subscribeToLayout(onChange: () => void) {
   compactLayout.addEventListener('change', onChange);
@@ -152,7 +159,24 @@ function Layers({
 }) {
   const [search, setSearch] = useState('');
   const query = useDeferredValue(search.trim().toLowerCase());
-  const [closed, setClosed] = useState<Set<string>>(() => new Set());
+  // Runtime instance IDs are random per document. Persist only authored locations
+  // plus their occurrence, never the page text, route, or protection state.
+  const layerKeys = useMemo(() => {
+    const keys = new Map<string, string>();
+    const counts = new Map<string, number>();
+    function visit(nodes: Layer[]) {
+      for (const node of nodes) {
+        const occurrence = counts.get(node.id) ?? 0;
+        counts.set(node.id, occurrence + 1);
+        keys.set(node.instanceId, JSON.stringify([node.id, occurrence]));
+        visit(node.children);
+      }
+    }
+    visit(snapshot.layers);
+    return keys;
+  }, [snapshot.layers]);
+  const [closed, setClosed] = useState<Set<string>>(() => new Set(workspace.closed));
+  useEffect(() => remember({ closed: [...closed] }), [closed]);
   const scroll = useRef<HTMLDivElement>(null);
   const targets = useMemo(() => layerMoveTargets(snapshot.layers), [snapshot.layers]);
   const canReorder =
@@ -169,7 +193,7 @@ function Layers({
   if (selectedId !== lastSelected) {
     setLastSelected(selectedId);
     if (selectedId && closed.size) {
-      const branch = findBranch(snapshot.layers, selectedId);
+      const branch = findBranch(snapshot.layers, selectedId)?.map((id) => layerKeys.get(id)!);
       if (branch?.some((id) => closed.has(id)))
         setClosed(new Set([...closed].filter((id) => !branch.includes(id))));
     }
@@ -198,7 +222,7 @@ function Layers({
         style={{ '--layer-depth': Math.min(depth, 7) } as CSSProperties}
       >
         {nodes.map((layer) => {
-          const open = query || !closed.has(layer.instanceId);
+          const open = query || !closed.has(layerKeys.get(layer.instanceId)!);
           const selected = snapshot.selectedIds.includes(layer.instanceId);
           const hovered = snapshot.hovered === layer.instanceId;
           const { locked, hidden, blocked, invisible } = snapshot.protection;
@@ -244,7 +268,7 @@ function Layers({
                     aria-expanded={!!open}
                     aria-label={(open ? 'Collapse ' : 'Expand ') + label}
                     disabled={!!query}
-                    onClick={() => toggle(layer.instanceId)}
+                    onClick={() => toggle(layerKeys.get(layer.instanceId)!)}
                   >
                     <Icon icon={ChevronRight} size="xsm" aria-hidden="true" />
                   </button>
@@ -412,8 +436,12 @@ function Canvas({
   const [moveMode, setMoveMode] = useState<MoveMode>('auto');
   const [guides, setGuides] = useState<Guide[]>([]);
   const showRulers = rulers && !snapshot.interacting;
-  const width =
+  const [rotated, rotate] = useState(false);
+  const baseWidth =
     preset.width ?? (preset.value === 'custom' ? (customWidth ?? viewport.width) : viewport.width);
+  const baseHeight = preset.height ?? viewport.height;
+  const width = rotated ? baseHeight : baseWidth;
+  const height = rotated ? baseWidth : baseHeight;
   const boards = comparing ? responsiveBoards(viewport.width, preset.value, width) : [];
   const totalWidth = comparing ? boards.reduce((sum, board) => sum + board.width, 0) : width;
   const gaps = comparing ? boardGap * (boards.length - 1) : 0;
@@ -421,19 +449,15 @@ function Canvas({
     ? comparisonUrl(editor.previewUrl, snapshot.previewPath, snapshot.previewSuffix)
     : '';
   const activeGuides = useMemo(
-    () =>
-      guides.filter((guide) => guide.position <= (guide.axis === 'x' ? width : viewport.height)),
-    [guides, width, viewport.height],
+    () => guides.filter((guide) => guide.position <= (guide.axis === 'x' ? width : height)),
+    [guides, width, height],
   );
   const fitScale = sceneSize
     ? Math.min(
         1,
         Math.max(
           0.1,
-          Math.min(
-            (sceneSize.width - 48 - gaps) / totalWidth,
-            (sceneSize.height - 132) / viewport.height,
-          ),
+          Math.min((sceneSize.width - 48 - gaps) / totalWidth, (sceneSize.height - 132) / height),
         ),
       )
     : 1;
@@ -460,8 +484,8 @@ function Canvas({
   );
 
   useLayoutEffect(() => {
-    onViewportChange?.({ width, height: viewport.height });
-  }, [onViewportChange, width, viewport.height]);
+    onViewportChange?.({ width, height });
+  }, [onViewportChange, width, height]);
 
   useEffect(() => {
     if (!scene.current) return;
@@ -480,11 +504,74 @@ function Canvas({
       setCustomWidth(Math.max(minCustomWidth, Math.min(maxCustomWidth, width)));
     }
     if (comparing) navigation.fit();
+    rotate(false);
     setPreset(nextPreset);
     setWidthDraft(null);
     setWidthError(false);
   }
 
+  const exportDialog = useRef<HTMLDialogElement>(null);
+  const [image, setImage] = useState<{ url: string; target: string }>();
+
+  const [exportError, setExportError] = useState('');
+  const [exporting, setExporting] = useState(false);
+  async function savePng(selected: boolean) {
+    const el = frame.current;
+    const rect = selected ? snapshot.selection?.rect : undefined;
+    if (!el || (selected && !rect)) return;
+    setExporting(true);
+    setExportError('');
+    setImage(undefined);
+    const mask = (active: boolean) =>
+      el.contentWindow?.postMessage(
+        { type: 'tenaoshi:export-mask', active },
+        new URL(editor.previewUrl).origin,
+      );
+    let reloaded = false;
+    const markReload = () => {
+      reloaded = true;
+    };
+    el.addEventListener('load', markReload);
+    mask(true);
+    try {
+      const box = el.getBoundingClientRect(),
+        area = scene.current!.getBoundingClientRect();
+      if (
+        box.left < area.left ||
+        box.top < area.top ||
+        box.right > area.right ||
+        box.bottom > area.bottom
+      )
+        throw new Error('Fit the board in the canvas first.');
+      const url = await captureBoard(el, { width, height, rect: rect ?? undefined });
+      const current = editor.getSnapshot();
+      const bounds = el.getBoundingClientRect();
+      if (
+        reloaded ||
+        !current.previewReady ||
+        current.previewPath !== snapshot.previewPath ||
+        current.previewSuffix !== snapshot.previewSuffix ||
+        el !== frame.current ||
+        bounds.width !== box.width ||
+        bounds.height !== box.height ||
+        (selected &&
+          (current.selectedIds.length !== 1 ||
+            current.selection?.instanceId !== snapshot.selection?.instanceId ||
+            JSON.stringify(current.selection?.rect) !== JSON.stringify(rect))) ||
+        el.clientWidth !== width ||
+        el.clientHeight !== height
+      )
+        throw new Error('Preview changed. Capture again.');
+      setImage({ url, target: selected ? 'Selection' : 'Board' });
+    } catch (e) {
+      setExportError(e instanceof Error ? e.message : String(e));
+    } finally {
+      el.removeEventListener('load', markReload);
+      mask(false);
+      setExporting(false);
+      exportDialog.current?.showModal();
+    }
+  }
   function commitWidth() {
     if (widthDraft === null) return;
     const input = widthDraft.trim();
@@ -500,13 +587,38 @@ function Canvas({
 
   return (
     <LayoutContent
-      className="canvas canvas-with-viewport"
+      className={
+        exporting ? 'canvas canvas-with-viewport exporting' : 'canvas canvas-with-viewport'
+      }
       padding={0}
       isScrollable={false}
       role="main"
       label="Canvas"
     >
+      <dialog
+        ref={exportDialog}
+        className="staged-dialog"
+        aria-label="Export image"
+        onClose={() => setImage(undefined)}
+      >
+        {image ? (
+          <LocalExport {...image} close={() => exportDialog.current?.close()} />
+        ) : (
+          <header>
+            <p role="alert">{exportError}</p>
+            <button onClick={() => exportDialog.current?.close()}>Close</button>
+          </header>
+        )}
+      </dialog>
       <div className="viewport-controls" role="group" aria-label="Preview viewport">
+        <button disabled={exporting || !snapshot.previewReady} onClick={() => void savePng(false)}>
+          Export board
+        </button>
+        {snapshot.selectedIds.length === 1 && snapshot.selection?.rect && (
+          <button disabled={exporting} onClick={() => void savePng(true)}>
+            Export selection
+          </button>
+        )}
         <Selector
           label="Viewport"
           isLabelHidden
@@ -516,14 +628,34 @@ function Canvas({
           value={preset.value}
           onChange={changePreset}
         />
+        <button
+          type="button"
+          aria-label="Rotate viewport"
+          aria-describedby="viewport-explanation"
+          title="Swap CSS pixel dimensions only. Device hardware and user agent are unchanged."
+          onClick={() => {
+            rotate(!rotated);
+            navigation.fit();
+          }}
+        >
+          ↻ {width} × {height}
+        </button>
+        <details className="viewport-help">
+          <summary aria-label="About viewport sizes">ⓘ</summary>
+          <p id="viewport-explanation">
+            Sizes are in CSS pixels. Rotating swaps width and height. This does not emulate
+            hardware, touch, pixel density or the browser user agent. In Custom mode the original
+            width becomes the height after rotation.
+          </p>
+        </details>
         {preset.value === 'custom' && (
           <TextInput
-            label="Viewport width"
+            label={rotated ? 'Viewport height' : 'Viewport width'}
             isLabelHidden
             size="sm"
             width={100}
             inputMode="numeric"
-            value={widthDraft ?? String(width)}
+            value={widthDraft ?? String(baseWidth)}
             onChange={(value) => {
               setWidthDraft(value);
               setWidthError(false);
@@ -627,9 +759,7 @@ function Canvas({
             >
               <div className="artboard-label">
                 <span>{comparing ? preset.label : snapshot.title}</span>
-                <span className="viewport-size">
-                  {comparing ? width : width + ' × ' + viewport.height}
-                </span>
+                <span className="viewport-size">{comparing ? width : width + ' × ' + height}</span>
               </div>
               <div className="artboard-frame" ref={artboard}>
                 <Card
@@ -637,7 +767,7 @@ function Canvas({
                   padding={0}
                   elevation="med"
                   variant="transparent"
-                  height={viewport.height * scale}
+                  height={height * scale}
                   width="100%"
                 >
                   <iframe
@@ -645,7 +775,7 @@ function Canvas({
                     onLoad={editor.verifyPreview}
                     src={editor.previewUrl}
                     title="App preview"
-                    style={{ width, height: viewport.height, transform: `scale(${scale})` }}
+                    style={{ width, height: height, transform: `scale(${scale})` }}
                   />
                   <CanvasEditing
                     labelHost={labelHost}
@@ -653,7 +783,7 @@ function Canvas({
                     snapshot={snapshot}
                     scale={scale}
                     viewportWidth={width}
-                    viewportHeight={viewport.height}
+                    viewportHeight={height}
                     moveMode={moveMode}
                     styleScope={styleScope}
                     guides={showRulers ? activeGuides : undefined}
@@ -664,7 +794,7 @@ function Canvas({
                       route={snapshot.previewPath}
                       scroll={snapshot.previewScroll}
                       width={width}
-                      height={viewport.height}
+                      height={height}
                       scale={scale}
                     />
                   )}
@@ -689,7 +819,7 @@ function Canvas({
                     <span>{board.label}</span>
                     <span className="viewport-size">{board.width}</span>
                   </div>
-                  <div className="artboard" style={{ height: viewport.height * scale }}>
+                  <div className="artboard" style={{ height: height * scale }}>
                     {/* A mounted iframe's src change would add a shared history entry. */}
                     <iframe
                       key={mirrorUrl}
@@ -700,7 +830,7 @@ function Canvas({
                       src={mirrorUrl}
                       style={{
                         width: board.width,
-                        height: viewport.height,
+                        height: height,
                         transform: 'scale(' + scale + ')',
                       }}
                     />
@@ -721,7 +851,7 @@ function Canvas({
             scene={scene}
             artboard={artboard}
             width={width}
-            height={viewport.height}
+            height={height}
             scale={scale}
             selection={snapshot.selectedIds.length === 1 ? snapshot.selection?.rect : null}
             guides={guides}
@@ -851,12 +981,147 @@ function Canvas({
   );
 }
 
+function HistoryPanel({ editor, snapshot }: { editor: EditorSession; snapshot: Snapshot }) {
+  const { stack, currentIndex } = snapshot.history ?? { stack: [], currentIndex: -1 };
+  const [open, setOpen] = useState(false);
+  const draft = useSyncExternalStore(editor.staged.subscribe, editor.staged.getSnapshot);
+  useEffect(() => {
+    if (
+      !open ||
+      !draft.count ||
+      draft.applying ||
+      draft.review.status !== 'idle' ||
+      snapshot.connection !== 'ready'
+    )
+      return;
+    const timer = setTimeout(() => void editor.staged.review(), 150);
+    return () => clearTimeout(timer);
+  }, [open, draft, editor, snapshot.connection]);
+  const [point, choose] = useState<{
+    target: string;
+    revision: string;
+    result?: import('@tenaoshi/core').SourcePreviewResult;
+  }>();
+  const target = point?.revision === snapshot.history?.revision ? point?.target : undefined;
+  async function review(target: string, index: number) {
+    const revision = snapshot.history?.revision;
+    if (!revision) return;
+    const request = { target, revision };
+    choose(request);
+    if (index === currentIndex) return;
+    const result = await editor
+      .previewHistory(index, revision)
+      .catch((error) => ({ success: false as const, error: String(error) }));
+    choose((current) => (current === request ? { ...request, result } : current));
+  }
+  const index = target === 'start' ? -1 : stack.findIndex((entry) => entry.id === target);
+  const valid = target === 'start' || index >= 0;
+  const between = stack.slice(Math.min(index, currentIndex) + 1, Math.max(index, currentIndex) + 1);
+  return (
+    <details className="session-history" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>History</summary>
+      <section aria-label="Session history">
+        <button disabled={snapshot.saving || snapshot.hasDraft} onClick={resetWorkspace}>
+          Reset workspace and reload
+        </button>
+        {snapshot.historyNotice && <p role="status">{snapshot.historyNotice}</p>}
+        {draft.count > 0 && (
+          <div aria-label="Unapplied draft">
+            <strong>Staged · not saved</strong>
+            {draft.review.status === 'ready' ? (
+              <SourceDiff files={draft.review.files} />
+            ) : draft.review.status === 'error' ? (
+              <p role="alert">{draft.review.error}</p>
+            ) : (
+              <p>Preparing staged diff…</p>
+            )}
+          </div>
+        )}
+        <strong>Last saved changes</strong>
+        {snapshot.recent === null ? (
+          <p>Last saved diff exceeds the preview limit.</p>
+        ) : snapshot.recent?.length ? (
+          <SourceDiff files={snapshot.recent} />
+        ) : null}
+        {[undefined, ...stack].map((entry, i) => (
+          <button
+            key={entry?.id ?? 'start'}
+            type="button"
+            aria-current={i - 1 === currentIndex ? 'step' : undefined}
+            aria-pressed={target === (entry?.id ?? 'start')}
+            onClick={() => void review(entry?.id ?? 'start', i - 1)}
+          >
+            {i - 1 === currentIndex ? '● ' : ''}
+            {entry?.description ?? 'Start of available history'}
+            <small>{entry?.diffs.map((d) => d.file).join(', ')}</small>
+          </button>
+        ))}
+        {valid && between.length > 0 && (
+          <>
+            <p>
+              {index < currentIndex ? 'Undo' : 'Redo'} {between.length} steps ·{' '}
+              {[...new Set(between.flatMap((e) => e.diffs.map((d) => d.file)))].join(', ')}
+            </p>
+            {point?.result ? (
+              point.result.success ? (
+                <SourceDiff files={point.result.files} />
+              ) : (
+                <p role="alert">
+                  {point.result.error} Review affected files in your code editor before restoring.
+                </p>
+              )
+            ) : (
+              <p role="status">Preparing restore diff…</p>
+            )}
+            <button
+              disabled={
+                !point?.result ||
+                (!point.result.success && !point.result.error.startsWith('PREVIEW_LIMIT:')) ||
+                snapshot.connection !== 'ready' ||
+                snapshot.saving ||
+                snapshot.hasDraft ||
+                snapshot.interacting ||
+                !snapshot.previewReady
+              }
+              onClick={() =>
+                void editor.changeHistory(index < currentIndex ? 'undo' : 'redo', index)
+              }
+            >
+              Restore selected point
+            </button>
+          </>
+        )}
+        {snapshot.actionError && <p role="alert">{snapshot.actionError}</p>}
+      </section>
+    </details>
+  );
+}
 function Editor({ editor, config }: { editor: EditorSession; config: EditorConfig }) {
   const snapshot = useSyncExternalStore(editor.subscribe, editor.getSnapshot);
   const compact = useSyncExternalStore(subscribeToLayout, isCompactLayout);
-  const [compactPanel, setCompactPanel] = useState<Panel | null>(null);
-  const [panels, setPanels] = useState({ layers: true, properties: true });
-  const [appearance, setAppearance] = useState<'light' | 'dark'>('light');
+  const [compactPanel, setCompactPanel] = useState<Panel | null>(workspace.compact ?? null);
+  useEffect(() => {
+    if (compact) remember({ compact: compactPanel });
+  }, [compact, compactPanel]);
+  const [panels, setPanels] = useState(workspace.panels ?? { layers: true, properties: true });
+  useEffect(() => remember({ panels }), [panels]);
+  const [theme, setTheme] = useState(() => {
+    try {
+      const saved = localStorage.getItem('tenaoshi.theme');
+      if (saved === 'system' || saved === 'dark') return saved;
+    } catch {}
+    return 'light';
+  });
+  const dark = useSyncExternalStore(subscribeTheme, () => darkMode.matches);
+  const appearance =
+    theme === 'system' ? (dark ? 'dark' : 'light') : theme === 'dark' ? 'dark' : 'light';
+  useEffect(() => {
+    try {
+      localStorage.setItem('tenaoshi.theme', theme);
+    } catch {
+      /* Storage is optional. */
+    }
+  }, [theme]);
   const layers = useResizable({ defaultSize: 224, minSize: 176, maxSize: 320 });
   const [rightTab, setRightTab] = useState<RightTab>('properties');
   const [sharingPreview, setSharingPreview] = useState(false);
@@ -1052,10 +1317,23 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
               )}
               {config.annotationsUrl && (
                 <DesignTokens
+                  allow={editor.allowToken}
                   config={config}
                   disabled={snapshot.connection !== 'ready' || snapshot.saving || snapshot.hasDraft}
                 />
               )}
+              {snapshot.direct && (
+                <button className="revoke-direct" onClick={() => editor.allowToken()}>
+                  Revoke MCP · {snapshot.direct.label} · until{' '}
+                  {new Date(snapshot.direct.expires).toLocaleTimeString()}
+                </button>
+              )}
+              {config.annotationsUrl &&
+                snapshot.selection &&
+                /\.[jt]sx:/i.test(snapshot.selection.source) && (
+                  <JsxTools editor={editor} config={config} />
+                )}
+              <HistoryPanel editor={editor} snapshot={snapshot} />{' '}
               <StagedControls
                 controller={editor.staged}
                 disabled={snapshot.connection !== 'ready' || snapshot.saving}
@@ -1063,16 +1341,15 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
               {snapshot.connection === 'disconnected' && (
                 <Button size="sm" label="Reload" onClick={() => location.reload()} />
               )}
-              <IconButton
-                label={appearance === 'light' ? 'Dark appearance' : 'Light appearance'}
-                tooltip="Toggle appearance"
-                size="sm"
-                variant="ghost"
-                icon={<Icon icon={appearance === 'light' ? Moon : Sun} size="sm" />}
-                onClick={() =>
-                  setAppearance((previous) => (previous === 'light' ? 'dark' : 'light'))
-                }
-              />
+              <select
+                aria-label="Editor appearance"
+                value={theme}
+                onChange={(e) => setTheme(e.target.value)}
+              >
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+                <option value="system">System</option>
+              </select>
               <IconButton
                 label="Properties"
                 tooltip="Toggle properties"
@@ -1266,6 +1543,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
 }
 
 const config = JSON.parse(document.getElementById('editor-config')!.textContent!) as EditorConfig;
+loadWorkspace(config.workspaceId);
 const editor = createEditorSession(config, location);
 const stop = editor.start();
 window.addEventListener('pagehide', (event) => {

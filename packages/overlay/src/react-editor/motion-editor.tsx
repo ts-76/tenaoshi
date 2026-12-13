@@ -23,6 +23,18 @@ export function MotionEditor({
   const [index, choose] = useState(0);
   const [name, rename] = useState('');
   const [duration, time] = useState('');
+  const [scroll, trigger] = useState(false);
+  const [start, setStart] = useState('0');
+  const [end, setEnd] = useState('100');
+  const invalidRange =
+    scroll &&
+    (!start ||
+      !end ||
+      !Number.isInteger(+start) ||
+      !Number.isInteger(+end) ||
+      +start < 0 ||
+      +start >= +end ||
+      +end > 100);
   const [loop, repeat] = useState(false);
   const [easing, ease] = useState('ease-out');
   const [error, fail] = useState('');
@@ -33,6 +45,9 @@ export function MotionEditor({
     const entry = items[i];
     rename(entry.current?.name ?? entry.available[0]);
     time(String(entry.current?.duration ?? 600));
+    trigger(!!entry.current?.range);
+    setStart(String(entry.current?.range?.start ?? 0));
+    setEnd(String(entry.current?.range?.end ?? 100));
     repeat(entry.current?.loop ?? false);
     ease(entry.current?.easing ?? 'ease-out');
   }
@@ -58,7 +73,13 @@ export function MotionEditor({
     if (!target || !option) return;
     pending(true);
     try {
-      await editor.saveMotion(target, option, { duration: Number(duration), name, loop, easing });
+      await editor.saveMotion(target, option, {
+        duration: Number(duration),
+        name,
+        loop: !scroll && loop,
+        easing,
+        ...(scroll ? { range: { start: +start, end: +end } } : {}),
+      });
       dialog.current?.close();
     } catch (e) {
       fail(e instanceof Error ? e.message : String(e));
@@ -141,9 +162,60 @@ export function MotionEditor({
                 </select>
               </label>
               <label>
-                Loop
-                <input type="checkbox" checked={loop} onChange={(e) => repeat(e.target.checked)} />
+                Scroll into view
+                <input
+                  type="checkbox"
+                  checked={scroll}
+                  onChange={(e) => trigger(e.target.checked)}
+                />
               </label>
+              {scroll ? (
+                <>
+                  <label>
+                    Entry start (%)
+                    <input
+                      type="number"
+                      min={0}
+                      max={99}
+                      value={start}
+                      onChange={(e) => setStart(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Entry end (%)
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={end}
+                      onChange={(e) => setEnd(e.target.value)}
+                    />
+                  </label>
+                </>
+              ) : (
+                <label>
+                  Loop
+                  <input
+                    type="checkbox"
+                    checked={loop}
+                    onChange={(e) => repeat(e.target.checked)}
+                  />
+                </label>
+              )}
+              {invalidRange && (
+                <span role="alert">
+                  Enter whole percentages from 0 to 100. The start must be earlier than the end.
+                </span>
+              )}
+              {scroll && (
+                <small>
+                  {CSS.supports(
+                    '(animation-timeline: view()) and (animation-range: entry 0% entry 100%)',
+                  )
+                    ? 'Save and scroll in Preview to scrub the animation in either direction.'
+                    : 'Scroll animations are unavailable in this browser. Content stays visible.'}
+                </small>
+              )}
               <small>
                 Use Preview in the toolbar to play. Motion stays off while editing and when reduced
                 motion is requested.
@@ -166,6 +238,7 @@ export function MotionEditor({
               busy ||
               !option ||
               !!error ||
+              invalidRange ||
               !Number.isInteger(+duration) ||
               +duration < 100 ||
               +duration > 60000

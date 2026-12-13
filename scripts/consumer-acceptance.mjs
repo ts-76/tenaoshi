@@ -815,6 +815,12 @@ document.body.append(<section className="legacy-layout-fixture">
         ),
         'MCP sharing must remain readable when Properties is closed',
       );
+      assert.ok(
+        await page
+          .locator('.workbench-header')
+          .evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight),
+        'All header controls must fit without scrolling at ' + width + 'px',
+      );
       const box = await propertiesToggle.boundingBox();
       assert.ok(box && box.x + box.width <= width, 'Sharing must leave Properties reachable');
     }

@@ -47,6 +47,22 @@ Templates also support drag and resize with eligible Tailwind classes. Use `Shif
 
 ![A selected Auto layout wrapper around the heading, with Flex and vertical direction shown in Properties](.github/assets/screenshots/auto-layout.png)
 
+### History and workspace
+
+**History** shows saved operations from the running server. Compare the last saved diff with unapplied **Staged** edits and use **Copy diff** per file. Select a checkpoint, review the changes and choose **Restore selected point**. If the source changed externally, reconcile the named file in your code editor first.
+
+Zoom, pan, panel visibility and layer expansion are stored per project in this browser. **History → Reset workspace and reload** restores the defaults. Choose **Light**, **Dark** or **System** for the editor. Select a named **Viewport** and click its dimensions to rotate it. This changes the CSS pixel dimensions only. Device input and browser behavior are unchanged.
+
+### Local image and PDF export
+
+Fit the board in Chromium, choose **Export board** or **Export selection** and select this editor tab. Review the crop, dimensions and any visible private data before saving. PNG captures the displayed resolution. JPEG uses lossy compression. SVG embeds a PNG and PDF places a JPEG on one page. Text and shapes remain raster images. Export does not start MCP sharing.
+
+### Park or extract JSX
+
+In **Instant**, select a single static element and open **JSX**. **Park static element** stores it as a JSX comment at its original location. After reload, select an element in the same file. Choose **Restore** for the original position or **Move into selection** to append it to a compatible parent within the same render scope.
+
+To extract a React component, enter an unused name, choose **Preview extraction** and check the diff before **Apply changes**. The definition is appended to the same file. Dynamic attributes and expressions that depend on external variables are rejected.
+
 ### CSS animation
 
 Select a layer and open **Properties → Animation** in instant mode. Choose a class and check the match count. A saved rule also affects other pages using that class. Pick **Fade in**, **Rise in**, **Pulse** or a unique top-level `@keyframes` name in the same file. Set duration (100–60,000 ms), easing and **Loop**, then choose **Save animation**.
@@ -54,6 +70,8 @@ Select a layer and open **Properties → Animation** in instant mode. Choose a c
 Choose **Preview** to play and **Select** to stop. Saved motion only runs under `prefers-reduced-motion: no-preference`. **Cancel** discards the draft. **Undo** restores the stylesheet. Reopen **Animation** to adjust a saved rule.
 
 This workflow targets a single top-level class rule in plain CSS. Existing keyframes are reused without changing their definitions. Authored animation declarations, CSS Modules, Sass and Tailwind entries stay outside this editor. Active Web Animations on matching elements are flagged as script-controlled. JavaScript that directly updates styles cannot always be detected.
+
+Enable **Scroll into view** and set the entry start and end percentages. Save and scroll in both directions in **Preview**. Browsers without the required scroll timeline and range support show the content without this animation.
 
 ### SVG shapes
 

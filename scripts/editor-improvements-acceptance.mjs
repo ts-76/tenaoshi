@@ -1,0 +1,387 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { createServer } from 'vite';
+import { TenaoshiServer } from '../dist/index.js';
+import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
+import { pollPreview } from './acceptance-poll.mjs';
+
+const root = await mkdtemp(fileURLToPath(new URL('../.editor-fixture-', import.meta.url)));
+const source = `import React from 'react'
+import {createRoot} from 'react-dom/client'
+import './app.css'
+function App(){return <main><div className="origin"><span className="chip" style={{color:'teal'}}>Static child</span></div>
+<section className="destination">Receiver</section>
+<h1 className="card">Scroll card</h1></main>}
+createRoot(document.querySelector('#app')).render(<App/>)
+`;
+const css =
+  '@media (prefers-color-scheme: dark) { body .chip { background:#111 } } .chip { display:block; background:#fff; width:180px; height:50px } .card { margin-top:1100px; margin-bottom:1400px } @media (max-width:480px) { .chip { width:130px } }';
+const read = (name = 'App.tsx') => readFile(join(root, name), 'utf8');
+let vite, editor, browser;
+try {
+  await writeFile(
+    join(root, 'index.html'),
+    '<html><head></head><body><div id="app"></div><script type="module" src="/App.tsx"></script></body></html>',
+  );
+  await writeFile(join(root, 'App.tsx'), source);
+  await writeFile(join(root, 'app.css'), css);
+  await writeFile(join(root, 'package.json'), '{"type":"module","private":true}');
+  vite = await createServer({
+    root,
+    configFile: false,
+    plugins: [tenaoshiSourceStamping({ editor: false })],
+    server: { host: '127.0.0.1', port: 0, watch: { usePolling: true } },
+  });
+  await vite.listen();
+  editor = new TenaoshiServer(0, vite.httpServer.address().port, undefined, root);
+  await editor.start();
+  browser = await chromium.launch({
+    channel: 'chromium',
+    args: [
+      '--auto-select-tab-capture-source-by-title=Tenaoshi Editor',
+      '--auto-accept-this-tab-capture',
+    ],
+  });
+  const page = await browser.newPage({
+    colorScheme: null,
+    viewport: { width: 1500, height: 1000 },
+  });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.setDefaultTimeout(10000);
+  await page.goto('http://127.0.0.1:' + editor.server.address().port);
+  const board = page.locator('iframe[title="App preview"]');
+  const frame = page.frameLocator('iframe[title="App preview"]');
+  const child = frame.locator('.chip');
+  const btn = (name) => page.getByRole('button', { name, exact: true });
+  const layer = (name) => page.locator('.layer-select').filter({ hasText: name }).last();
+  const select = async (name) => {
+    await layer(name).click();
+    await layer(name).and(page.locator('[aria-pressed=true]')).waitFor();
+  };
+  const expectFile = async (expected, file) =>
+    assert.equal(
+      await pollPreview(
+        () => read(file),
+        (text) => text === expected,
+      ),
+      expected,
+    );
+  const jsx = page.getByRole('dialog', { name: 'JSX tools' });
+  async function open() {
+    await btn('JSX').click();
+    await jsx.locator('fieldset:not([disabled])').waitFor();
+  }
+  async function apply(name) {
+    const before = await read();
+    await btn(name).click();
+    await jsx.locator('pre').waitFor();
+    assert.equal(await read(), before);
+    await jsx.getByRole('button', { name: 'Apply changes' }).click();
+    await jsx.waitFor({ state: 'hidden' });
+  }
+  await child.waitFor();
+  await btn('Lock Receiver').click();
+  await btn('Hide Scroll card').click();
+  await btn('Collapse origin').click();
+  await btn('Properties').click();
+  await btn('Zoom in').click();
+  const zoom = await page.getByLabel('Zoom', { exact: true }).innerText();
+  const scroll = page.locator('.canvas-scroll');
+  const pan = await scroll.evaluate((el) => {
+    el.scrollBy(30, 50);
+    return [el.scrollLeft, el.scrollTop];
+  });
+  await page.reload();
+  await btn('Expand origin').waitFor();
+  await btn('Lock Receiver').waitFor();
+  await btn('Hide Scroll card').waitFor();
+  const local = await page.evaluate(() =>
+    Object.keys(localStorage)
+      .filter((k) => k.startsWith('tenaoshi.workspace.'))
+      .map((k) => JSON.parse(localStorage.getItem(k))),
+  );
+  assert.equal(local.length, 1);
+  assert.ok(
+    Object.keys(local[0]).every((k) => ['view', 'compact', 'panels', 'closed'].includes(k)),
+  );
+  assert.doesNotMatch(JSON.stringify(local), /token|data:image|sharing|hidden|locked/i);
+  assert.equal(await btn('Properties').getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.getByLabel('Zoom', { exact: true }).innerText(), zoom);
+  assert.deepEqual(await scroll.evaluate((el) => [el.scrollLeft, el.scrollTop]), pan);
+  await btn('Expand origin').click();
+  await btn('Properties').click();
+  await btn('Fit').click();
+  console.log('PASS workspace pan, zoom, panel and layer state');
+  await select('Static child');
+  const color = () => child.evaluate((el) => getComputedStyle(el).color);
+  const originalColor = await color();
+  const compare = btn('Compare viewports');
+  await compare.click();
+  const mirror = page.frameLocator('.comparison-board iframe').first().locator('.chip');
+  // Media emulation overrides the iframe's inherited preference and masks regressions.
+  const colorScheme = await page.evaluate(() =>
+    matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
+  );
+  const expected = colorScheme === 'dark' ? 'rgb(17, 17, 17)' : 'rgb(255, 255, 255)';
+  for (const theme of ['dark', 'light', 'system']) {
+    await page.getByLabel('Editor appearance').selectOption(theme);
+    const appearance = theme === 'system' ? colorScheme : theme;
+    await page.locator('.workbench[data-appearance="' + appearance + '"]').waitFor();
+    for (const preview of [child, mirror]) {
+      assert.equal(
+        await pollPreview(
+          () => preview.evaluate((el) => getComputedStyle(el).backgroundColor),
+          (value) => value === expected,
+          { timeout: 1500 },
+        ),
+        expected,
+      );
+    }
+    assert.equal(await color(), originalColor);
+    assert.equal(await read(), source);
+    assert.equal(await read('app.css'), css);
+  }
+  await compare.click();
+  console.log('PASS live and comparison previews follow the OS color scheme');
+  const viewport = async (name) => {
+    await page.getByRole('combobox', { name: 'Viewport', exact: true }).click();
+    await page.getByRole('option', { name, exact: true }).click();
+  };
+  const width = page.getByRole('textbox', { name: 'Width', exact: true });
+  await viewport('iPhone 14');
+  const dimensions = () => frame.locator('html').evaluate(() => [innerWidth, innerHeight]);
+  assert.deepEqual(await dimensions(), [390, 844]);
+  const writeWidth = async (value) => {
+    await width.fill(String(value));
+    await width.press('Enter');
+    assert.equal(
+      await pollPreview(
+        () => child.evaluate((el) => el.offsetWidth),
+        (n) => n === value,
+      ),
+      value,
+    );
+    assert.equal(await layer('Static child').getAttribute('aria-pressed'), 'true');
+  };
+  await writeWidth(155);
+  assert.match(await read('app.css'), /max-width:480px[\s\S]*155px/);
+  await btn('Undo').click();
+  await expectFile(css, 'app.css');
+  await select('Static child');
+  await btn('Rotate viewport').click();
+  assert.deepEqual(await dimensions(), [844, 390]);
+  await writeWidth(210);
+  assert.match(await read('app.css'), /210px[\s\S]*max-width:480px[\s\S]*130px/);
+  await btn('Undo').click();
+  await expectFile(css, 'app.css');
+  await viewport('Desktop');
+  await select('Static child');
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], {
+    origin: new URL(page.url()).origin,
+  });
+  const history = page.locator('.session-history');
+  const fullSize = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 800 });
+  await history.locator('summary').click();
+  const header = await page.locator('.workbench-header').boundingBox();
+  const panel = await history.locator('section[aria-label="Session history"]').boundingBox();
+  assert.ok(panel.y >= header.y + header.height, 'History must clear the wrapped header');
+  await btn('Properties').click({ trial: true });
+  await page.getByLabel('Editor appearance').click({ trial: true });
+  await history.locator('summary').click();
+  await page.setViewportSize(fullSize);
+  const mode = page.getByLabel('Writeback mode');
+  await mode.selectOption('staged');
+  await width.fill('201');
+  await width.press('Enter');
+  await history.locator('summary').click();
+  const draft = history.locator('[aria-label="Unapplied draft"]');
+  await draft.locator('pre').filter({ hasText: '201px' }).waitFor();
+  for (const theme of ['dark', 'light']) {
+    await page.getByLabel('Editor appearance').selectOption(theme);
+    const colors = await draft.evaluate((el) =>
+      ['add', 'remove'].map(
+        (kind) => getComputedStyle(el.querySelector('[data-kind="' + kind + '"]')).backgroundColor,
+      ),
+    );
+    assert.notEqual(colors[0], colors[1]);
+    const pre = draft.locator('pre');
+    await draft.getByRole('button', { name: 'Copy diff' }).press('Tab');
+    assert.ok(await pre.evaluate((el) => el.matches(':focus-visible')));
+    assert.notEqual(await pre.evaluate((el) => getComputedStyle(el).outlineStyle), 'none');
+    assert.equal(await color(), originalColor);
+  }
+  await draft.getByRole('button', { name: 'Copy diff' }).click();
+  assert.match(
+    await pollPreview(
+      () => page.evaluate(() => navigator.clipboard.readText()),
+      (text) => text.includes('201px'),
+    ),
+    /201px/,
+  );
+  await expectFile(css, 'app.css');
+  await btn('Review changes').click();
+  await btn('Discard changes').click();
+  await draft.waitFor({ state: 'hidden' });
+  assert.ok(!(await history.innerText()).includes('201px'));
+  await history.locator('summary').click();
+  await mode.selectOption('instant');
+  console.log('PASS draft diff, copy and discard without source writes');
+  console.log('PASS device orientation, selection and responsive CSS destinations');
+  await board.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center' }));
+  await page
+    .locator('.wordmark')
+    .evaluate((el) =>
+      el.animate([{ opacity: 1 }, { opacity: 0.8 }], { duration: 500, iterations: 60 }),
+    );
+  const outgoing = [];
+  const inspect = (request) => {
+    if (request.method() === 'POST' || request.url().includes('/__tenaoshi/mcp'))
+      outgoing.push(request.url());
+  };
+  page.on('request', inspect);
+  for (const target of ['board', 'selection']) {
+    await btn('Export ' + target).click();
+    const dialog = page.getByRole('dialog', { name: 'Export image' });
+    await dialog.waitFor();
+    assert.equal(await dialog.getByRole('alert').count(), 0, await dialog.innerText());
+    for (const [format, signature] of Object.entries({
+      PNG: '89504e47',
+      JPEG: 'ffd8',
+      SVG: '3c737667',
+      PDF: '25504446',
+    })) {
+      await dialog.getByLabel('Format').selectOption(format);
+      const link = dialog.getByRole('link', { name: 'Save ' + format });
+      await link.waitFor();
+      const [download] = await Promise.all([page.waitForEvent('download'), link.click()]);
+      const data = await readFile(await download.path());
+      assert.ok(data.toString('hex').startsWith(signature));
+      if (format === 'PNG') {
+        const w = data.readUInt32BE(16),
+          h = data.readUInt32BE(20);
+        assert.ok((await dialog.getByRole('heading').innerText()).includes(w + ' × ' + h));
+        const expected = target === 'board' ? 1440 / 1024 : 180 / 50;
+        assert.ok(Math.abs(w / h - expected) < 0.15);
+        const blue = await dialog.locator('img').evaluate((img) => {
+          const canvas = document.createElement('canvas');
+          canvas.width = img.naturalWidth;
+          canvas.height = img.naturalHeight;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0);
+          const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+          for (let i = 0; i < pixels.length; i += 4)
+            if (
+              pixels[i + 2] > 180 &&
+              pixels[i + 2] - pixels[i] > 95 &&
+              pixels[i + 2] - pixels[i + 1] > 50
+            )
+              return true;
+          return false;
+        });
+        assert.equal(blue, false, 'Captured selection frame');
+      }
+      if (format === 'PDF') {
+        const text = data.toString('latin1');
+        assert.equal(
+          text.slice(
+            Number(/startxref\n(\d+)/.exec(text)[1]),
+            Number(/startxref\n(\d+)/.exec(text)[1]) + 4,
+          ),
+          'xref',
+        );
+      }
+    }
+    await dialog.getByRole('button', { name: 'Close' }).click();
+  }
+  page.off('request', inspect);
+  assert.deepEqual(outgoing, []);
+  const originalCrop = await page.evaluateHandle(() => window.CropTarget);
+  await page.evaluate(() => {
+    window.CropTarget = undefined;
+  });
+  await btn('Export board').click();
+  const unavailable = page.getByRole('dialog', { name: 'Export image' });
+  await unavailable.getByRole('alert').waitFor();
+  assert.equal(await unavailable.getByRole('link').count(), 0);
+  await unavailable.getByRole('button', { name: 'Close' }).click();
+  await page.evaluate((crop) => {
+    window.CropTarget = crop;
+  }, originalCrop);
+  console.log(
+    'PASS board and selection downloads in four formats and no fallback without crop support',
+  );
+  await open();
+  await apply('Park static element');
+  await child.waitFor({ state: 'detached' });
+  await page.reload();
+  await select('Receiver');
+  await open();
+  await apply('Move into selection');
+  await frame.locator('.destination .chip').waitFor();
+  assert.equal(await child.count(), 1);
+  await btn('Undo').click();
+  await child.waitFor({ state: 'detached' });
+  await select('Receiver');
+  await open();
+  await apply('Restore');
+  await frame.locator('.origin .chip').waitFor();
+  await expectFile(source);
+  await select('Static child');
+  await open();
+  await jsx.getByLabel('Component name').fill('Label');
+  await apply('Preview extraction');
+  const extracted = await read();
+  const line = extracted.split('\n').findIndex((text) => text.trim().startsWith('<span')) + 1;
+  await frame.locator('.chip[data-gl-source$=":' + line + ':5"]').waitFor();
+  await layer('Static child').and(page.locator('[aria-pressed=true]')).waitFor();
+  assert.equal(await color(), originalColor);
+  await page.reload();
+  await child.waitFor();
+  assert.equal(await child.count(), 1);
+  assert.equal(await color(), originalColor);
+  await btn('Undo').click();
+  await expectFile(source);
+  console.log('PASS React park, move, restore, selection after extraction, reload and Undo');
+  await select('Scroll card');
+  await btn('Animation').click();
+  const dialog = page.getByRole('dialog', { name: 'CSS animation' });
+  await dialog.getByLabel('Scroll into view').check();
+  await dialog.getByLabel('Entry start').fill('15');
+  await dialog.getByLabel('Entry end').fill('90');
+  await btn('Save animation').click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.match(await read('app.css'), /entry 15% entry 90%/);
+  await btn('Preview').click();
+  const motion = async (y) =>
+    frame.locator('.card').evaluate(async (e, top) => {
+      window.scrollTo(0, top);
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      return getComputedStyle(e).opacity;
+    }, y);
+  assert.equal(await motion(0), '0');
+  assert.equal(await motion(500), '1');
+  assert.equal(await motion(0), '0');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal(await motion(0), '1');
+  await btn('Select').click();
+  await select('Scroll card');
+  await btn('Animation').click();
+  assert.equal(await dialog.getByLabel('Entry start').inputValue(), '15');
+  await dialog.getByLabel('Entry end').fill('50');
+  await btn('Cancel').click();
+  assert.match(await read('app.css'), /entry 15% entry 90%/);
+  await btn('Undo').click();
+  await expectFile(css, 'app.css');
+  assert.deepEqual(errors, []);
+  console.log('PASS scroll entry, reverse, reduced motion, reopen, cancel and Undo');
+} finally {
+  await browser?.close();
+  await editor?.stop();
+  await vite?.close();
+  await rm(root, { recursive: true, force: true });
+}
