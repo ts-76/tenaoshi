@@ -1,0 +1,10 @@
+.card {
+  width: 180px;
+  margin: 48px;
+  padding: 16px;
+  border: none;
+  border-radius: 8px;
+  color: white;
+  background: #4338ca;
+  font: 600 16px system-ui;
+}
