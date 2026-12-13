@@ -1,3 +1,4 @@
+import { GitReview } from './git-review.js';
 import { PreviewReads } from './preview-reads.js';
 import { getRequestListener } from '@hono/node-server';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -456,6 +457,7 @@ export class TenaoshiServer {
         try {
           fs.mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
           const routes = createAnnotationRoutes({
+            git: this.isolated() ? new GitReview(this.projectPaths.root) : undefined,
             previewReads,
             store: new AnnotationStore(this.projectPaths.root, this.mutations, stateDirectory),
             editorToken: this.sessionToken,
