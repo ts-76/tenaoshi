@@ -14,11 +14,16 @@ export interface InlineStyleReference {
   line: number;
   column: number;
   digest: string;
+  issue?: number;
 }
 
 export interface InlineStyleFinding extends InlineStyleReference {
   element: string;
   preview: string;
+  issues: Array<
+    | { kind: 'color' | 'spacing' | 'duplicate'; property: string; value: string }
+    | { kind: 'repeated'; property: string; values: string[] }
+  >;
 }
 
 export interface InlineStyleScan {

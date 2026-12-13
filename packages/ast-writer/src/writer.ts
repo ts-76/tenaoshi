@@ -1961,9 +1961,40 @@ export function inspectInlineStyles(source: string, line: number, column: number
   return result;
 }
 
+function staticInlineDeclarations(attr: t.JSXAttribute) {
+  const value = t.isJSXExpressionContainer(attr.value) ? attr.value.expression : attr.value;
+  if (t.isStringLiteral(value)) return value.value;
+  const entries: { property: string; value: string }[] = [];
+  if (t.isObjectExpression(value)) {
+    for (const entry of value.properties) {
+      if (!t.isObjectProperty(entry) || entry.computed) continue;
+      const property = t.isIdentifier(entry.key)
+        ? entry.key.name
+        : t.isStringLiteral(entry.key)
+          ? entry.key.value
+          : undefined;
+      if (!property) continue;
+      const v = entry.value;
+      if (t.isStringLiteral(v) || t.isNumericLiteral(v))
+        entries.push({ property, value: String(v.value) });
+      else if (t.isUnaryExpression(v, { operator: '-' }) && t.isNumericLiteral(v.argument))
+        entries.push({ property, value: String(-v.argument.value) });
+      else if (t.isTemplateLiteral(v) && !v.expressions.length)
+        entries.push({ property, value: v.quasis[0].value.cooked ?? '' });
+    }
+  }
+  return entries;
+}
+
 export function findInlineStyleLocations(source: string) {
   const ast = babelParse(source, { sourceType: 'unambiguous', plugins: ['jsx', 'typescript'] });
-  const items: { line: number; column: number; element: string; preview: string }[] = [];
+  const items: {
+    line: number;
+    column: number;
+    element: string;
+    preview: string;
+    declarations: ReturnType<typeof staticInlineDeclarations>;
+  }[] = [];
   t.traverseFast(ast, (node) => {
     if (
       !t.isJSXOpeningElement(node) ||
@@ -1976,12 +2007,13 @@ export function findInlineStyleLocations(source: string) {
       (item) =>
         t.isJSXAttribute(item) && t.isJSXIdentifier(item.name, { name: 'style' }) && item.value,
     );
-    if (!attr || attr.start == null || attr.end == null) return;
+    if (!t.isJSXAttribute(attr) || attr.start == null || attr.end == null) return;
     const snippet = source.slice(attr.start, Math.min(attr.start + 480, attr.end));
     items.push({
       line: node.loc.start.line,
       column: node.loc.start.column + 1,
       element: source.slice(node.name.start, Math.min(node.name.end, node.name.start + 120)),
+      declarations: staticInlineDeclarations(attr),
       preview: snippet + (attr.end - attr.start > snippet.length ? '…' : ''),
     });
   });

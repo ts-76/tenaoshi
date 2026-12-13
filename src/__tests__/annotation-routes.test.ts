@@ -241,6 +241,152 @@ test('scans explicit JSX style attributes and queues only the selected source re
   expect(fs.readFileSync(f.filename, 'utf8')).toBe(code);
 });
 
+test('keeps different CSS priorities distinct when matching duplicate declarations', () => {
+  const f = fixture();
+  fs.writeFileSync(
+    f.filename,
+    `const view = <>
+    <p style="color: red !important" />
+    <p style="color: red" />
+  </>;`,
+  );
+  expect(f.store.scanInlineStyles().items.map((item) => item.issues)).toEqual([
+    [{ kind: 'color', property: 'color', value: 'red !important' }],
+    [{ kind: 'color', property: 'color', value: 'red' }],
+  ]);
+});
+
+test('counts only individually reportable same-file duplicates', () => {
+  const f = fixture();
+  fs.writeFileSync(
+    f.filename,
+    `const view = <>
+    <div style="display: grid; display: block" />
+    <p style={{display:'grid'}} />
+    <span style="display: block" />
+    <aside style={{display:'block'}} />
+  </>;`,
+  );
+  const duplicate = { kind: 'duplicate', property: 'display', value: 'block' };
+  expect(f.store.scanInlineStyles().items.map((item) => item.issues)).toEqual([
+    [{ kind: 'repeated', property: 'display', values: ['grid', 'block'] }],
+    [],
+    [duplicate],
+    [duplicate],
+  ]);
+});
+
+test('requests the whole repeated property in source order without unrelated styles', async () => {
+  const f = fixture();
+  const code = `const view = <>
+    <main style={{display:'block', color:'red', display:'flex'}} />
+    <p style="display: grid !important; display: block; display: grid !important" />
+  </>;`;
+  fs.writeFileSync(f.filename, code);
+  const [main, other] = f.store.scanInlineStyles().items;
+  expect(main.issues).toEqual([
+    { kind: 'color', property: 'color', value: 'red' },
+    { kind: 'repeated', property: 'display', values: ['block', 'flex'] },
+  ]);
+  expect(other.issues).toEqual([
+    {
+      kind: 'repeated',
+      property: 'display',
+      values: ['grid !important', 'block', 'grid !important'],
+    },
+  ]);
+  const { file, line, column, digest } = main;
+  const { batchId } = f.store.submitInlineStyles(
+    'feeab37a-d2f0-4a1a-a0ff-a4dcd3cf7ad0',
+    [{ file, line, column, digest, issue: 1 }],
+    { url: '/', viewportWidth: 390, viewportHeight: 844 },
+  );
+  const { annotations } = (await f.tool('get_annotation_batch', { batchId })).result
+    .structuredContent;
+  expect(annotations).toHaveLength(1);
+  expect(annotations[0].text).toContain('["block","flex"]');
+  expect(annotations[0].text).toMatch(/display.*effective value.*intentional fallbacks/);
+  expect(annotations[0].text).not.toMatch(/color|"red"|grid/);
+  expect(fs.readFileSync(f.filename, 'utf8')).toBe(code);
+});
+
+test('keeps a final JSX reset in the request and skips incomplete long groups', () => {
+  const f = fixture();
+  fs.writeFileSync(
+    f.filename,
+    `const view = <>
+    <main style={{display:'block', display:'flex', display:''}} />
+    <p style={{display:'', background:'red', background:'blue', background:'${'x'.repeat(161)}'}} />
+  </>;`,
+  );
+  const [main, other] = f.store.scanInlineStyles().items;
+  expect(main.issues).toEqual([
+    { kind: 'repeated', property: 'display', values: ['block', 'flex', ''] },
+  ]);
+  expect(other.issues).toEqual([]);
+  const { file, line, column, digest } = main;
+  f.store.submitInlineStyles(
+    'feeab37a-d2f0-4a1a-a0ff-a4dcd3cf7ad0',
+    [{ file, line, column, digest, issue: 0 }],
+    { url: '/', viewportWidth: 390, viewportHeight: 844 },
+  );
+  expect(f.store.list()[0].text).toContain('["block","flex",""]');
+});
+
+test('diagnoses static declarations read-only and scopes the MCP batch to selected issues', async () => {
+  const f = fixture();
+  const code = `export const View = () => <>
+    <main style={{ color: '#f00', paddingLeft: 12, margin: -4, gap: 0, ...props, backgroundColor: theme.bg }} />
+    <aside style="padding-left: 12px; padding-left: 8px; color: #f00; margin: var(--space)" />
+    <Widget style={getStyle()} />
+  </>;`;
+  fs.writeFileSync(f.filename, code);
+  const { scan } = await (await f.ui({ action: 'scan-inline' })).json();
+  expect(scan.items.map((item: { issues: unknown[] }) => item.issues)).toEqual([
+    [
+      { kind: 'color', property: 'color', value: '#f00' },
+      { kind: 'duplicate', property: 'color', value: '#f00' },
+      { kind: 'spacing', property: 'padding-left', value: '12' },
+      { kind: 'spacing', property: 'margin', value: '-4' },
+    ],
+    [
+      { kind: 'spacing', property: 'padding-left', value: '12px' },
+      { kind: 'spacing', property: 'padding-left', value: '8px' },
+      { kind: 'color', property: 'color', value: '#f00' },
+      { kind: 'duplicate', property: 'color', value: '#f00' },
+      { kind: 'repeated', property: 'padding-left', values: ['12px', '8px'] },
+    ],
+    [],
+  ]);
+  expect(fs.readFileSync(f.filename, 'utf8')).toBe(code);
+  const { file, line, column, digest } = scan.items[0];
+  const target = { file, line, column, digest };
+  const command = {
+    action: 'submit-inline',
+    batchId: 'feeab37a-d2f0-4a1a-a0ff-a4dcd3cf7ad0',
+    items: [
+      { ...target, issue: 0 },
+      { ...target, issue: 2 },
+    ],
+    viewport: { url: '/', viewportWidth: 390, viewportHeight: 844 },
+  };
+  expect(
+    (await f.ui({ ...command, items: [...command.items, { ...target, issue: 99 }] })).status,
+  ).toBe(409);
+  fs.writeFileSync(f.filename, code + '\n');
+  expect((await f.ui(command)).status).toBe(409);
+  expect(f.store.list()).toEqual([]);
+  fs.writeFileSync(f.filename, code);
+  expect((await f.ui(command)).status).toBe(200);
+  const { annotations } = (await f.tool('get_annotation_batch', { batchId: command.batchId }))
+    .result.structuredContent;
+  expect(annotations).toHaveLength(2);
+  expect(annotations[0].text).toContain('hardcoded color');
+  expect(annotations[1].text).toContain('padding-left');
+  expect(JSON.stringify(annotations)).not.toMatch(/margin|duplicate|theme.bg|aside/);
+  expect(fs.readFileSync(f.filename, 'utf8')).toBe(code);
+});
+
 test('only resolves the selected CSS and captured viewport for the requested batch', async () => {
   const f = fixture();
   const code = `import './app.css';

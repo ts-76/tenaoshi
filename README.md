@@ -105,6 +105,8 @@ When an eligible element needs a new rule, Tenaoshi can add a class and write th
 
 The editor saves style changes through classes or rules. When an editable value already lives in a `style` attribute, it moves the relevant declaration into a rule or another supported destination as part of the edit. The server rejects inline style writes with `INLINE_STYLE_DISABLED`. **Move inline styles…** in Properties lets you review eligible declarations on the selected layer and apply a migration. **Find inline styles…** in Annotations scans JSX source files for findings you can queue for an agent.
 
+Open **Diagnostics** in **Find inline styles…** to review common literal colors, nonzero spacing, repeated properties on an element and identical declarations in the same file. The scan reads static JSX style objects and strings without running expressions or changing files. Check the file, element and declaration, select up to 100 issues and use **Copy agent prompt**. Only selected issues become requests. Switching views clears the selection. If a file changes, rescan before sending.
+
 The server checks file digests before writing and can refuse a stale selection with `STALE_DIGEST`. It replaces each changed file atomically and attempts to roll back earlier replacements if a later write fails. Editor requests are protected by session credentials and origin checks.
 
 ## Request a change from a coding agent

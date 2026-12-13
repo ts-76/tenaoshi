@@ -576,10 +576,42 @@ export function InlineStyleReview({
   const dialog = useRef<HTMLDialogElement>(null);
   const batchId = useRef<string | undefined>(undefined);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [diagnostics, setDiagnostics] = useState(false);
   const { inlineScan, scanOpen, pending } = notes;
   const items = inlineScan?.items ?? [];
   const location = ({ file, line, column }: InlineStyleReference) => `${file}:${line}:${column}`;
-  const sendable = items.filter((item) => selected.has(location(item)));
+  const issueCount = items.reduce((total, item) => total + item.issues.length, 0);
+  const rows = items.flatMap<{
+    item: (typeof items)[number];
+    key: string;
+    issue: number | undefined;
+    description: string;
+  }>((item) => {
+    const source = location(item);
+    if (!diagnostics) return [{ item, key: source, issue: undefined, description: item.preview }];
+    return item.issues.map((finding, issue) => {
+      const { kind, property } = finding;
+      const value =
+        finding.kind === 'repeated'
+          ? finding.values.map((entry) => entry || '""').join(' → ')
+          : finding.value;
+      const label =
+        kind === 'repeated'
+          ? 'Repeated property (source order)'
+          : kind === 'duplicate'
+            ? 'Duplicate declaration'
+            : kind === 'color'
+              ? 'Hardcoded color'
+              : 'Hardcoded spacing';
+      return {
+        item,
+        key: source + '#' + issue,
+        issue,
+        description: `${label} · ${property}: ${value}`,
+      };
+    });
+  });
+  const sendable = rows.filter(({ key }) => selected.has(key));
   const overLimit = sendable.length > maxInlineBatchSize;
 
   function changeSelection(next: Set<string>) {
@@ -591,6 +623,7 @@ export function InlineStyleReview({
     if (scanOpen) dialog.current?.showModal();
     else {
       dialog.current?.close();
+      setDiagnostics(false);
       changeSelection(new Set());
     }
   }, [scanOpen]);
@@ -637,11 +670,32 @@ export function InlineStyleReview({
           {!!items.length && (
             <div className="inline-style-selection">
               <Button
+                size="sm"
+                variant="secondary"
+                isDisabled={pending}
+                label={diagnostics ? 'Show all inline styles' : `Diagnostics (${issueCount})`}
+                onClick={() => {
+                  changeSelection(new Set());
+                  setDiagnostics(!diagnostics);
+                }}
+              />
+            </div>
+          )}
+          {diagnostics && (
+            <p>
+              {issueCount
+                ? 'Select individual issues. Duplicates include repeated properties on one element and identical declarations within the same file.'
+                : 'No hardcoded colors, spacing or duplicates detected in static values.'}
+            </p>
+          )}
+          {!!rows.length && (
+            <div className="inline-style-selection">
+              <Button
                 label="Select all"
                 size="sm"
                 variant="secondary"
-                isDisabled={pending || sendable.length === items.length}
-                onClick={() => changeSelection(new Set(items.map(location)))}
+                isDisabled={pending || sendable.length === rows.length}
+                onClick={() => changeSelection(new Set(rows.map((row) => row.key)))}
               />
               <Button
                 label="Clear selection"
@@ -653,22 +707,23 @@ export function InlineStyleReview({
             </div>
           )}
           {overLimit && (
-            <p role="status">Select up to {maxInlineBatchSize} locations per request.</p>
+            <p role="status">
+              Select up to {maxInlineBatchSize} {diagnostics ? 'issues' : 'locations'} per request.
+            </p>
           )}
-          {!!items.length && (
+          {!!rows.length && (
             <fieldset
               className="inline-style-findings"
-              aria-label="Inline style locations"
+              aria-label={diagnostics ? 'Style diagnostics' : 'Inline style locations'}
               disabled={pending}
             >
-              {items.map((item) => {
-                const key = location(item);
+              {rows.map(({ item, key, description }) => {
                 const checked = selected.has(key);
                 return (
                   <label key={key}>
                     <input
                       type="checkbox"
-                      aria-label={key}
+                      aria-label={diagnostics ? location(item) + ' ' + description : key}
                       checked={checked}
                       onChange={() => {
                         const next = new Set(selected);
@@ -679,9 +734,9 @@ export function InlineStyleReview({
                     />
                     <span>
                       <strong>
-                        {key} · &lt;{item.element}&gt;
+                        {location(item)} · &lt;{item.element}&gt;
                       </strong>
-                      <code>{item.preview}</code>
+                      <code>{description}</code>
                     </span>
                   </label>
                 );
@@ -713,7 +768,8 @@ export function InlineStyleReview({
               notes.requestAgent({
                 action: 'submit-inline',
                 batchId: (batchId.current ??= crypto.randomUUID()),
-                items: sendable.map(({ file, line, column, digest }) => ({
+                items: sendable.map(({ item: { file, line, column, digest }, issue }) => ({
+                  issue,
                   file,
                   line,
                   column,
