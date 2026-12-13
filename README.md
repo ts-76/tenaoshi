@@ -47,6 +47,14 @@ Templates also support drag and resize with eligible Tailwind classes. Use `Shif
 
 ![A selected Auto layout wrapper around the heading, with Flex and vertical direction shown in Properties](.github/assets/screenshots/auto-layout.png)
 
+### CSS animation
+
+Select a layer and open **Properties → Animation** in instant mode. Choose a class and check the match count. A saved rule also affects other pages using that class. Pick **Fade in**, **Rise in**, **Pulse** or a unique top-level `@keyframes` name in the same file. Set duration (100–60,000 ms), easing and **Loop**, then choose **Save animation**.
+
+Choose **Preview** to play and **Select** to stop. Saved motion only runs under `prefers-reduced-motion: no-preference`. **Cancel** discards the draft. **Undo** restores the stylesheet. Reopen **Animation** to adjust a saved rule.
+
+This workflow targets a single top-level class rule in plain CSS. Existing keyframes are reused without changing their definitions. Authored animation declarations, CSS Modules, Sass and Tailwind entries stay outside this editor. Active Web Animations on matching elements are flagged as script-controlled. JavaScript that directly updates styles cannot always be detected.
+
 ### SVG shapes
 
 Select an inline JSX `<svg>` in Layers and choose **Properties → Draw SVG**. Drag a rectangle, ellipse, circle or line, or choose **Pen** and click successive points. Zoom and drag handles or enter coordinates in SVG units. **Save shape** writes one change. **Cancel** leaves the source untouched. Use **Undo** to revert a save.
