@@ -1297,6 +1297,20 @@ export function tenaoshiBridge(
           // list and leave escaped ampersands and attribute values untouched.
           var scope = ':is(' + parent + ')';
           var nested = false;
+          // DOM selector APIs require an anchor for each relative selector.
+          // Leave commas in functions, strings and escaped names untouched.
+          if (explicitOnly) {
+            var depth = 0;
+            text = text.replace(
+              /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\.|[()]|(?:^|,)\s*(?=[>+~])/g,
+              function (token) {
+                if (token === '(') depth++;
+                else if (token === ')') depth--;
+                else if (!depth && (!token.trim() || token[0] === ',')) return token + ':scope ';
+                return token;
+              },
+            );
+          }
           var resolved = text.replace(
             /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\.|&/g,
             function (token) {
@@ -1309,15 +1323,19 @@ export function tenaoshiBridge(
         }
         // Use the browser's :scope matching against each concrete root. The
         // root itself is eligible, but descendants beyond a scope limit aren't.
-        function scopedMatch(node, selector, scope) {
+        function scopedMatch(node, selector, scope, target) {
           if (!scope) return node.matches(selector);
+          // All enclosing limits apply to the final subject, even when an
+          // intermediate scope root is above the limit.
+          target = target || node;
           for (var root = node; root; root = root.parentElement) {
-            if (!scopedMatch(root, scope.start, scope.outer)) continue;
+            if (scope.root && root !== scope.root) continue;
+            if (!scopedMatch(root, scope.start, scope.outer, target)) continue;
             if (scope.end) {
               var limits = root.querySelectorAll(scope.end);
               if (
                 Array.from(limits).some(function (limit) {
-                  return limit.contains(node);
+                  return limit.contains(target);
                 })
               )
                 continue;
@@ -1344,9 +1362,15 @@ export function tenaoshiBridge(
             if (typeof CSSScopeRule !== 'undefined' && entry instanceof CSSScopeRule) {
               var start = entry.start
                 ? motionSelector(entry.start, parent || (scope && ':scope'), !parent)
-                : parent || ':root';
+                : parent || (scope ? ':scope' : '*');
+              var owner = entry.parentStyleSheet && entry.parentStyleSheet.ownerNode;
               collectMotion(entry.cssRules, condition, null, {
                 start: start,
+                root:
+                  !entry.start && !parent && !scope
+                    ? (owner && owner.localName === 'style' && owner.parentElement) ||
+                      document.documentElement
+                    : null,
                 end: entry.end && motionSelector(entry.end, ':scope', true),
                 outer: scope,
               });

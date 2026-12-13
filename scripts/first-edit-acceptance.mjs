@@ -138,20 +138,23 @@ try {
   await page.route('**/motion-name.css', (route) =>
     route.fulfill({ contentType: 'text/css', body: '@keyframes tenaoshi-pulse {to{opacity:.7}}' }),
   );
-  async function inspectMotion(cssText) {
-    await button.evaluate(async (_, css) => {
-      const sheet = document.createElement('style');
-      sheet.id = 'motion-probe';
-      sheet.textContent = css;
-      const loaded = css.startsWith('@import')
-        ? new Promise((resolve, reject) => {
-            sheet.onload = resolve;
-            sheet.onerror = () => reject(Error('Failed motion import'));
-          })
-        : null;
-      document.head.append(sheet);
-      await loaded;
-    }, cssText);
+  async function inspectMotion(cssText, container = 'head') {
+    await button.evaluate(
+      async (_, { css, container }) => {
+        const sheet = document.createElement('style');
+        sheet.id = 'motion-probe';
+        sheet.textContent = css;
+        const loaded = css.startsWith('@import')
+          ? new Promise((resolve, reject) => {
+              sheet.onload = resolve;
+              sheet.onerror = () => reject(Error('Failed motion import'));
+            })
+          : null;
+        document.querySelector(container).append(sheet);
+        await loaded;
+      },
+      { css: cssText, container },
+    );
     await openMotion.click({ timeout: 6000 });
     await motion.locator('select,[role="alert"]').first().waitFor({ timeout: 6000 });
     const blocked = await motion.getByRole('button', { name: 'Save animation' }).isDisabled();
@@ -161,6 +164,20 @@ try {
     return { blocked, hasPulse };
   }
   const checks = {
+    relative: (await inspectMotion('@scope (#root) { > :where(.card) { animation: authored 2s } }'))
+      .blocked,
+    relativeList: (
+      await inspectMotion('@scope (#root) { .other, > .card { animation: authored 2s } }')
+    ).blocked,
+    implicit: (await inspectMotion('@scope { :scope > .card { animation: authored 2s } }', '#root'))
+      .blocked,
+    outsideImplicit: (await inspectMotion('@scope { .card { animation: authored 2s } }', 'head'))
+      .blocked,
+    outerLimit: (
+      await inspectMotion(
+        '@scope (html) to (#root) { @scope (body) { .card { animation: authored 2s } } }',
+      )
+    ).blocked,
     scoped: (
       await inspectMotion('body { @scope (& .card) { & { animation: authored 2s infinite } } }')
     ).blocked,
@@ -200,6 +217,11 @@ try {
       .blocked,
   };
   assert.deepEqual(checks, {
+    relative: true,
+    relativeList: true,
+    implicit: true,
+    outsideImplicit: false,
+    outerLimit: false,
     scoped: true,
     unrelatedScope: false,
     scopeRoot: true,
