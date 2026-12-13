@@ -17,6 +17,7 @@ import {
   type StyleSources,
   type StyleState,
 } from '@tenaoshi/core';
+import { arrangement, type Arrangement, type LayerBox } from './arrange.js';
 import { viewportPresets } from './responsive-boards.js';
 import { createMutationTransport } from '../mutation-transport.js';
 import { createSourceMapping, type SelectionRemap } from '../source-mapping.js';
@@ -110,6 +111,7 @@ type MotionTarget = {
 type MotionSettings = { name: string; duration: number; loop: boolean; easing: string };
 type MotionSource = { current?: MotionSettings; available: string[]; authored: string[] };
 type InspectorResponse = {
+  boxes?: LayerBox[];
   motion?: MotionTarget[];
   keyframes?: Record<string, number>;
   plainImage?: boolean;
@@ -638,6 +640,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     }
     if (
       data.type === 'tenaoshi:inspector-rules-result' ||
+      data.type === 'tenaoshi:measure-layers-result' ||
       data.type === 'tenaoshi:check-image-result' ||
       data.type === 'tenaoshi:annotation-point-result'
     ) {
@@ -2078,9 +2081,40 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     );
   }
 
+  function batchReason(ids: string[]) {
+    if (ids.some((id) => snapshot.protection.blocked.has(id)))
+      return 'Unlock the selected layers first.';
+    if (ids.some((id) => snapshot.protection.invisible.has(id))) return 'Show hidden layers first.';
+    const paths = ids.map((id) => layerPath(snapshot.layers, id));
+    if (
+      paths.some(
+        (path) =>
+          !path || findLayers(snapshot.layers, liveSource(path.at(-1)!.id), true).length !== 1,
+      )
+    )
+      return 'Repeated or unstamped layers need separate editable sources.';
+    const parent = paths[0]?.at(-2);
+    if (!parent || paths.some((path) => path?.at(-2) !== parent))
+      return 'Select layers under the same parent.';
+    if (ids.length > MAX_STAGED_OPERATIONS) return 'Select fewer layers.';
+  }
+
+  async function arrangeSelected(ids: string[], axis: 'x' | 'y', mode: Arrangement) {
+    const reason = batchReason(ids);
+    if (reason) throw new Error(reason);
+    if (!canInsert(snapshot) || snapshot.stagedMode)
+      throw new Error('Use Instant mode and finish pending edits first.');
+    const { boxes } = await readInspector('preview', { type: 'tenaoshi:measure-layers', ids });
+    if (!boxes || boxes.length !== ids.length || boxes.some((box, i) => box.id !== ids[i]))
+      throw new Error('Select visible block siblings without a scaled or transformed parent.');
+    const offsets = arrangement(boxes, axis, mode);
+    if (offsets.size) await writeSelectedStyles(ids, {}, offsets);
+  }
+
   async function writeSelectedStyles(
     ids: string[],
     styles: Partial<Record<StyleProperty, string>>,
+    offsets?: Map<string, string>,
   ) {
     requireUnlocked(ids);
     validateStyles(styles);
@@ -2132,7 +2166,19 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     const edits: StagedEdit[] = [];
     for (const { layer, ref, context, inline } of changes) {
       try {
-        edits.push(...(await destinationEdits(ref, context, styles, inline, undefined, created)));
+        const translate = offsets?.get(layer.instanceId);
+        if (offsets && !translate) continue;
+        edits.push(
+          ...(await destinationEdits(
+            ref,
+            context,
+            translate ? { translate } : styles,
+            inline,
+            undefined,
+            created,
+            !!offsets,
+          )),
+        );
       } catch (error) {
         throw new Error(
           `Cannot edit ${layer.name}. ${error instanceof Error ? error.message : String(error)}`,
@@ -2161,6 +2207,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       throw new Error('The selection changed before Tenaoshi could save. Try again.');
     }
     requireUnlocked(ids);
+    if (offsets && (batchReason(ids) || !canInsert(snapshot) || snapshot.stagedMode))
+      throw new Error('The selection changed. Try again.');
     await saveStyleEdits(edits, () => {
       const selectedStyles = { ...snapshot.selectedStyles };
       for (const id of ids) selectedStyles[id] = { ...selectedStyles[id], ...styles };
@@ -2637,6 +2685,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     )
       return;
     const multiple = selectedIds.length > 1 && (action === 'duplicate' || action === 'delete');
+    if (multiple && batchReason(selectedIds)) return;
     if (action === 'group' ? selectedIds.length < 2 : !multiple && selectedIds.length !== 1) return;
     const paths = selectedIds.map((id) => layerPath(layers, id));
     const path = paths.find((path) => path?.at(-1)?.instanceId === selection.instanceId);
@@ -3209,6 +3258,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     previewInlineMigration,
     applyInlineMigration,
     writeSelectedStyles,
+    batchReason,
+    arrangeSelected,
     batchStyle,
     sourceDigest(file: string) {
       return digests.get(canonical(file));
