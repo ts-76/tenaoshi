@@ -111,6 +111,10 @@ The server checks file digests before writing and can refuse a stale selection w
 
 Add a pin to the canvas or annotate a selected layer. **Copy agent prompt** queues the selected notes and copies the request for an MCP-enabled coding agent. The agent can return results and proposed source changes. Review the diff in Tenaoshi and apply it when ready.
 
+In **Review changes**, choose **Compare CSS** for a checked group to see that change alone at 390, 768 or 1280 px. Each side loads the app separately and can repeat startup requests. **Close comparison** discards the preview and leaves the proposal available. Only applying the selected changes writes files. If the source has changed, request a fresh proposal.
+
+Comparison supports a single literal value change such as a color, size or CSS variable in a unique top-level rule in one plain CSS file. The preview must find the same rule and original value in a linked or Vite-loaded stylesheet. Use the source diff for other changes.
+
 ![The Annotations panel showing a note attached to a canvas layer](.github/assets/screenshots/canvas-annotation.png)
 
 [Set up the MCP connection and install the bundled skills](docs/INSTALL.md#coding-agents)
