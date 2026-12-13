@@ -386,6 +386,16 @@ export class TenaoshiServer {
               .map((op) => {
                 const change = op.change;
                 const location = path.relative(this.projectPaths.root, op.filePath);
+                if (change.type === 'replace-source') {
+                  const diff = diffs.find((item) => item.file === op.filePath);
+                  let line = 1;
+                  if (diff) {
+                    const before = diff.before.split('\n'),
+                      after = diff.after.split('\n');
+                    while (line <= before.length && before[line - 1] === after[line - 1]) line++;
+                  }
+                  return (op.historyLabel ?? 'Apply proposal') + ' · ' + location + ':' + line;
+                }
                 const value = 'value' in change ? change.value : undefined;
                 const target =
                   value && typeof value === 'object' && 'selector' in value

@@ -207,7 +207,13 @@ export class AnnotationStore {
     if (input.mode === 'list') return { items, file: original.file };
     const changes = [{ ...original, content }];
     if (input.apply) {
-      const result = await this.mutations.applyReplacements(randomUUID(), changes, []);
+      const result = await this.mutations.applyReplacements(
+        randomUUID(),
+        changes,
+        [],
+        undefined,
+        input.mode + ' JSX · ' + (input.name ?? input.line + ':' + input.column),
+      );
       if (!result.success) throw Error(result.error);
       return { items };
     }
@@ -229,7 +235,13 @@ export class AnnotationStore {
       if (!result.success) throw new Error(result.error);
       return result.files;
     }
-    const result = await this.mutations.applyReplacements(randomUUID(), changes, [], authorize);
+    const result = await this.mutations.applyReplacements(
+      randomUUID(),
+      changes,
+      [],
+      authorize,
+      authorize ? 'MCP · change token' : 'Change token',
+    );
     if (!result.success) throw new Error(result.error);
     return [];
   }

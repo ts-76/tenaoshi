@@ -91,6 +91,7 @@ export interface MutationOperation extends Pick<
   line: number;
   column: number;
   hash?: string;
+  historyLabel?: string;
   change: JSXMutation['change'];
 }
 
@@ -450,14 +451,19 @@ export class MutationService {
     changes: AnnotationFileChange[],
     annotationIds: readonly string[],
     authorize?: () => void,
+    historyLabel?: string,
   ) {
     const run = this.queue.then(() => {
       authorize?.();
-      return this.apply(transactionId, this.replacementOperations(changes), {
-        contents: changes.map((change) => change.content),
-        annotationIds,
-        signature: contentDigest(JSON.stringify(changes)),
-      });
+      return this.apply(
+        transactionId,
+        this.replacementOperations(changes).map((op) => ({ ...op, historyLabel })),
+        {
+          contents: changes.map((change) => change.content),
+          annotationIds,
+          signature: contentDigest(JSON.stringify(changes)),
+        },
+      );
     });
     this.queue = run.catch(() => undefined);
     return run;
