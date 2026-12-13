@@ -10,34 +10,38 @@ let key = '';
 export let workspace: Workspace = {};
 export function loadWorkspace(id?: string) {
   key = id ? 'tenaoshi.workspace.v1.' + id : '';
-  workspace = {};
-  if (!key) return;
+  workspace = readWorkspace();
+}
+function readWorkspace(): Workspace {
+  const saved: Workspace = {};
+  if (!key) return saved;
   try {
     const { panels, closed, view, compact, pageLayout } = JSON.parse(
       localStorage.getItem(key) ?? '{}',
     );
-    if (validPageLayout(pageLayout)) workspace.pageLayout = pageLayout;
+    if (validPageLayout(pageLayout)) saved.pageLayout = pageLayout;
     if (compact === null || compact === 'properties' || compact === 'layers')
-      workspace.compact = compact;
+      saved.compact = compact;
     if (typeof panels?.layers === 'boolean' && typeof panels.properties === 'boolean')
-      workspace.panels = { layers: panels.layers, properties: panels.properties };
+      saved.panels = { layers: panels.layers, properties: panels.properties };
     if (Array.isArray(closed))
-      workspace.closed = closed.filter((v) => typeof v === 'string').slice(0, 1000);
+      saved.closed = closed.filter((v) => typeof v === 'string').slice(0, 1000);
     if (
       Number.isFinite(view?.x) &&
       Number.isFinite(view.y) &&
       (view.zoom === null || (Number.isFinite(view.zoom) && view.zoom >= 0.1 && view.zoom <= 4))
     )
-      workspace.view = { x: view.x, y: view.y, zoom: view.zoom };
+      saved.view = { x: view.x, y: view.y, zoom: view.zoom };
   } catch {
     /* Storage may be unavailable. */
   }
+  return saved;
 }
 export function remember(state: Workspace) {
   if (!key) return;
   Object.assign(workspace, state);
   try {
-    localStorage.setItem(key, JSON.stringify(workspace));
+    localStorage.setItem(key, JSON.stringify({ ...readWorkspace(), ...state }));
   } catch {
     /* Keep editing in memory. */
   }
