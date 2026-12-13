@@ -455,6 +455,8 @@ export interface StructuralChange {
   elementType?: string;
   svg?: SvgDraft;
   needsPaint?: boolean;
+  resetFillOpacity?: boolean;
+  transparentColor?: boolean;
   src?: string;
   alt?: string;
   width?: number;
@@ -1161,8 +1163,10 @@ export function mutateStructure(
         if (
           change.needsPaint ??
           (paint('fill') === 'none' && (paint('stroke') ?? 'none') === 'none')
-        )
-          geometry.fill = 'currentColor';
+        ) {
+          geometry.fill = change.transparentColor ? 'black' : 'currentColor';
+          if (change.resetFillOpacity) geometry.fillOpacity = '1';
+        }
       }
     }
     for (const [key, value] of Object.entries(geometry)) {

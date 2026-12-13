@@ -755,11 +755,26 @@ export function tenaoshiBridge(
     ]) {
       if (el.hasAttribute(key)) attrs[key] = el.getAttribute(key);
     }
+    // Computed colors serialize alpha as rgba(..., 0) or color(... / 0).
+    // Leave paint servers alone: their fallback color may be transparent.
+    function transparent(color) {
+      return (
+        color === 'transparent' || /^(?:rgba\([^)]*,\s*0|[a-z0-9-]+\([^)]*\/\s*0%?)\)$/i.test(color)
+      );
+    }
+    var noFill =
+      style.fill === 'none' || transparent(style.fill) || parseFloat(style.fillOpacity) === 0;
+    var noStroke =
+      style.stroke === 'none' ||
+      transparent(style.stroke) ||
+      parseFloat(style.strokeWidth) === 0 ||
+      parseFloat(style.strokeOpacity) === 0;
     return {
       bounds: bounds,
       attrs: attrs,
-      needsPaint:
-        style.fill === 'none' && (style.stroke === 'none' || parseFloat(style.strokeWidth) === 0),
+      needsPaint: noFill && noStroke,
+      resetFillOpacity: parseFloat(style.fillOpacity) === 0,
+      transparentColor: transparent(style.color),
     };
   }
   function sendMsg(type, el, isShift, refresh, selectedDisplays) {

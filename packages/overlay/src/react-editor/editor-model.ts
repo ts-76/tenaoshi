@@ -75,7 +75,13 @@ export interface Layer {
 }
 
 export interface Selection {
-  svg?: { needsPaint: boolean; bounds: number[]; attrs: Record<string, string> };
+  svg?: {
+    needsPaint: boolean;
+    resetFillOpacity: boolean;
+    transparentColor: boolean;
+    bounds: number[];
+    attrs: Record<string, string>;
+  };
   plainImage?: boolean;
   instanceId: string;
   source: string;
