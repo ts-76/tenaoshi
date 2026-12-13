@@ -253,6 +253,31 @@ function inlineProp(
   return value;
 }
 
+// Only plain data is transparent here. Getters, calls and unresolved
+// spreads can supply elements even when nested inside another prop.
+function isStaticData(node: t.Node): boolean {
+  if (isValueWrapper(node)) return isStaticData(node.expression);
+  if (t.isUnaryExpression(node) && (node.operator === '-' || node.operator === '+'))
+    return t.isNumericLiteral(node.argument);
+  if (t.isArrayExpression(node)) return node.elements.every((item) => !item || isStaticData(item));
+  if (t.isObjectExpression(node))
+    return node.properties.every((prop) => {
+      if (t.isSpreadElement(prop)) return isStaticData(prop.argument);
+      return (
+        t.isObjectProperty(prop) &&
+        (!prop.computed || isStaticData(prop.key)) &&
+        isStaticData(prop.value)
+      );
+    });
+  return (
+    t.isStringLiteral(node) ||
+    t.isNumericLiteral(node) ||
+    t.isBooleanLiteral(node) ||
+    t.isNullLiteral(node) ||
+    (t.isTemplateLiteral(node) && node.expressions.length === 0)
+  );
+}
+
 // Local components may render any prop, not just children. Inspect only
 // effective values, so a later explicit property can replace a spread.
 function opaqueComponentProps(props: NodePath | undefined): boolean {
@@ -279,7 +304,7 @@ function opaqueComponentProps(props: NodePath | undefined): boolean {
   names.delete('key');
   for (const name of names) {
     const value = inlineProp(props, name);
-    if (!value || opaqueChild(value)) return true;
+    if (!value || (opaqueChild(value) && !isStaticData(value.resolve().node))) return true;
   }
   return false;
 }
