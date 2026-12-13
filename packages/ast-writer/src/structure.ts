@@ -172,7 +172,13 @@ function opaqueChild(path: NodePath): boolean {
   if (path.isIdentifier()) {
     // Babel resolves stable local bindings and aliases. Leave dynamic and
     // imported values opaque and let the document scan inspect JSX IDs.
-    const resolved = path.resolve();
+    let resolved: NodePath = path.resolve();
+    const visited = new Set<t.Node>();
+    while (isValueWrapper(resolved.node)) {
+      if (visited.has(resolved.node)) return true;
+      visited.add(resolved.node);
+      resolved = (resolved.get('expression') as NodePath).resolve();
+    }
     return !resolved.isJSXElement() && !resolved.isJSXFragment() && !resolved.isLiteral();
   }
   if (isValueWrapper(path.node)) return opaqueChild(path.get('expression') as NodePath);
