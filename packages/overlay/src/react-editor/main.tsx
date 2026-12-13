@@ -17,6 +17,7 @@ import {
   type CSSProperties,
 } from 'react';
 import { workspace, loadWorkspace, remember, resetWorkspace } from './workspace.js';
+import { LocalExport } from './local-export.js';
 import { captureBoard } from './preview-sharing.js';
 import { JsxTools } from './jsx-tools.js';
 import { createRoot } from 'react-dom/client';
@@ -511,7 +512,7 @@ function Canvas({
 
   const exportDialog = useRef<HTMLDialogElement>(null);
   const [image, setImage] = useState<{ url: string; target: string }>();
-  const [size, setSize] = useState('');
+
   const [exportError, setExportError] = useState('');
   const [exporting, setExporting] = useState(false);
   async function savePng(selected: boolean) {
@@ -521,7 +522,12 @@ function Canvas({
     setExporting(true);
     setExportError('');
     setImage(undefined);
-    setSize('');
+    const mask = (active: boolean) =>
+      el.contentWindow?.postMessage(
+        { type: 'tenaoshi:export-mask', active },
+        new URL(editor.previewUrl).origin,
+      );
+    mask(true);
     try {
       const box = el.getBoundingClientRect(),
         area = scene.current!.getBoundingClientRect();
@@ -544,6 +550,7 @@ function Canvas({
     } catch (e) {
       setExportError(e instanceof Error ? e.message : String(e));
     } finally {
+      mask(false);
       setExporting(false);
       exportDialog.current?.showModal();
     }
@@ -574,41 +581,25 @@ function Canvas({
       <dialog
         ref={exportDialog}
         className="staged-dialog"
-        aria-label="Export PNG"
+        aria-label="Export image"
         onClose={() => setImage(undefined)}
       >
-        <div className="staged-dialog-body">
-          {exportError && <p role="alert">{exportError}</p>}
-          {image && (
-            <>
-              <h2>
-                {image.target} · PNG · {size}
-              </h2>
-              <img
-                style={{ maxWidth: '100%', maxHeight: '50vh', objectFit: 'contain' }}
-                src={image.url}
-                alt="Export preview"
-                onLoad={(e) =>
-                  setSize(e.currentTarget.naturalWidth + ' × ' + e.currentTarget.naturalHeight)
-                }
-              />
-              {size && (
-                <a href={image.url} download={image.target + '.png'}>
-                  Save PNG
-                </a>
-              )}
-            </>
-          )}
-          <button onClick={() => exportDialog.current?.close()}>Close</button>
-        </div>
+        {image ? (
+          <LocalExport {...image} close={() => exportDialog.current?.close()} />
+        ) : (
+          <header>
+            <p role="alert">{exportError}</p>
+            <button onClick={() => exportDialog.current?.close()}>Close</button>
+          </header>
+        )}
       </dialog>
       <div className="viewport-controls" role="group" aria-label="Preview viewport">
         <button disabled={exporting || !snapshot.previewReady} onClick={() => void savePng(false)}>
-          Board PNG
+          Export board
         </button>
         {snapshot.selectedIds.length === 1 && snapshot.selection?.rect && (
           <button disabled={exporting} onClick={() => void savePng(true)}>
-            Selection PNG
+            Export selection
           </button>
         )}
         <Selector

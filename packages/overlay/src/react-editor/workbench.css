@@ -937,7 +937,11 @@ body {
 }
 
 .exporting .artboard-frame :not(iframe):not(:has(iframe)),
-.exporting .artboard-frame ~ * {
+.exporting .artboard-frame ~ *,
+.exporting .ruler-surface,
+.exporting .ruler-surface *,
+.workbench:has(.exporting) .revoke-direct,
+.workbench:has(.exporting) .session-history > section {
   visibility: hidden !important;
 }
 
