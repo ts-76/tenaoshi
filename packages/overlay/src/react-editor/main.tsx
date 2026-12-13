@@ -472,11 +472,14 @@ function Canvas({
   const totalWidth = comparing ? boards.reduce((sum, board) => sum + board.width, 0) : width;
   const gaps = comparing ? boardGap * (boards.length - 1) : 0;
 
+  const [boardRevision, setBoardRevision] = useState(0);
   const activeUrl = layout ? boards[layout.active].url : editor.previewUrl;
   function applyLayout(next: PageLayout | null) {
     if (busy) return;
-    if (layout?.active !== next?.active || activePage?.path !== next?.pages[next.active].path)
-      editor.resetBoard();
+    // In-frame navigation can leave the configured src unchanged. Reopen it
+    // even if the app did not report its new location to the bridge.
+    editor.resetBoard();
+    setBoardRevision((revision) => revision + 1);
     setConfigure(false);
     setComparing(false);
     setLayout(next);
@@ -812,7 +815,15 @@ function Canvas({
               }}
             >
               <div className="artboard-label">
-                <span>{activePage?.path ?? (comparing ? preset.label : snapshot.title)}</span>
+                <span>
+                  {activePage
+                    ? snapshot.previewReady
+                      ? snapshot.previewPath
+                      : activePage.path
+                    : comparing
+                      ? preset.label
+                      : snapshot.title}
+                </span>
                 <span className="viewport-size">{comparing ? width : width + ' × ' + height}</span>
               </div>
               <div className="artboard-frame" ref={artboard}>
@@ -827,7 +838,7 @@ function Canvas({
                   <iframe
                     ref={attachFrame}
                     onLoad={editor.verifyPreview}
-                    key={layout ? activeValue + activeUrl : 'live'}
+                    key={boardRevision}
                     src={activeUrl}
                     title="App preview"
                     style={{ width, height: height, transform: `scale(${scale})` }}
