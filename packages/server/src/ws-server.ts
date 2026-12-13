@@ -629,6 +629,11 @@ export class TenaoshiServer {
             `[Tenaoshi] File drift detected on ${normPath}, bumping generation counter to ${this.fileGenerations.get(normPath)}`,
           );
 
+          if (/\.(?:[cm]?[jt]sx?|s?css|vue|svelte|astro|html)$/i.test(filePath))
+            this.broadcast({
+              type: 'external-source-change',
+              file: path.relative(this.projectPaths.root, filePath),
+            });
           // Bidirectional sync: parse JSX elements on drift and broadcast scene_update to overlay
           try {
             if (fs.existsSync(filePath)) {

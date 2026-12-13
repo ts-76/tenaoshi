@@ -410,6 +410,9 @@ export function createStagedChanges(options: {
     inlineValues,
     stylexValues,
     tailwindValues,
+    invalidateReview() {
+      if (drafts.size && !state.applying) update({ review: { status: 'idle' } });
+    },
     review,
     apply,
     replay,

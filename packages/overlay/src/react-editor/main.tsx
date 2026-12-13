@@ -967,6 +967,20 @@ function Canvas({
 
 function HistoryPanel({ editor, snapshot }: { editor: EditorSession; snapshot: Snapshot }) {
   const { stack, currentIndex } = snapshot.history ?? { stack: [], currentIndex: -1 };
+  const [open, setOpen] = useState(false);
+  const draft = useSyncExternalStore(editor.staged.subscribe, editor.staged.getSnapshot);
+  useEffect(() => {
+    if (
+      !open ||
+      !draft.count ||
+      draft.applying ||
+      draft.review.status !== 'idle' ||
+      snapshot.connection !== 'ready'
+    )
+      return;
+    const timer = setTimeout(() => void editor.staged.review(), 150);
+    return () => clearTimeout(timer);
+  }, [open, draft, editor, snapshot.connection]);
   const [point, choose] = useState<{
     target: string;
     revision: string;
@@ -988,16 +1002,26 @@ function HistoryPanel({ editor, snapshot }: { editor: EditorSession; snapshot: S
   const valid = target === 'start' || index >= 0;
   const between = stack.slice(Math.min(index, currentIndex) + 1, Math.max(index, currentIndex) + 1);
   return (
-    <details className="session-history">
+    <details className="session-history" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>History</summary>
       <section aria-label="Session history">
         <button disabled={snapshot.saving || snapshot.hasDraft} onClick={resetWorkspace}>
           Reset workspace and reload
         </button>
-        <strong>Saved changes</strong>
-        {snapshot.hasDraft && (
-          <p>Pending edits are separate. Open Review changes for the staged diff.</p>
+        {snapshot.historyNotice && <p role="status">{snapshot.historyNotice}</p>}
+        {draft.count > 0 && (
+          <div aria-label="Unapplied draft">
+            <strong>Staged · not saved</strong>
+            {draft.review.status === 'ready' ? (
+              <SourceDiff files={draft.review.files} />
+            ) : draft.review.status === 'error' ? (
+              <p role="alert">{draft.review.error}</p>
+            ) : (
+              <p>Preparing staged diff…</p>
+            )}
+          </div>
         )}
+        <strong>Last saved changes</strong>
         {snapshot.recent === null ? (
           <p>Last saved diff exceeds the preview limit.</p>
         ) : snapshot.recent?.length ? (

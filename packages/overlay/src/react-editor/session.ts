@@ -503,7 +503,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     if (!write) return;
     pending = null;
     clearTimeout(write.timer);
-    update({ saving: false });
+    update({ saving: false, ...(error ? { historyNotice: 'Save not confirmed. ' + error } : {}) });
     if (error) write.reject(new Error(error));
     else write.resolve();
     const messages = held;
@@ -533,6 +533,14 @@ export function createEditorSession(config: EditorConfig, location: Location) {
 
   function receiveServer(event: MessageEvent) {
     const message = JSON.parse(event.data);
+    if (message.type === 'external-source-change' && typeof message.file === 'string') {
+      staged.invalidateReview();
+      update({
+        historyNotice:
+          'Changed outside Tenaoshi · ' + message.file + '. Saved diffs describe earlier writes.',
+      });
+      return;
+    }
     if (message.type === 'direct-token') return update({ direct: message.grant });
     if (message.type === 'preview-read') return void sharing.answer(message, sendToPreview);
     if (message.type === 'authenticated') {
@@ -546,6 +554,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       Array.isArray(message.stack)
     ) {
       update({
+        historyNotice:
+          message.revision !== snapshot.history?.revision ? undefined : snapshot.historyNotice,
         recent: message.recent,
         history: {
           revision: message.revision,

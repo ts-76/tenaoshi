@@ -9,15 +9,20 @@ export function SourceDiff({ files }: { files: SourcePreviewFile[] }) {
   async function copy(file: SourcePreviewFile) {
     try {
       await navigator.clipboard.writeText(
-        file.hunks
-          .map(
-            (h) =>
-              `@@ -${h.beforeStart} +${h.afterStart} @@\n` +
-              h.lines
-                .map((l) => (l.kind === 'add' ? '+' : l.kind === 'remove' ? '-' : ' ') + l.text)
-                .join('\n'),
-          )
-          .join('\n'),
+        '--- ' +
+          file.file +
+          '\n+++ ' +
+          file.file +
+          '\n' +
+          file.hunks
+            .map(
+              (h) =>
+                `@@ -${h.beforeStart} +${h.afterStart} @@\n` +
+                h.lines
+                  .map((l) => (l.kind === 'add' ? '+' : l.kind === 'remove' ? '-' : ' ') + l.text)
+                  .join('\n'),
+            )
+            .join('\n'),
       );
       setError('');
     } catch {
