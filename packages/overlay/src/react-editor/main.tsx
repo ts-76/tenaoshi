@@ -1082,7 +1082,10 @@ function HistoryPanel({ editor, snapshot }: { editor: EditorSession; snapshot: S
 function Editor({ editor, config }: { editor: EditorSession; config: EditorConfig }) {
   const snapshot = useSyncExternalStore(editor.subscribe, editor.getSnapshot);
   const compact = useSyncExternalStore(subscribeToLayout, isCompactLayout);
-  const [compactPanel, setCompactPanel] = useState<Panel | null>(null);
+  const [compactPanel, setCompactPanel] = useState<Panel | null>(workspace.compact ?? null);
+  useEffect(() => {
+    if (compact) remember({ compact: compactPanel });
+  }, [compact, compactPanel]);
   const [panels, setPanels] = useState(workspace.panels ?? { layers: true, properties: true });
   useEffect(() => remember({ panels }), [panels]);
   const [theme, setTheme] = useState(() => {
