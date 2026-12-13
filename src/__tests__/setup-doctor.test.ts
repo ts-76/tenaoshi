@@ -69,3 +69,54 @@ test('distinguishes Pages Router from an App Router needing manual checks', () =
     message: expect.stringContaining('--webpack'),
   });
 });
+
+test.each(['app', 'src/app'])('checks Next.js %s before suggesting installation', (dir) => {
+  write('package.json', '{"dependencies":{"next":"*"}}');
+  write('pages/index.jsx', '');
+  expect(diagnose(root)).toMatchObject({
+    status: 'unsupported',
+    message: expect.stringContaining('Pages Router'),
+  });
+  write(dir + '/layout.jsx', '');
+  expect(diagnose(root)).toMatchObject({
+    status: 'missing',
+    message: expect.stringContaining('pnpm add'),
+  });
+});
+
+test.each(['vite', 'vite-plus'])('recognizes defineConfig from %s and its alias', (name) => {
+  project(name);
+  write(
+    'vite.config.ts',
+    plugin +
+      "import {defineConfig as config} from '" +
+      name +
+      "'; export default config({plugins:[stamp()]})",
+  );
+  expect(diagnose(root).status).toBe('configured');
+});
+
+test.each(['--config configs/dev.mjs', '--config=configs/dev.mjs', '-c configs/dev.mjs'])(
+  'avoids certifying an inactive config with %s',
+  (flag) => {
+    project();
+    write(
+      'package.json',
+      JSON.stringify({
+        devDependencies: { vite: '*', tenaoshi: '*' },
+        scripts: { dev: 'vite ' + flag },
+      }),
+    );
+    write('vite.config.ts', plugin + 'export default {plugins:[stamp()]}');
+    expect(diagnose(root).status).toBe('review');
+  },
+);
+
+test.each(['cjs', 'cts'])('ignores obsolete Astro .%s configs', (ext) => {
+  project('astro');
+  const source = plugin + 'export default {vite:{plugins:[stamp()]}}';
+  write('astro.config.' + ext, source);
+  expect(diagnose(root).status).not.toBe('configured');
+  write('astro.config.mjs', source);
+  expect(diagnose(root).status).toBe('configured');
+});
