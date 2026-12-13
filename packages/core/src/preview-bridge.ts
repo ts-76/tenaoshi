@@ -1215,8 +1215,12 @@ export function tenaoshiBridge(
           );
         });
         if (path === route && sheets.length === 1 && !sheets[0].disabled) {
+          // Normalize whitespace and escapes using the same CSS parser as the live sheet.
+          const parsed = new CSSStyleSheet();
+          parsed.insertRule(patch.selector + ' {}');
+          const selector = parsed.cssRules[0].selectorText;
           const rules = Array.from(sheets[0].cssRules).filter(
-            (rule) => rule.selectorText === patch.selector,
+            (rule) => selector && rule.selectorText === selector,
           );
           const prop = patch.property;
           const expected = document.createElement('div').style;
