@@ -96,11 +96,24 @@ type AnnotationPoint = {
   source?: string;
   label?: string;
 };
+type MotionTarget = {
+  selector: string;
+  file: string;
+  count: number;
+  scripted: boolean;
+  inline: boolean;
+  authored: boolean;
+  hasMotion: boolean;
+};
+type MotionSettings = { name: string; duration: number; loop: boolean; easing: string };
+type MotionSource = { current?: MotionSettings; available: string[]; authored: string[] };
 type InspectorResponse = {
+  motion?: MotionTarget[];
+  keyframes?: Record<string, number>;
   plainImage?: boolean;
   rules?: InspectorRule[];
   stylesheets?: string[];
-  styles?: InspectorSource;
+  styles?: InspectorSource & { motion?: MotionSource };
   point?: AnnotationPoint;
   sources?: StyleSources;
 };
@@ -1112,6 +1125,91 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     ) {
       throw new Error('Enter a valid CSS value.');
     }
+  }
+
+  async function motionOptions(target: Selection) {
+    selectedEdit(target);
+    const { motion, keyframes } = await readInspector('preview', {
+      type: 'tenaoshi:inspector-rules',
+      instanceId: target.instanceId,
+      motion: true,
+    });
+    if (!motion?.length)
+      throw Error('Choose a layer with a simple class in an imported plain CSS file.');
+
+    const options = [];
+    let reason = 'No editable CSS animation target.';
+    for (const item of motion) {
+      if (item.scripted) {
+        reason = 'JavaScript controls an animation on this class. Edit it in code.';
+        continue;
+      }
+      if (item.inline) {
+        reason = 'An inline animation controls this class. Edit it in code.';
+        continue;
+      }
+      try {
+        const { styles } = await readInspector('server', {
+          type: 'inspect-motion',
+          file: item.file,
+          selector: item.selector,
+        });
+        if (!styles?.motion) continue;
+        if (item.authored || (item.hasMotion && !styles.motion.current)) {
+          reason = 'An existing CSS animation controls this layer. Its rules are read-only.';
+          continue;
+        }
+        const info = styles.motion;
+        const available = info.available.filter((name) => {
+          const count = keyframes && Object.hasOwn(keyframes, name) ? keyframes[name] : 0;
+          return info.authored.includes(name) ? count === 1 : count === 0;
+        });
+        if (!available.length || (info.current && !available.includes(info.current.name))) {
+          reason = 'Keyframes are missing or ambiguous on this page.';
+          continue;
+        }
+        options.push({ ...item, ...info, available, digest: styles.digest, source: styles.file });
+      } catch (e) {
+        reason = String(e);
+      }
+    }
+    if (!options.length) throw Error(reason);
+    return options;
+  }
+  async function saveMotion(
+    target: Selection,
+    option: Awaited<ReturnType<typeof motionOptions>>[number],
+    settings: MotionSettings,
+  ) {
+    const before = selectedEdit(target);
+    const available = await motionOptions(target);
+    if (
+      !available.some(
+        (o) =>
+          o.selector === option.selector &&
+          o.source === option.source &&
+          o.digest === option.digest &&
+          o.count === option.count &&
+          o.available.includes(settings.name),
+      ) ||
+      selectedEdit(target).expectedDigest !== before.expectedDigest ||
+      snapshot.selection?.source !== target.source ||
+      !canInsert(snapshot) ||
+      snapshot.stagedMode ||
+      snapshot.selectedIds.length !== 1
+    )
+      throw Error('The class or selection changed. Reopen Animation.');
+    await submit(
+      {
+        type: 'edit',
+        file: option.source,
+        expectedDigest: option.digest,
+        line: 1,
+        column: 1,
+        change: { type: 'css-motion', value: { ...settings, selector: option.selector } },
+      },
+      () => {},
+    );
   }
 
   async function styleRules(instanceId: string, signal?: AbortSignal) {
@@ -2832,6 +2930,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     previewUrl: preview.href,
     livePreviewBase: config.livePreviewOrigin ? config.livePreviewOrigin + '/' : preview.href,
     writeTag,
+    motionOptions,
+    saveMotion,
     beginSvg(target: Selection) {
       const before = selectedEdit(target);
       return async (svg: import('@tenaoshi/core').SvgDraft) => {

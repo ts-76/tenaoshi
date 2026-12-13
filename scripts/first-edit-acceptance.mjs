@@ -113,6 +113,68 @@ try {
   await page.locator('.connection-label[data-state="ready"]').waitFor();
   await button.click();
   assert.equal(await width(), '180px');
+  const motion = page.getByRole('dialog', { name: 'CSS animation' });
+  const openMotion = page.getByRole('button', { name: 'Animation', exact: true });
+  const mode = (name) => page.getByRole('button', { name, exact: true });
+  const currentMotion = () => button.evaluate((el) => getComputedStyle(el).animationName);
+  async function checkMotion(name) {
+    assert.equal(await pollPreview(currentMotion, (v) => v === name), name);
+  }
+  // A script on another matching element must not be replaced by a class-wide CSS edit.
+  await button.evaluate((el) => {
+    const sibling = document.createElement('div');
+    sibling.className = 'card';
+    sibling.id = 'motion-sibling';
+    el.after(sibling);
+    sibling.animate([{ opacity: 0.3 }, { opacity: 1 }], { duration: 1000, iterations: Infinity });
+  });
+  await openMotion.click({ timeout: 6000 });
+  await motion.getByText(/JavaScript controls/).waitFor({ timeout: 6000 });
+  assert.ok(await motion.getByRole('button', { name: 'Save animation' }).isDisabled());
+  await motion.getByRole('button', { name: 'Cancel' }).click();
+  await button.evaluate((el) =>
+    el.nextElementSibling.getAnimations().forEach((animation) => animation.cancel()),
+  );
+  await openMotion.click({ timeout: 6000 });
+  await motion.getByText(/2 matching elements/).waitFor({ timeout: 6000 });
+  await motion.getByLabel('Keyframes').selectOption('tenaoshi-pulse', { timeout: 6000 });
+  await motion.getByLabel('Loop').check();
+  await motion.getByLabel('Duration (ms)').fill('850');
+  await motion.getByRole('button', { name: 'Save animation' }).click();
+  await motion.waitFor({ state: 'hidden', timeout: 6000 });
+  assert.match(read('card.css'), /animation-duration: 850ms/);
+  await checkMotion('none');
+  await mode('Preview').click();
+  await checkMotion('tenaoshi-pulse');
+  assert.ok(
+    await button.evaluate((el) =>
+      el
+        .getAnimations()
+        .some((a) => a.playState === 'running' && a.effect.getTiming().iterations === Infinity),
+    ),
+  );
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await checkMotion('none');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await checkMotion('tenaoshi-pulse');
+  await mode('Select').click();
+  await checkMotion('none');
+  await button.click();
+  await openMotion.click();
+  await motion.getByLabel('Keyframes').waitFor({ timeout: 6000 });
+  assert.equal(await motion.getByLabel('Duration (ms)').inputValue(), '850');
+  await motion.getByRole('button', { name: 'Cancel' }).click();
+  await mode('Undo').click();
+  assert.equal(
+    await pollPreview(
+      () => read('card.css'),
+      (v) => v === css,
+    ),
+    css,
+  );
+  await button.evaluate(() => document.getElementById('motion-sibling')?.remove());
+  await button.click();
+  console.log('PASS: motion class save, editing pause, preview, reduced motion, reopen and Undo');
   const field = page.getByRole('textbox', { name: 'Width', exact: true });
   await field.fill('240');
   await field.press('Enter');

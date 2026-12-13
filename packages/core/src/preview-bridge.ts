@@ -1271,11 +1271,91 @@ export function tenaoshiBridge(
     if (e.data.type === 'tenaoshi:inspector-rules') {
       var inspected = elementInstances.find(e.data.instanceId);
       var stylesheets = [];
+      var rules = inspected ? inspectorRules(window, inspected, stylesheets) : [];
+      var motion;
+      if (inspected && e.data.motion) {
+        // Design mode suppresses computed animation-name. Read authored rules
+        // without toggling that mode or starting animations on the page.
+        var keyframes = Object.create(null);
+        var animations = [];
+        function collectMotion(list, condition) {
+          for (var entry of list) {
+            if (entry.type === 7) keyframes[entry.name] = (keyframes[entry.name] || 0) + 1;
+            else if (
+              entry.type === 1 &&
+              Array.from(entry.style).some(function (key) {
+                return /^animation(-|$)/.test(key);
+              })
+            )
+              animations.push({ selector: entry.selectorText, condition: condition });
+            if (entry.cssRules && entry.type !== 7)
+              collectMotion(entry.cssRules, entry.conditionText);
+          }
+        }
+        for (var sheet of document.styleSheets) {
+          if (sheet.ownerNode === style) continue;
+          try {
+            collectMotion(sheet.cssRules, null);
+          } catch (_e) {
+            /* Cross-origin sheet. */
+          }
+        }
+        motion = [];
+        for (var rule of rules) {
+          if (
+            rule.media !== null ||
+            rule.generated ||
+            !/^\.[a-zA-Z_][\w-]*$/.test(rule.selector) ||
+            !/\.css$/i.test(rule.file) ||
+            /\.module\.css$/i.test(rule.file)
+          )
+            continue;
+          var matches = Array.from(document.querySelectorAll(rule.selector));
+          var scripted = matches.some(function (node) {
+            return node.getAnimations().some(function (animation) {
+              return !(animation instanceof CSSAnimation) && !(animation instanceof CSSTransition);
+            });
+          });
+          var inline = matches.some(function (node) {
+            return Array.from(node.style || []).some(function (key) {
+              return /^animation(-|$)/.test(key);
+            });
+          });
+          var affected = animations.filter(function (entry) {
+            try {
+              return matches.some(function (node) {
+                return node.matches(entry.selector);
+              });
+            } catch (_e) {
+              return false;
+            }
+          });
+          var authored =
+            affected.length > 1 ||
+            affected.some(function (entry) {
+              return (
+                entry.selector !== rule.selector ||
+                entry.condition !== '(prefers-reduced-motion: no-preference)'
+              );
+            });
+          motion.push({
+            selector: rule.selector,
+            file: rule.file,
+            count: matches.length,
+            scripted: scripted,
+            inline: inline,
+            authored: authored,
+            hasMotion: affected.length > 0,
+          });
+        }
+      }
       window.parent.postMessage(
         {
           type: 'tenaoshi:inspector-rules-result',
           requestId: e.data.requestId,
-          rules: inspected ? inspectorRules(window, inspected, stylesheets) : [],
+          rules: rules,
+          motion: motion,
+          keyframes: keyframes,
           stylesheets,
         },
         e.origin,
