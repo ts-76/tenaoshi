@@ -767,6 +767,68 @@ test('auto layout uses an explicit Definition after refusing a non-forwarding co
   }
 });
 
+test('auto layout cancels a Definition write when Usage is chosen during inline inspection', async () => {
+  vi.stubGlobal('document', {
+    createElement: () => ({
+      style: {
+        getPropertyValue: () => 'red',
+        setProperty(property: string) {
+          Object.assign(this, [property], { length: 1 });
+        },
+      },
+    }),
+  });
+  const usage = {
+    name: 'Card',
+    file: '/fixture/Page.tsx',
+    line: 2,
+    column: 1,
+    expectedDigest: 'page',
+  };
+  const f = connect(
+    [{ name: 'Card', source: '/fixture/Page.tsx:2:1', props: {}, root: true }],
+    false,
+    'color: red',
+    true,
+  );
+  try {
+    const inspected = {
+      ...sources,
+      editScopes: { component: 'Card', variants: [], usages: [usage] },
+    };
+    f.editor.chooseComponentScope('a', 'element');
+    const pending = f.editor.addAutoLayout();
+    f.server({
+      type: 'style-sources',
+      requestId: f.sent.at(-1)!.requestId,
+      success: true,
+      sources: inspected,
+    });
+    f.preview({
+      type: 'tenaoshi:inspector-rules-result',
+      requestId: f.posted.at(-1)!.requestId,
+      rules: [],
+    });
+    await vi.waitFor(() => expect(f.sent.at(-1)?.type).toBe('inspect-inline-styles'));
+    const requestId = f.sent.at(-1)!.requestId;
+    f.editor.chooseComponentScope(
+      'a',
+      tailwindScopeOptions(inspected).find((option) => option.usage)!.value,
+    );
+    f.server({
+      type: 'inspector-style-source',
+      requestId,
+      styles: { digest: 'before', declarations: { color: 'red' } },
+    });
+    await pending;
+    expect(f.editor.getSnapshot().actionError).toMatch(/scope changed before saving/);
+    expect(f.sent.some((msg) => msg.type === 'batch-edit')).toBe(false);
+    expect(f.editor.staged.getSnapshot().count).toBe(0);
+  } finally {
+    f.stop();
+  }
+});
+
 test('Auto allows a CSS resize and rejects the entire mixed resize with an unresolved Tailwind usage', async () => {
   const f = connect([{ name: 'Card', source: '/fixture/Page.tsx:2:1', props: {}, root: true }]);
   try {

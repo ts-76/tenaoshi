@@ -1894,6 +1894,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     context: DestinationContext,
     styles: Styles,
   ) {
+    const choice = snapshot.componentScopeChoice;
     const ref = selectedEdit(target);
     const inline =
       target.inlineStyle !== undefined || Object.keys(styles).some(context.inlineHas)
@@ -1922,6 +1923,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     }
     if (JSON.stringify(selectedEdit(target)) !== JSON.stringify(ref))
       throw new Error('The selected source changed before saving. Try again.');
+    if (choice !== snapshot.componentScopeChoice)
+      throw new Error('The component scope changed before saving. Try again.');
     await saveStyleEdits(edits);
   }
 
