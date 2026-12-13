@@ -813,8 +813,13 @@ body {
 }
 
 @media (max-width: 560px) {
+  .workbench {
+    --editor-header-height: 80px;
+  }
   .workbench-header {
-    gap: 4px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0 4px;
     padding-inline: 4px;
   }
   .workbench-header .document-tab,
