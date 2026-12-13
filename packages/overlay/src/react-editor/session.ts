@@ -2094,7 +2094,9 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     )
       return 'Repeated or unstamped layers need separate editable sources.';
     const parent = paths[0]?.at(-2);
-    if (!parent || paths.some((path) => path?.at(-2) !== parent))
+    // Top-level layers share the preview root. The bridge and JSX writer
+    // verify the actual DOM and source parents before applying edits.
+    if (paths.some((path) => path?.at(-2) !== parent))
       return 'Select layers under the same parent.';
     if (ids.length > MAX_STAGED_OPERATIONS) return 'Select fewer layers.';
   }
@@ -2713,7 +2715,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
 
     if (
       multiple &&
-      (!/\.[jt]sx?$/i.test(ref.file) || !parent || paths.some((path) => path?.at(-2) !== parent))
+      (!/\.[jt]sx?$/i.test(ref.file) || paths.some((path) => path?.at(-2) !== parent))
     )
       return;
     if (action === 'group') {
