@@ -263,6 +263,11 @@ function factoryMayProvideId(call: NodePath<t.CallExpression>, ids: Set<string>)
     if (t.isSpreadElement(property)) return true;
     const { key, computed } = property;
     if (computed && !t.isStringLiteral(key)) return true;
+    if (
+      t.isIdentifier(key, { name: 'dangerouslySetInnerHTML' }) ||
+      t.isStringLiteral(key, { value: 'dangerouslySetInnerHTML' })
+    )
+      return true;
     if (!t.isIdentifier(key, { name: 'id' }) && !t.isStringLiteral(key, { value: 'id' }))
       return false;
     if (!t.isObjectProperty(property)) return true;
