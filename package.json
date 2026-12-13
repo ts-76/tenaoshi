@@ -51,6 +51,7 @@
       "types": "./dist/vite-plugin.d.ts",
       "default": "./dist/vite-plugin.js"
     },
+    "./next-loader": "./dist/next-loader.cjs",
     "./babel-plugin": {
       "types": "./dist/babel-plugin.d.ts",
       "default": "./dist/babel-plugin.js"

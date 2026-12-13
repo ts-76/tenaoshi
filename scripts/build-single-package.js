@@ -297,6 +297,19 @@ async function runBuild() {
     plugins: [workspaceGuardPlugin],
   });
 
+  await build({
+    entryPoints: [path.join(projectRoot, 'packages/vite-plugin/src/next-loader.ts')],
+    outfile: path.join(distDir, 'next-loader.cjs'),
+    bundle: true,
+    platform: 'node',
+    target: 'node20',
+    format: 'cjs',
+    footer: { js: 'module.exports = module.exports.default;' },
+    external: externals,
+    alias: workspaceAlias,
+    plugins: [workspaceGuardPlugin],
+  });
+
   // 4. Babel plugin entry point
   await build({
     entryPoints: [path.join(projectRoot, 'packages/babel-plugin/src/index.ts')],
