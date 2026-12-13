@@ -944,6 +944,17 @@ test.each([
 });
 
 test.each([
+  ['h("div", {dangerouslySetInnerHTML: null}, "Other")', true],
+  ['h("div", {dangerouslySetInnerHTML: {__html: ""}})', true],
+  ['h("div", {dangerouslySetInnerHTML: {__html: headingProps.html}})', false],
+  ['localFactory("h2", {id:"title"}, "Settings")', false],
+  ['typedFactory("h2", {id:"title"})', false],
+  ['localFactory("h2", {id:"other"})', true],
+  ['h(Fragment, {...{children: h("div", null, headingProps.children)}}, null)', true],
+  ['h("div", {...{children: <h2 id="title" />}}, "Other")', true],
+  ['h(Fragment, {...{children: headingProps.children}})', false],
+  ['h(Fragment, {...{children: createRoot(c).render(<h2 id="title"/>) }}, null)', false],
+  ['h("div", {...{id:"title"}})', false],
   ['h("div", {dangerouslySetInnerHTML: headingProps.html})', false],
   ['h("div", {["dangerouslySetInnerHTML"]: {__html: "<h2 id=title>Settings</h2>"}})', false],
   ['h(Fragment, {children: h("div", null, headingProps.children)}, null)', true],
@@ -962,7 +973,7 @@ test.each([
   ['h(Fragment, null, typed)', true],
   ['h(Fragment, null, typedImport)', false],
 ] as const)('checks labels in factory input %s', async (element, allowed) => {
-  const code = `import {createElement as h, Fragment} from "react"; import {createRoot} from "react-dom/client"; import {headingProps, unknownArgs} from "./heading"; const extra = <p id="other" />; const typed = extra!; const typedImport = headingProps.children as React.ReactNode; const layout = <div><main /><form aria-labelledby="title" /></div>; createRoot(a).render(layout); createRoot(b).render(${element})`;
+  const code = `import {createElement as h, Fragment} from "react"; import {createRoot} from "react-dom/client"; import {headingProps, unknownArgs} from "./heading"; const extra = <p id="other" />; const typed = extra!; const typedImport = headingProps.children as React.ReactNode; const localFactory = h; const typedFactory = localFactory!; const layout = <div><main /><form aria-labelledby="title" /></div>; createRoot(a).render(layout); createRoot(b).render(${element})`;
   const f = fixture(code);
   const result = await f.service.execute('move', [
     f.op('<main', { type: 'reparent', parentId: f.ref('<form') }),
