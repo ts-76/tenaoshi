@@ -2361,6 +2361,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         expectedDigest,
         change: { ...change, ...(styleEdits.length ? {} : { flow }) },
       };
+      // A sibling drop can insert into a different parent without targeting it directly.
+      if (parent && parent !== from.at(-2)) requireUnlocked([parent.instanceId]);
       requireUnlocked([move.id, targetId]);
       await submit({ type: 'batch-edit', edits: [...styleEdits, structuralEdit] }, (remaps) => {
         restoreIndex = undefined;

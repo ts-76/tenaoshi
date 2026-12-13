@@ -1985,3 +1985,34 @@ test('names new-rule stylesheets by file name, adding folders only when names co
   );
   expect(stylesheetLabel('C:\\app\\src\\site.css')).toBe('site.css');
 });
+
+test.each(['before', 'after'] as const)(
+  'blocks reparenting %s an unlocked sibling in a protected container',
+  async (position) => {
+    const f = connect();
+    try {
+      const layer = (instanceId: string, column: number) => ({
+        id: file + ':1:' + column,
+        instanceId,
+        name: 'div',
+        children: [],
+      });
+      f.preview({
+        type: 'tenaoshi:dom-tree',
+        rendered: true,
+        tree: [
+          { ...layer('origin', 1), children: [layer('a', 7)] },
+          { ...layer('destination', 30), children: [layer('locked', 36), layer('anchor', 50)] },
+        ],
+      });
+      const move = f.editor.prepareLayerMove('a')!;
+      f.editor.toggleLayer('locked', 'locked');
+      expect(f.editor.getSnapshot().protection.blocked.has('anchor')).toBe(false);
+      await f.editor.reorderLayer(move, 'anchor', position);
+      expect(f.editor.getSnapshot().actionError).toContain('locked layer');
+      expect(f.sent.some((message) => message.type === 'batch-edit')).toBe(false);
+    } finally {
+      f.stop();
+    }
+  },
+);
