@@ -150,6 +150,11 @@ try {
     (await rpc('tools/call', { name, arguments: args }, true)).content[0].text;
   assert.equal((await fetch(origin + '/__tenaoshi/mcp', { method: 'POST' })).status, 401);
   assert.match(await failure('get_selection'), /No shared preview/);
+  // Playwright scrolls the selected heading into view, sometimes leaving only
+  // the top strip of its iframe visible. Center the whole board for review.
+  await page
+    .locator('iframe[title="App preview"]')
+    .evaluate((frame) => frame.scrollIntoView({ block: 'center', inline: 'center' }));
   await sharing.check();
   const selection = await tool('get_selection', {});
   const { revision, instanceId } = selection;
@@ -163,12 +168,26 @@ try {
   assert.equal(inspected.tag.toLowerCase(), 'h1');
   assert.match(await failure('capture_screenshot', { revision }), /No current screenshot/);
   await page.getByRole('button', { name: 'Capture board' }).click();
-  await page.getByRole('img', { name: 'Board to share' }).waitFor();
+  const reviewedImage = page
+    .getByRole('dialog', { name: 'Review board image' })
+    .getByRole('img', { name: 'Board to share' });
+  await reviewedImage.waitFor();
+  const reviewed = await reviewedImage.evaluate(async (img) => {
+    await img.decode();
+    return {
+      actual: [img.clientWidth, img.clientHeight],
+      natural: [img.naturalWidth, img.naturalHeight],
+      data: img.src.split(',')[1],
+    };
+  });
+  assert.deepEqual(reviewed.actual, reviewed.natural);
+  assert.ok(reviewed.actual[1] > 140);
   assert.match(await failure('capture_screenshot', { revision }), /No current screenshot/);
   await page.getByRole('button', { name: 'Share image' }).click();
   const shot = await rpc('tools/call', { name: 'capture_screenshot', arguments: { revision } });
   assert.equal(shot.content[1].mimeType, 'image/jpeg');
   assert.ok(shot.content[1].data.startsWith('/9j/'));
+  assert.ok(shot.content[1].data === reviewed.data, 'MCP must return the exact reviewed JPEG');
   const activeFrame = await (
     await page.locator('iframe[title="App preview"]').elementHandle()
   ).contentFrame();
