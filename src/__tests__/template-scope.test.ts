@@ -46,7 +46,7 @@ function project(file: string, source: string) {
 }
 
 test.each(['vue', 'svelte', 'astro', 'html'])(
-  '%s maps and restores a static target but refuses structural moves',
+  '%s maps and restores a static target and reorders siblings',
   async (ext) => {
     const file = 'Card.' + ext;
     const markup =
@@ -72,7 +72,12 @@ test.each(['vue', 'svelte', 'astro', 'html'])(
         position: 'after',
       }),
     ]);
-    expect(result.error).toMatch(/UNSUPPORTED_OPERATION/);
+    expect(result.success, result.error).toBe(true);
+    const buttons = markup.split('\n');
+    expect(f.read()).toBe(
+      source.replace(markup, [buttons[0], buttons[2], buttons[1], buttons[3]].join('\n')),
+    );
+    expect((await f.service.restoreHistory('undo-move', f.history, 'undo')).success).toBe(true);
     expect(f.read()).toBe(source);
   },
 );
@@ -101,8 +106,7 @@ test.each([
   },
 );
 
-// A deliberately narrow experiment using the existing guarded replacement API.
-// This does not enable structural commands in the template editor.
+// Separately verify an explicit replacement through the guarded replacement API.
 test('an explicit HTML sibling swap preserves surrounding bytes and survives reparse and Undo', async () => {
   const source = '<section>\n  <p>First</p>\n  <p>Second</p>\n</section>\n';
   const file = 'index.html';
