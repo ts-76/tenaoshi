@@ -612,3 +612,32 @@ test.each(['tailwind.config.js', 'tailwind.config.ts', 'App.tsx'])(
     }
   },
 );
+
+test.each(['locked', 'repeated', 'different parents'])(
+  'blocks unsafe batch operations on %s selections',
+  async (scenario) => {
+    const a = layer('a', 7),
+      b = layer('b', scenario === 'repeated' ? 7 : 20);
+    const f = connect(
+      scenario === 'different parents'
+        ? [layer('first', 1, 'div', [a]), layer('second', 15, 'div', [b])]
+        : [layer('root', 1, 'div', [a, b])],
+    );
+    try {
+      f.select(a);
+      f.select(b, true);
+      f.server({ type: 'tree', file, requestedFile: file, digest: 'before' });
+      if (scenario === 'locked') f.editor.toggleLayer('a', 'locked');
+      const reason = f.editor.batchReason(['a', 'b']);
+      expect(reason).toMatch(
+        scenario === 'locked' ? /Unlock/ : scenario === 'repeated' ? /Repeated/ : /same parent/,
+      );
+      expect(f.editor.canRunStructureAction('duplicate')).toBe(false);
+      expect(f.editor.canRunStructureAction('delete')).toBe(false);
+      await expect(f.editor.arrangeSelected(['a', 'b'], 'x', 'start')).rejects.toThrow(reason);
+      expect(f.sent.some((msg) => msg.type === 'batch-edit')).toBe(false);
+    } finally {
+      f.stop();
+    }
+  },
+);

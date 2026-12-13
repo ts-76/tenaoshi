@@ -1,3 +1,4 @@
+import { pollPreview } from './acceptance-poll.mjs';
 // Real-browser check of the editor hosted by the Vite dev server: the editor and the app have
 // different origins, edits still work, and app scripts cannot reach the editor. Run after vp run build.
 import assert from 'node:assert/strict';
@@ -47,6 +48,7 @@ document.body.append(<section>Image canvas</section>);
 const fallback=<img src="/@brand/logo@2x.png" alt="Picture fallback" width="32" height="32" />;
 document.body.append(<picture><source srcset="/cat%20one.png" />{fallback}</picture>);
 document.body.append(<textarea defaultValue="note"/>);
+document.body.append(<div className="arrange-demo"><button className="alpha">Align A</button><button className="beta">Align B</button><button className="gamma">Align C</button></div>);
 globalThis.h = h;
 import('./Panel.tsx');
 `,
@@ -54,6 +56,10 @@ import('./Panel.tsx');
 fs.writeFileSync(
   path.join(project, 'responsive.css'),
   `
+.arrange-demo { display: flex; align-items: start; }
+.alpha { width: 80px; }
+.beta { width: 80px; margin-top: 20px; }
+.gamma { width: 80px; margin-left: 40px; margin-top: 10px; }
 .responsive { width: 220px; height: 48px; }
 .shared-width { width: 220px; }
 .inline-conflict { width: 120px; }
@@ -236,6 +242,65 @@ try {
   );
 
   const workbenchFrame = page.frameLocator('iframe[title="App preview"]');
+  const arrangePanel = page.getByRole('region', { name: 'Arrange selected layers' });
+  const originalLayout = read(),
+    originalSheet = read('responsive.css');
+  const demo = workbenchFrame.locator('.arrange-demo');
+  const arrangeUndo = page.getByRole('button', { name: 'Undo', exact: true });
+  async function selectDemo() {
+    for (const [index, name] of ['Align A', 'Align B', 'Align C'].entries()) {
+      const layer = page.getByRole('button', { name, exact: true });
+      await layer.press(index ? 'Shift+Enter' : 'Enter');
+      await page.getByRole('button', { name, exact: true, pressed: true }).waitFor();
+    }
+    await page.getByText('3 layers selected', { exact: true }).waitFor();
+  }
+  for (const [label, axis, expected] of [
+    ['Align top', 'top', [0, 0, 0]],
+    ['Distribute horizontal gaps', 'left', [0, 100, 200]],
+  ]) {
+    await selectDemo();
+    await arrangePanel.getByRole('button', { name: label, exact: true }).click();
+    await waitForSource((css) => css !== originalSheet, label, 'responsive.css');
+    const coordinates = () =>
+      demo.evaluate(
+        (node, axis) =>
+          Array.from(
+            node.children,
+            (child) => child.getBoundingClientRect()[axis] - node.getBoundingClientRect()[axis],
+          ),
+        axis,
+      );
+    assert.deepEqual(
+      await pollPreview(
+        coordinates,
+        (values) => JSON.stringify(values) === JSON.stringify(expected),
+      ),
+      expected,
+    );
+    await arrangeUndo.click();
+    await waitForSource(
+      (code) => code === originalLayout && read('responsive.css') === originalSheet,
+      'Undo ' + label,
+    );
+  }
+  for (const [label, count] of [
+    ['Duplicate 3', 6],
+    ['Delete 3', 0],
+  ]) {
+    await selectDemo();
+    await arrangePanel.getByRole('button', { name: label, disabled: false }).click();
+    await waitForSource((code) => (code.match(/Align [ABC]/g) || []).length === count, label);
+    const childCount = () => demo.locator('button').count();
+    assert.equal(await pollPreview(childCount, (n) => n === count), count);
+    await arrangeUndo.click();
+    await waitForSource((code) => code === originalLayout, 'Undo ' + label);
+    assert.equal(await pollPreview(childCount, (n) => n === 3), 3);
+    await page.reload();
+    await page.locator('.connection-label[data-state="ready"]').waitFor();
+    await demo.locator('button').nth(2).waitFor();
+  }
+  console.log('PASS: align, distribute, duplicate and delete selected siblings with one Undo each');
   const workbenchButton = workbenchFrame.getByRole('button', {
     name: 'Hosted button',
     exact: true,
@@ -586,7 +651,7 @@ try {
   assert.notEqual(read('responsive.css'), cssBefore);
   console.log('PASS: an explicit choice among competing selectors stays selected on resize');
 
-  const sizeButton = workbenchFrame.getByRole('button', {
+  const sizeButton = page.getByRole('complementary', { name: 'Layers panel' }).getByRole('button', {
     name: 'Responsive size modes',
     exact: true,
   });
