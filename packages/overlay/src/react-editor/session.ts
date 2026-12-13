@@ -884,6 +884,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           instanceId: data.instanceId,
           source,
           previewSource: data.source,
+          svg: data.svg,
           plainImage: data.plainImage === true,
           styles: data.computedStyles,
           owners: Array.isArray(data.owners)
@@ -2831,6 +2832,27 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     previewUrl: preview.href,
     livePreviewBase: config.livePreviewOrigin ? config.livePreviewOrigin + '/' : preview.href,
     writeTag,
+    beginSvg(target: Selection) {
+      const before = selectedEdit(target);
+      return async (svg: import('@tenaoshi/core').SvgDraft) => {
+        if (
+          !canInsert(snapshot) ||
+          snapshot.insertTool ||
+          snapshot.stagedMode ||
+          restoringStructure() ||
+          snapshot.selectedIds.length !== 1 ||
+          snapshot.selection?.source !== target.source ||
+          findLayers(snapshot.layers, target.source, true).length !== 1 ||
+          !/\.[jt]sx?$/.test(before.file) ||
+          selectedEdit(target).expectedDigest !== before.expectedDigest
+        )
+          throw Error('Select one unchanged JSX layer outside staged mode.');
+        await mutate(target, { type: 'svg-shape', svg }, (remaps) => {
+          const source = mapping.remap(target.source, remaps);
+          selectAfterRender = { source, parent: false };
+        });
+      };
+    },
     async writeImage(target: Selection, src: string, alt?: string) {
       const anchor = target.source;
       if (alt === undefined) {

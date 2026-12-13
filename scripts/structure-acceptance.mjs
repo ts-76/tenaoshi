@@ -13,7 +13,7 @@ const filename = join(root, 'App.tsx');
 const stylesheet = join(root, 'fixture.css');
 const original = `import './fixture.css';
 function h(tag, attributes, ...children) {
-  const element = document.createElement(tag);
+  const element = ['svg','rect','path'].includes(tag) ? document.createElementNS('http://www.w3.org/2000/svg',tag) : document.createElement(tag);
   for (const [name, value] of Object.entries(attributes || {})) {
     if (name === "style") Object.assign(element.style, value);
     else element.setAttribute(name === 'className' ? 'class' : name, value);
@@ -27,6 +27,7 @@ document.body.append(
     <section><span>A</span><span>B</span></section>
     <aside><div><strong>Grouped child</strong></div></aside>
     <article style={{ minHeight: "200px", display: "flex" }} />
+    <svg viewBox="10 20 200 100" width="240" height="120" aria-label="Map"><rect x="25" y="35" width="50" height="30" fill="teal" aria-label="Park" /></svg>
   </main>
 );
 `;
@@ -146,6 +147,51 @@ try {
     await frame.locator('article > *').waitFor({ state: 'detached' });
   }
 
+  const map = frame.locator('svg[aria-label="Map"]');
+  const park = map.locator('rect');
+  const draw = page.getByRole('button', { name: 'Draw SVG', exact: true });
+  const geometry = page.getByRole('dialog', { name: 'SVG geometry' });
+  const save = geometry.getByRole('button', { name: 'Save shape' });
+  await map.click();
+  await draw.click({ timeout: 6000 });
+  await geometry.getByRole('button', { name: 'Pen', exact: true }).click();
+  await geometry.getByLabel('Zoom').selectOption('2');
+  const area = geometry.locator('svg[aria-label="SVG drawing area"]');
+
+  for (const [x, y] of [
+    [30, 30],
+    [70, 40],
+    [80, 55],
+  ]) {
+    const box = await area.boundingBox();
+    const unit = Math.min(box.width / 200, box.height / 100);
+    await page.mouse.click(
+      box.x + box.width / 2 + (x - 110) * unit,
+      box.y + box.height / 2 + (y - 70) * unit,
+    );
+  }
+  await save.click({ timeout: 4000 });
+  await waitForSource((code) => code.includes('<path'), 'pen drawing');
+  await map.locator('path').waitFor({ state: 'attached' });
+  const coords = (await map.locator('path').getAttribute('d')).match(/[0-9.]+/g).map(Number);
+  assert.equal(coords.length, 6);
+  coords.forEach((v, i) => assert.ok(Math.abs(v - [30, 30, 70, 40, 80, 55][i]) < 1));
+  await undoOnce();
+  await map.locator('path').waitFor({ state: 'detached' });
+  await park.click();
+  const editShape = page.getByRole('button', { name: 'Edit SVG shape' });
+  await editShape.click({ timeout: 6000 });
+  await geometry.getByLabel('X', { exact: true }).first().fill('32');
+  await geometry.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(await readFile(filename, 'utf8'), original);
+  await editShape.click();
+  await geometry.getByLabel('X', { exact: true }).first().fill('32');
+  await save.click();
+  await waitForSource((code) => code.includes('x="32"'), 'rectangle edit');
+  await map.locator('rect[x="32"][fill="teal"][aria-label="Park"]').waitFor();
+  await undoOnce();
+  await map.locator('rect[x="25"]').waitFor();
+  console.log('PASS: zoomed SVG pen, cancel, shape geometry, attributes and Undo');
   await a.click();
   await sourceReady(a);
   // Any open modal owns the keyboard: Backspace must not delete the layer selected behind it.

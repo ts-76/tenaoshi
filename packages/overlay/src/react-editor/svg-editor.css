@@ -1,0 +1,48 @@
+dialog.svg-editor {
+  width: min(640px, 95vw);
+}
+.svg-editor .svg-scroll {
+  height: min(38vh, 360px);
+  overflow: auto;
+  background: white;
+  border: 1px solid #aaa;
+  border-radius: 6px;
+}
+.svg-scroll svg {
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+}
+.svg-scroll [data-point] {
+  cursor: grab;
+}
+.svg-editor .svg-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.svg-row button,
+.svg-row input,
+.svg-editor select {
+  background: transparent;
+  color: inherit;
+  border: 1px solid #8888;
+  border-radius: 5px;
+  padding: 5px 8px;
+  font: inherit;
+}
+.svg-row button[aria-pressed='true'] {
+  background: #2563eb;
+  color: white;
+}
+.svg-row input {
+  width: 84px;
+}
+.svg-coordinates {
+  height: 14vh;
+  align-content: start;
+  overflow: auto;
+  display: grid;
+  gap: 4px;
+}

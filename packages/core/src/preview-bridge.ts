@@ -720,6 +720,43 @@ export function tenaoshiBridge(
   }
 
   // Reports an element to the editor: its source, instance, bounds and the computed styles the inspector reads.
+  function svgSelection(el) {
+    if (typeof SVGElement === 'undefined' || !(el instanceof SVGElement)) return;
+    var root = el.localName === 'svg' ? el : el.ownerSVGElement;
+    if (
+      !root ||
+      (root !== el &&
+        (el.parentElement !== root ||
+          el.hasAttribute('transform') ||
+          !['rect', 'ellipse', 'circle', 'line', 'path'].includes(el.localName)))
+    )
+      return;
+    var box = root.viewBox.baseVal;
+    var bounds = root.hasAttribute('viewBox')
+      ? [box.x, box.y, box.width, box.height]
+      : [0, 0, root.clientWidth, root.clientHeight];
+    if (!(bounds[2] > 0 && bounds[3] > 0)) return;
+    var attrs = {};
+    for (var key of [
+      'x',
+      'y',
+      'width',
+      'height',
+      'cx',
+      'cy',
+      'rx',
+      'ry',
+      'r',
+      'x1',
+      'x2',
+      'y1',
+      'y2',
+      'd',
+    ]) {
+      if (el.hasAttribute(key)) attrs[key] = el.getAttribute(key);
+    }
+    return { bounds: bounds, attrs: attrs };
+  }
   function sendMsg(type, el, isShift, refresh, selectedDisplays) {
     if (type === 'tenaoshi:element-selected') rememberSlot(el);
     var r = el.getBoundingClientRect();
@@ -803,6 +840,7 @@ export function tenaoshiBridge(
         isHover: type === 'tenaoshi:element-hovered',
         owners: type === 'tenaoshi:element-hovered' ? [] : tenaoshiOwners(el),
         computedStyles: computedStyles,
+        svg: type === 'tenaoshi:element-selected' ? svgSelection(el) : undefined,
         plainImage: plainImage(el),
         selectedDisplays: selectedDisplays,
         sizing: type === 'tenaoshi:element-selected' ? previewSizing(el, cs) : null,
