@@ -39,7 +39,8 @@ export function scanDesignTokens(paths: ProjectPaths) {
     findings = 0;
   let limited = false;
   const pending = [''];
-  function scan(file: string, code: string) {
+  const candidates: [string, string][] = [];
+  function scan(file: string, code: string, names?: ReadonlySet<string>) {
     const digest = contentDigest(code);
     function location(
       line: number,
@@ -83,7 +84,7 @@ export function scanDesignTokens(paths: ProjectPaths) {
         const theme = parent.type === 'atrule' && parent.name === 'theme';
         const selector =
           parent.type === 'rule' ? parent.selector.slice(0, 100) : theme ? '@theme' : 'CSS';
-        if (/^--[\w-]+$/.test(decl.prop)) {
+        if (!names && /^--[\w-]+$/.test(decl.prop)) {
           const kind = kindOf(raw);
           const global =
             parent.parent?.type === 'root' &&
@@ -104,7 +105,7 @@ export function scanDesignTokens(paths: ProjectPaths) {
           return;
         }
         const ref = /^var\(\s*(--[\w-]+)\s*\)$/.exec(raw);
-        if (!ref) return;
+        if (!ref || !names?.has(ref[1])) return;
         const kind =
           /^(?:color|background-color|(?:border(?:-(?:top|bottom|left|right))?|outline|fill|stroke)-color|fill|stroke)$/.test(
             decl.prop,
@@ -204,9 +205,11 @@ export function scanDesignTokens(paths: ProjectPaths) {
         );
         if (!parts) continue;
         const kind = /^(bg|text|border)$/.test(parts[1]) ? 'color' : 'length';
+        const key = 'utility:--' + (kind === 'color' ? 'color' : 'spacing') + '-' + parts[2];
+        if (!names?.has(key)) continue;
         const start = attr.start! + 1 + match.index;
         use(
-          'utility:--' + (kind === 'color' ? 'color' : 'spacing') + '-' + parts[2],
+          key,
           location(
             (attr.loc?.start.line ?? 1) + raw.slice(0, match.index).split('\n').length - 1,
             match[0],
@@ -260,12 +263,14 @@ export function scanDesignTokens(paths: ProjectPaths) {
           }
           remaining -= size;
           const code = fs.readFileSync(absolute, 'utf8');
-          if (
-            code.includes('--') ||
-            code.includes('className') ||
-            file.startsWith('tailwind.config.')
-          )
+          if (file.startsWith('tailwind.config.') || (file.endsWith('.css') && code.includes('--')))
             scan(file, code);
+          if (
+            file.endsWith('.css')
+              ? code.includes('var(')
+              : /\.[jt]sx$/.test(file) && code.includes('className')
+          )
+            candidates.push([file, code]);
         } catch {
           skipped++;
         }
@@ -277,7 +282,20 @@ export function scanDesignTokens(paths: ProjectPaths) {
   const names = new Set(
     definitions.flatMap((d) => (d.theme ? [d.name, 'utility:' + d.name] : [d.name])),
   );
-  const uses = Object.fromEntries([...references].filter(([key]) => names.has(key)));
+  // Spend the shared findings budget on definitions first, then matching uses.
+  for (const [file, code] of candidates) {
+    if (!names.size) break;
+    if (findings >= 2000) {
+      limited = true;
+      break;
+    }
+    try {
+      scan(file, code, names);
+    } catch {
+      skipped++;
+    }
+  }
+  const uses = Object.fromEntries(references);
   return { result: { definitions, uses, limited, skipped }, targets };
 }
 
