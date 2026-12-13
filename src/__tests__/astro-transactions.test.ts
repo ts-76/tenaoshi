@@ -153,6 +153,20 @@ test('the dev server puts the bridge into the Astro file that has the <head>, af
   expect(component).not.toContain('<script');
 });
 
+test('standalone Astro pages get one bridge without shifting source coordinates', async () => {
+  const { tenaoshiSourceStamping } = await import('../../packages/vite-plugin/src/index.js');
+  const plugin = tenaoshiSourceStamping({ editor: false }) as any;
+  plugin.configResolved({ command: 'serve', root: '/project' });
+  const render = (code: string) =>
+    plugin.transform.handler(code, '/project/src/pages/blog/index.astro').code;
+  const out = render('\n<main><p>Keep</p></main>');
+  expect(out.match(/<script is:inline>/g)).toHaveLength(1);
+  expect(out).toContain('<main data-gl-source="src/pages/blog/index.astro:2:1">');
+  expect(render('---\nimport Layout from "../Layout.astro";\n---\n<Layout />')).not.toContain(
+    '<script',
+  );
+});
+
 test('inspects and moves a static style into one authored class and restores the template', async () => {
   const f = fixture();
   const original = source.replace(

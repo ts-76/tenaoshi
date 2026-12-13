@@ -316,10 +316,18 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
           // into the page or layout that has the <head>. It is added after stamping: the stamps
           // hold positions in the file on disk. `is:inline` keeps Astro from processing the script.
           if (isAstro) {
-            stampedCode = stampedCode.replace(
-              /<head(\s[^>]*)?>/,
-              (tag) => `${tag}<script is:inline>${bridgeScript}</script>`,
-            );
+            const script = `<script is:inline>${bridgeScript}</script>`;
+            const head = /<head(\s[^>]*)?>/;
+            if (head.test(stampedCode)) {
+              stampedCode = stampedCode.replace(head, (tag) => tag + script);
+            } else if (
+              relativePath.startsWith('src/pages/') &&
+              /^\s*<[a-z][a-z0-9]*(?:\s|>)/.test(code)
+            ) {
+              // Astro supplies the document shell for a standalone native root.
+              // Never prepend markup to frontmatter or inject into reused components.
+              stampedCode = script + stampedCode;
+            }
           }
           return {
             code: stampedCode,
