@@ -577,22 +577,20 @@ export function resolveStyleDestination(
     );
   };
   const authoredRules = rules.filter(setsProperty);
-  const authoredBase = authoredRules.at(-1);
-  // Like a Tailwind breakpoint prefix, a value authored in the base rule is overridden in the rule for this viewport.
-  const viewportRule =
-    authoredBase && !authoredBase.rule.media
-      ? rules
-          .filter(
-            ({ rule }) =>
-              rule.matchesViewport &&
-              rule.file === authoredBase.rule.file &&
-              rule.selector === authoredBase.rule.selector,
-          )
-          .at(-1)
-      : undefined;
-  const authoredCss =
-    authoredRules.filter(({ rule }) => rule.media).at(-1) ?? viewportRule ?? authoredBase;
-  if (authoredCss) return css(authoredCss);
+  const authored = authoredRules.filter(({ rule }) => rule.media).at(-1) ?? authoredRules.at(-1);
+  if (authored) {
+    // A narrower rule can inherit from another breakpoint as well as Base.
+    // Keep the edit on the last active rule for this selector in either case.
+    const viewportRule = rules
+      .filter(
+        ({ rule }) =>
+          rule.matchesViewport &&
+          rule.file === authored.rule.file &&
+          rule.selector === authored.rule.selector,
+      )
+      .at(-1);
+    return css(viewportRule ?? authored);
+  }
   const baseCss =
     state &&
     context.rules
