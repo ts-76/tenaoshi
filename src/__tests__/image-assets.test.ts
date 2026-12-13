@@ -26,7 +26,7 @@ function project() {
         operationId: 'one',
         filePath: 'App.tsx',
         line: 1,
-        column: source.indexOf(alt === undefined ? '<img' : '<figure') + 1,
+        column: source.indexOf(alt === undefined ? '<img' : '<') + 1,
         expectedDigest: contentDigest(source),
         change: { type: 'image', src, alt },
       },
@@ -42,8 +42,12 @@ test('only existing public raster paths are accepted, without following links', 
   fs.linkSync(path.join(root, 'outside.png'), path.join(dir, 'hard.png'));
   fs.symlinkSync(root, path.join(dir, 'loop'));
   fs.writeFileSync(path.join(dir, '.hidden.png'), 'hidden');
+  for (const name of ['Launch #1.png', 'Design & product.png'])
+    fs.writeFileSync(path.join(dir, name), 'asset');
   expect(scanImages(new ProjectPaths(root)).images).toEqual(['/a%20b.png']);
   for (const src of [
+    '/Launch%20%231.png',
+    '/Design%20%26%20product.png',
     '/link.png',
     '/hard.png',
     '/loop/outside.png',
@@ -86,6 +90,23 @@ test.each([
   const { edit } = project();
   const original = 'const a=' + jsx;
   const { result, code } = await edit(original, '/a%20b.png');
+  expect(result.success).toBe(false);
+  expect(code).toBe(original);
+});
+
+test.each([
+  'textarea defaultValue="note"',
+  'select',
+  'option',
+  'script',
+  'style',
+  'picture',
+  'svg',
+  'table',
+])('rejects image placement in %s', async (parent) => {
+  const { edit } = project();
+  const original = 'const a=<' + parent + '/>';
+  const { result, code } = await edit(original, '/a%20b.png', 'alt');
   expect(result.success).toBe(false);
   expect(code).toBe(original);
 });
