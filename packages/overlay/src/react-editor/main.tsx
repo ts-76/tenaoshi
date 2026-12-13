@@ -52,7 +52,6 @@ import {
   ListOrdered,
   Maximize,
   Minus,
-  Moon,
   MousePointer2,
   PanelLeft,
   PanelRight,
@@ -61,7 +60,6 @@ import {
   Redo2,
   Ruler,
   Search,
-  Sun,
   Type,
   Undo2,
 } from 'lucide-react';
@@ -99,6 +97,11 @@ type AnnotationCanvasProps = Pick<
   'notes' | 'placing' | 'onPlace' | 'onSelect' | 'center'
 >;
 
+const darkMode = window.matchMedia('(prefers-color-scheme: dark)');
+function subscribeTheme(fn: () => void) {
+  darkMode.addEventListener('change', fn);
+  return () => darkMode.removeEventListener('change', fn);
+}
 const compactLayout = window.matchMedia('(max-width: 840px)');
 function subscribeToLayout(onChange: () => void) {
   compactLayout.addEventListener('change', onChange);
@@ -1014,7 +1017,23 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
   const [compactPanel, setCompactPanel] = useState<Panel | null>(null);
   const [panels, setPanels] = useState(workspace.panels ?? { layers: true, properties: true });
   useEffect(() => remember({ panels }), [panels]);
-  const [appearance, setAppearance] = useState<'light' | 'dark'>('light');
+  const [theme, setTheme] = useState(() => {
+    try {
+      const saved = localStorage.getItem('tenaoshi.theme');
+      if (saved === 'system' || saved === 'dark') return saved;
+    } catch {}
+    return 'light';
+  });
+  const dark = useSyncExternalStore(subscribeTheme, () => darkMode.matches);
+  const appearance =
+    theme === 'system' ? (dark ? 'dark' : 'light') : theme === 'dark' ? 'dark' : 'light';
+  useEffect(() => {
+    try {
+      localStorage.setItem('tenaoshi.theme', theme);
+    } catch {
+      /* Storage is optional. */
+    }
+  }, [theme]);
   const layers = useResizable({ defaultSize: 224, minSize: 176, maxSize: 320 });
   const [rightTab, setRightTab] = useState<RightTab>('properties');
   const [sharingPreview, setSharingPreview] = useState(false);
@@ -1234,16 +1253,15 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
               {snapshot.connection === 'disconnected' && (
                 <Button size="sm" label="Reload" onClick={() => location.reload()} />
               )}
-              <IconButton
-                label={appearance === 'light' ? 'Dark appearance' : 'Light appearance'}
-                tooltip="Toggle appearance"
-                size="sm"
-                variant="ghost"
-                icon={<Icon icon={appearance === 'light' ? Moon : Sun} size="sm" />}
-                onClick={() =>
-                  setAppearance((previous) => (previous === 'light' ? 'dark' : 'light'))
-                }
-              />
+              <select
+                aria-label="Editor appearance"
+                value={theme}
+                onChange={(e) => setTheme(e.target.value)}
+              >
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+                <option value="system">System</option>
+              </select>
               <IconButton
                 label="Properties"
                 tooltip="Toggle properties"
