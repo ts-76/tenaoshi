@@ -1985,7 +1985,7 @@ document.body.append(<section className="inspector-test-grid">
   await gridLayer.click();
   const details = page.locator('details.property-details');
   const inspectProperty = async (name) => {
-    if (!(await details.evaluate((el) => el.open))) await details.locator('summary').click();
+    if (!(await details.evaluate((el) => el.open))) await details.locator('> summary').click();
     await details.getByRole('combobox', { name: 'Inspect property' }).click();
     await page.getByRole('option', { name, exact: true }).click();
   };
