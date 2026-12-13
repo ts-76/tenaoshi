@@ -1,3 +1,4 @@
+import { DesignTokens } from './design-tokens.js';
 import { PreviewAccess } from './preview-access.js';
 import { viewportPresets, boardGap, comparisonUrl, responsiveBoards } from './responsive-boards.js';
 import {
@@ -1009,6 +1010,12 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
               <span className="connection-label" data-state={snapshot.connection} role="status">
                 {sharingPreview ? 'MCP sharing' : name}
               </span>
+              {config.annotationsUrl && (
+                <DesignTokens
+                  config={config}
+                  disabled={snapshot.connection !== 'ready' || snapshot.saving || snapshot.hasDraft}
+                />
+              )}
               <StagedControls
                 controller={editor.staged}
                 disabled={snapshot.connection !== 'ready' || snapshot.saving}

@@ -1,0 +1,255 @@
+import { useRef, useState } from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import { Icon } from '@astryxdesign/core/Icon';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { SwatchBook } from 'lucide-react';
+import type { SourcePreviewFile } from '@tenaoshi/core';
+import type { EditorConfig } from '../editor-html.js';
+import { SourceDiff } from './staged-controls.js';
+import './design-tokens.css';
+
+type Site = { file: string; line: number; label: string; id: string | null };
+type Token = Site & { name: string; value: string; theme: boolean; kind?: string };
+type Scan = {
+  definitions: Token[];
+  uses: Record<string, Site[]>;
+  limited: boolean;
+  skipped: number;
+};
+const location = (site: Site) => site.file + ':' + site.line + ' · ' + site.label;
+
+export function DesignTokens({ config, disabled }: { config: EditorConfig; disabled: boolean }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [scan, setScan] = useState<Scan>();
+  const [query, setQuery] = useState('');
+  const [token, setToken] = useState<Token>();
+  const [target, setTarget] = useState('');
+  const [value, setValue] = useState('');
+  const [files, setFiles] = useState<SourcePreviewFile[]>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  function reset() {
+    setFiles(undefined);
+    setError('');
+  }
+  async function request(mode: 'scan' | 'preview' | 'apply') {
+    if (pending || disabled) return;
+    setPending(true);
+    setError('');
+    try {
+      const response = await fetch(config.annotationsUrl!, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + config.token, 'Content-Type': 'application/json' },
+        body: JSON.stringify(
+          mode === 'scan'
+            ? { action: 'scan-tokens' }
+            : { action: 'edit-token', target, value, apply: mode === 'apply' },
+        ),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not load tokens.');
+      if (mode === 'scan') setScan(result);
+      else if (mode === 'preview') {
+        if (!result.files.length) throw new Error('No source changes.');
+        setFiles(result.files);
+      } else dialog.current?.close();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load tokens.');
+      setFiles(undefined);
+    } finally {
+      setPending(false);
+    }
+  }
+  function uses(item: Token) {
+    return [
+      ...(scan?.uses[item.name] ?? []),
+      ...(item.theme ? (scan?.uses['utility:' + item.name] ?? []) : []),
+    ];
+  }
+  const filtered = scan?.definitions.filter((item) =>
+    (item.name + ' ' + item.file + ' ' + item.value).toLowerCase().includes(query.toLowerCase()),
+  );
+  return (
+    <>
+      <IconButton
+        label="Design tokens"
+        tooltip="Design tokens"
+        size="sm"
+        variant="ghost"
+        icon={<Icon icon={SwatchBook} size="sm" />}
+        isDisabled={disabled || pending}
+        onClick={() => {
+          setToken(undefined);
+          setScan(undefined);
+          setQuery('');
+          reset();
+          dialog.current?.showModal();
+          void request('scan');
+        }}
+      />
+      <dialog
+        className="staged-dialog token-dialog"
+        ref={dialog}
+        aria-label="Design tokens"
+        onCancel={(e) => {
+          if (pending) e.preventDefault();
+        }}
+      >
+        <div className="staged-dialog-body">
+          <header>
+            <div>
+              <h2>{token?.name ?? 'Design tokens'}</h2>
+              <p>{token ? location(token) : 'CSS variables and Tailwind theme values'}</p>
+            </div>
+            <Button
+              size="sm"
+              variant="ghost"
+              label="Close"
+              isDisabled={pending}
+              onClick={() => dialog.current?.close()}
+            />
+          </header>
+          <div className="staged-review" aria-busy={pending}>
+            {pending && <p role="status">Reading source…</p>}
+            {scan && !token && (
+              <>
+                <input
+                  type="search"
+                  aria-label="Filter tokens"
+                  placeholder="Search by token, value or file"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                {(scan.limited || scan.skipped > 0) && (
+                  <p>
+                    Partial scan · {scan.skipped} skipped{' '}
+                    {scan.limited ? '· scan limit reached' : ''}
+                  </p>
+                )}
+                {!filtered?.length && <p>No matching definitions.</p>}
+                {filtered?.map((item, index) => (
+                  <button
+                    type="button"
+                    className="token-row"
+                    key={index}
+                    onClick={() => {
+                      setToken(item);
+                      setTarget(item.id ?? '');
+                      setValue(item.id ? item.value : '');
+                      reset();
+                    }}
+                  >
+                    <span
+                      className="token-swatch"
+                      style={{ backgroundColor: item.kind === 'color' ? item.value : undefined }}
+                    />
+                    <span>
+                      <strong>{item.name}</strong>
+                      <small>{location(item)}</small>
+                    </span>
+                    <span>
+                      {item.value}
+                      <small>
+                        {item.id ? '' : 'Read-only · '}
+                        {uses(item).length} references
+                      </small>
+                    </span>
+                  </button>
+                ))}
+              </>
+            )}
+            {token && (
+              <>
+                <p>Current value · {token.value}</p>
+                {!token.id && (
+                  <p>
+                    This definition is read-only. Dynamic or scoped definitions must be edited in
+                    source.
+                  </p>
+                )}
+                <label>
+                  Apply to
+                  <select
+                    disabled={pending}
+                    value={target}
+                    onChange={(e) => {
+                      reset();
+                      setTarget(e.target.value);
+                    }}
+                  >
+                    <option value={token.id ?? ''} disabled={!token.id}>
+                      Shared definition · {location(token)}
+                    </option>
+                    {uses(token).map((site, index) => (
+                      <option
+                        key={index}
+                        disabled={!site.id}
+                        value={site.id ?? 'readonly-' + index}
+                      >
+                        One reference · {location(site)}
+                        {site.id ? '' : ' (read-only)'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p>
+                  {target === token.id
+                    ? 'Changes the definition for all consumers, including uses outside this scan.'
+                    : 'Replaces only this source reference with a literal. Repeated instances share that source.'}
+                </p>
+                <label>
+                  New value
+                  <input
+                    value={value}
+                    placeholder="#2563eb or 1rem"
+                    disabled={!target || pending}
+                    onChange={(e) => {
+                      reset();
+                      setValue(e.target.value);
+                    }}
+                  />
+                </label>
+                {files && <SourceDiff files={files} />}
+                <p>
+                  Matching references ({uses(token).length}) · based on names, not runtime cascade
+                </p>
+                {uses(token).map((site, index) => (
+                  <p key={index}>{location(site)}</p>
+                ))}
+              </>
+            )}
+            {error && (
+              <p className="staged-error" role="alert">
+                {error}
+              </p>
+            )}
+          </div>
+          <footer>
+            {token ? (
+              <>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  label="All tokens"
+                  isDisabled={pending}
+                  onClick={() => {
+                    setToken(undefined);
+                    reset();
+                  }}
+                />
+                <Button
+                  size="sm"
+                  label={files ? 'Apply change' : 'Review change'}
+                  isDisabled={pending || disabled || !target || !value.trim()}
+                  onClick={() => void request(files ? 'apply' : 'preview')}
+                />
+              </>
+            ) : (
+              <p>Static hex colors and lengths · select a token to see its scope</p>
+            )}
+          </footer>
+        </div>
+      </dialog>
+    </>
+  );
+}
