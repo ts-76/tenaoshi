@@ -225,7 +225,7 @@ function factoryArguments(call: NodePath<t.CallExpression>): NodePath[] | undefi
 function inlineProp(
   props: NodePath | undefined,
   name: string,
-  unused?: Set<t.Node>,
+  authored?: Set<t.Node>,
 ): NodePath | null | undefined {
   if (!props) return undefined;
   while (isValueWrapper(props.node)) props = props.get('expression') as NodePath;
@@ -234,9 +234,8 @@ function inlineProp(
   let value: NodePath | null | undefined;
   for (const prop of props.get('properties')) {
     if (prop.isSpreadElement()) {
-      const spread = inlineProp(prop.get('argument'), name, unused);
+      const spread = inlineProp(prop.get('argument'), name, authored);
       if (spread === undefined) continue;
-      if (spread && value) unused?.add(value.node);
       value = spread;
       continue;
     }
@@ -248,8 +247,8 @@ function inlineProp(
       continue;
     }
     if (!t.isIdentifier(key, { name }) && !t.isStringLiteral(key, { value: name })) continue;
-    if (value) unused?.add(value.node);
     value = prop.isObjectProperty() ? prop.get('value') : null;
+    if (value) authored?.add(value.node);
   }
   return value;
 }
@@ -293,11 +292,17 @@ function factoryMayProvideId(
   if (!callsImport(call, 'react', 'createElement')) return false;
   const args = factoryArguments(call);
   if (!args) return true;
-  const children = inlineProp(args[1], 'children', unused);
+  // A spread may obscure the effective prop, but positional children
+  // replace every authored children value, including those before the spread.
+  const authored = new Set<t.Node>();
+  const children = inlineProp(args[1], 'children', authored);
   if (args.length > 2) {
     if (args.slice(2).some(opaqueChild)) return true;
-    if (children) unused.add(children.node);
-  } else if (children === null || (children && opaqueChild(children))) return true;
+  } else {
+    if (children === null || (children && opaqueChild(children))) return true;
+    if (children) authored.delete(children.node);
+  }
+  for (const value of authored) unused.add(value);
   // A component from another module may render an ID without receiving
   // it as a prop. Follow local aliases and namespace member accesses.
   let type: NodePath | undefined = args[0];
