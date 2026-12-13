@@ -906,3 +906,27 @@ test.each([
     expect(f.history.getState().stack).toHaveLength(0);
   }
 });
+
+test.each([
+  ['headingProps', false],
+  ['null, headingProps.children', false],
+  ['{children: headingProps.children}', false],
+  ['null, ["Text", headingProps.children]', false],
+  ['null, h("div", null, headingProps.children)', false],
+  ['headingProps, h("p", null, "Other")', true],
+  ['{children: headingProps.children}, null', true],
+  ['{children: <h2 id="other" />}', true],
+  ['null, h("p"), <span>Text</span>', true],
+] as const)('checks effective Fragment children for %s', async (args, allowed) => {
+  const code = `import {createElement as h, Fragment} from "react"; import {createRoot} from "react-dom/client"; import {headingProps} from "./heading"; const layout = <div><main /><form aria-labelledby="title" /></div>; createRoot(a).render(layout); createRoot(b).render(h(Fragment, ${args}))`;
+  const f = fixture(code);
+  const result = await f.service.execute('move', [
+    f.op('<main', { type: 'reparent', parentId: f.ref('<form') }),
+  ]);
+  expect(result.success, result.error).toBe(allowed);
+  if (!allowed) {
+    expect(result.error).toContain('<main> cannot go inside <form>');
+    expect(f.read()).toBe(code);
+    expect(f.history.getState().stack).toHaveLength(0);
+  }
+});
