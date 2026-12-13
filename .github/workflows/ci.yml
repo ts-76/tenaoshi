@@ -53,4 +53,4 @@ jobs:
         run: vp exec playwright install --with-deps chromium
 
       - name: Browser acceptance checks
-        run: vp run test:consumer && vp run test:hosted
+        run: vp run test:consumer && vp run test:hosted && vp run test:next

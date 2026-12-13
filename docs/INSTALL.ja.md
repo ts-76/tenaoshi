@@ -28,6 +28,23 @@ pnpm run dev
 3. **Width** に `240` を入力し、Enter を押します。
 4. `card.css` の幅が `180px` から `240px` に変わり、`App.jsx` に変更がないことを確認します。再読み込みしてボタンを選び直しても幅は 240px です。終了時は Ctrl+C でサーバーを止めます。
 
+## Next.js App Router
+
+上記の手順で配布ファイルを作成したら、リポジトリのルートで次を実行します。Next.js 16.5.1、React 19.3.1、Node.js 24 のローカル開発環境で検証しました。
+
+```sh
+cp -R examples/next-app ../tenaoshi-next
+cd ../tenaoshi-next
+pnpm add -D ../tenaoshi/tenaoshi-0.1.0.tgz
+pnpm run dev
+```
+
+別のターミナルで同じアプリのディレクトリに移動し、`pnpm run editor` を実行します。開発サーバーが 3000 番以外で起動した場合は `pnpm exec tenaoshi 3001` のように実際のポートを指定します。http://127.0.0.1:7777 を開き、**First Next edit** を選択します。**Properties → Text content** を変更して **Apply text** を押し、画面と `app/page.jsx` の両方が変わることを確認します。**Undo** で元に戻せます。終了時は両方のターミナルで Ctrl+C を押します。
+
+既存のアプリでは [webpack のルール](../examples/next-app/next.config.js) を既存の設定に追加し、[ルートレイアウト](../examples/next-app/app/layout.jsx) の開発時の属性と [PreviewReady](../examples/next-app/app/preview-ready.jsx) を一緒に導入します。React が画面を初期化してから編集を有効にするため、属性だけを追加すると編集画面は待機したままになります。
+
+対象は `next dev --webpack` で起動するアプリです。Vite プラグインは不要です。Turbopack と本番ビルドは対象外です。ローダーは元ファイルと一致する JSX の HTML 要素に位置とハッシュを付けます。コンポーネントの呼び出しには付けません。位置や内容を検証できない場合は保存せず、再読み込みして要素を選び直してください。
+
 ## 既存のアプリに導入する
 
 アプリのルートで `pnpm add -D /absolute/path/to/tenaoshi-0.1.0.tgz` を実際のパスに置き換えて実行します。再インストールに備えて配布ファイルは残してください。

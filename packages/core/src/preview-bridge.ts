@@ -27,9 +27,15 @@ export function buildBridgeScript(
 ): string {
   const call = `(${tenaoshiBridge.toString()})(${snapThresholdPx}, ${trustedWindowMessage.toString()}, ${createFrameQueries.toString()}, ${createElementInstances.toString()}, ${editorShortcut.toString()}, ${previewSizing.toString()}, ${isPreviewAutoLayoutWrapper.toString()}, ${createPreviewOverrides.toString()}, ${createWorkbenchDrag.toString()}, ${canvasLandings.toString()}, ${canvasAbsoluteBasis.toString()}, ${inspectorRules.toString()}, ${getAnnotationPoint.toString()}, ${installCanvasGestureForwarding.toString()}, ${canvasNavigationKey.toString()});`;
   // Replacer functions insert the names literally; a replacement string would expand `$&`.
+  // An SSR layout can wait for a client effect before the editor touches hydrated DOM.
+  const start = `(function(start){
+    if (document.documentElement?.hasAttribute?.('data-tenaoshi-defer') && !window.__tenaoshiHydrated)
+      window.addEventListener('tenaoshi:hydrated', start, { once: true });
+    else start();
+  })(function(){${call}});`;
   return (
     '\n' +
-    call
+    start
       .replace(/__TENAOSHI_SOURCE_ATTR__/g, () => sourceAttr)
       .replace(/__TENAOSHI_HOVER_ATTR__/g, () => hoverAttr)
       .replace(/__TENAOSHI_SELECTED_ATTR__/g, () => selectedAttr) +

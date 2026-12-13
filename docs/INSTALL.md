@@ -27,6 +27,23 @@ Open the URL after `[Tenaoshi] Editor:`. In **Desktop** and **Instant**, click *
 
 See [framework support](../README.md#edit-the-canvas) and [contributing](../CONTRIBUTING.md#verify-a-change).
 
+## Next.js App Router
+
+After packing the tarball above, run these commands from the repository root. Tested locally with Next.js 16.5.1, React 19.3.1 and Node.js 24.
+
+```sh
+cp -R examples/next-app ../tenaoshi-next
+cd ../tenaoshi-next
+pnpm add -D ../tenaoshi/tenaoshi-0.1.0.tgz
+pnpm run dev
+```
+
+In another terminal in the same app directory run `pnpm run editor`. If Next started on a different port, pass it explicitly, for example `pnpm exec tenaoshi 3001`. Open http://127.0.0.1:7777 and select **First Next edit**. Change **Properties → Text content**, click **Apply text** and check both the preview and `app/page.jsx`. Click **Undo** to restore both. Stop both servers with Ctrl+C.
+
+For an existing app, merge the [webpack rule](../examples/next-app/next.config.js) into your config. Add the development attribute from the [root layout](../examples/next-app/app/layout.jsx) together with [PreviewReady](../examples/next-app/app/preview-ready.jsx). The editor waits for the client effect before touching the hydrated page. Adding only the attribute leaves it waiting.
+
+Use `next dev --webpack` without a Vite plugin. Turbopack and production builds are outside this integration. The loader stamps host elements with coordinates and a hash when JSX matches the original file. Component calls are skipped. If the source location or content cannot be verified, reload and reselect before editing.
+
 ## Add to an existing app
 
 Run `pnpm add -D /absolute/path/to/tenaoshi-0.1.0.tgz` in the app with the actual archive path. Keep the archive available for future installs.

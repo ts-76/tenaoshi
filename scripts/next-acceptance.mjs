@@ -1,0 +1,135 @@
+import { createHash } from 'node:crypto';
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createServer } from 'node:net';
+import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { pollPreview } from './acceptance-poll.mjs';
+
+const repo = fileURLToPath(new URL('../', import.meta.url));
+const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tenaoshi-next-')));
+const app = path.join(temp, 'fixture');
+const children = [];
+let browser;
+async function start(entry, args) {
+  const socket = createServer().listen(0, '127.0.0.1');
+  await once(socket, 'listening');
+  const { port } = socket.address();
+  await new Promise((resolve) => socket.close(resolve));
+  const child = spawn(process.execPath, [path.join(app, 'node_modules', entry), ...args], {
+    cwd: app,
+    stdio: 'inherit',
+    env: { ...process.env, PORT: String(port), NEXT_TELEMETRY_DISABLED: '1' },
+  });
+  children.push(child);
+  const url = 'http://127.0.0.1:' + port;
+  const ready = await pollPreview(
+    async () => {
+      if (child.exitCode !== null) throw new Error(entry + ' exited early');
+      try {
+        const response = await fetch(url, { signal: AbortSignal.timeout(30000) });
+        await response.body?.cancel();
+        return response.status;
+      } catch {
+        return 0;
+      }
+    },
+    (status) => status !== 0,
+    { timeout: 60000, interval: 250 },
+  );
+  assert.equal(ready, 200);
+  return port;
+}
+try {
+  const packed = JSON.parse(
+    execFileSync(
+      'vp',
+      ['pm', 'pack', '--json', '--pack-destination', temp, '--', '--ignore-scripts'],
+      { cwd: repo, encoding: 'utf8' },
+    ),
+  );
+  fs.cpSync(path.join(repo, 'examples/next-app'), app, {
+    recursive: true,
+    filter: (file) => !['.next', 'node_modules', 'pnpm-lock.yaml'].includes(path.basename(file)),
+  });
+  execFileSync('pnpm', ['add', '-D', path.resolve(temp, packed.filename)], {
+    cwd: app,
+    stdio: 'inherit',
+    timeout: 180000,
+  });
+  // An angle-bracket type assertion is valid TypeScript but invalid TSX.
+  fs.writeFileSync(path.join(app, 'count.ts'), 'export const count = <number>1;');
+  const pageFile = path.join(app, 'app/page.jsx');
+  const source = () => fs.readFileSync(pageFile, 'utf8');
+  fs.writeFileSync(
+    pageFile,
+    "import { count } from '../count';\n" + source().replace('<h1>', '<h1 data-count={count}>'),
+  );
+  const port = await start('next/dist/bin/next', ['dev', '--webpack', '-H', '127.0.0.1']);
+  const editor = await start('tenaoshi/dist/cli.js', [String(port), '--no-skills']);
+  browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (/hydrat/i.test(message.text()) && ['warning', 'error'].includes(message.type()))
+      errors.push(message.text());
+  });
+  const before = source();
+  await page.goto('http://127.0.0.1:' + editor);
+  const heading = page
+    .frameLocator('iframe[title="App preview"]')
+    .getByRole('heading', { level: 1 });
+  await heading.waitFor({ timeout: 15000 });
+  assert.equal(await heading.getAttribute('data-count'), '1');
+  assert.match(await heading.getAttribute('data-gl-source'), /^app\/page\.jsx:5:7:[a-f0-9]{8}$/);
+  await page
+    .frameLocator('iframe[title="App preview"]')
+    .locator('html[data-tenaoshi-design-mode]')
+    .waitFor({ state: 'attached', timeout: 15000 });
+  await heading.click();
+  await page
+    .getByRole('textbox', { name: 'Text content', exact: true })
+    .fill('Saved in Next', { timeout: 10000 });
+  await page.getByRole('button', { name: 'Apply text', exact: true }).click();
+  const after = before.replace('First Next edit', 'Saved in Next');
+  async function verify(file, title) {
+    assert.equal(await pollPreview(source, (s) => s === file), file);
+    // Require the rebuilt page revision, not just an optimistic canvas edit.
+    const digest = createHash('sha256').update(file).digest('hex');
+    assert.equal(
+      await pollPreview(
+        () => heading.getAttribute('data-gl-source-revision', { timeout: 5000 }),
+        (s) => s === digest,
+      ),
+      digest,
+    );
+    assert.equal(
+      await pollPreview(
+        () => heading.textContent({ timeout: 5000 }),
+        (s) => s === title,
+      ),
+      title,
+    );
+  }
+  await verify(after, 'Saved in Next');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await verify(before, 'First Next edit');
+  assert.deepEqual(errors, []);
+  console.log('PASS: Next App Router selection, JSX write, refresh and Undo');
+} finally {
+  await browser?.close();
+  for (const child of children.reverse()) {
+    if (child.exitCode !== null || child.signalCode) continue;
+    const closed = once(child, 'exit');
+    child.kill('SIGTERM');
+    const timer = setTimeout(() => child.kill('SIGKILL'), 5000);
+    await closed;
+    clearTimeout(timer);
+  }
+  fs.rmSync(temp, { recursive: true, force: true, maxRetries: 3 });
+}
