@@ -476,6 +476,47 @@ try {
   console.log('PASS: staged canvas resize persists the scoped CSS and undoes it as one change');
 
   await setViewport('Mobile');
+  await responsiveButton.click();
+  await expectTarget('Auto · .responsive · (width <= 600px)');
+  const details = page.locator('.property-details');
+  await details.locator('summary').click();
+  await details.getByText('220px', { exact: true }).waitFor();
+  await details.locator('dt:has-text("Override") + dd').filter({ hasText: '150px' }).waitFor();
+  const removeWidth = details.getByRole('button', { name: 'Remove width override' });
+  await removeWidth.click();
+  await waitForSource(
+    (css) => css === beforeDraft.replace('width: 150px; height: 42px;', 'height: 42px;'),
+    'remove only the mobile width',
+    'responsive.css',
+  );
+  await removeWidth.waitFor({ state: 'hidden' });
+  await expectTarget('Auto · .responsive · (width <= 600px)');
+  if (!(await details.evaluate((el) => el.open))) await details.locator('summary').click();
+  await details.getByText('Not set', { exact: true }).waitFor();
+  await details
+    .locator('dt:has-text("Save to") + dd')
+    .filter({ hasText: '(width <= 600px)' })
+    .waitFor();
+  await details
+    .locator('dt:has-text("Source") + dd')
+    .filter({ hasText: '(max-width: 780px)' })
+    .waitFor();
+  assert.equal(await removeWidth.count(), 0);
+  await page.reload();
+  await page.locator('.connection-label[data-state="ready"]').waitFor();
+  await setViewport('Mobile');
+  await responsiveButton.click();
+  await expectTarget('Auto · .responsive · (width <= 600px)');
+  assert.deepEqual(await responsiveButton.evaluate(dimensions), ['160px', '42px']);
+  await setViewport('Tablet');
+  await expectTarget('Auto · .responsive · (max-width: 780px)');
+  assert.deepEqual(await responsiveButton.evaluate(dimensions), ['160px', '48px']);
+  await setViewport('Desktop');
+  await expectTarget('Auto · .responsive · Base');
+  assert.deepEqual(await responsiveButton.evaluate(dimensions), ['220px', '48px']);
+  assert.equal(await removeWidth.count(), 0);
+  console.log('PASS: removing Mobile width preserves Tablet and Base through reload');
+  await setViewport('Mobile');
   await workbenchFrame.getByRole('button', { name: 'Overlapping rules', exact: true }).click();
   await expectTarget('Auto · New class in responsive.css');
   await source.click();
