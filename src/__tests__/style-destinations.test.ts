@@ -694,6 +694,62 @@ test('a StyleX shorthand counts as authoring its longhand fields', async () => {
   expect(destination).toMatchObject({ kind: 'stylex', source: { key: 'base' } });
 });
 
+test('requires a deliberate definition edit if a JSX usage or variant cannot be verified', async () => {
+  const usage = {
+    name: 'Button',
+    file: '/fixture/Page.tsx',
+    line: 4,
+    column: 7,
+    expectedDigest: 'usage',
+  };
+  const f = connect(
+    [{ source: usage.file + ':4:7', name: usage.name, props: {}, root: true }],
+    true,
+  );
+  try {
+    const inspect = async (editScopes?: StyleSources['editScopes']) => {
+      const pending = f.editor.readStyleSources(f.target);
+      f.server({
+        type: 'style-sources',
+        requestId: f.sent.at(-1)!.requestId,
+        success: true,
+        sources: { ...sources, editScopes },
+      });
+      return routing({ preferred: 'tailwind', sources: await pending });
+    };
+    const scopes = {
+      component: 'Button',
+      usages: [usage],
+      variants: [{ definition: 'button', group: 'size', option: 'lg', shared: false }],
+    };
+    const before = tailwindScopeOptions({ ...sources, editScopes: scopes });
+    const moved = await inspect({ ...scopes, usages: [{ ...usage, column: 20 }], variants: [] });
+    const blocked = await inspect({
+      ...scopes,
+      usages: [{ ...usage, reason: 'Cannot forward className.' }],
+    });
+    const missing = await inspect();
+    const sentBefore = f.sent.length;
+    const write = (context: DestinationContext) =>
+      f.editor.writeDestinationStyles(f.target, context, { width: '32px' });
+    for (const previous of before.slice(1)) {
+      await expect(write({ ...moved, tailwindScope: previous.value })).rejects.toThrow(
+        /no longer available/,
+      );
+    }
+    await expect(write(blocked)).rejects.toThrow(/Cannot forward className/);
+    await expect(write(missing)).rejects.toThrow(/could not be verified/);
+    expect(f.sent).toHaveLength(sentBefore);
+    f.editor.staged.setMode('staged');
+    await write({ ...blocked, tailwindScope: 'element' });
+    expect(
+      f.editor.stagedTailwindValues(f.target, 'md', undefined, blocked.sources, 'element'),
+    ).toEqual({ width: '32px' });
+  } finally {
+    f.stop();
+  }
+});
+
 test('defaults to the outermost forwarding usage, routes an active variant, and blocks a disabled scope', async () => {
   const outer = '/fixture/Page.tsx';
   const owner = '/fixture/Card.tsx';
