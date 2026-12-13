@@ -294,6 +294,62 @@ try {
     'canvas resize in the mobile rule',
     'responsive.css',
   );
+  const compare = page.getByRole('button', { name: 'Compare viewports', exact: true });
+  await compare.click();
+  const mirror = (label) =>
+    page.frameLocator('iframe[title="' + label + ' comparison"]').locator('.responsive');
+  assert.deepEqual(await mirror('Desktop').evaluate(dimensions), ['220px', '48px']);
+  assert.deepEqual(await mirror('Tablet').evaluate(dimensions), ['160px', '48px']);
+  // History-only transitions do not trigger a DOM-tree refresh.
+  const initialRoute = await responsiveButton.evaluate(() => location.href);
+  for (const [method, route] of [
+    ['pushState', '?details=1'],
+    ['back', initialRoute],
+    ['forward', '?details=1'],
+    ['replaceState', '?details=2#summary'],
+    ['replaceState', initialRoute],
+  ]) {
+    await responsiveButton.evaluate(
+      (_, [method, route]) => {
+        if (method === 'back' || method === 'forward') history[method]();
+        else history[method](history.state, '', route);
+      },
+      [method, route],
+    );
+    const expected = new URL(route, initialRoute).href;
+    const appFrame = await (await reactPreview.elementHandle()).contentFrame();
+    await appFrame.waitForURL(expected, { timeout: 5000 });
+    await page.waitForFunction(
+      (url) => {
+        const boards = document.querySelectorAll('.comparison-board iframe');
+        return boards.length === 2 && Array.from(boards).every((frame) => frame.src === url);
+      },
+      expected,
+      { timeout: 5000 },
+    );
+    for (const label of ['Desktop', 'Tablet']) {
+      const frame = await (
+        await page.locator('iframe[title="' + label + ' comparison"]').elementHandle()
+      ).contentFrame();
+      await frame.waitForURL(expected, { timeout: 5000 });
+    }
+  }
+  console.log(
+    'PASS: comparison frames follow pushState, single Back and Forward, and replaceState',
+  );
+  await mirror('Tablet').evaluate((el) =>
+    el.ownerDocument.defaultView.parent.postMessage(
+      { type: 'tenaoshi:dom-tree', tree: [], rendered: true },
+      '*',
+    ),
+  );
+  await page.getByRole('button', { name: 'Edit Desktop artboard' }).click();
+  await expectTarget('Auto · .responsive · Base');
+  await page.getByRole('button', { name: 'Edit Tablet artboard' }).press('Enter');
+  await expectTarget('Auto · .responsive · (max-width: 780px)');
+  await page.getByRole('button', { name: 'Edit Mobile artboard' }).click();
+  await expectTarget('Auto · .responsive · (width <= 600px)');
+  assert.equal(await reactPreview.evaluate((el) => el.offsetWidth), 390);
   const height = page.getByRole('textbox', { name: 'Height', exact: true });
   await height.and(page.locator(':enabled')).fill('42');
   await height.press('Enter');
@@ -302,6 +358,16 @@ try {
     'Properties writes to the same rule',
     'responsive.css',
   );
+  assert.deepEqual(await mirror('Desktop').evaluate(dimensions), ['220px', '48px']);
+  assert.deepEqual(await mirror('Tablet').evaluate(dimensions), ['160px', '48px']);
+  await page.getByRole('button', { name: 'Edit Desktop artboard' }).click();
+  await expectTarget('Auto · .responsive · Base');
+  assert.deepEqual(await mirror('Mobile').evaluate(dimensions), ['150px', '42px']);
+  await page.getByRole('button', { name: 'Edit Mobile artboard' }).click();
+  await compare.click();
+  await expectTarget('Auto · .responsive · (width <= 600px)');
+  assert.equal(await page.locator('.comparison-board').count(), 0);
+  console.log('PASS: compare viewports, switch active widths, scope edits and return to one board');
   await moved.and(page.locator(':enabled')).press('Shift+ArrowRight');
   await waitForSource(
     (css) => /width: 150px; height: 42px; translate: 10px/.test(css),

@@ -41,3 +41,36 @@
 .canvas-scroll[data-panning='true'] {
   cursor: grabbing;
 }
+
+.canvas-stage[data-comparing='true'] {
+  justify-content: center;
+  align-items: center;
+}
+.canvas-stage[data-comparing='true'] .artboard-group {
+  position: relative;
+  margin: 0;
+}
+.canvas-stage[data-comparing='true'] .artboard-label {
+  gap: 4px;
+  overflow: hidden;
+}
+.artboard-group[data-editing='true'] .artboard-label {
+  color: var(--color-text-blue);
+}
+.artboard-group[data-editing='true'] .artboard,
+.comparison-board:is(:hover, :focus-within) .artboard {
+  outline: 2px solid var(--color-text-blue);
+  outline-offset: 2px;
+}
+.comparison-board iframe {
+  pointer-events: none;
+}
+.comparison-select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}

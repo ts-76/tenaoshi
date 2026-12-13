@@ -389,12 +389,23 @@ export function tenaoshiBridge(
   var lastAnnotationViewport = '';
   function sendAnnotationViewport(force) {
     if (!window.location) return;
-    var position = [window.location.pathname, window.scrollX, window.scrollY];
+    var position = [
+      window.location.pathname,
+      window.scrollX,
+      window.scrollY,
+      (window.location.search || '') + (window.location.hash || ''),
+    ];
     var signature = JSON.stringify(position);
     if (!force && signature === lastAnnotationViewport) return;
     lastAnnotationViewport = signature;
     window.parent.postMessage(
-      { type: 'tenaoshi:annotation-viewport', path: position[0], x: position[1], y: position[2] },
+      {
+        type: 'tenaoshi:annotation-viewport',
+        path: position[0],
+        x: position[1],
+        y: position[2],
+        suffix: position[3],
+      },
       '*',
     );
   }
@@ -405,6 +416,25 @@ export function tenaoshiBridge(
     },
     { passive: true },
   );
+  // SPA routers can change the URL without touching the DOM or firing popstate.
+  if (window.navigation && 'oncurrententrychange' in window.navigation) {
+    window.navigation.addEventListener('currententrychange', function () {
+      sendAnnotationViewport(false);
+    });
+  } else if (window.history) {
+    ['pushState', 'replaceState'].forEach(function (method) {
+      var original = window.history[method];
+      if (typeof original !== 'function') return;
+      window.history[method] = function () {
+        var result = original.apply(this, arguments);
+        sendAnnotationViewport(false);
+        return result;
+      };
+    });
+  }
+  window.addEventListener('hashchange', function () {
+    sendAnnotationViewport(true);
+  });
   window.addEventListener('popstate', function () {
     sendAnnotationViewport(true);
   });

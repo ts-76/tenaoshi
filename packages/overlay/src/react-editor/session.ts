@@ -593,12 +593,14 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       Number.isFinite(data.y)
     ) {
       const previewPath = data.path.replace(/^\/__tenaoshi_proxy__(?=\/|$)/, '') || '/';
+      const previewSuffix = typeof data.suffix === 'string' ? data.suffix : '';
       if (
+        snapshot.previewSuffix !== previewSuffix ||
         snapshot.previewPath !== previewPath ||
         snapshot.previewScroll.x !== data.x ||
         snapshot.previewScroll.y !== data.y
       ) {
-        update({ previewPath, previewScroll: { x: data.x, y: data.y } });
+        update({ previewPath, previewSuffix, previewScroll: { x: data.x, y: data.y } });
       }
       return;
     }
