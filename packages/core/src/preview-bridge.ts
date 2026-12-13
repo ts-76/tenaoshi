@@ -446,7 +446,7 @@ export function tenaoshiBridge(
     sendAnnotationViewport(true);
   });
 
-  function sendDOMTree(rendered) {
+  function sendDOMTree(rendered, stylesChanged) {
     selectionTreeDirty = true;
     var body = document.body;
     if (!body) return;
@@ -462,6 +462,7 @@ export function tenaoshiBridge(
         documentId: previewDocumentId,
         tree: tree,
         rendered: !!rendered,
+        stylesChanged: !!stylesChanged,
       },
       '*',
     );
@@ -1766,6 +1767,10 @@ export function tenaoshiBridge(
   if (typeof MutationObserver !== 'undefined') {
     var mutationFrame = null;
     var treeDirty = false;
+    var stylesDirty = false;
+    function isStyleNode(node) {
+      return node.nodeType === 1 && node.localName === 'style';
+    }
     // Stamped elements were added or removed, or stamps moved: the source was re-rendered. A class change may be the
     // editor's preview, and a <style> swap is Tailwind's CSS update; neither means the stamps are current.
     var stampsDirty = false;
@@ -1810,6 +1815,15 @@ export function tenaoshiBridge(
           record.attributeName === 'data-gl-name'
         )
           treeDirty = true;
+        // Vite can replace CSS after the write acknowledgement, without remounting JSX.
+        if (
+          (target && isStyleNode(target)) ||
+          Array.prototype.some.call(record.addedNodes || [], isStyleNode) ||
+          Array.prototype.some.call(record.removedNodes || [], isStyleNode)
+        ) {
+          stylesDirty = true;
+          treeDirty = true;
+        }
         if (rendersSource(record)) stampsDirty = true;
       });
       if (!relevant || mutationFrame !== null) return;
@@ -1820,7 +1834,8 @@ export function tenaoshiBridge(
         // The tree goes first: it tells the editor the page re-rendered, so the stamps that follow are current.
         if (treeDirty) {
           treeDirty = false;
-          sendDOMTree(stampsDirty);
+          sendDOMTree(stampsDirty, stylesDirty);
+          stylesDirty = false;
           stampsDirty = false;
         }
         window.__tenaoshi_update_selection_node__();

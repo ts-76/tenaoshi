@@ -363,6 +363,41 @@ try {
   console.log(
     'PASS: a stale reply cannot authorize a retry, and a fresh reply recovers the approved JPEG',
   );
+  async function changePreviewColor(previous, color) {
+    await activeFrame.evaluate((color) => {
+      const style = document.createElement('style');
+      style.textContent = 'h1 { color: ' + color + ' !important }';
+      document.head.append(style);
+    }, color);
+    const next = await pollPreview(
+      () => tool('get_selection', {}),
+      (current) => current.revision !== previous,
+    );
+    assert.notEqual(next.revision, previous);
+    assert.equal(next.instanceId, instanceId);
+    return next.revision;
+  }
+  const afterSharing = await changePreviewColor(revision, 'teal');
+  assert.match(await failure('capture_screenshot', { revision }), /Stale preview/);
+  assert.match(
+    await failure('capture_screenshot', { revision: afterSharing }),
+    /No current screenshot/,
+  );
+  await page
+    .locator('.wordmark')
+    .evaluate((el) =>
+      el.animate([{ opacity: 1 }, { opacity: 0.8 }], { duration: 500, iterations: 16 }),
+    );
+  await page.getByRole('button', { name: 'Capture board' }).click();
+  await reviewedImage.waitFor();
+  const afterCapture = await changePreviewColor(afterSharing, 'purple');
+  await page.getByRole('button', { name: 'Share image' }).click();
+  await page.getByText('Preview changed or expired. Capture again.').waitFor();
+  assert.match(
+    await failure('capture_screenshot', { revision: afterCapture }),
+    /No current screenshot/,
+  );
+  console.log('PASS: style-only changes invalidate shared and pending board images');
   const appURL = activeFrame.url();
   async function expectDisconnected() {
     for (const [name, args] of [

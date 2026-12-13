@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Button } from '@astryxdesign/core/Button';
 import { Selector } from '@astryxdesign/core/Selector';
 import {
   camelToKebab,
@@ -76,6 +77,8 @@ function editLabel(target?: StyleDestination) {
 }
 
 function PropertyDetails({
+  editor,
+  disabled,
   declarations,
   pending,
   selection,
@@ -83,6 +86,8 @@ function PropertyDetails({
   inline,
   access,
 }: {
+  editor: EditorSession;
+  disabled: boolean;
   declarations?: Record<string, string>;
   pending: boolean;
   selection: Selection;
@@ -106,6 +111,38 @@ function PropertyDetails({
   }, [declarations, selection.inlineStyle, property]);
   const destination = moving && target ? dedicatedInlineDestination(context, target) : target;
   const rule = destination?.kind === 'css' ? destination.destination.rule : undefined;
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const css = destination?.kind === 'css' ? destination.destination : undefined;
+  const key = camelToKebab(property);
+  const base = css?.rule.media
+    ? context.rules.find(
+        ({ rule }) =>
+          rule.file === css.rule.file && rule.selector === css.rule.selector && !rule.media,
+      )
+    : css;
+  const value = css && editor.cssValues(css)[key];
+  const canRemove =
+    css?.rule.media &&
+    css.rule.matchesViewport &&
+    !context.state &&
+    !moving &&
+    !access.reason?.(property) &&
+    css.source.declarations[key] != null &&
+    value != null;
+  const shared =
+    canRemove && css?.rule.media && editor.sharedOverrideWidths(css.rule.media, context.width);
+  async function removeOverride() {
+    setSaving(true);
+    setError('');
+    try {
+      await editor.removeResponsiveOverride(selection, context, property);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setSaving(false);
+    }
+  }
   function explain() {
     const reason = access.reason?.(property);
     if (reason) return reason;
@@ -159,9 +196,40 @@ function PropertyDetails({
                   ? formatRule(origin)
                   : 'Computed · source unknown'}
           </dd>
+          {css && (
+            <>
+              <dt>Base rule</dt>
+              <dd>{(base && editor.cssValues(base)[key]) ?? 'Not set'}</dd>
+              {css.rule.media && (
+                <>
+                  <dt>Override</dt>
+                  <dd>{value ?? 'Not set'}</dd>
+                </>
+              )}
+            </>
+          )}
           <dt>Save to</dt>
           <dd>{editLabel(destination)}</dd>
         </dl>
+      )}
+      {!pending && shared && (
+        <p className="panel-message">
+          Shared rule for {shared}. Removal affects all matching widths.
+        </p>
+      )}
+      {!pending && canRemove && (
+        <Button
+          size="sm"
+          variant="secondary"
+          label={shared ? 'Remove shared ' + key + ' override…' : 'Remove ' + key + ' override'}
+          isDisabled={disabled || saving}
+          onClick={() => void removeOverride()}
+        />
+      )}
+      {error && (
+        <p className="field-error" role="alert">
+          {error}
+        </p>
       )}
       {!pending && note && <p className="panel-message">{note}</p>}
     </details>
@@ -197,6 +265,8 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
     () => instance && layerPath(layers, instance)?.map((node) => node.className),
     [layers, instance],
   );
+  // Keep previewStylesRevision out of the request key so style tag updates
+  // refresh the cascade without disabling fields during a keyboard edit.
   const request =
     layer &&
     JSON.stringify([
@@ -249,7 +319,7 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
       });
     })();
     return () => controller.abort();
-  }, [editor, instance, request, width]);
+  }, [editor, instance, request, width, snapshot.previewStylesRevision]);
 
   const result = found?.request === request ? found : undefined;
   const destinations = result?.rules ?? noRules;
@@ -637,6 +707,8 @@ export function useInspectorSource(
         </div>
         {styleAccess && (
           <PropertyDetails
+            editor={editor}
+            disabled={disabled || !scope.ready}
             declarations={inlineSource?.declarations}
             pending={scope.pending}
             selection={selection}

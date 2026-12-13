@@ -256,6 +256,19 @@ test('routes each authored property before the project default', () => {
   ).toContain('theme.surface');
 });
 
+test('Auto keeps edits on Mobile when Tablet supplies the current value', () => {
+  const tablet: CssDestination = {
+    ...css,
+    rule: { ...css.rule, media: '(max-width: 780px)', matchesViewport: true },
+  };
+  const mobile: CssDestination = {
+    rule: { ...css.rule, media: '(width <= 600px)', matchesViewport: true },
+    source: { ...css.source, declarations: {} },
+  };
+  const context = routing({ width: 390, rules: [css, tablet, mobile] });
+  expect(resolveStyleDestination(context, 'height')).toEqual({ kind: 'css', destination: mobile });
+});
+
 test('Auto targets active important CSS after moving inline declarations', () => {
   const mobile: CssDestination = {
     rule: { ...css.rule, media: '(width <= 600px)', matchesViewport: true },

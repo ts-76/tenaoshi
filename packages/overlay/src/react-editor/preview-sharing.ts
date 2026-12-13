@@ -71,6 +71,7 @@ export function createPreviewSharing(
       s.selectedIds,
       s.selection?.source,
       s.styleRulesRevision,
+      s.previewStylesRevision,
     ]);
     if (!revision || key !== last) {
       invalidate();
