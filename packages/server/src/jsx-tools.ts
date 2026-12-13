@@ -20,6 +20,30 @@ function tag(el: JSXElement) {
   return name.type === 'JSXIdentifier' ? name.name : '';
 }
 const blocks = ['div', 'section', 'article', 'p', 'header', 'footer', 'aside', 'h1', 'h2', 'h3'];
+function staticAttribute(attribute: JSXElement['openingElement']['attributes'][number]) {
+  if (attribute.type !== 'JSXAttribute' || attribute.name.type !== 'JSXIdentifier') return false;
+  const name = attribute.name.name;
+  const value = attribute.value;
+  if (
+    name === 'style' &&
+    value?.type === 'JSXExpressionContainer' &&
+    value.expression.type === 'ObjectExpression'
+  ) {
+    return value.expression.properties.every(
+      (p) =>
+        p.type === 'ObjectProperty' &&
+        !p.computed &&
+        !p.shorthand &&
+        (p.key.type === 'Identifier' || p.key.type === 'StringLiteral') &&
+        (p.value.type === 'StringLiteral' || p.value.type === 'NumericLiteral'),
+    );
+  }
+  return (
+    (['className', 'title', 'role', 'lang', 'dir'].includes(name) ||
+      /^(?:aria|data)-[a-z0-9-]+$/.test(name)) &&
+    value?.type === 'StringLiteral'
+  );
+}
 function safe(el: JSXElement, allowBlocks = false) {
   if (
     ![
@@ -33,16 +57,10 @@ function safe(el: JSXElement, allowBlocks = false) {
       'code',
       'br',
     ].includes(tag(el)) ||
-    el.openingElement.attributes.some(
-      (a) =>
-        a.type !== 'JSXAttribute' ||
-        a.name.type !== 'JSXIdentifier' ||
-        !['className', 'title', 'aria-label'].includes(a.name.name) ||
-        a.value?.type !== 'StringLiteral',
-    )
+    el.openingElement.attributes.some((attribute) => !staticAttribute(attribute))
   )
     throw Error(
-      'Choose static HTML with literal classes or labels. Dynamic attributes and components can depend on local scope.',
+      'Choose static HTML with literal attributes and style values. Dynamic attributes and components can depend on local scope.',
     );
   for (const child of el.children) {
     if (child.type === 'JSXElement')
@@ -124,6 +142,8 @@ export function transformJsx(code: string, input: z.infer<typeof jsxAction>) {
       if ((n.type === 'Identifier' || n.type === 'JSXIdentifier') && n.name === name)
         throw Error('Component name already used in this file.');
     });
+    if (el.openingElement.typeParameters || el.openingElement.typeArguments)
+      throw Error('Type arguments may depend on local scope.');
     safe(el, true);
     const prefix =
       code.slice(0, el.start!) +
@@ -135,8 +155,13 @@ export function transformJsx(code: string, input: z.infer<typeof jsxAction>) {
       name +
       '() {\n  return (\n    ';
     const content = prefix + code.slice(el.start!, el.end!) + '\n  );\n}\n';
-    tree(content);
-    return { items, content, selection: input.file + ':' + prefix.split('\n').length + ':5' };
+    const last = tree(content).program.body.at(-1);
+    const statement = last?.type === 'FunctionDeclaration' ? last.body.body[0] : undefined;
+    const returned = statement?.type === 'ReturnStatement' ? statement.argument : undefined;
+    if (returned?.type !== 'JSXElement' || !returned.loc)
+      throw Error('Cannot locate the extracted element.');
+    const { line, column } = returned.loc.start;
+    return { items, content, selection: input.file + ':' + line + ':' + (column + 1) };
   }
   let content: string;
   if (input.mode === 'park') {

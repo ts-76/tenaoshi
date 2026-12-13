@@ -20,12 +20,15 @@ export function JsxTools({ editor, config }: { editor: EditorSession; config: Ed
   function ref() {
     const state = editor.getSnapshot();
     if (
+      !state.previewReady ||
+      state.connection !== 'ready' ||
+      state.interacting ||
       state.saving ||
       state.hasDraft ||
       state.stagedMode ||
       state.selectedIds.length !== 1 ||
       !state.selection ||
-      state.selection.sharedInstances > 1
+      state.selection.sharedInstances !== 1
     )
       throw Error('Select one unshared JSX element in Instant mode.');
     const { file, line, column, expectedDigest } = editor.jsxTarget(state.selection);
@@ -78,7 +81,14 @@ export function JsxTools({ editor, config }: { editor: EditorSession; config: Ed
       >
         JSX
       </button>
-      <dialog ref={dialog} className="staged-dialog" aria-label="JSX tools">
+      <dialog
+        onCancel={(event) => {
+          if (busy) event.preventDefault();
+        }}
+        ref={dialog}
+        className="staged-dialog"
+        aria-label="JSX tools"
+      >
         <div className="staged-dialog-body">
           <header>
             <h2>JSX · current file</h2>
