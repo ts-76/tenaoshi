@@ -1087,6 +1087,14 @@ try {
   assert.deepEqual(await editable.evaluate(boardInfo), ['/catalog', 820]);
   assert.deepEqual(await mirror('/pricing').evaluate(boardInfo), ['/pricing', 420]);
   assert.equal(await page.locator('.comparison-board iframe[inert]').count(), 1);
+  const activeLabel = page.locator('.artboard-group[data-editing=true] .artboard-label');
+  await editable.evaluate(() => history.pushState({}, '', '/pricing'));
+  await activeLabel.getByText('/pricing', { exact: true }).waitFor();
+  await configureBoards.click();
+  assert.equal(await settings.getByLabel('Path 2').inputValue(), '/catalog');
+  await settings.getByRole('button', { name: 'Apply boards' }).click();
+  assert.deepEqual(await editable.evaluate(boardInfo), ['/catalog', 820]);
+  await activeLabel.getByText('/catalog', { exact: true }).waitFor();
   await editable.click();
   await workbenchFrame.locator('[data-tenaoshi-selected]').waitFor();
   const exportSelected = page.getByRole('button', { name: 'Export selection', exact: true });
