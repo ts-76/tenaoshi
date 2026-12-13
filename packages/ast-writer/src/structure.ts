@@ -220,35 +220,38 @@ function factoryArguments(call: NodePath<t.CallExpression>): NodePath[] | undefi
   return call.get('arguments').every(append) ? args : undefined;
 }
 
-function opaqueFactoryChildren(args: NodePath[], unused: Set<t.Node>): boolean {
-  // Positional children replace props.children, even for a single null.
-  const positional = args.length > 2;
-  if (positional && args.slice(2).some(opaqueChild)) return true;
-  let props: NodePath | undefined = args[1];
-  if (!props) return false;
+// Undefined means absent, null means unknown. Later keys take precedence
+// across inline spreads, just as they do on the surrounding object.
+function inlineProp(
+  props: NodePath | undefined,
+  name: string,
+  unused?: Set<t.Node>,
+): NodePath | null | undefined {
+  if (!props) return undefined;
   while (isValueWrapper(props.node)) props = props.get('expression') as NodePath;
-  if (props.isNullLiteral()) return false;
-  if (!props.isObjectExpression()) return !positional;
-  for (const prop of props.get('properties').reverse()) {
-    if (t.isSpreadElement(prop.node)) {
-      if (positional) continue;
-      return true;
+  if (props.isNullLiteral()) return undefined;
+  if (!props.isObjectExpression()) return null;
+  let value: NodePath | null | undefined;
+  for (const prop of props.get('properties')) {
+    if (prop.isSpreadElement()) {
+      const spread = inlineProp(prop.get('argument'), name, unused);
+      if (spread === undefined) continue;
+      if (spread && value) unused?.add(value.node);
+      value = spread;
+      continue;
     }
-    const { key, computed } = prop.node;
+    const node = prop.node;
+    if (t.isSpreadElement(node)) return null;
+    const { key, computed } = node;
     if (computed && !t.isStringLiteral(key)) {
-      if (positional) continue;
-      return true;
+      value = null;
+      continue;
     }
-    if (
-      t.isIdentifier(key, { name: 'children' }) ||
-      t.isStringLiteral(key, { value: 'children' })
-    ) {
-      if (!positional) return !prop.isObjectProperty() || opaqueChild(prop.get('value'));
-      // Ignore the overwritten value, but keep visiting calls inside it.
-      if (prop.isObjectProperty()) unused.add(prop.node.value);
-    }
+    if (!t.isIdentifier(key, { name }) && !t.isStringLiteral(key, { value: name })) continue;
+    if (value) unused?.add(value.node);
+    value = prop.isObjectProperty() ? prop.get('value') : null;
   }
-  return false;
+  return value;
 }
 
 function factoryMayProvideId(
@@ -258,7 +261,12 @@ function factoryMayProvideId(
 ) {
   if (!callsImport(call, 'react', 'createElement')) return false;
   const args = factoryArguments(call);
-  if (!args || opaqueFactoryChildren(args, unused)) return true;
+  if (!args) return true;
+  const children = inlineProp(args[1], 'children', unused);
+  if (args.length > 2) {
+    if (args.slice(2).some(opaqueChild)) return true;
+    if (children) unused.add(children.node);
+  } else if (children === null || (children && opaqueChild(children))) return true;
   // A component from another module may render an ID without receiving
   // it as a prop. Follow local aliases and namespace member accesses.
   let type: NodePath | undefined = args[0];
@@ -280,27 +288,13 @@ function factoryMayProvideId(
       type = init;
     } else break;
   }
-  let props: t.Node | undefined = args[1]?.node;
-  if (!props) return false;
-  while (isValueWrapper(props)) props = props.expression;
-  if (t.isNullLiteral(props)) return false;
-  if (!t.isObjectExpression(props)) return true;
-  return props.properties.some((property) => {
-    if (t.isSpreadElement(property)) return true;
-    const { key, computed } = property;
-    if (computed && !t.isStringLiteral(key)) return true;
-    if (
-      t.isIdentifier(key, { name: 'dangerouslySetInnerHTML' }) ||
-      t.isStringLiteral(key, { value: 'dangerouslySetInnerHTML' })
-    )
-      return true;
-    if (!t.isIdentifier(key, { name: 'id' }) && !t.isStringLiteral(key, { value: 'id' }))
-      return false;
-    if (!t.isObjectProperty(property)) return true;
-    let value: t.Node = property.value;
-    while (isValueWrapper(value)) value = value.expression;
-    return !t.isStringLiteral(value) || ids.has(value.value);
-  });
+  if (inlineProp(args[1], 'dangerouslySetInnerHTML') !== undefined) return true;
+  const idProp = inlineProp(args[1], 'id');
+  if (idProp === null) return true;
+  let id = idProp?.node;
+  if (!id) return false;
+  while (isValueWrapper(id)) id = id.expression;
+  return !t.isStringLiteral(id) || ids.has(id.value);
 }
 
 function hasFormName(form: NodePath<t.JSXElement>) {
