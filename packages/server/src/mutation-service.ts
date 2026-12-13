@@ -1,3 +1,4 @@
+import { inspectMotion, writeMotion } from './css-motion.js';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -588,6 +589,13 @@ export class MutationService {
     });
   }
 
+  inspectMotion(file: string, selector: string) {
+    return this.inspectSource(file, /\.css$/i, (code, _digest, canonical) => {
+      this.assertWritableStylesheet(canonical);
+      return { motion: inspectMotion(parseStylesheet(code, canonical), canonical, selector) };
+    });
+  }
+
   inspectStylesheet(file: string) {
     if (/\.sass$/i.test(file)) parseStylesheet('', file);
     return this.inspectSource(file, editableStylesheet, (code, _digest, canonical) => {
@@ -963,6 +971,11 @@ export class MutationService {
       const edits = operations.filter((_, index) => targets[index] === buffer);
       if (styleSheet) {
         if (!edits.length) continue;
+        if (edits.length === 1 && edits[0].change?.type === 'css-motion') {
+          this.assertWritableStylesheet(buffer.file);
+          buffer.after = writeMotion(buffer.before, buffer.file, edits[0].change.value);
+          continue;
+        }
         if (edits.some((edit) => edit.change?.type !== 'css-rule')) {
           throw new Error('UNSUPPORTED_OPERATION: A stylesheet requires a rule edit.');
         }
