@@ -18,6 +18,8 @@ For Next.js App Router, see the [webpack setup](docs/INSTALL.md#nextjs-app-route
 
 Select elements on the canvas or in Layers. Drag or resize a layer and use viewport presets or custom sizes to check responsive layouts. Rulers and guides help with alignment.
 
+**Open Live Preview** beside **Compare viewports** opens the current route, including its query and fragment, in a new tab. Try navigation, scrolling and animations there while keeping your canvas selection. The tab runs the app at its own window size. It loads saved code and does not copy staged edits or in-memory state. The app can still share cookies, storage and backend data across tabs. With the local CLI, Live Preview connects directly to the app’s development port.
+
 **Compare viewports** shows the same page at Desktop, Tablet (768 px), and Mobile (390 px) widths. A custom width appears alongside them while active. Click another board or focus it and press Enter to edit at that width. Only the board outlined in blue is editable. Choose **Compare viewports** again to return to one board.
 
 Each comparison loads the app separately and may repeat startup requests. Saved changes appear through the app’s normal hot reload. Scroll position, temporary app state, and unsaved edits are not synchronized.
