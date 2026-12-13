@@ -134,17 +134,34 @@ export function diagnose(directory: string) {
     );
   }
   const base = astro ? 'astro.config.' : 'vite.config.';
-  if (
-    typeof pkg.scripts?.dev === 'string' &&
-    /(?:^|\s)(?:--config|-c)(?:\s|=|$)/.test(pkg.scripts.dev)
-  )
+  // Only certify commands known to use this directory. Quoting, shell
+  // wrappers and positional roots can all change which file is loaded.
+  const dev = pkg.scripts?.dev;
+  const command = astro ? /^astro\s+dev$/ : /^(?:vite(?:\s+(?:dev|serve))?|vp\s+dev)$/;
+  if (typeof dev === 'string' && !command.test(dev.trim()))
     return result(
       'review',
-      'The dev script selects a custom config. Check tenaoshiSourceStamping() in that file.',
+      'Check the dev script’s working directory and active config for tenaoshiSourceStamping().',
     );
-  // Only inspect the current Astro config formats. Older CommonJS configs
-  // need manual inspection if there is no standard config alongside them.
-  const extensions = astro ? ['mjs', 'js', 'ts', 'mts'] : ['js', 'ts', 'mjs', 'mts', 'cjs', 'cts'];
+  const extensions = ['mjs', 'js', 'ts', 'mts'];
+  const legacy = ['cjs', 'cts'];
+  if (!astro) extensions.push(...legacy);
+  else if (legacy.some((ext) => existsSync(join(root, base + ext)))) {
+    // The manifest range may span releases with different config support.
+    let major;
+    try {
+      const file = createRequire(manifest).resolve('astro/package.json');
+      major = Number.parseInt(JSON.parse(readFileSync(file, 'utf8')).version, 10);
+    } catch {
+      // A package may not export its manifest.
+    }
+    if (!major)
+      return result(
+        'review',
+        'Check the installed Astro version and active config. Astro 6 and later ignore .cjs and .cts.',
+      );
+    if (major < 6) extensions.push(...legacy);
+  }
   const configs = extensions
     .map((ext) => base + ext)
     .filter((file) => existsSync(join(root, file)));
