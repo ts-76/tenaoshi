@@ -204,7 +204,7 @@ export class AnnotationStore {
     if (original.expectedDigest !== input.expectedDigest)
       throw Error('Source changed. Select the element again.');
     const { content, items, selection } = transformJsx(original.content, input);
-    if (input.mode === 'list') return { items };
+    if (input.mode === 'list') return { items, file: original.file };
     const changes = [{ ...original, content }];
     if (input.apply) {
       const result = await this.mutations.applyReplacements(randomUUID(), changes, []);
@@ -213,7 +213,7 @@ export class AnnotationStore {
     }
     const result = await this.mutations.previewReplacements(changes);
     if (!result.success) throw Error(result.error);
-    return { items, files: result.files, selection };
+    return { items, file: original.file, files: result.files, selection };
   }
   imageAssets() {
     return scanImages(this.paths);

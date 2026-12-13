@@ -6,12 +6,15 @@ import { SourceDiff } from './staged-controls.js';
 export function JsxTools({ editor, config }: { editor: EditorSession; config: EditorConfig }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [name, rename] = useState('');
-  const [items, list] = useState<{ line: number; source: string }[]>([]);
+  const [items, list] = useState<
+    { line: number; column: number; parent: string; source: string }[]
+  >([]);
   const [preview, review] = useState<{
     selection?: string;
     body: string;
     files: SourcePreviewFile[];
   }>();
+  const [file, setFile] = useState('');
   const [busy, wait] = useState(false);
   const [error, fail] = useState('');
   function ref() {
@@ -51,6 +54,7 @@ export function JsxTools({ editor, config }: { editor: EditorSession; config: Ed
       if (!response.ok) throw Error(data.error);
       if (apply) dialog.current?.close();
       else {
+        setFile(data.file);
         list(data.items);
         review(data.files ? { body, files: data.files, selection: data.selection } : undefined);
       }
@@ -96,10 +100,13 @@ export function JsxTools({ editor, config }: { editor: EditorSession; config: Ed
                 />
               </label>
               <button onClick={() => void run('extract')}>Preview extraction</button>
-              <button onClick={() => void run('park')}>Park selected inline element</button>
+              <button onClick={() => void run('park')}>Park static element</button>
               {items.map((item, i) => (
                 <p key={i}>
-                  Line {item.line} · {item.source}{' '}
+                  <strong>
+                    {file}:{item.line}:{item.column} · &lt;{item.parent}&gt;
+                  </strong>{' '}
+                  <code>{item.source}</code>{' '}
                   <button onClick={() => void run('restore', i)}>Restore</button>
                   <button onClick={() => void run('move', i)}>Move into selection</button>
                 </p>

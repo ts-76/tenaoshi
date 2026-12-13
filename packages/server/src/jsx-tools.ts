@@ -19,12 +19,11 @@ function tag(el: JSXElement) {
   const name = el.openingElement.name;
   return name.type === 'JSXIdentifier' ? name.name : '';
 }
-function safe(el: JSXElement, blocks = false) {
+const blocks = ['div', 'section', 'article', 'p', 'header', 'footer', 'aside', 'h1', 'h2', 'h3'];
+function safe(el: JSXElement, allowBlocks = false) {
   if (
     ![
-      ...(blocks
-        ? ['div', 'section', 'article', 'p', 'header', 'footer', 'aside', 'h1', 'h2', 'h3']
-        : []),
+      ...(allowBlocks ? blocks : []),
       'span',
       'strong',
       'em',
@@ -42,13 +41,20 @@ function safe(el: JSXElement, blocks = false) {
         a.value?.type !== 'StringLiteral',
     )
   )
-    throw Error('Choose static inline HTML with literal classes or labels only.');
+    throw Error(
+      'Choose static HTML with literal classes or labels. Dynamic attributes and components can depend on local scope.',
+    );
   for (const child of el.children) {
-    if (child.type === 'JSXElement') safe(child, blocks);
+    if (child.type === 'JSXElement')
+      safe(
+        child,
+        allowBlocks && ['div', 'section', 'article', 'aside', 'header', 'footer'].includes(tag(el)),
+      );
     else if (child.type !== 'JSXText') throw Error('JSX expressions may depend on local scope.');
   }
 }
-function container(el: JSXElement) {
+function container(el: JSXElement, block = false) {
+  if (block && tag(el) === 'p') throw Error('A paragraph cannot contain a block element.');
   if (
     !['section', 'div', 'main', 'article', 'p', 'aside', 'header', 'footer'].includes(tag(el)) ||
     !el.closingElement ||
@@ -64,12 +70,26 @@ function container(el: JSXElement) {
 export function transformJsx(code: string, input: z.infer<typeof jsxAction>) {
   const ast = tree(code),
     elements: JSXElement[] = [];
+  const parents = new Map<JSXElement, JSXElement>();
+  function boundary(node: JSXElement) {
+    let parent = parents.get(node);
+    while (
+      parent &&
+      /^[a-z]+$/.test(tag(parent)) &&
+      !['svg', 'math', 'template'].includes(tag(parent))
+    ) {
+      node = parent;
+      parent = parents.get(node);
+    }
+    return node;
+  }
   const slots: { start: number; end: number; line: number; source: string; parent: JSXElement }[] =
     [];
   traverseFast(ast, (n) => {
     if (n.type !== 'JSXElement') return;
     elements.push(n);
     for (const child of n.children) {
+      if (child.type === 'JSXElement') parents.set(child, n);
       if (child.type !== 'JSXExpressionContainer' || child.expression.type !== 'JSXEmptyExpression')
         continue;
       const match = /^\{\/\* tenaoshi-park ([A-Za-z0-9+/=]+) \*\/\}$/.exec(
@@ -85,7 +105,12 @@ export function transformJsx(code: string, input: z.infer<typeof jsxAction>) {
         });
     }
   });
-  const items = slots.map(({ line, source }) => ({ line, source: source.slice(0, 120) }));
+  const items = slots.map(({ line, source, parent, start }) => ({
+    line,
+    parent: tag(parent),
+    column: start - code.lastIndexOf('\n', start - 1),
+    source: source.slice(0, 160),
+  }));
   if (input.mode === 'list') return { items, content: code };
   const el = elements.find(
     (e) => e.loc?.start.line === input.line && e.loc.start.column + 1 === input.column,
@@ -115,10 +140,10 @@ export function transformJsx(code: string, input: z.infer<typeof jsxAction>) {
   }
   let content: string;
   if (input.mode === 'park') {
-    safe(el);
-    const parent = elements.find((e) => e.children.some((c) => c === el));
+    safe(el, true);
+    const parent = parents.get(el);
     if (!parent) throw Error('Only direct HTML children can be parked.');
-    container(parent);
+    container(parent, blocks.includes(tag(el)));
     const data = Buffer.from(code.slice(el.start!, el.end!)).toString('base64');
     content = code.slice(0, el.start!) + '{/* tenaoshi-park ' + data + ' */}' + code.slice(el.end!);
   } else {
@@ -132,12 +157,27 @@ export function transformJsx(code: string, input: z.infer<typeof jsxAction>) {
       parsed.expression.end !== slot.source.length
     )
       throw Error('Invalid parked JSX.');
-    safe(parsed.expression);
+    safe(parsed.expression, true);
+    const block = blocks.includes(tag(parsed.expression));
+    container(slot.parent, block);
     if (input.mode === 'restore') {
-      container(slot.parent);
       content = code.slice(0, slot.start) + slot.source + code.slice(slot.end);
     } else {
-      container(el);
+      container(el, block);
+      // Crossing a conditional, callback or component boundary changes when or
+      // how often a child renders, even if all its own values are literals.
+      if (boundary(el) !== boundary(slot.parent))
+        throw Error(
+          'Move within the same JSX scope. Crossing a component, loop or expression can change rendering.',
+        );
+      if (block && ['header', 'footer'].includes(tag(parsed.expression))) {
+        let node: JSXElement | undefined = el;
+        while (node) {
+          if (['header', 'footer'].includes(tag(node)))
+            throw Error('Nested header or footer is not valid here.');
+          node = parents.get(node);
+        }
+      }
       const at = el.closingElement!.start!;
       const clean = code.slice(0, slot.start) + code.slice(slot.end);
       const insert = at > slot.start ? at - (slot.end - slot.start) : at;
@@ -145,5 +185,12 @@ export function transformJsx(code: string, input: z.infer<typeof jsxAction>) {
     }
   }
   tree(content);
-  return { content, items };
+  const parent = input.mode === 'park' ? parents.get(el) : undefined;
+  return {
+    content,
+    items,
+    selection: parent
+      ? input.file + ':' + parent.loc!.start.line + ':' + (parent.loc!.start.column + 1)
+      : undefined,
+  };
 }
