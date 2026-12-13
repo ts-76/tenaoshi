@@ -452,3 +452,12 @@ test('reads base Tailwind utility dimensions, colour and rounded-full for a deta
     { width: 160, height: 90, styles: { backgroundColor: '#38bdf8', borderRadius: '9999px' } },
   ]);
 });
+
+test.each(['duplicate', 'delete'])('%s targets only the selected direct siblings', async (type) => {
+  const f = fixture('const App = () => <main><span>A</span><i>B</i><b>C</b></main>');
+  const result = await f.run('<b>', { type, sources: [f.ref('<b>'), f.ref('<span>')] });
+  expect(result.success, result.error).toBe(true);
+  expect(f.read().match(/>[ABC]</g)).toEqual(
+    type === 'delete' ? ['>B<'] : ['>A<', '>A<', '>B<', '>C<', '>C<'],
+  );
+});

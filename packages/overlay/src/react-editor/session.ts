@@ -2636,7 +2636,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       (contextMenu?.instanceId && !selectedIds.includes(contextMenu.instanceId))
     )
       return;
-    if (action === 'group' ? selectedIds.length < 2 : selectedIds.length !== 1) return;
+    const multiple = selectedIds.length > 1 && (action === 'duplicate' || action === 'delete');
+    if (action === 'group' ? selectedIds.length < 2 : !multiple && selectedIds.length !== 1) return;
     const paths = selectedIds.map((id) => layerPath(layers, id));
     const path = paths.find((path) => path?.at(-1)?.instanceId === selection.instanceId);
     if (!path) return;
@@ -2659,6 +2660,11 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     )
       return;
 
+    if (
+      multiple &&
+      (!/\.[jt]sx?$/i.test(ref.file) || !parent || paths.some((path) => path?.at(-2) !== parent))
+    )
+      return;
     if (action === 'group') {
       if (!parent || paths.some((path) => path?.at(-2) !== parent)) return;
       const indices = selectedIds.map((id) =>
@@ -2733,7 +2739,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     update({ actionError: null, contextMenu: null });
     if (action === 'copy') return;
     const change =
-      action === 'group'
+      action === 'group' || sources.length > 1
         ? { type: action, sources }
         : { type: action, source: action === 'paste' ? clipboard : source };
     try {

@@ -128,7 +128,7 @@ test('groups adjacent siblings via a single transaction, then selects the wrappe
     f.select(a);
     f.select(b, true);
     f.server({ type: 'tree', file, requestedFile: file, digest: 'before' });
-    expect(f.editor.canRunStructureAction('duplicate')).toBe(false);
+    expect(f.editor.canRunStructureAction('duplicate')).toBe(true);
     const saving = f.editor.runStructureAction('group');
     const batch = f.sent.at(-1);
     expect(batch).toMatchObject({
