@@ -99,6 +99,8 @@ Open **Design tokens** in the editor header, search by name, value or file and s
 
 **Edit styles in** shows available destinations for the selection. Tenaoshi can update supported Tailwind utilities, StyleX declarations, CSS Modules, Sass (SCSS), and plain CSS rules. Indented `.sass` is read-only. Depending on the destination, an edit can target a breakpoint such as a CSS `@media` rule, a state such as `:hover`, or both.
 
+For React components with Tailwind, **Scope** shows where a class edit will land. **Usage** edits one JSX call that forwards `className`, including every render of that call in a loop. **Definition** changes the shared component source. **Variant** changes every use of a verified active CVA option. Choosing a scope switches **Edit styles in** to Tailwind. If a usage cannot forward classes or a chosen target disappears, review the reason and explicitly choose an available scope before saving.
+
 ![The Edit styles in menu showing CSS Module rules for the selected Common Ground Market header](.github/assets/screenshots/style-destination.png)
 
 When an eligible element needs a new rule, Tenaoshi can add a class and write the rule to an existing writable stylesheet. With a supported CSS Module binding it adds a key such as `styles.x`. Generated and read-only stylesheets are excluded from writes.
