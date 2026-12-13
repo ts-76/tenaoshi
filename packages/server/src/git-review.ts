@@ -254,7 +254,7 @@ export class GitReview {
           head,
           '--',
         );
-        if (!diff || diff.includes('Binary files '))
+        if (!diff || /^Binary files /m.test(diff))
           throw Error(
             'Select changed text files. Review binary files and submodules in your terminal.',
           );

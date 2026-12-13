@@ -321,3 +321,22 @@ test.each(['acknowledged', 'interrupted', 'in-progress'])(
   },
   15000,
 );
+
+test('binary marker text in a hunk stays reviewable while binary patches are refused', async () => {
+  const { root, git, service, revision } = fixture();
+  try {
+    const input = { action: 'git' as const, revision, paths: ['file'] };
+    const preview = () => service.execute({ ...input, operation: 'preview' });
+    writeFileSync(join(root, 'file'), 'binary\0data');
+    await expect(preview()).rejects.toThrow(/binary files/);
+    const line = 'Binary files need a separate viewer.';
+    writeFileSync(join(root, 'file'), line);
+    const result = await preview();
+    if (!('review' in result)) throw Error();
+    expect(result.diff).toContain('+' + line);
+    await service.execute({ ...input, operation: 'commit', text: 'edit', review: result.review });
+    expect(git('show', 'HEAD:file')).toBe(line);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
