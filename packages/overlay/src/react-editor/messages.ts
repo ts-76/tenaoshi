@@ -1,4 +1,17 @@
 export const japanese: Readonly<Record<string, string>> = {
+  'Enter a CSS value.': 'CSSの値を入力してください。',
+  'Enter a valid CSS value.': '有効なCSSの値を入力してください。',
+  'Enter a non-negative pixel value.': '0以上のピクセル値を入力してください。',
+  'Enter a percentage from 0 to 100.': '割合は0から100の範囲で入力してください。',
+  'Enter a track count from 1 to 64.': 'グリッドのトラック数は1から64の範囲で入力してください。',
+  'This style source cannot save multiple values together.':
+    'この保存先では複数の値をまとめて保存できません。',
+  'Tenaoshi could not save this value.': '値を保存できませんでした。',
+  'Reset {0}': '{0}をリセット',
+  'Apply {0}': '{0}を適用',
+  Apply: '適用',
+  '{0} picker': '{0}の色を選択',
+  '{0} alpha': '{0}の不透明度',
   'Editor language': '表示言語',
   'Editor appearance': '外観',
   Layers: 'レイヤー',

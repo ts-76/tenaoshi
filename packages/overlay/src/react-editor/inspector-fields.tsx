@@ -1,4 +1,4 @@
-import { notice } from './language.js';
+import { notice, useMessages } from './language.js';
 import { startTransition, useActionState, useOptimistic, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
@@ -133,7 +133,8 @@ export function ResetButton({
   disabled: boolean;
   onClick(): void;
 }) {
-  const name = 'Reset ' + label;
+  const t = useMessages();
+  const name = t('Reset {0}', label);
   return (
     <IconButton
       label={name}
@@ -159,6 +160,7 @@ export function StyleInput({
   placeholder?: string;
   stylesForValue?(value: string): StyleValues;
 }) {
+  const t = useMessages();
   const { value, pending, error, reason, saveStyles, reset } = useStyleAction(props);
   const [draft, setDraft] = useState<string | null>(null);
   const observed = inputValue(value, format);
@@ -213,7 +215,7 @@ export function StyleInput({
           <input
             type="color"
             className="inspector-swatch"
-            aria-label={props.label + ' picker'}
+            aria-label={t('{0} picker', props.label)}
             value={hex}
             disabled={disabled}
             onChange={(event) => setDraft(colorWithAlpha(event.currentTarget.value, alpha / 100))}
@@ -247,7 +249,7 @@ export function StyleInput({
         <div className="inspector-alpha">
           <input
             type="range"
-            aria-label={props.label + ' alpha'}
+            aria-label={t('{0} alpha', props.label)}
             min={0}
             max={100}
             value={alpha}
@@ -259,8 +261,8 @@ export function StyleInput({
           <span aria-hidden="true">{alpha}%</span>
           {dirty && (
             <Button
-              label="Apply"
-              aria-label={'Apply ' + props.label}
+              label={t('Apply')}
+              aria-label={t('Apply {0}', props.label)}
               size="sm"
               variant="ghost"
               isDisabled={disabled}
