@@ -298,6 +298,14 @@ export function tokenChange(paths: ProjectPaths, id: string, value: string) {
   const code = fs.readFileSync(paths.sourceFile(file), 'utf8');
   if (contentDigest(code) !== expectedDigest)
     throw new Error('Source changed. Reopen Design tokens.');
+  // Tailwind multiplies the spacing base in calc(), which needs a length even at zero.
+  if (
+    value === '0' &&
+    result.definitions.some(
+      (d) => d.id === id && d.theme && d.name === '--spacing' && d.file.endsWith('.css'),
+    )
+  )
+    value = '0px';
   const replacement = prefix ? prefix + '-[' + value + ']' : value;
   return { file, expectedDigest, content: code.slice(0, start) + replacement + code.slice(end) };
 }
