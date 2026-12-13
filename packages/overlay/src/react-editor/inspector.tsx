@@ -181,9 +181,9 @@ function SizeControls(context: FieldContext) {
   const fixed = sizeMode(sizing, 'width') === 'fixed' && sizeMode(sizing, 'height') === 'fixed';
   const availableRatio = sizeRatio(selection.rect);
   const reason = !fixed
-    ? 'Width and height must both be Fixed.'
+    ? t('Width and height must both be Fixed.')
     : lockedRatio === null && availableRatio === null
-      ? 'The layer must have a rendered width and height.'
+      ? t('The layer must have a rendered width and height.')
       : '';
   const ratio = fixed ? lockedRatio : null;
   const LockIcon = ratio === null ? Unlink : Link;
@@ -208,7 +208,7 @@ function SizeControls(context: FieldContext) {
       })}
       <div
         className="inspector-size-lock"
-        title={reason ? 'Constrain proportions · ' + reason : t('Constrain proportions')}
+        title={reason ? t('Constrain proportions') + ' · ' + reason : t('Constrain proportions')}
       >
         <button
           type="button"
@@ -217,7 +217,7 @@ function SizeControls(context: FieldContext) {
           aria-pressed={ratio !== null}
           aria-description={reason || undefined}
           disabled={disabled || !!reason}
-          title={reason || 'Constrain proportions'}
+          title={reason || t('Constrain proportions')}
           onClick={() => setLockedRatio(ratio === null ? availableRatio : null)}
         >
           <LockIcon size={14} aria-hidden="true" />

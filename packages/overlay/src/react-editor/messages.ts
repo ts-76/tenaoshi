@@ -126,6 +126,13 @@ export const japanese: Readonly<Record<string, string>> = {
   'Frame tag': 'フレームのタグ',
   Width: '幅',
   Height: '高さ',
+  'Enter a non-negative pixel value to constrain proportions.':
+    '縦横比を固定するには、0以上のピクセル値を入力してください。',
+  'The proportional size is out of range.':
+    '縦横比を維持するとサイズが範囲外になります。入力値を調整してください。',
+  'Width and height must both be Fixed.': '幅と高さを両方とも「固定」にしてください。',
+  'The layer must have a rendered width and height.':
+    '画面上の幅と高さがどちらも0より大きいレイヤーを選んでください。',
   'Constrain proportions': '縦横比を固定',
   'Text content': 'テキスト内容',
   'Apply text': 'テキストを適用',
