@@ -1519,6 +1519,28 @@ document.body.append(<section className="legacy-layout-fixture">
   await siblingUnlock.waitFor();
   assert.match(await originalUnlock.innerText(), /Select behind the border/);
   assert.match(await siblingUnlock.innerText(), /Surviving edge row/);
+  const nestedRows = reactFrame.locator('#deep-wrapper button');
+  await nestedRows.evaluateAll((rows) => {
+    rows.forEach((node, index) => {
+      node.textContent = '';
+      node.className = (index === 0 ? 'primary-card' : 'secondary-card') + ' card';
+    });
+  });
+  for (const name of ['primary-card', 'secondary-card']) {
+    const button = layersPanel.getByRole('button', {
+      name: new RegExp('^Unlock nested layer #[0-9]+ · ' + name + '$'),
+    });
+    assert.ok((await button.innerText()).includes(name));
+  }
+  await nestedRows.evaluateAll(
+    (rows, names) => {
+      rows.forEach((node, index) => {
+        node.removeAttribute('class');
+        node.textContent = names[index];
+      });
+    },
+    [edgeName, 'Surviving edge row'],
+  );
   await siblingUnlock.press('Enter');
   await siblingUnlock.waitFor({ state: 'detached' });
   await originalUnlock.waitFor();
