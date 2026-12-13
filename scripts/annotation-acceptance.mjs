@@ -268,7 +268,9 @@ try {
   assert.ok(delayed?.challenge);
   // Freeze the probe deadline until the editor has processed the expired
   // reply. Message delivery and the MCP transport continue on real time.
-  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 500));
+  // Leave room for a slow CI round trip between sampling the clock and
+  // pausing it, well within the approved image's 60-second lifetime.
+  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 5000));
   const [staleError] = await Promise.all([
     failure('capture_screenshot', { revision }),
     (async () => {
