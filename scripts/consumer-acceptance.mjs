@@ -1481,6 +1481,40 @@ document.body.append(<section className="legacy-layout-fixture">
   const repeatedRow = edgeFixture.getByText('Surviving edge row');
   await repeatedRow.waitFor({ state: 'hidden' });
   assert.ok(await edgeTarget.isVisible());
+  // Canvas-only clones have no Show button. They must start visible even
+  // while the original row is hidden, and retain authored inert attributes.
+  await repeatedRow.evaluate((node) => {
+    const root = document.body.appendChild(document.createElement('div'));
+    root.id = 'deep-copies';
+    let parent = root;
+    for (let i = 0; i < 15; i++) parent = parent.appendChild(document.createElement('div'));
+    const copy = node.cloneNode(true);
+    // Simulate the HTML fallback in browsers that support CSS interactivity.
+    copy.setAttribute('inert', '');
+    copy.setAttribute('data-tenaoshi-preview-hidden', 'added-inert');
+    const alreadyInert = node.cloneNode(true);
+    alreadyInert.setAttribute('inert', 'authored');
+    alreadyInert.setAttribute('data-tenaoshi-preview-hidden', '');
+    parent.append(copy, alreadyInert);
+  });
+  const copies = reactFrame.locator('#deep-copies button');
+  await copies.first().waitFor();
+  await copies.last().waitFor();
+  assert.equal(await repeatedRow.isVisible(), false);
+  await layerAction('Show Surviving edge row').click();
+  await repeatedRow.waitFor();
+  assert.deepEqual(
+    await copies.evaluateAll((nodes) =>
+      nodes.map((node) => [getComputedStyle(node).visibility, node.getAttribute('inert')]),
+    ),
+    [
+      ['visible', null],
+      ['visible', 'authored'],
+    ],
+  );
+  await reactFrame.locator('#deep-copies').evaluate((node) => node.remove());
+  await layerAction('Hide Surviving edge row').click();
+  await repeatedRow.waitFor({ state: 'hidden' });
   await repeatedRow.evaluate((node) => node.replaceWith(node.cloneNode(true)));
   await repeatedRow.waitFor();
   await layerAction('Hide Surviving edge row').waitFor();
