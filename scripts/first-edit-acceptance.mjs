@@ -167,7 +167,29 @@ try {
     await button.evaluate(() => document.querySelector('#motion-probe').remove());
     return { blocked, hasPulse };
   }
+  await button.evaluate((el) => {
+    el.id = 'hero\u00a0';
+  });
   const checks = {
+    compoundLimit: (
+      await inspectMotion(
+        '@scope (body) to (html #root) { :where(.card) { animation: authored 2s } }',
+      )
+    ).blocked,
+    outsideStart: (
+      await inspectMotion(
+        '@scope (body) { @scope (html #root) { .card { animation: authored 2s } } }',
+      )
+    ).blocked,
+    insideStart: (
+      await inspectMotion('@scope (body) { @scope (#root) { .card { animation: authored 2s } } }')
+    ).blocked,
+    identifier: (
+      await inspectMotion('@scope (body) { .card#hero\u00a0 { animation: authored 2s } }')
+    ).blocked,
+    differentIdentifier: (
+      await inspectMotion('@scope (body) { .card#hero { animation: authored 2s } }')
+    ).blocked,
     nestedImplicit: (await inspectMotion('@scope (body) { ' + implicitRule + ' }', '#root'))
       .blocked,
     importedImplicit: (await inspectMotion('@import "/motion-scope.css";', '#root')).blocked,
@@ -232,7 +254,13 @@ try {
     otherParent: (await inspectMotion('.other { .card { animation: authored 2s infinite } }'))
       .blocked,
   };
+  await button.evaluate((el) => el.removeAttribute('id'));
   assert.deepEqual(checks, {
+    compoundLimit: true,
+    outsideStart: false,
+    insideStart: true,
+    identifier: true,
+    differentIdentifier: false,
     nestedImplicit: true,
     importedImplicit: true,
     excludedImplicit: false,
