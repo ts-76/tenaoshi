@@ -1,3 +1,4 @@
+import { inspectCssRule } from '../../packages/server/src/css-rule-mutations.js';
 import { test, expect } from 'vite-plus/test';
 import {
   staticGridValue,
@@ -127,4 +128,38 @@ test('Grid Auto follows the winning declaration per property and never falls bac
       'gap',
     ),
   ).toBeUndefined();
+});
+
+test('grid editing respects same-rule shorthand order and priority', () => {
+  const rule = {
+    file: 'app.css',
+    selector: '.cards',
+    media: null,
+    cascade: { properties: ['grid-template-columns'], important: [] },
+  };
+  function columns(text: string) {
+    const source = {
+      file: rule.file,
+      digest: 'a',
+      ...inspectCssRule('.cards{' + text + '}', rule),
+    };
+    return gridSource(
+      {
+        preferred: 'auto',
+        width: 390,
+        rules: [{ rule, source }],
+        matchedRules: [rule],
+        cssHas: () => true,
+        inlineHas: () => false,
+      },
+      'gridTemplateColumns',
+    )?.value;
+  }
+  const col = 'grid-template-columns:80px 1fr';
+  const shorthand = 'grid-template:50px / 48px 1fr';
+  expect(columns(col + ';' + shorthand)).toBeUndefined();
+  expect(columns(shorthand + ';' + col)).toBe('80px 1fr');
+  expect(columns(col + ' !important;' + shorthand)).toBe('80px 1fr');
+  expect(columns(shorthand + ' !important;' + col)).toBeUndefined();
+  expect(columns(col + ';' + shorthand + ';' + shorthand)).toBeUndefined();
 });
