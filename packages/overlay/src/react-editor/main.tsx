@@ -1,3 +1,4 @@
+import { GitReview } from './git-review.js';
 import { ImageAssets } from './image-assets.js';
 import { DesignTokens } from './design-tokens.js';
 import { PreviewAccess } from './preview-access.js';
@@ -1033,6 +1034,12 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
               >
                 {sharingPreview ? 'MCP sharing' : name}
               </span>
+              {config.gitEnabled && config.annotationsUrl && (
+                <GitReview
+                  config={config}
+                  disabled={snapshot.connection !== 'ready' || snapshot.saving || snapshot.hasDraft}
+                />
+              )}
               {config.annotationsUrl && (
                 <DesignTokens
                   config={config}

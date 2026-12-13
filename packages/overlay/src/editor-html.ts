@@ -5,6 +5,7 @@ export interface EditorConfig {
   hosted: boolean;
   previewUrl: string;
   livePreviewOrigin?: string;
+  gitEnabled?: boolean;
   annotationsUrl?: string;
   viewport: { width: number; height: number };
 }
@@ -30,6 +31,7 @@ export function getEditorHTML(
     previewUrl: options.hosted ? '/' : (options.previewOrigin || '') + '/__tenaoshi_proxy__/',
     livePreviewOrigin: options.hosted ? undefined : livePreviewOrigin(config),
     viewport: config.defaultViewport,
+    gitEnabled: !config.remoteAccess,
     annotationsUrl: options.annotationsUrl,
   };
   const bootstrap = JSON.stringify(data).replaceAll('<', '\\u003c');

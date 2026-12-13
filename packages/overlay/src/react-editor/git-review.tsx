@@ -1,0 +1,252 @@
+import { useRef, useState } from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import { Icon } from '@astryxdesign/core/Icon';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { GitBranch } from 'lucide-react';
+import type { EditorConfig } from '../editor-html.js';
+import './git-review.css';
+
+type Status = {
+  branch: string;
+  head: string;
+  revision: string;
+  files: { path: string; status: string }[];
+  managed?: { base: string; start: string; pushed?: string; url?: string };
+};
+export function GitReview({ config, disabled }: { config: EditorConfig; disabled: boolean }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [state, setState] = useState<Status>();
+  const [paths, select] = useState<string[]>([]);
+  const [preview, show] = useState<{ diff: string; review: string }>();
+  const [branch, setBranch] = useState('');
+  const [message, setMessage] = useState('');
+  const [title, setTitle] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const locked = busy || disabled;
+  async function request(operation: string, text?: string) {
+    if (locked) return;
+    setBusy(true);
+    setError('');
+    if (operation === 'status') setState(undefined);
+    try {
+      const response = await fetch(config.annotationsUrl!, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + config.token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'git',
+          operation,
+          revision: state?.revision,
+          text,
+          paths: operation === 'preview' || operation === 'commit' ? paths : undefined,
+          review: preview?.review,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw Error(data.error || 'Refresh Git status and retry.');
+      if (operation === 'preview') {
+        show(data);
+        return;
+      }
+      setState(data);
+      select([]);
+      show(undefined);
+      setBranch('');
+      setMessage('');
+      setTitle('');
+    } catch (e) {
+      show(undefined);
+      setError(e instanceof Error ? e.message : 'Refresh and retry.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  const flow = state?.managed;
+  return (
+    <>
+      <IconButton
+        label="Git changes"
+        tooltip="Git changes"
+        size="sm"
+        variant="ghost"
+        icon={<Icon icon={GitBranch} size="sm" />}
+        isDisabled={locked}
+        onClick={() => {
+          dialog.current?.showModal();
+          void request('status');
+        }}
+      />
+      <dialog
+        ref={dialog}
+        className="staged-dialog git-review"
+        aria-label="Git changes"
+        onCancel={(e) => {
+          if (busy) e.preventDefault();
+        }}
+      >
+        <div className="staged-dialog-body">
+          <header>
+            <div>
+              <h2>Git changes</h2>
+              {state && (
+                <p>
+                  {state.branch} · {state.head.slice(0, 8)}
+                </p>
+              )}
+            </div>
+            <Button
+              size="sm"
+              label="Refresh"
+              isDisabled={locked}
+              onClick={() => void request('status')}
+            />
+          </header>
+          <div className="git-scroll">
+            {state && (
+              <>
+                <div className="git-row">
+                  <input
+                    aria-label="New branch name"
+                    placeholder="New branch from current HEAD"
+                    disabled={locked}
+                    value={branch}
+                    onChange={(e) => setBranch(e.target.value)}
+                  />
+                  <Button
+                    size="sm"
+                    label="Create branch"
+                    isDisabled={locked || !branch.trim()}
+                    onClick={() => void request('branch', branch)}
+                  />
+                </div>
+                <p>
+                  Commit whole files on {state.branch}. Staged files stay in Git and cannot be
+                  selected.
+                </p>
+                {state.files.length === 0 && <p>Working tree clean</p>}
+                {state.files.map(({ path, status }) => (
+                  <label key={path}>
+                    <input
+                      type="checkbox"
+                      disabled={locked || ![' ', '?'].includes(status[0])}
+                      checked={paths.includes(path)}
+                      onChange={(e) => {
+                        select(
+                          e.target.checked ? [...paths, path] : paths.filter((p) => p !== path),
+                        );
+                        show(undefined);
+                      }}
+                    />
+                    <code>{status}</code>
+                    <span>{path}</span>
+                  </label>
+                ))}
+                <Button
+                  size="sm"
+                  label={'Review diff (' + paths.length + ')'}
+                  isDisabled={locked || !paths.length}
+                  onClick={() => void request('preview')}
+                />
+                {preview && (
+                  <>
+                    <pre tabIndex={0}>{preview.diff}</pre>
+                    <div className="git-row">
+                      <input
+                        aria-label="Commit message"
+                        placeholder="Commit message"
+                        disabled={locked}
+                        value={message}
+                        onChange={(e) => setMessage(e.target.value)}
+                      />
+                      <Button
+                        size="sm"
+                        label="Commit selected"
+                        isDisabled={locked || !message.trim()}
+                        onClick={() => void request('commit', message)}
+                      />
+                    </div>
+                  </>
+                )}
+                {!flow ? (
+                  <p>To push and open a PR, create a new branch here before committing.</p>
+                ) : (
+                  <>
+                    <div className="git-row">
+                      <span>
+                        origin/{state.branch} → {flow.base}
+                      </span>
+                      <Button
+                        size="sm"
+                        label="Push branch"
+                        isDisabled={
+                          locked || state.head === flow.start || flow.pushed === state.head
+                        }
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              'Push commits ' +
+                                flow.start.slice(0, 8) +
+                                '…' +
+                                state.head.slice(0, 8) +
+                                ' to origin/' +
+                                state.branch +
+                                '?',
+                            )
+                          )
+                            void request('push');
+                        }}
+                      />
+                    </div>
+                    {flow.url ? (
+                      <a href={flow.url} target="_blank" rel="noreferrer">
+                        View pull request
+                      </a>
+                    ) : (
+                      <div className="git-row">
+                        <input
+                          aria-label="Pull request title"
+                          placeholder="Pull request title"
+                          disabled={locked}
+                          value={title}
+                          onChange={(e) => setTitle(e.target.value)}
+                        />
+                        <Button
+                          size="sm"
+                          label="Create PR"
+                          isDisabled={locked || flow.pushed !== state.head || !title.trim()}
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                'Open a GitHub PR from ' +
+                                  state.branch +
+                                  ' into ' +
+                                  flow.base +
+                                  '?',
+                              )
+                            )
+                              void request('pr', title);
+                          }}
+                        />
+                      </div>
+                    )}
+                  </>
+                )}
+              </>
+            )}
+          </div>
+          <footer>
+            <div aria-live="polite">
+              {busy ? 'Working…' : error && <p className="staged-error">{error}</p>}
+            </div>
+            <Button
+              size="sm"
+              label="Close"
+              isDisabled={busy}
+              onClick={() => dialog.current?.close()}
+            />
+          </footer>
+        </div>
+      </dialog>
+    </>
+  );
+}
