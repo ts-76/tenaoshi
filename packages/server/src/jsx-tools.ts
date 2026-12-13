@@ -22,8 +22,9 @@ function tag(el: JSXElement) {
 function safe(el: JSXElement, blocks = false) {
   if (
     ![
-      blocks ? 'div' : '' + '!',
-      ...(blocks ? ['section', 'article', 'p', 'header', 'footer', 'aside', 'h1', 'h2', 'h3'] : []),
+      ...(blocks
+        ? ['div', 'section', 'article', 'p', 'header', 'footer', 'aside', 'h1', 'h2', 'h3']
+        : []),
       'span',
       'strong',
       'em',
@@ -87,7 +88,7 @@ export function transformJsx(code: string, input: z.infer<typeof jsxAction>) {
   const items = slots.map(({ line, source }) => ({ line, source: source.slice(0, 120) }));
   if (input.mode === 'list') return { items, content: code };
   const el = elements.find(
-    (e) => e.loc!.start.line === input.line && e.loc.start.column + 1 === input.column,
+    (e) => e.loc?.start.line === input.line && e.loc.start.column + 1 === input.column,
   );
   if (!el) throw Error('Select the current JSX source again.');
   if (input.mode === 'extract') {
