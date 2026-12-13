@@ -279,7 +279,7 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
     ]);
   const [found, setFound] = useState<ScopeResult>();
   const [choice, setChoice] = useState<{ layer: string; value: string }>();
-  const [scopeChoice, setScopeChoice] = useState<{ layer: string; value: string }>();
+
   const [stateChoice, setStateChoice] = useState<{ layer: string; value?: StyleState }>();
 
   useEffect(() => {
@@ -340,14 +340,14 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
   );
   const chooseTailwindScope = useCallback(
     (value: string) => {
-      if (layer) {
+      if (layer && instance) {
         setChoice({ layer, value: 'tailwind' });
-        setScopeChoice({ layer, value });
+        editor.chooseComponentScope(instance, value);
       }
     },
-    [layer],
+    [editor, instance, layer],
   );
-  const tailwindPreference = scopeChoice?.layer === layer ? scopeChoice?.value : undefined;
+  const tailwindPreference = snapshot.componentScopeChoice?.value;
   const pending = !!layer && !result;
   return useMemo(() => {
     const options: SourceOption[] = [{ value: 'auto', label: 'Auto' }];

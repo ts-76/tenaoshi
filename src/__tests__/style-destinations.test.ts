@@ -416,6 +416,7 @@ function connect(
   owners: { source: string; name: string; props: object; root: boolean }[] = [],
   shared = false,
   inlineStyle?: string,
+  container = false,
 ) {
   const win = new EventTarget();
   const sent: Record<string, any>[] = [];
@@ -450,7 +451,14 @@ function connect(
     win.dispatchEvent(Object.assign(new Event('message'), { source: contentWindow, origin, data }));
   server({ type: 'authenticated' });
   preview({ type: 'tenaoshi:ready' });
-  const layer = { id: file + ':1:7', instanceId: 'a', name: 'div', children: [] };
+  const layer = {
+    id: file + ':1:7',
+    instanceId: 'a',
+    name: 'div',
+    children: container
+      ? [{ id: file + ':1:12', instanceId: 'child', name: 'span', children: [] }]
+      : [],
+  };
   preview({
     type: 'tenaoshi:dom-tree',
     tree: shared ? [layer, { ...layer, instanceId: 'b' }] : [layer],
@@ -692,6 +700,71 @@ test('a StyleX shorthand counts as authoring its longhand fields', async () => {
     'paddingTop',
   );
   expect(destination).toMatchObject({ kind: 'stylex', source: { key: 'base' } });
+});
+
+test('auto layout uses an explicit Definition after refusing a non-forwarding container', async () => {
+  const f = connect(
+    [{ name: 'Card', source: '/fixture/Page.tsx:2:1', props: {}, root: true }],
+    false,
+    undefined,
+    true,
+  );
+  try {
+    function add() {
+      const pending = f.editor.addAutoLayout();
+      f.server({
+        type: 'style-sources',
+        requestId: f.sent.at(-1)!.requestId,
+        success: true,
+        sources: {
+          ...sources,
+          editScopes: {
+            component: 'Card',
+            variants: [],
+            usages: [
+              {
+                name: 'Card',
+                file: '/fixture/Page.tsx',
+                line: 2,
+                column: 1,
+                expectedDigest: 'page',
+                reason: 'Cannot forward className.',
+              },
+            ],
+          },
+        },
+      });
+      f.preview({
+        type: 'tenaoshi:inspector-rules-result',
+        requestId: f.posted.at(-1)!.requestId,
+        rules: [],
+      });
+      return pending;
+    }
+    await add();
+    expect(f.editor.getSnapshot().actionError).toMatch(/Cannot forward className/);
+    expect(f.sent.some((msg) => msg.type === 'batch-edit')).toBe(false);
+    f.editor.chooseComponentScope('a', 'element');
+    const pending = add();
+    await vi.waitFor(() => expect(f.sent.at(-1)?.type).toBe('batch-edit'));
+    const batch = f.sent.at(-1)!;
+    expect(batch.edits).toMatchObject([
+      {
+        file,
+        line: 1,
+        column: 7,
+        change: {
+          authoringRepresentation: 'tailwind',
+          value: { display: 'flex', flexDirection: 'column' },
+        },
+      },
+    ]);
+    f.server({ type: 'status', success: true, transactionId: batch.batchId });
+    await pending;
+    expect(f.editor.getSnapshot().actionError).toBeNull();
+  } finally {
+    f.stop();
+  }
 });
 
 test('requires a deliberate definition edit if a JSX usage or variant cannot be verified', async () => {

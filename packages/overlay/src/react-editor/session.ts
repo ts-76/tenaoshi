@@ -225,6 +225,13 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     const previousProtection = snapshot.protection;
     const wasMultiple = snapshot.selectedIds.length > 1;
     snapshot = { ...snapshot, ...change };
+    if (
+      snapshot.componentScopeChoice &&
+      (snapshot.componentScopeChoice.instanceId !== snapshot.selection?.instanceId ||
+        snapshot.componentScopeChoice.previewPath !== snapshot.previewPath ||
+        snapshot.selectedIds.length !== 1)
+    )
+      snapshot.componentScopeChoice = undefined;
     if (change.layers && !change.protection) {
       const { locked, hidden } = snapshot.protection;
       if (locked.size || hidden.size)
@@ -1920,6 +1927,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
 
   async function writeAutoStyles(target: Selection, styles: Styles) {
     const ref = selectedEdit(target);
+    const choice = snapshot.componentScopeChoice;
     const context = await readAutoStyleContext(
       ref,
       target.instanceId,
@@ -1928,7 +1936,9 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     );
     if (JSON.stringify(selectedEdit(target)) !== JSON.stringify(ref))
       throw new Error('The selected source changed before saving. Try again.');
-    return writeDestinationStyles(target, context, styles);
+    if (choice !== snapshot.componentScopeChoice)
+      throw new Error('The component scope changed before saving. Try again.');
+    return writeDestinationStyles(target, { ...context, tailwindScope: choice?.value }, styles);
   }
 
   function reservedNewRule(
@@ -3263,6 +3273,10 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     toggleLayer,
     setInteractionMode,
     addAutoLayout,
+    chooseComponentScope(instanceId: string, value: string) {
+      if (snapshot.selection?.instanceId === instanceId && snapshot.selectedIds.length === 1)
+        update({ componentScopeChoice: { instanceId, previewPath: snapshot.previewPath, value } });
+    },
     openContextMenu,
     openContextMenuAt,
     closeContextMenu,
