@@ -76,7 +76,8 @@ export function tenaoshiBridge(
   var style = document.createElement('style');
   style.id = '__tenaoshi_styles__';
   style.textContent = [
-    '[data-tenaoshi-preview-hidden], [data-tenaoshi-preview-hidden] * { visibility: hidden !important; pointer-events: none !important; }',
+    // Important declarations in the first cascade layer outrank later layers and unlayered IDs.
+    '@layer { [data-tenaoshi-preview-hidden], [data-tenaoshi-preview-hidden] * { visibility: hidden !important; pointer-events: none !important; } }',
     'html[data-tenaoshi-workbench-overlay]:not([data-tenaoshi-workbench-dragging]) [__TENAOSHI_HOVER_ATTR__]:not([__TENAOSHI_SELECTED_ATTR__]){outline:1px solid #5187eb!important;outline-offset:0!important;}',
     'html[data-tenaoshi-workbench-overlay="multiple"] [__TENAOSHI_SELECTED_ATTR__], html[data-tenaoshi-scrolling] [__TENAOSHI_SELECTED_ATTR__]{outline:1px solid #3478ed!important;outline-offset:0!important;}',
     // Editing must preserve authored layout, typography and gradient paint.
@@ -84,7 +85,8 @@ export function tenaoshiBridge(
     'html[data-tenaoshi-design-mode] [contenteditable]:not([contenteditable="false"]) { caret-color: auto; }',
     'html[data-tenaoshi-design-mode] :is([data-tenaoshi-workbench-draggable], [data-tenaoshi-workbench-draggable] *):not([contenteditable], [contenteditable] *){cursor:grab!important;} html[data-tenaoshi-design-mode] [data-tenaoshi-workbench-draggable]{touch-action:none;} html[data-tenaoshi-workbench-dragging] :is([data-tenaoshi-workbench-draggable], [data-tenaoshi-workbench-draggable] *){cursor:grabbing!important;}',
   ].join(' ');
-  document.head.appendChild(style);
+  if (document.head.firstChild) document.head.insertBefore(style, document.head.firstChild);
+  else document.head.appendChild(style);
   var interactionMode = false;
   var editorShortcuts = false;
   if (document.documentElement) {
