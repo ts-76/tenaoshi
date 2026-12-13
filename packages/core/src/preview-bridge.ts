@@ -1292,6 +1292,12 @@ export function tenaoshiBridge(
               .slice(1) === patch.file
           );
         });
+        // The app shell can be ready before Vite executes its CSS imports.
+        // Only absence is transient. A loaded but mismatched rule must fail.
+        if (path === route && sheets.length === 0) {
+          window.parent.postMessage({ type: 'tenaoshi:css-pending' }, e.origin);
+          return;
+        }
         if (path === route && sheets.length === 1 && !sheets[0].disabled) {
           // Normalize whitespace and escapes using the same CSS parser as the live sheet.
           const parsed = new CSSStyleSheet();

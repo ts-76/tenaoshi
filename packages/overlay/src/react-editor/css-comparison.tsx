@@ -79,6 +79,19 @@ function Comparison({ anchor, patch, previewUrl, path, width, verify }: Props & 
   useEffect(() => {
     const controller = new AbortController();
     const completed = new Set<Window>();
+    // Each frame waits independently under the original comparison deadline.
+    const retries = new Map<Window, number>();
+    function requestCss(target: Window) {
+      target.postMessage(
+        {
+          type: 'tenaoshi:compare-css',
+          patch,
+          path: new URL(url).pathname.replace(/^\/__tenaoshi_proxy__(?=\/|$)/, '') || '/',
+          after: target === after.current?.contentWindow,
+        },
+        new URL(url).origin,
+      );
+    }
     const timer = setTimeout(() => {
       controller.abort();
       setStatus('error');
@@ -93,14 +106,15 @@ function Comparison({ anchor, patch, previewUrl, path, width, verify }: Props & 
           setStatus('error');
           return;
         }
-        target.postMessage(
-          {
-            type: 'tenaoshi:compare-css',
-            patch,
-            path: new URL(url).pathname.replace(/^\/__tenaoshi_proxy__(?=\/|$)/, '') || '/',
-            after: target === after.current?.contentWindow,
-          },
-          new URL(url).origin,
+        requestCss(target);
+      } else if (event.data.type === 'tenaoshi:css-pending') {
+        if (completed.has(target) || retries.has(target)) return;
+        retries.set(
+          target,
+          window.setTimeout(() => {
+            retries.delete(target);
+            if (!controller.signal.aborted && !completed.has(target)) requestCss(target);
+          }, 150),
         );
       } else if (event.data.type === 'tenaoshi:css-result') {
         if (event.data.ok !== true) {
@@ -127,6 +141,7 @@ function Comparison({ anchor, patch, previewUrl, path, width, verify }: Props & 
     return () => {
       controller.abort();
       clearTimeout(timer);
+      retries.forEach((id) => window.clearTimeout(id));
       window.removeEventListener('message', receive);
     };
   }, [url, patch]);
