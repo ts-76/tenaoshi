@@ -465,12 +465,31 @@ try {
     '72px 1fr',
     'main .destination · Base · app.css',
   );
-  await loadGrid(baseGrid.replace('gap: 12px', 'grid-template: 50px / 48px 1fr; gap: 12px'));
-  await select('Receiver');
-  await btn('Edit grid').click();
-  assert.ok(await gridEditor.locator('option[value=gridTemplateColumns]').isDisabled());
-  await gridEditor.getByRole('button', { name: 'Close' }).click();
-  await expectFile(gridCss, 'app.css');
+  for (const rules of [
+    baseGrid.replace('gap: 12px', 'grid-template: 50px / 48px 1fr; gap: 12px'),
+    baseGrid + ' @supports (display: grid) { .destination { grid-template-columns: 48px 1fr } }',
+    '[class="destination"] { grid-template-columns: 60px 1fr } ' +
+      baseGrid +
+      ' [class="destination"] { grid-template-columns: 48px 1fr }',
+  ]) {
+    await loadGrid(rules);
+    assert.equal(
+      await grid.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ')[0]),
+      '48px',
+    );
+    await select('Receiver');
+    await btn('Edit grid').click();
+    assert.ok(await gridEditor.locator('option[value=gridTemplateColumns]').isDisabled(), rules);
+    await gridEditor.getByRole('button', { name: 'Close' }).click();
+    await expectFile(gridCss, 'app.css');
+  }
+  await loadGrid(baseGrid.replace('gap: 12px', 'gap: 12px; grid-gap: 8px; row-gap: 20px'));
+  await editGrid('rowGap', '20px', '24px', '.destination · Base · app.css');
+  await loadGrid(
+    baseGrid +
+      ' @supports (display: not-a-display) { .destination { grid-template-columns: 48px 1fr } }',
+  );
+  await editGrid('gridTemplateColumns', '80px 1fr', '96px 1fr', '.destination · Base · app.css');
   assert.deepEqual(errors, []);
   console.log('PASS grid tracks and gap, mobile override, reload and exact Undo');
 } finally {
