@@ -33,3 +33,24 @@ test('revealing a parent preserves independently hidden children', () => {
   state.hidden.delete('parent');
   expect([...layerProtection(tree, state.locked, state.hidden).invisible]).toEqual(['b']);
 });
+
+test('crossing the depth cutoff keeps locks on the same branch and drops Hide', () => {
+  const before = layerProtection(tree, new Set(['a']), new Set(['a']));
+  const boundary = row('boundary');
+  boundary.canvasDescendants = [
+    { instanceId: 'middle', parentId: 'boundary', id: '' },
+    { instanceId: 'a', parentId: 'middle', id: 'shared' },
+    { instanceId: 'leaf', parentId: 'a', id: 'leaf' },
+    { instanceId: 'sibling', parentId: 'middle', id: 'sibling' },
+  ];
+  const deep = layerProtection([row('root', [boundary, b])], before.locked, before.hidden);
+  expect(deep.deepLocks).toEqual(new Map([['a', 'shared']]));
+  expect(deep.hidden.size).toBe(0);
+  expect(deep.invisible.size).toBe(0);
+  expect(deep.blocked).toEqual(new Set(['root', 'boundary', 'middle', 'a', 'leaf', 'b']));
+  const returned = layerProtection(tree, deep.locked, deep.hidden);
+  expect(returned.locked).toEqual(before.locked);
+  expect(returned.deepLocks.size).toBe(0);
+  expect(returned.hidden.size).toBe(0);
+  expect(layerProtection([b], deep.locked)).toEqual(layerProtection([]));
+});

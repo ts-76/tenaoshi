@@ -1412,21 +1412,46 @@ document.body.append(<section className="legacy-layout-fixture">
     node.removeAttribute('id');
   });
   await layerAction('Lock edge-selection-fixture').click();
-  await edgeTarget.evaluate((node) => {
-    const root = document.createElement('div');
-    root.id = 'deep-wrapper';
-    node.before(root);
-    let parent = root;
-    for (let i = 0; i < 15; i++) parent = parent.appendChild(document.createElement('div'));
-    parent.append(node);
-  });
-  await edgeLayer.waitFor({ state: 'detached' });
+  const moveBelowTree = async () => {
+    await front.evaluate((node) => {
+      const root = document.createElement('div');
+      root.id = 'deep-wrapper';
+      node.before(root);
+      let parent = root;
+      for (let i = 0; i < 15; i++) parent = parent.appendChild(document.createElement('div'));
+      parent.append(node);
+    });
+    await edgeLayer.waitFor({ state: 'detached' });
+  };
+  const returnToTree = async () => {
+    await edgeTarget.evaluate((node) => document.getElementById('deep-wrapper').replaceWith(node));
+    await edgeLayer.waitFor();
+  };
+  await moveBelowTree();
   await edgeTarget.dblclick();
   await lockNotice.waitFor();
   assert.equal(await edgeTarget.evaluate((node) => node.isContentEditable), false);
-  await edgeTarget.evaluate((node) => document.getElementById('deep-wrapper').replaceWith(node));
-  await edgeLayer.waitFor();
+  await returnToTree();
   await layerAction('Unlock edge-selection-fixture').click();
+  await layerAction('Lock ' + edgeName).click();
+  await layerAction('Hide ' + edgeName).click();
+  await front.waitFor({ state: 'hidden' });
+  await moveBelowTree();
+  await edgeTarget.waitFor();
+  const deepUnlock = layersPanel.getByRole('button', { name: /^Unlock nested layer/ });
+  await deepUnlock.waitFor();
+  await edgeTarget.dblclick();
+  await lockNotice.waitFor();
+  assert.equal(await edgeTarget.evaluate((node) => node.isContentEditable), false);
+  await returnToTree();
+  await layerAction('Unlock ' + edgeName).waitFor();
+  await layerAction('Hide ' + edgeName).waitFor();
+  await moveBelowTree();
+  await deepUnlock.press('Enter');
+  await deepUnlock.waitFor({ state: 'detached' });
+  await returnToTree();
+  await layerAction('Lock ' + edgeName).waitFor();
+  console.log('PASS: mounted locks survive a depth change, Hide clears and nested unlock works');
   assert.equal(fs.readFileSync(appFile, 'utf8'), originalEdgeSource);
   await containerLayer.click();
   await edgeDraggable.waitFor();
