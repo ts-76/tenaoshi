@@ -173,3 +173,19 @@ test('imports refuse a symlink even to an in-project directory', async () => {
   expect(result.result.success).toBe(false);
   expect(fs.existsSync(path.join(root, 'new.png'))).toBe(false);
 });
+
+test('a newly imported file can be placed even when the picker is full', async () => {
+  const { dir, root, service, edit } = project();
+  const assets = path.join(dir, 'assets');
+  fs.mkdirSync(assets);
+  for (let i = 0; i < 320; i++) fs.writeFileSync(path.join(assets, i + '.png'), png);
+  const paths = new ProjectPaths(root);
+  const { images, limited } = scanImages(paths);
+  expect(limited).toBe(true);
+  const name = fs.readdirSync(assets).find((file) => !images.includes('/assets/' + file))!;
+  fs.unlinkSync(path.join(assets, name));
+  const { result, code } = await edit('const App = <main />', service.stageImage(name, png), 'New');
+  expect(result.success).toBe(true);
+  expect(code).toContain('/assets/' + name);
+  expect(fs.readFileSync(path.join(assets, name))).toEqual(png);
+});

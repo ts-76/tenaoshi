@@ -115,16 +115,18 @@ export function importImage(paths: ProjectPaths, name: string, data: Buffer) {
     throw e;
   }
   const created = fs.fstatSync(fd);
-  function rollback() {
-    if (paths.resolve(dir) !== dir) return;
+  function intact() {
+    if (paths.resolve(dir) !== dir) return false;
     const current = fs.lstatSync(file, { throwIfNoEntry: false });
-    if (
+    return (
       current?.ino === created.ino &&
       current.dev === created.dev &&
       current.isFile() &&
       fs.readFileSync(file).equals(data)
-    )
-      fs.unlinkSync(file);
+    );
+  }
+  function rollback() {
+    if (intact()) fs.unlinkSync(file);
   }
   try {
     fs.writeFileSync(fd, data);
@@ -135,5 +137,9 @@ export function importImage(paths: ProjectPaths, name: string, data: Buffer) {
   } finally {
     fs.closeSync(fd);
   }
-  return { src: '/assets/' + encodeURIComponent(name).replaceAll('%40', '@'), rollback };
+  return {
+    src: '/assets/' + encodeURIComponent(name).replaceAll('%40', '@'),
+    rollback,
+    verify: () => intact() && fs.lstatSync(file).nlink === 1,
+  };
 }

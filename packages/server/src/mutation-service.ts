@@ -913,6 +913,7 @@ export class MutationService {
     operations: MutationOperation[],
     restorationContents?: string[],
     preview = false,
+    imported?: ReturnType<typeof importImage>,
   ) {
     const buffers = new Map<string, BufferState>();
     let sourceBytes = 0;
@@ -1010,7 +1011,10 @@ export class MutationService {
           throw new Error('INVALID_OPERATION: A change kind is required.');
         if (
           change.type === 'image' &&
-          (!change.src || !scanImages(this.paths).images.includes(change.src))
+          (!change.src ||
+            (imported
+              ? change.src !== imported.src || !imported.verify()
+              : !scanImages(this.paths).images.includes(change.src)))
         )
           throw new Error('INVALID_TARGET: Choose an existing image from public/.');
         const refs = [
@@ -1226,7 +1230,7 @@ export class MutationService {
         imported = importImage(this.paths, upload.name, upload.data);
         operations = [{ ...operation, change: { ...change, src: imported.src } }];
       }
-      const prepared = this.prepare(operations, restoration?.contents);
+      const prepared = this.prepare(operations, restoration?.contents, false, imported);
       if (
         imported &&
         !Array.from(prepared.buffers.values()).some((buffer) => buffer.before !== buffer.after)
