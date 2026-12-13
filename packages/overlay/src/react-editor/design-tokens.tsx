@@ -72,6 +72,7 @@ export function DesignTokens({ config, disabled }: { config: EditorConfig; disab
   return (
     <>
       <IconButton
+        className="token-trigger"
         label="Design tokens"
         tooltip="Design tokens"
         size="sm"

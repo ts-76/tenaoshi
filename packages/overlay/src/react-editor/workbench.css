@@ -810,13 +810,23 @@ body {
   inset-inline-end: 0;
 }
 
+@media (max-width: 560px) {
+  .workbench-header {
+    gap: 4px;
+    padding-inline: 4px;
+  }
+  .workbench-header .document-tab,
+  .workbench-header .wordmark {
+    display: none;
+  }
+}
+
 @media (max-width: 450px) {
-  .workbench-header:has(.staged-count) .document-tab,
-  .workbench-header:has(.staged-count) .wordmark,
+  .workbench-header:has(.staged-count) .token-trigger,
   .workbench-header:has(.staged-count) .staged-controls select {
     display: none;
   }
-  .workbench-header:has(.staged-count) .connection-label[data-state='ready'] {
+  .workbench-header .connection-label[data-state='ready'] {
     font-size: 0;
     gap: 0;
   }
