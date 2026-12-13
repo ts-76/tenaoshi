@@ -1,3 +1,4 @@
+import { SharedImpact } from './shared-impact.js';
 import { useRef, useState } from 'react';
 import { camelToKebab } from '@tenaoshi/core';
 import type { Selection } from './editor-model.js';
@@ -139,6 +140,7 @@ export function CanvasGrid({
               }}
             />
           </div>
+          {target && <SharedImpact rule={target.rule} editor={editor} />}
           <footer>
             <div>
               {scope.cascadeIncomplete ? (

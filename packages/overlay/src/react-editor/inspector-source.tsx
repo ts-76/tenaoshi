@@ -1,3 +1,4 @@
+import { SharedImpact } from './shared-impact.js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Selector } from '@astryxdesign/core/Selector';
@@ -212,6 +213,7 @@ function PropertyDetails({
           <dd>{editLabel(destination)}</dd>
         </dl>
       )}
+      {!pending && rule && <SharedImpact editor={editor} rule={rule} />}
       {!pending && shared && (
         <p className="panel-message">
           Shared rule for {shared}. Removal affects all matching widths.
@@ -778,7 +780,7 @@ export function useInspectorSource(
         )}
         {scope.destination && (
           <p className="panel-message">
-            CSS rule edits affect every matching element.
+            CSS rule edits affect every matching element. Check impact by property in Details.
             {stagedMode && ' The canvas updates after Apply.'}
           </p>
         )}

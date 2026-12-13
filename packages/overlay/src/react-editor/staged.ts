@@ -405,6 +405,17 @@ export function createStagedChanges(options: {
     },
     stage,
     stageMany,
+    cssTargets() {
+      const targets = new Map<string, { file: string; selector: string; media: string | null }>();
+      for (const {
+        edit: { file, change },
+      } of drafts.values()) {
+        if (change.type !== 'css-rule') continue;
+        const { selector, media } = change.value;
+        targets.set(JSON.stringify([file, selector, media]), { file, selector, media });
+      }
+      return [...targets.values()];
+    },
     newRuleNames,
     cssValues,
     inlineValues,
