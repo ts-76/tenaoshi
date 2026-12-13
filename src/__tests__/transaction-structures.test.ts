@@ -866,6 +866,14 @@ test.each([
     'import {Fragment} from "./other"; createRoot(b).render(h(Fragment)); createRoot(a).render(layout)',
     false,
   ],
+  [
+    'import {Fragment} from "react"; import {headingProps} from "./heading"; createRoot(b).render(h(...[Fragment, null, headingProps.children], null)); createRoot(a).render(layout)',
+    false,
+  ],
+  [
+    'import {Fragment} from "react"; const matching = <p id="title">Settings</p>; createRoot(b).render(h(Fragment, null, matching)); createRoot(a).render(layout)',
+    false,
+  ],
   ['const choices = [layout, HEADING]; const App = () => choices[0]', true],
   ['const choices = [HEADING, layout] as const; const App = () => choices[1]', true],
   ['const App = () => [layout, <h2 id="title" />][0]', true],
@@ -908,6 +916,10 @@ test.each([
 });
 
 test.each([
+  ['...[null, headingProps.children], null', false],
+  ['null, extra', true],
+  ['{children: alias}', true],
+  ['null, mutable', false],
   ['headingProps', false],
   ['null, headingProps.children', false],
   ['{children: headingProps.children}', false],
@@ -918,7 +930,7 @@ test.each([
   ['{children: <h2 id="other" />}', true],
   ['null, h("p"), <span>Text</span>', true],
 ] as const)('checks effective Fragment children for %s', async (args, allowed) => {
-  const code = `import {createElement as h, Fragment} from "react"; import {createRoot} from "react-dom/client"; import {headingProps} from "./heading"; const layout = <div><main /><form aria-labelledby="title" /></div>; createRoot(a).render(layout); createRoot(b).render(h(Fragment, ${args}))`;
+  const code = `import {createElement as h, Fragment} from "react"; import {createRoot} from "react-dom/client"; import {headingProps} from "./heading"; const extra = <p id="other">Other</p>; const alias = extra; let mutable = extra; mutable = headingProps.children; const layout = <div><main /><form aria-labelledby="title" /></div>; createRoot(a).render(layout); createRoot(b).render(h(Fragment, ${args}))`;
   const f = fixture(code);
   const result = await f.service.execute('move', [
     f.op('<main', { type: 'reparent', parentId: f.ref('<form') }),
