@@ -55,7 +55,7 @@ files are outside this scope. A refused edit leaves all files and history untouc
 The writer checks source positions against the format adapter, copies original
 source ranges and reparses the result. Tests compare exact diffs, follow nested
 children through moves, and restore the original bytes with Undo. The hosted
-Chromium suite exercises insertion, deletion and two Undo steps on plain HTML.
+Chromium suite exercises insertion, reordering, deletion and three Undo steps on plain HTML.
 
 ## Read-only quality experiment
 

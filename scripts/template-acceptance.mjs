@@ -39,12 +39,22 @@ try {
   const child = frame.getByText('New text', { exact: true });
   await child.waitFor();
   assert.equal(read(), inserted);
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  const row = page
+    .getByRole('complementary', { name: 'Layers panel' })
+    .getByRole('button', { name: 'New text', exact: true });
+  await row.press('Alt+ArrowUp');
+  await frame.locator('section > span + p').waitFor();
+  assert.equal(read(), original.replace('<p>', '<span>New text</span><p>'));
+  await undo.click();
+  await frame.locator('section > p + span').waitFor();
+  assert.equal(read(), inserted);
   await child.click();
   await child.and(frame.locator('[data-tenaoshi-selected]')).waitFor();
+  await page.getByRole('textbox', { name: 'Text content', exact: true }).waitFor();
   await page.keyboard.press('Delete');
   assert.equal(await pollPreview(read, (s) => s === original), original);
   await child.waitFor({ state: 'detached' });
-  const undo = page.getByRole('button', { name: 'Undo', exact: true });
   await undo.click();
   await child.waitFor();
   assert.equal(read(), inserted);
@@ -52,7 +62,7 @@ try {
   assert.equal(await pollPreview(read, (s) => s === original), original);
   await child.waitFor({ state: 'detached' });
   assert.deepEqual(errors, []);
-  console.log('PASS: static HTML insertion, deletion and two Undo steps');
+  console.log('PASS: static HTML insertion, reorder, deletion and three Undo steps');
 } finally {
   await browser?.close();
   await vite?.close();
