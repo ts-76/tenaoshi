@@ -124,3 +124,59 @@ test('project workspace state stays isolated and rejects malformed views', () =>
 test('rotated preset uses the actual active width without adding inactive devices', () => {
   expect(responsiveBoards(1280, 'phone', 844).map((b) => b.width)).toEqual([1280, 768, 390, 844]);
 });
+
+test('rejects movement across component and loop boundaries and block children inside paragraphs', () => {
+  const source =
+    'function A(){return <div><span>Hello</span></div>} function B(){return <div></div>}';
+  const parked = transformJsx(source, {
+    ...target,
+    mode: 'park',
+    column: source.indexOf('<span') + 1,
+  }).content;
+  const move = (code: string, tag: string) =>
+    transformJsx(code, { ...target, mode: 'move', slot: 0, column: code.lastIndexOf(tag) + 1 });
+  expect(() => move(parked, '<div>')).toThrow(/scope/);
+  expect(() =>
+    move(parked.replace('</div>}', '{values.map(v=><section></section>)}</div>}'), '<section>'),
+  ).toThrow(/scope/);
+  const block = jsx.replace('<span', '<div').replace('</span>', '</div>');
+  expect(() => move(transformJsx(block, { ...target, mode: 'park' }).content, '<p>')).toThrow(
+    /paragraph/,
+  );
+});
+test('accepts literal React styles but rejects dynamic keys, spreads and expressions', () => {
+  const extract = (style: string) =>
+    transformJsx(jsx.replace('className="label"', style), {
+      ...target,
+      mode: 'extract',
+      name: 'Label',
+    });
+  expect(extract('style={{color:"red",fontSize:14}}').content).toContain(
+    'style={{color:"red",fontSize:14}}',
+  );
+  for (const expression of [
+    'style={{...theme}}',
+    'style={{color:value}}',
+    'style={{[color]:"red"}}',
+    '{...props}',
+    'className={styles.foo}',
+  ])
+    expect(() => extract(expression)).toThrow(/scope/);
+});
+test('never restores from an obsolete history preview after typing is squashed', () => {
+  const history = new HistoryStore();
+  const push = (before: string, after: string) =>
+    history.push({
+      description: 'type',
+      squashKey: 'typing',
+      diffs: [{ file: 'file.tsx', before, after }],
+    });
+  push('old', 'new');
+  const { revision, stack } = history.review();
+  expect(stack[0].diffs).toEqual([{ file: 'file.tsx' }]);
+  expect(history.preview(-1, revision).success).toBe(true);
+  push('new', 'newer');
+  expect(history.preview(-1, revision).success).toBe(false);
+  expect(() => history.prepareRestore(-1, revision)).toThrow(/HISTORY_CONFLICT/);
+  expect(history.getState().currentIndex).toBe(0);
+});

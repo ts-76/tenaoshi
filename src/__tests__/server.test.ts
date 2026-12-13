@@ -204,3 +204,43 @@ test('rejects a structural source reference belonging to a different file', asyn
   expect(f.read()).toBe(before);
   expect(f.read('Other.tsx')).toBe(before);
 });
+
+test('preview, jump, redo and conflict keep a two-file operation atomic', async () => {
+  const f = await startTestProject();
+  const original = f.read();
+  f.write('Other.tsx', original);
+  const client = await f.connect();
+  const history = () => request(client, { type: 'GET_HISTORY' }, 'HISTORY_UPDATE');
+  const jump = (revision: string, index: number) =>
+    request(client, { type: 'JUMP_TO_HISTORY', revision, index });
+  const edits = ['App.tsx', 'Other.tsx'].map((file) =>
+    f.edit({ type: 'text', value: 'New' }, '<button', file),
+  );
+  expect(
+    (await request(client, { type: 'batch-edit', batchId: 'multi-file', edits })).success,
+  ).toBe(true);
+  const after = f.read();
+  expect(after).toContain('>New<');
+  const saved = await history();
+  expect(saved.recent).toHaveLength(2);
+  const preview = await request(
+    client,
+    { type: 'preview-history', requestId: 'review', revision: saved.revision, index: -1 },
+    'source-preview',
+  );
+  expect(preview.files).toHaveLength(2);
+  expect(f.read()).toBe(after);
+  expect((await jump(saved.revision, -1)).success).toBe(true);
+  expect([f.read(), f.read('Other.tsx')]).toEqual([original, original]);
+  const undone = await history();
+  expect(undone.recent).toEqual(preview.files);
+  expect((await jump(saved.revision, 0)).error).toContain('HISTORY_CONFLICT');
+  expect((await jump(undone.revision, 0)).success).toBe(true);
+  expect([f.read(), f.read('Other.tsx')]).toEqual([after, after]);
+  const redone = await history();
+  expect(redone.recent).toEqual(saved.recent);
+  f.write('Other.tsx', original + '// external');
+  expect((await jump(redone.revision, -1)).error).toContain('Other.tsx');
+  expect([f.read(), f.read('Other.tsx')]).toEqual([after, original + '// external']);
+  expect((await history()).revision).toBe(redone.revision);
+});
