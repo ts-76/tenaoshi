@@ -297,6 +297,11 @@ export function tenaoshiBridge(
     });
     return text.trim().replace(/\s+/g, ' ');
   }
+  function layerClassName(el) {
+    return (
+      typeof el.className === 'string' ? el.className : el.getAttribute('class') || ''
+    ).trim();
+  }
   function serializeDOMNode(el, depth) {
     if (!el || el.nodeType !== 1) return null;
     clearCopiedHide(el);
@@ -305,9 +310,7 @@ export function tenaoshiBridge(
     if (el.id === '__tenaoshi_styles__') return null;
     var id = getElId(el);
     var tag = el.tagName.toLowerCase();
-    var cls = (
-      typeof el.className === 'string' ? el.className : el.getAttribute('class') || ''
-    ).trim();
+    var cls = layerClassName(el);
     var text = directLayerText(el);
     if (!text && (!el.children || el.children.length === 0)) {
       text = (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ');
@@ -344,6 +347,7 @@ export function tenaoshiBridge(
           parentId: elementInstances.identify(node.parentElement),
           label: (
             directLayerText(node) ||
+            layerClassName(node).split(' ')[0] ||
             node.getAttribute('aria-label') ||
             node.getAttribute('alt') ||
             node.id ||
