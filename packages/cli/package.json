@@ -18,6 +18,7 @@
     "dev": "tsc --watch"
   },
   "dependencies": {
+    "@babel/parser": "^7.29.15",
     "@tenaoshi/core": "workspace:^",
     "@tenaoshi/server": "workspace:^"
   },

@@ -20,12 +20,28 @@ From the repository root, copy the [React sample](../examples/first-edit) alongs
 cp -R examples/first-edit ../tenaoshi-first-edit
 cd ../tenaoshi-first-edit
 pnpm add -D ../tenaoshi/tenaoshi-0.1.0.tgz
+pnpm exec tenaoshi doctor
 pnpm run dev
 ```
 
 Open the URL after `[Tenaoshi] Editor:`. In **Desktop** and **Instant**, click **First edit** in the preview, set **Width** to `240` and press Enter. Check that `card.css` changes from `180px` to `240px` and `App.jsx` stays unchanged. Reload and select the button again to verify the width. Stop the server with Ctrl+C.
 
 See [framework support](../README.md#edit-the-canvas) and [contributing](../CONTRIBUTING.md#verify-a-change).
+
+## Check the app before starting
+
+Run `pnpm exec tenaoshi doctor` in the installed app. Before installation, run
+`node dist/cli.js doctor ../my-app` from the built Tenaoshi checkout.
+The check reads the manifest and standard config files without evaluating
+project code, installing skills, starting a server or writing files.
+
+- `configured` (exit 0) means the declared packages resolve and a static Vite or Astro plugin list calls the imported `tenaoshiSourceStamping()`. Run the first edit to verify the live app.
+- `missing` means you should check the app directory, local archive, installed dependencies or plugin setup as indicated.
+- `unsupported` means no supported project was detected here. Check the app directory inside a workspace. Next.js needs the App Router.
+- `review` means the CLI needs a manual check. Inspect aliased or wrapped plugins, options, custom configs and Next.js settings before changing them.
+
+The last three results exit with code 1. A custom setup can work even when
+the check cannot confirm it. Avoid registering the plugin twice.
 
 ## Next.js App Router
 

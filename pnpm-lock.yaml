@@ -400,6 +400,9 @@ importers:
 
   packages/cli:
     dependencies:
+      '@babel/parser':
+        specifier: ^7.29.15
+        version: 7.29.15
       '@tenaoshi/core':
         specifier: workspace:^
         version: link:../core

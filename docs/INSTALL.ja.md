@@ -20,6 +20,7 @@ vp pm pack -- --ignore-scripts
 cp -R examples/first-edit ../tenaoshi-first-edit
 cd ../tenaoshi-first-edit
 pnpm add -D ../tenaoshi/tenaoshi-0.1.0.tgz
+pnpm exec tenaoshi doctor
 pnpm run dev
 ```
 
@@ -27,6 +28,17 @@ pnpm run dev
 2. **Desktop** と **Instant** を選び、プレビューの **First edit** ボタンをクリックします。
 3. **Width** に `240` を入力し、Enter を押します。
 4. `card.css` の幅が `180px` から `240px` に変わり、`App.jsx` に変更がないことを確認します。再読み込みしてボタンを選び直しても幅は 240px です。終了時は Ctrl+C でサーバーを止めます。
+
+## 起動前に設定を確認する
+
+導入済みのアプリで `pnpm exec tenaoshi doctor` を実行します。導入前は、ビルド済みの Tenaoshi リポジトリから `node dist/cli.js doctor ../my-app` を実行し、パスを対象アプリに合わせます。診断はプロジェクトのコードを実行せず、スキルの導入、サーバーの起動、ファイルの書き込みも行いません。
+
+- `configured` は、依存パッケージを解決でき、Vite または Astro の標準的な設定で `tenaoshiSourceStamping()` の呼び出しを確認できた状態です。実際の動作は初回編集で確認します。
+- `missing` の場合は、案内に従って実行場所、配布ファイル、依存パッケージ、プラグインの設定を確認します。
+- `unsupported` は対応する構成を検出できなかった場合です。ワークスペース内ではアプリのディレクトリを指定してください。Next.js は App Router が必要です。
+- `review` は手動確認が必要な場合です。独自の設定やラッパー、オプション付きの呼び出し、Next.js の設定を確認してください。すでに動作するアプリでプラグインを重複して追加しないようにします。
+
+終了コードは `configured` が 0、それ以外が 1 です。
 
 ## Next.js App Router
 

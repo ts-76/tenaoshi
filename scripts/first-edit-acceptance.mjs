@@ -92,6 +92,15 @@ try {
   for (const name of ['tenaoshi/vite-plugin', 'vite', 'react', 'react-dom/client']) {
     assert.ok(resolve(name).startsWith(app + path.sep), name);
   }
+  const beforeDoctor = fs.readdirSync(app);
+  const diagnostic = execFileSync('pnpm', ['exec', 'tenaoshi', 'doctor'], {
+    cwd: app,
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+  assert.match(diagnostic, /configured: vite\.config\.js/);
+  assert.deepEqual(fs.readdirSync(app), beforeDoctor);
+  console.log('PASS: packed doctor recognizes the sample without starting an editor');
   const git = (...args) => execFileSync('git', args, { cwd: app, encoding: 'utf8' }).trim();
   git('init', '-q', '-b', 'main');
   git('config', 'user.name', 'Fixture');
