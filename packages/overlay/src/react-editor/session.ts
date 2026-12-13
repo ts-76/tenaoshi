@@ -105,7 +105,13 @@ type MotionTarget = {
   authored: boolean;
   hasMotion: boolean;
 };
-type MotionSettings = { name: string; duration: number; loop: boolean; easing: string };
+type MotionSettings = {
+  range?: { start: number; end: number };
+  name: string;
+  duration: number;
+  loop: boolean;
+  easing: string;
+};
 type MotionSource = { current?: MotionSettings; available: string[]; authored: string[] };
 type InspectorResponse = {
   motion?: MotionTarget[];
