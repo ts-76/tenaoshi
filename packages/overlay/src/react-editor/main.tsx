@@ -158,6 +158,22 @@ function Layers({
 }) {
   const [search, setSearch] = useState('');
   const query = useDeferredValue(search.trim().toLowerCase());
+  // Runtime instance IDs are random per document. Persist only authored locations
+  // plus their occurrence, never the page text, route, or protection state.
+  const layerKeys = useMemo(() => {
+    const keys = new Map<string, string>();
+    const counts = new Map<string, number>();
+    function visit(nodes: Layer[]) {
+      for (const node of nodes) {
+        const occurrence = counts.get(node.id) ?? 0;
+        counts.set(node.id, occurrence + 1);
+        keys.set(node.instanceId, JSON.stringify([node.id, occurrence]));
+        visit(node.children);
+      }
+    }
+    visit(snapshot.layers);
+    return keys;
+  }, [snapshot.layers]);
   const [closed, setClosed] = useState<Set<string>>(() => new Set(workspace.closed));
   useEffect(() => remember({ closed: [...closed] }), [closed]);
   const scroll = useRef<HTMLDivElement>(null);
@@ -176,7 +192,7 @@ function Layers({
   if (selectedId !== lastSelected) {
     setLastSelected(selectedId);
     if (selectedId && closed.size) {
-      const branch = findBranch(snapshot.layers, selectedId);
+      const branch = findBranch(snapshot.layers, selectedId)?.map((id) => layerKeys.get(id)!);
       if (branch?.some((id) => closed.has(id)))
         setClosed(new Set([...closed].filter((id) => !branch.includes(id))));
     }
@@ -205,7 +221,7 @@ function Layers({
         style={{ '--layer-depth': Math.min(depth, 7) } as CSSProperties}
       >
         {nodes.map((layer) => {
-          const open = query || !closed.has(layer.instanceId);
+          const open = query || !closed.has(layerKeys.get(layer.instanceId)!);
           const selected = snapshot.selectedIds.includes(layer.instanceId);
           const hovered = snapshot.hovered === layer.instanceId;
           const { locked, hidden, blocked, invisible } = snapshot.protection;
@@ -251,7 +267,7 @@ function Layers({
                     aria-expanded={!!open}
                     aria-label={(open ? 'Collapse ' : 'Expand ') + label}
                     disabled={!!query}
-                    onClick={() => toggle(layer.instanceId)}
+                    onClick={() => toggle(layerKeys.get(layer.instanceId)!)}
                   >
                     <Icon icon={ChevronRight} size="xsm" aria-hidden="true" />
                   </button>
