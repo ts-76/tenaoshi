@@ -345,3 +345,28 @@ test('binary marker text in a hunk stays reviewable while binary patches are ref
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('refuses lossy Latin-1 patches before preview and commit', async () => {
+  const { root, git, service } = fixture();
+  try {
+    writeFileSync(join(root, 'file'), Buffer.from('cafè', 'latin1'));
+    git('commit', '-qam', 'Latin-1 base');
+    const head = git('rev-parse', 'HEAD');
+    writeFileSync(join(root, 'file'), Buffer.from('café', 'latin1'));
+    for (const operation of ['preview', 'commit'] as const) {
+      await expect(
+        service.execute({
+          action: 'git',
+          operation,
+          revision: head + ':main',
+          paths: ['file'],
+          text: 'edit',
+        }),
+      ).rejects.toThrow(/UTF-8/);
+    }
+    expect(git('rev-parse', 'HEAD')).toBe(head);
+    expect(git('diff', '--cached', '--name-only')).toBe('');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

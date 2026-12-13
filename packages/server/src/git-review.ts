@@ -245,15 +245,17 @@ export class GitReview {
         if (changed.length !== paths.length || changed.some((path) => !paths.includes(path)))
           throw Error(stale);
         const tree = (await isolated('write-tree')).trim();
-        const diff = await isolated(
-          'diff',
-          '--cached',
-          '--no-ext-diff',
-          '--no-textconv',
-          '--no-color',
-          head,
-          '--',
+        const patch = await this.execBytes(
+          'git',
+          ['diff', '--cached', '--no-ext-diff', '--no-textconv', '--no-color', head, '--'],
+          index,
         );
+        let diff: string;
+        try {
+          diff = new TextDecoder('utf-8', { fatal: true }).decode(patch);
+        } catch {
+          throw Error('Cannot display this diff as UTF-8. Review and commit it in your terminal.');
+        }
         // Git separates patch lines with LF. CR and Unicode separators can be hunk text.
         if (!diff || /(?:^|\n)Binary files /.test(diff))
           throw Error(
