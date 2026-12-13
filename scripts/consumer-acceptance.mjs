@@ -279,7 +279,12 @@ function h(tag, attrs, ...children) {
   const reactLayer = page.getByRole('button', { name: 'Consumer button', exact: true });
   await reactButton.hover();
   await reactLayer.locator('..').and(page.locator('[data-hovered="true"]')).waitFor();
+  await page.getByRole('button', { name: 'Lock Consumer button', exact: true }).click();
   await reactButton.click();
+  await page.getByText(/Selection includes a locked layer/).waitFor();
+  await page.getByRole('button', { name: 'Unlock Consumer button', exact: true }).click();
+  // The following Width and padding edits must work without reselecting.
+
   await page.getByRole('button', { name: 'Consumer button', exact: true, pressed: true }).waitFor();
   const reactWidth = page.getByRole('textbox', { name: 'Width', exact: true });
   async function waitForStyles(locator, expected) {
@@ -1305,6 +1310,14 @@ document.body.append(<section className="legacy-layout-fixture">
   await lockNotice.waitFor();
   await layerAction('Unlock edge-selection-fixture').click();
   const front = edgeFixture.locator('button').first();
+  await front.evaluate((node) => {
+    node.id = 'front';
+    const style = document.createElement('style');
+    style.id = 'hide-regression';
+    style.textContent =
+      '#front { visibility: visible !important; pointer-events: auto !important; }';
+    document.head.append(style);
+  });
   const visibleEdgeWidth = await front.evaluate((el) => el.offsetWidth);
   await layerAction('Hide edge-selection-fixture').press('Enter');
   await front.waitFor({ state: 'hidden' });
@@ -1319,6 +1332,27 @@ document.body.append(<section className="legacy-layout-fixture">
   );
   await layerAction('Show edge-selection-fixture').press('Space');
   await front.waitFor();
+  await waitForStyles(front, { visibility: 'visible', 'pointer-events': 'auto' });
+  await front.evaluate((node) => {
+    document.getElementById('hide-regression').remove();
+    node.removeAttribute('id');
+  });
+  await layerAction('Lock edge-selection-fixture').click();
+  await edgeTarget.evaluate((node) => {
+    const root = document.createElement('div');
+    root.id = 'deep-wrapper';
+    node.before(root);
+    let parent = root;
+    for (let i = 0; i < 15; i++) parent = parent.appendChild(document.createElement('div'));
+    parent.append(node);
+  });
+  await edgeLayer.waitFor({ state: 'detached' });
+  await edgeTarget.dblclick();
+  await lockNotice.waitFor();
+  assert.equal(await edgeTarget.evaluate((node) => node.isContentEditable), false);
+  await edgeTarget.evaluate((node) => document.getElementById('deep-wrapper').replaceWith(node));
+  await edgeLayer.waitFor();
+  await layerAction('Unlock edge-selection-fixture').click();
   assert.equal(fs.readFileSync(appFile, 'utf8'), originalEdgeSource);
   await containerLayer.click();
   await edgeDraggable.waitFor();
