@@ -1350,6 +1350,40 @@ document.body.append(<section className="legacy-layout-fixture">
       return document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === node;
     });
   assert.equal(await hitsInline(), false);
+  // Place focus stops around the hidden subtree to exercise real tab navigation.
+  await edgeFixture.evaluate((section) => {
+    const before = document.createElement('button');
+    before.id = 'focus-before';
+    before.style.position = 'fixed';
+    const after = before.cloneNode();
+    after.id = 'focus-after';
+    section.before(before);
+    section.after(after);
+  });
+  await inlineFront.evaluate((node) => {
+    node.setAttribute('tabindex', '0');
+    node.onclick = () => {
+      node.dataset.activated = 'yes';
+    };
+  });
+  for (const mode of ['Select', 'Preview']) {
+    await tools.getByRole('button', { name: mode, exact: true }).click();
+    await reactFrame
+      .locator(
+        mode === 'Select'
+          ? 'html[data-tenaoshi-design-mode]'
+          : 'html:not([data-tenaoshi-design-mode])',
+      )
+      .waitFor({ state: 'attached' });
+    await reactFrame.locator('#focus-before').focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Space');
+    assert.equal(await inlineFront.getAttribute('data-activated'), null);
+    assert.equal(await edgeFixture.evaluate(() => document.activeElement.id), 'focus-after');
+    await inlineFront.evaluate((node) => node.focus());
+    assert.equal(await edgeFixture.evaluate(() => document.activeElement.id), 'focus-after');
+  }
+  await tools.getByRole('button', { name: 'Select', exact: true }).click();
   await layerAction('Show edge-selection-fixture').press('Space');
   await waitForStyles(inlineFront, {
     'clip-path': 'none',
@@ -1358,7 +1392,15 @@ document.body.append(<section className="legacy-layout-fixture">
   });
   assert.equal(await inlineFront.getAttribute('style'), authoredInline);
   assert.equal(await hitsInline(), true);
+  assert.equal(await inlineFront.getAttribute('tabindex'), '0');
+  await front.focus();
+  await page.keyboard.press('Tab');
+  assert.ok(await inlineFront.evaluate((node) => node === document.activeElement));
   await inlineFront.evaluate((node) => {
+    node.onclick = null;
+    node.removeAttribute('tabindex');
+    document.getElementById('focus-before').remove();
+    document.getElementById('focus-after').remove();
     node.style.removeProperty('visibility');
     node.style.removeProperty('pointer-events');
   });
