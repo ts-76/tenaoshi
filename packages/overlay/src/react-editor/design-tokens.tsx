@@ -250,8 +250,8 @@ export function DesignTokens({
                 )}
                 {files && <SourceDiff files={files} />}
                 <p>
-                  Source candidates at scan time · {uses(token).length} name matches across all
-                  definitions
+                  Source candidates at scan time · {uses(token).length} name{' '}
+                  {uses(token).length === 1 ? 'match' : 'matches'} across all definitions
                 </p>
                 {uses(token).map((site, index) => (
                   <p key={index}>{location(site)}</p>

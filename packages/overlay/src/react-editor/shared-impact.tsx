@@ -55,7 +55,7 @@ function Impact({ editor, rule }: { editor: EditorSession; rule: Rule }) {
             {live ? (
               <>
                 Preview snapshot · {live.path.replace(/^\/__tenaoshi_proxy__(?=\/|$)/, '') || '/'} ·{' '}
-                {live.width}px · {live.count} class matches
+                {live.width}px · {live.count} class {live.count === 1 ? 'match' : 'matches'}
                 {live.examples.length > 0 &&
                   ' (' +
                     live.examples.join(', ') +
@@ -70,7 +70,8 @@ function Impact({ editor, rule }: { editor: EditorSession; rule: Rule }) {
           <p>
             {scan ? (
               <>
-                Source candidates · {scan.sites.length} literal JSX uses
+                Source candidates · {scan.sites.length} literal JSX{' '}
+                {scan.sites.length === 1 ? 'use' : 'uses'}
                 {(scan.skipped > 0 || scan.limited) && (
                   <>
                     {' '}
