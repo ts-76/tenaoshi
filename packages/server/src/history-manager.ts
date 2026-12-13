@@ -1,7 +1,17 @@
 import * as crypto from 'crypto';
 import { HistoryEntry, FileDiff } from '@tenaoshi/core';
 
+import { sourcePreview } from './source-preview.js';
 export class HistoryStore {
+  private recent: FileDiff[] = [];
+  public review() {
+    const state = this.getState();
+    try {
+      return { ...state, recent: sourcePreview(this.recent) };
+    } catch {
+      return { ...state, recent: null };
+    }
+  }
   // Keep approval metadata server-side and discard it with its history entry.
   private readonly approvals = new WeakMap<HistoryEntry, readonly string[]>();
   private maxHistory = 100;
@@ -16,6 +26,7 @@ export class HistoryStore {
     entry: Omit<HistoryEntry, 'id' | 'timestamp'>,
     annotationIds?: readonly string[],
   ): void {
+    this.recent = entry.diffs;
     this.stack = this.stack.slice(0, this.currentIndex + 1);
     const now = Date.now();
 
@@ -131,12 +142,14 @@ export class HistoryStore {
           throw new Error('HISTORY_CONFLICT: History changed during restoration.');
         }
         if (annotationIds.length) restoreApprovals?.(annotationIds, direction === 1);
+        this.recent = [...writes.values()];
         this.currentIndex = targetIndex;
       },
     };
   }
 
   public clear(): void {
+    this.recent = [];
     this.stack = [];
     this.currentIndex = -1;
   }

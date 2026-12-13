@@ -75,7 +75,7 @@ import { InsertToolButtons } from './insert-tools.js';
 import { MAX_CANVAS_ZOOM, MIN_CANVAS_ZOOM, useCanvasNavigation } from './canvas-navigation.js';
 import type { MoveMode } from './canvas-move.js';
 import { RulerGuides, type Guide } from './ruler-guides.js';
-import { StagedControls } from './staged-controls.js';
+import { SourceDiff, StagedControls } from './staged-controls.js';
 import { createEditorSession, type EditorSession } from './session.js';
 import type { EditorSnapshot, Layer } from './editor-model.js';
 import {
@@ -862,6 +862,14 @@ function HistoryPanel({ editor, snapshot }: { editor: EditorSession; snapshot: S
       <summary>History</summary>
       <section aria-label="Session history">
         <strong>Saved changes</strong>
+        {snapshot.hasDraft && (
+          <p>Pending edits are separate. Open Review changes for the staged diff.</p>
+        )}
+        {snapshot.recent === null ? (
+          <p>Last saved diff exceeds the preview limit.</p>
+        ) : snapshot.recent?.length ? (
+          <SourceDiff files={snapshot.recent} />
+        ) : null}
         {[undefined, ...stack].map((entry, i) => (
           <button
             key={entry?.id ?? 'start'}

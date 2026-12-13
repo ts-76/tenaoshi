@@ -395,7 +395,7 @@ export class TenaoshiServer {
             type: 'annotation-source-changed',
             files: diffs.map((diff) => diff.file),
           });
-          this.broadcast({ type: 'HISTORY_UPDATE', ...this.history.getState() });
+          this.broadcast({ type: 'HISTORY_UPDATE', ...this.history.review() });
         }
       },
     });
@@ -892,7 +892,7 @@ export class TenaoshiServer {
                   );
                   if (result.success) {
                     for (const file of result.changedFiles) this.recordSelfWrite(file.path);
-                    ws.send(JSON.stringify({ type: 'HISTORY_UPDATE', ...this.history.getState() }));
+                    this.broadcast({ type: 'HISTORY_UPDATE', ...this.history.review() });
                   }
                   ws.send(JSON.stringify({ type: 'status', action, ...result }));
                 } catch (err: any) {
@@ -913,7 +913,7 @@ export class TenaoshiServer {
                 ws.send(
                   JSON.stringify({
                     type: 'HISTORY_UPDATE',
-                    ...this.history.getState(),
+                    ...this.history.review(),
                   }),
                 );
                 return;
@@ -1096,8 +1096,7 @@ export class TenaoshiServer {
         count: result.success ? result.operationResults.length : 0,
       }),
     );
-    if (result.success)
-      ws.send(JSON.stringify({ type: 'HISTORY_UPDATE', ...this.history.getState() }));
+    if (result.success) this.broadcast({ type: 'HISTORY_UPDATE', ...this.history.review() });
   }
 
   private sourceOperations(edits: any[], transactionId: string): MutationOperation[] {

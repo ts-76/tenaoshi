@@ -536,6 +536,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       Array.isArray(message.stack)
     ) {
       update({
+        recent: message.recent,
         history: { stack: message.stack, currentIndex: message.currentIndex },
         canUndo: message.currentIndex >= 0,
         canRedo: message.currentIndex < message.stack.length - 1,
