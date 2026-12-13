@@ -12,5 +12,5 @@ export type {
   AnnotationResult,
 } from './annotations.js';
 export * from './canvas-gestures.js';
-export { sectioningTags, textTags, forbiddenFrameAncestor } from './html-tags.js';
+export { canContainImage, sectioningTags, textTags, forbiddenFrameAncestor } from './html-tags.js';
 export * from './style-sources.js';

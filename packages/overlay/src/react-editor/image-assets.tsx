@@ -1,3 +1,4 @@
+import { canContainImage } from '@tenaoshi/core';
 import { useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import type { EditorConfig } from '../editor-html.js';
@@ -60,7 +61,9 @@ export function ImageAssets({
       setPending(false);
     }
   }
+  const supported = target && (replace || canContainImage(target.tag));
   const ready =
+    supported &&
     canInsert(snapshot) &&
     snapshot.sourceReady &&
     snapshot.selectedIds.length === 1 &&
@@ -126,7 +129,9 @@ export function ImageAssets({
           </div>
           <footer>
             <div className="image-description">
-              {!ready ? (
+              {target && !supported ? (
+                <span>Choose an HTML container that accepts images.</span>
+              ) : !ready ? (
                 <span>Select a single editable JSX container or image first.</span>
               ) : replace ? (
                 <span>Keep the current alternative text and other attributes.</span>

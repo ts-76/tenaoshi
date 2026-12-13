@@ -1,6 +1,7 @@
 import * as t from '@babel/types';
 import traverseModule, { type NodePath } from '@babel/traverse';
 import {
+  canContainImage,
   forbiddenFrameAncestor,
   sectioningTags,
   textTags,
@@ -1159,6 +1160,8 @@ export function mutateStructure(
     }
     if (typeof alt !== 'string' || alt.length > 1000)
       throw new Error('INVALID_OPERATION: Supply alternative text or mark the image decorative.');
+    if (!t.isJSXIdentifier(name) || !canContainImage(name.name))
+      throw new Error('UNSUPPORTED_OPERATION: Choose an HTML container that accepts images.');
     openParent(target, 'img');
     const image = t.jsxElement(
       t.jsxOpeningElement(
