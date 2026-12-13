@@ -231,14 +231,19 @@ export async function captureBoard(
     if (track.getSettings().displaySurface !== 'browser' || !track.cropTo)
       throw new Error('Choose this editor tab.');
     let timeout: ReturnType<typeof setTimeout> | undefined;
+    let phase = 'preparing the capture region';
     const deadline = new Promise<never>((_, reject) => {
-      timeout = setTimeout(() => reject(new Error('Capture timed out.')), 8000);
+      timeout = setTimeout(() => reject(new Error('Capture timed out while ' + phase + '.')), 8000);
     });
     try {
       await Promise.race([
-        crop.fromElement(frame).then((region) => track.cropTo(region)),
+        crop.fromElement(frame).then((region) => {
+          phase = 'cropping the tab';
+          return track.cropTo(region);
+        }),
         deadline,
       ]);
+      phase = 'starting cropped video playback';
       const video = document.createElement('video');
       video.muted = true;
       video.srcObject = stream;
