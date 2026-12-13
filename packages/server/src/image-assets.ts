@@ -27,13 +27,14 @@ export function scanImages(paths: ProjectPaths) {
         if (
           // Vite decodes public paths with decodeURI, leaving encoded URL delimiters intact.
           /[#%&+,;=$]/.test(name) ||
-          // Keep Vite's /@fs/ and /@id/ namespaces out of public URLs.
-          (parts.length === 0 && entry.isDirectory() && name.startsWith('@')) ||
           name.startsWith('.') ||
           name.toLowerCase() === 'node_modules' ||
           /[\\<>:"|?*]|[. ]$/.test(name)
         )
           continue;
+        // Match Vite's internal request prefixes without hiding ordinary @ folders.
+        if (parts.length === 0 && (name === '@fs' || name === '@id')) continue;
+        if (parts.length === 1 && parts[0] === '@vite' && /^(client|env)/.test(name)) continue;
         const next = [...parts, name];
         if (entry.isDirectory()) {
           if (parts.length < 12) visit(next);
