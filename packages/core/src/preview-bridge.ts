@@ -1291,35 +1291,45 @@ export function tenaoshiBridge(
           }
           collectMotion(list, null, null);
         }
-        function motionSelector(text, parent, explicitOnly) {
+        function motionSelector(text, parent, boundary) {
           if (!parent) return text;
-          // CSSOM makes implicit nesting explicit. Group the parent selector
-          // list and leave escaped ampersands and attribute values untouched.
-          var scope = ':is(' + parent + ')';
-          var nested = false;
-          // DOM selector APIs require an anchor for each relative selector.
-          // Leave commas in functions, strings and escaped names untouched.
-          if (explicitOnly) {
-            var depth = 0;
-            text = text.replace(
-              /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\.|[()]|(?:^|,)\s*(?=[>+~])/g,
-              function (token) {
-                if (token === '(') depth++;
-                else if (token === ')') depth--;
-                else if (!depth && (!token.trim() || token[0] === ',')) return token + ':scope ';
-                return token;
-              },
-            );
+          // Resolve each list item independently. An ordinary scoped selector
+          // starts below its root, while an explicit :scope or & can match it.
+          var anchor = parent === ':scope' ? parent : ':is(' + parent + ')';
+          var depth = 0;
+          var start = 0;
+          var explicit = false;
+          var items = [];
+          function finish(end) {
+            var item = text.slice(start, end).trim();
+            var relative = /^[>+~]/.test(item);
+            if (relative || (!boundary && !explicit)) item = anchor + ' ' + item;
+            items.push(item);
+            start = end + 1;
+            explicit = false;
           }
-          var resolved = text.replace(
-            /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\.|&/g,
-            function (token) {
-              if (token !== '&') return token;
-              nested = true;
-              return scope;
-            },
-          );
-          return nested || explicitOnly ? resolved : scope + ' ' + text;
+          // Ignore commas and nesting markers in strings and escaped names.
+          var tokens = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\.|[(),&]|:scope\b/g;
+          var match;
+          while ((match = tokens.exec(text))) {
+            var token = match[0];
+            if (token === '(') depth++;
+            else if (token === ')') depth--;
+            else if (!depth && token === ',') finish(match.index);
+            else if (token === '&' || (token === ':scope' && parent === ':scope')) explicit = true;
+          }
+          finish(text.length);
+          return items
+            .join(', ')
+            .replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\.|&/g, function (token) {
+              return token === '&' ? anchor : token;
+            });
+        }
+        function implicitMotionRoot(sheet) {
+          // Imported sheets share the embedding style or link's context.
+          while (sheet && sheet.parentStyleSheet) sheet = sheet.parentStyleSheet;
+          var owner = sheet && sheet.ownerNode;
+          return (owner && owner.parentElement) || document.documentElement;
         }
         // Use the browser's :scope matching against each concrete root. The
         // root itself is eligible, but descendants beyond a scope limit aren't.
@@ -1362,15 +1372,10 @@ export function tenaoshiBridge(
             if (typeof CSSScopeRule !== 'undefined' && entry instanceof CSSScopeRule) {
               var start = entry.start
                 ? motionSelector(entry.start, parent || (scope && ':scope'), !parent)
-                : parent || (scope ? ':scope' : '*');
-              var owner = entry.parentStyleSheet && entry.parentStyleSheet.ownerNode;
+                : '*';
               collectMotion(entry.cssRules, condition, null, {
                 start: start,
-                root:
-                  !entry.start && !parent && !scope
-                    ? (owner && owner.localName === 'style' && owner.parentElement) ||
-                      document.documentElement
-                    : null,
+                root: entry.start ? null : implicitMotionRoot(entry.parentStyleSheet),
                 end: entry.end && motionSelector(entry.end, ':scope', true),
                 outer: scope,
               });
@@ -1378,7 +1383,7 @@ export function tenaoshiBridge(
             }
             var selector =
               entry.type === 1
-                ? motionSelector(entry.selectorText, parent || (scope && ':scope'), !parent)
+                ? motionSelector(entry.selectorText, parent || (scope && ':scope'))
                 : parent || (scope && entry.style && ':scope');
             // CSSNestedDeclarations inside a grouping rule inherit their enclosing selector.
             if (

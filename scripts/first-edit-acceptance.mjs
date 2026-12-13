@@ -138,6 +138,10 @@ try {
   await page.route('**/motion-name.css', (route) =>
     route.fulfill({ contentType: 'text/css', body: '@keyframes tenaoshi-pulse {to{opacity:.7}}' }),
   );
+  const implicitRule = '@scope { > :where(.card) { animation: authored 2s } }';
+  await page.route('**/motion-scope.css', (route) =>
+    route.fulfill({ contentType: 'text/css', body: implicitRule }),
+  );
   async function inspectMotion(cssText, container = 'head') {
     await button.evaluate(
       async (_, { css, container }) => {
@@ -164,6 +168,18 @@ try {
     return { blocked, hasPulse };
   }
   const checks = {
+    nestedImplicit: (await inspectMotion('@scope (body) { ' + implicitRule + ' }', '#root'))
+      .blocked,
+    importedImplicit: (await inspectMotion('@import "/motion-scope.css";', '#root')).blocked,
+    excludedImplicit: (await inspectMotion('@scope (.other) { ' + implicitRule + ' }', '#root'))
+      .blocked,
+    nestedStyleImplicit: (await inspectMotion('body { ' + implicitRule + ' }', '#root')).blocked,
+    mixedRoot: (
+      await inspectMotion('@scope (.card) { .card, :scope > .other { animation: authored 2s } }')
+    ).blocked,
+    outsideAncestor: (
+      await inspectMotion('@scope (#root) { body .card { animation: authored 2s } }')
+    ).blocked,
     relative: (await inspectMotion('@scope (#root) { > :where(.card) { animation: authored 2s } }'))
       .blocked,
     relativeList: (
@@ -217,6 +233,12 @@ try {
       .blocked,
   };
   assert.deepEqual(checks, {
+    nestedImplicit: true,
+    importedImplicit: true,
+    excludedImplicit: false,
+    nestedStyleImplicit: true,
+    mixedRoot: false,
+    outsideAncestor: false,
     relative: true,
     relativeList: true,
     implicit: true,
@@ -225,7 +247,7 @@ try {
     scoped: true,
     unrelatedScope: false,
     scopeRoot: true,
-    groupedScope: true,
+    groupedScope: false,
     outsideScope: false,
     limited: false,
     imported: true,
