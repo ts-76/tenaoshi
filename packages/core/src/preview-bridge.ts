@@ -1296,10 +1296,7 @@ export function tenaoshiBridge(
     }
     if (e.data.type === 'tenaoshi:comparison-scroll') {
       const { direction, x, y, source } = e.data;
-      if (direction === 1 || direction === -1) {
-        window.scrollBy({ top: direction * window.innerHeight * 0.8, behavior: 'instant' });
-        return;
-      }
+      const paging = direction === 1 || direction === -1;
       // Responsive reflow may have moved the pinned element. Prefer a unique
       // source occurrence, falling back to the pin for repeated or large layers.
       if (typeof source === 'string' && source) {
@@ -1310,13 +1307,55 @@ export function tenaoshiBridge(
             return stamp === source || stamp.endsWith('/' + source);
           },
         );
-        if (
-          targets.length === 1 &&
-          targets[0].getBoundingClientRect().height <= window.innerHeight
-        ) {
-          targets[0].scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-          return;
+        if (targets.length === 1) {
+          const target = targets[0];
+          // scrollIntoView can move the embedding approval dialog. Scroll
+          // each inner pane directly, then center within this window only.
+          for (
+            let pane = target.parentElement;
+            pane && pane !== document.scrollingElement;
+            pane = pane.parentElement
+          ) {
+            const style = getComputedStyle(pane);
+            const vertical =
+              /(auto|scroll|overlay)/.test(style.overflowY) &&
+              pane.scrollHeight > pane.clientHeight;
+            const horizontal =
+              /(auto|scroll|overlay)/.test(style.overflowX) && pane.scrollWidth > pane.clientWidth;
+            if (paging) {
+              if (!vertical) continue;
+              const previous = pane.scrollTop;
+              pane.scrollBy({ top: direction * pane.clientHeight * 0.8, behavior: 'instant' });
+              if (previous !== pane.scrollTop) return;
+              continue;
+            }
+            if (!vertical && !horizontal) continue;
+            const box = pane.getBoundingClientRect();
+            const rect = target.getBoundingClientRect();
+            pane.scrollBy({
+              left: horizontal
+                ? rect.left + rect.width / 2 - box.left - pane.clientLeft - pane.clientWidth / 2
+                : 0,
+              top: vertical
+                ? rect.top + rect.height / 2 - box.top - pane.clientTop - pane.clientHeight / 2
+                : 0,
+              behavior: 'instant',
+            });
+          }
+          const rect = target.getBoundingClientRect();
+          if (!paging && rect.height <= window.innerHeight && rect.height > 0) {
+            window.scrollBy({
+              left: rect.left + rect.width / 2 - window.innerWidth / 2,
+              top: rect.top + rect.height / 2 - window.innerHeight / 2,
+              behavior: 'instant',
+            });
+            return;
+          }
         }
+      }
+      if (paging) {
+        window.scrollBy({ top: direction * window.innerHeight * 0.8, behavior: 'instant' });
+        return;
       }
       if (Number.isFinite(x) && Number.isFinite(y))
         window.scrollTo({
