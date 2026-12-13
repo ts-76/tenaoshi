@@ -580,7 +580,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       for (const file of message.files)
         if (typeof file === 'string') digests.delete(canonical(file));
       refreshMapping();
-      update({});
+      update({ styleRulesRevision: snapshot.styleRulesRevision + 1 });
     } else if (message.type === 'style-file-changed' && typeof message.file === 'string') {
       digests.delete(canonical(message.file));
       update({ styleRulesRevision: snapshot.styleRulesRevision + 1 });
@@ -2229,6 +2229,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         (_remaps, files) => {
           if (!files.length) return;
           for (const file of files) {
+            if (/\.s?css$/i.test(file.path)) continue;
             restoredFiles.add(canonical(file.path));
             // Hot reload may keep the page's stamps when the restore moved no element; the tree reply checks that.
             requested.delete(canonical(file.path));
