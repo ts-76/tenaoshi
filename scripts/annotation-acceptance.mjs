@@ -845,6 +845,37 @@ try {
   }
   await review.getByRole('button', { name: 'Close comparison' }).click();
   assert.equal(await review.locator('iframe').count(), 0);
+  // Start with a bare shell. Hold the Vite entry until the bridge has
+  // actually requested comparison, without depending on machine speed.
+  await page.route(appURL, async (route) => {
+    const response = await route.fetch();
+    const html = await response.text();
+    await route.fulfill({ response, body: html.replace(/<link[^>]+tokens\.css[^>]*>/, '') });
+  });
+  await page.route('**/delayed-entry.js', (route) =>
+    route.fulfill({
+      contentType: 'text/javascript',
+      body: "import '/tokens.css';",
+    }),
+  );
+  await page.addInitScript(() => {
+    function loadEntry(event) {
+      if (event.source !== parent || event.data?.type !== 'tenaoshi:compare-css') return;
+      window.removeEventListener('message', loadEntry);
+      const entry = document.createElement('script');
+      entry.type = 'module';
+      entry.src = '/delayed-entry.js';
+      document.head.append(entry);
+    }
+    window.addEventListener('message', loadEntry);
+  });
+  await compareCss.click();
+  await review.locator('.css-pair').waitFor({ timeout: 8000 });
+  assert.deepEqual(await cssView('Before').evaluate(paint), [390, 'rgb(18, 52, 86)']);
+  assert.deepEqual(await cssView('After').evaluate(paint), [390, 'rgb(171, 205, 239)']);
+  assert.equal(await readFile(tokensFile, 'utf8'), comparisonCss);
+  await review.getByRole('button', { name: 'Close comparison' }).click();
+  console.log('PASS: delayed Vite stylesheet changes only the After frame');
   await writeFile(tokensFile, comparisonCss + ' /* external */');
   await compareCss.click();
   await review.getByText(/Cannot verify this route/).waitFor({ timeout: 5000 });
