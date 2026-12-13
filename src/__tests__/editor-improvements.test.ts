@@ -114,6 +114,22 @@ test('project workspace state stays isolated and rejects malformed views', () =>
     expect(workspace).toEqual({});
     loadWorkspace('a');
     expect(workspace.closed).toEqual(['one']);
+    const pageLayout = {
+      active: 1,
+      pages: [
+        { path: '/', width: 390 },
+        { path: '/pricing', width: 768 },
+      ],
+    };
+    const key = 'tenaoshi.workspace.v1.a';
+    records.set(key, JSON.stringify({ pageLayout }));
+    remember({ panels: { layers: false, properties: true } });
+    loadWorkspace('a');
+    expect(workspace.pageLayout).toEqual(pageLayout);
+    records.delete(key);
+    remember({ closed: ['two'] });
+    loadWorkspace('a');
+    expect(workspace).toEqual({ closed: ['two'] });
     records.set('tenaoshi.workspace.v1.a', '{"view":{"zoom":99,"x":0,"y":0},"sharing":true}');
     loadWorkspace('a');
     expect(workspace).toEqual({});

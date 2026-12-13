@@ -30,3 +30,50 @@ export function comparisonUrl(previewUrl: string, path: string, suffix = '') {
   if (suffix.startsWith('?') || suffix.startsWith('#')) return url.href + suffix;
   return url.href;
 }
+
+export const minCustomWidth = 240;
+export const maxCustomWidth = 4096;
+export const maxPages = 6;
+export type PageLayout = { active: number; pages: { path: string; width: number }[] };
+
+// Store only explicit app paths. Never persist a preview's query or fragment.
+export function validPagePath(path: string) {
+  return (
+    typeof path === 'string' &&
+    path.length <= 1024 &&
+    /^\/(?!\/)/.test(path) &&
+    !/[?#\\\s]|%(?:2f|5c|25)|(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i.test(path) &&
+    safeDecodedPath(path)
+  );
+}
+
+function safeDecodedPath(path: string) {
+  try {
+    const decoded = decodeURIComponent(path);
+    return (
+      !/^\/__tenaoshi(?:_proxy__)?(?:\/|$)/i.test(decoded) &&
+      !Array.from(decoded).some((c) => c.charCodeAt(0) < 32)
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function validPageLayout(value: unknown): value is PageLayout {
+  const layout = value as PageLayout | undefined;
+  return (
+    Array.isArray(layout?.pages) &&
+    layout.pages.length >= 2 &&
+    layout.pages.length <= maxPages &&
+    Number.isInteger(layout.active) &&
+    layout.active >= 0 &&
+    layout.active < layout.pages.length &&
+    layout.pages.every(
+      (page) =>
+        validPagePath(page?.path) &&
+        Number.isInteger(page.width) &&
+        page.width >= minCustomWidth &&
+        page.width <= maxCustomWidth,
+    )
+  );
+}
