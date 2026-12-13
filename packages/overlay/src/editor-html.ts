@@ -4,6 +4,7 @@ export interface EditorConfig {
   token: string;
   hosted: boolean;
   previewUrl: string;
+  livePreviewPort?: number;
   annotationsUrl?: string;
   viewport: { width: number; height: number };
 }
@@ -17,6 +18,7 @@ export function getEditorHTML(
     token,
     hosted: options.hosted,
     previewUrl: options.hosted ? '/' : (options.previewOrigin || '') + '/__tenaoshi_proxy__/',
+    livePreviewPort: options.hosted ? undefined : config.targetPort,
     viewport: config.defaultViewport,
     annotationsUrl: options.annotationsUrl,
   };

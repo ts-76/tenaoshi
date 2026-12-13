@@ -2829,6 +2829,10 @@ export function createEditorSession(config: EditorConfig, location: Location) {
 
   return {
     previewUrl: preview.href,
+    // Top-level visits to the CLI proxy root open the editor. Use the app itself.
+    livePreviewBase: config.livePreviewPort
+      ? `http://localhost:${config.livePreviewPort}/`
+      : preview.href,
     writeTag,
     async writeImage(target: Selection, src: string, alt?: string) {
       const anchor = target.source;
