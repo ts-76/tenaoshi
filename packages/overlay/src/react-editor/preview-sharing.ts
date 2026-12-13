@@ -206,7 +206,14 @@ export function createPreviewSharing(
 }
 
 // Crop before attaching the stream to a video. Never fall back to a full tab.
-async function captureBoard(frame: HTMLIFrameElement) {
+export async function captureBoard(
+  frame: HTMLIFrameElement,
+  png?: {
+    width: number;
+    height: number;
+    rect?: NonNullable<NonNullable<EditorSnapshot['selection']>['rect']>;
+  },
+) {
   const crop = (window as Window & { CropTarget?: { fromElement(el: Element): Promise<unknown> } })
     .CropTarget;
   if (!crop || !navigator.mediaDevices?.getDisplayMedia)
@@ -237,6 +244,39 @@ async function captureBoard(frame: HTMLIFrameElement) {
       await Promise.race([video.play(), deadline]);
       const canvas = document.createElement('canvas');
       const ctx = canvas.getContext('2d')!;
+      if (png) {
+        const { width, height, rect = { x: 0, y: 0, width, height } } = png;
+        if (
+          !video.videoWidth ||
+          !video.videoHeight ||
+          Math.abs(video.videoWidth / video.videoHeight - width / height) > 0.03 ||
+          rect.x < 0 ||
+          rect.y < 0 ||
+          rect.width <= 0 ||
+          rect.height <= 0 ||
+          rect.x + rect.width > width ||
+          rect.y + rect.height > height
+        )
+          throw new Error('Fit the whole board and target in view first.');
+        const sx = video.videoWidth / width,
+          sy = video.videoHeight / height;
+        canvas.width = Math.max(1, Math.round(rect.width * sx));
+        canvas.height = Math.max(1, Math.round(rect.height * sy));
+        ctx.drawImage(
+          video,
+          rect.x * sx,
+          rect.y * sy,
+          rect.width * sx,
+          rect.height * sy,
+          0,
+          0,
+          canvas.width,
+          canvas.height,
+        );
+        const url = canvas.toDataURL('image/png');
+        if (!url.startsWith('data:image/png;')) throw new Error('PNG encoding failed.');
+        return url;
+      }
       for (let limit = 1280; limit >= 320; limit /= 2) {
         const scale = Math.min(1, limit / Math.max(video.videoWidth, video.videoHeight));
         canvas.width = Math.max(1, Math.round(video.videoWidth * scale));

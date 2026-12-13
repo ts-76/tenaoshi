@@ -17,6 +17,7 @@ import {
   type CSSProperties,
 } from 'react';
 import { workspace, loadWorkspace, remember, resetWorkspace } from './workspace.js';
+import { captureBoard } from './preview-sharing.js';
 import { createRoot } from 'react-dom/client';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
@@ -488,6 +489,45 @@ function Canvas({
     setWidthError(false);
   }
 
+  const exportDialog = useRef<HTMLDialogElement>(null);
+  const [image, setImage] = useState<{ url: string; target: string }>();
+  const [size, setSize] = useState('');
+  const [exportError, setExportError] = useState('');
+  const [exporting, setExporting] = useState(false);
+  async function savePng(selected: boolean) {
+    const el = frame.current;
+    const rect = selected ? snapshot.selection?.rect : undefined;
+    if (!el || (selected && !rect)) return;
+    setExporting(true);
+    setExportError('');
+    setImage(undefined);
+    setSize('');
+    try {
+      const box = el.getBoundingClientRect(),
+        area = scene.current!.getBoundingClientRect();
+      if (
+        box.left < area.left ||
+        box.top < area.top ||
+        box.right > area.right ||
+        box.bottom > area.bottom
+      )
+        throw new Error('Fit the board in the canvas first.');
+      const url = await captureBoard(el, { width, height, rect: rect ?? undefined });
+      if (
+        el !== frame.current ||
+        editor.getSnapshot().selection !== snapshot.selection ||
+        el.clientWidth !== width ||
+        el.clientHeight !== height
+      )
+        throw new Error('Preview changed. Capture again.');
+      setImage({ url, target: selected ? 'Selection' : 'Board' });
+    } catch (e) {
+      setExportError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setExporting(false);
+      exportDialog.current?.showModal();
+    }
+  }
   function commitWidth() {
     if (widthDraft === null) return;
     const input = widthDraft.trim();
@@ -504,13 +544,54 @@ function Canvas({
 
   return (
     <LayoutContent
-      className="canvas canvas-with-viewport"
+      className={
+        exporting ? 'canvas canvas-with-viewport exporting' : 'canvas canvas-with-viewport'
+      }
       padding={0}
       isScrollable={false}
       role="main"
       label="Canvas"
     >
+      <dialog
+        ref={exportDialog}
+        className="staged-dialog"
+        aria-label="Export PNG"
+        onClose={() => setImage(undefined)}
+      >
+        <div className="staged-dialog-body">
+          {exportError && <p role="alert">{exportError}</p>}
+          {image && (
+            <>
+              <h2>
+                {image.target} · PNG · {size}
+              </h2>
+              <img
+                style={{ maxWidth: '100%', maxHeight: '50vh', objectFit: 'contain' }}
+                src={image.url}
+                alt="Export preview"
+                onLoad={(e) =>
+                  setSize(e.currentTarget.naturalWidth + ' × ' + e.currentTarget.naturalHeight)
+                }
+              />
+              {size && (
+                <a href={image.url} download={image.target + '.png'}>
+                  Save PNG
+                </a>
+              )}
+            </>
+          )}
+          <button onClick={() => exportDialog.current?.close()}>Close</button>
+        </div>
+      </dialog>
       <div className="viewport-controls" role="group" aria-label="Preview viewport">
+        <button disabled={exporting || !snapshot.previewReady} onClick={() => void savePng(false)}>
+          Board PNG
+        </button>
+        {snapshot.selectedIds.length === 1 && snapshot.selection?.rect && (
+          <button disabled={exporting} onClick={() => void savePng(true)}>
+            Selection PNG
+          </button>
+        )}
         <Selector
           label="Viewport"
           isLabelHidden

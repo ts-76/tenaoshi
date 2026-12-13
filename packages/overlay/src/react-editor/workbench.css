@@ -935,3 +935,8 @@ body {
 .session-history button:disabled {
   opacity: 0.55;
 }
+
+.exporting .artboard-frame :not(iframe):not(:has(iframe)),
+.exporting .artboard-frame ~ * {
+  visibility: hidden !important;
+}
