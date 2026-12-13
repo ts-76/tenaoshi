@@ -1,0 +1,48 @@
+.git-scroll {
+  overflow: auto;
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.git-scroll label,
+.git-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.git-scroll label {
+  cursor: pointer;
+  padding: 4px;
+}
+.git-scroll label:hover {
+  background: var(--editor-hover);
+}
+.git-scroll code,
+.git-scroll label span {
+  white-space: pre-wrap;
+}
+.git-scroll a {
+  color: inherit;
+  text-decoration: underline;
+}
+.git-row input,
+.git-scroll pre {
+  border: 1px solid var(--editor-border);
+  border-radius: 6px;
+  background: var(--editor-panel);
+  color: inherit;
+  padding: 8px;
+  min-width: 0;
+}
+.git-row input,
+.git-row span {
+  flex: 1;
+}
+.git-scroll pre {
+  max-height: 35vh;
+  overflow: auto;
+  font: 12px/1.6 monospace;
+  margin: 0;
+}

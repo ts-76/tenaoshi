@@ -87,6 +87,14 @@ try {
   for (const name of ['tenaoshi/vite-plugin', 'vite', 'react', 'react-dom/client']) {
     assert.ok(resolve(name).startsWith(app + path.sep), name);
   }
+  const git = (...args) => execFileSync('git', args, { cwd: app, encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.name', 'Fixture');
+  git('config', 'user.email', 'fixture@example.com');
+  git('config', 'commit.gpgsign', 'false');
+  fs.writeFileSync(path.join(app, '.gitignore'), 'node_modules/\ntenaoshi-components.json\n');
+  git('add', '.');
+  git('commit', '-qm', 'Initial sample');
   const { createServer } = await import(pathToFileURL(resolve('vite')));
   server = await createServer({ root: app, server: { port: 0 } });
   await server.listen();
@@ -119,6 +127,36 @@ try {
   assert.equal(read('App.jsx'), source);
   await page.reload();
   assert.equal(await pollPreview(width, (value) => value === '240px'), '240px');
+  fs.writeFileSync(path.join(app, 'other.txt'), 'leave staged');
+  git('add', 'other.txt');
+  await page.getByRole('button', { name: 'Git changes' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Git changes' });
+  await dialog.getByLabel('New branch name').fill('feature/width');
+  await dialog.getByRole('button', { name: 'Create branch' }).click();
+  await dialog.getByText(/^feature\/width ·/).waitFor();
+  assert.ok(await dialog.getByRole('checkbox', { name: /other.txt/ }).isDisabled());
+  await dialog.getByRole('checkbox', { name: /card.css/ }).check();
+  await dialog.getByRole('button', { name: /Review diff/ }).click();
+  const patch = await dialog.locator('pre').innerText();
+  assert.ok(patch.includes('240px') && !patch.includes('other.txt'));
+  await dialog.getByLabel('Commit message').fill('Resize button');
+  await dialog.getByRole('button', { name: 'Commit selected' }).click();
+  await dialog
+    .getByRole('checkbox', { name: /card.css/ })
+    .waitFor({ state: 'detached', timeout: 5000 });
+  assert.ok(await dialog.getByRole('button', { name: 'Push branch' }).isEnabled());
+  assert.equal(git('diff', '--name-only', 'HEAD^', 'HEAD'), 'card.css');
+  assert.equal(git('diff', '--cached', '--name-only'), 'other.txt');
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.getByRole('button', { name: 'Layers', exact: true }).click();
+  await page
+    .getByRole('complementary', { name: 'Layers panel' })
+    .getByRole('button', { name: 'Git changes' })
+    .click();
+  await dialog.getByText(/^feature\/width ·/).waitFor({ timeout: 5000 });
+  assert.ok(await dialog.getByRole('button', { name: 'Push branch' }).isEnabled());
+  console.log('PASS: Git dialog commits only the reviewed CSS and preserves staged changes');
   assert.deepEqual(errors, []);
   console.log('PASS: isolated pnpm sample saves only the CSS width and reloads at 240px');
 } finally {

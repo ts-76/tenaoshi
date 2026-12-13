@@ -81,6 +81,17 @@ Add a pin to the canvas or annotate a selected layer. **Copy agent prompt** queu
 
 [Set up the MCP connection and install the bundled skills](docs/INSTALL.md#coding-agents)
 
+## Review Git changes
+
+Start the local editor at a trusted Git repository root with an initial commit. Open **Git changes** in the header (inside Layers on narrow screens) to see the branch, short commit ID and changed files. Save or discard pending canvas drafts first.
+
+1. For a PR, start on the intended base branch at the same commit as `origin`, then choose **Create branch**. This checks out the new branch and keeps your working changes.
+2. Select whole files and choose **Review diff**. Inspect every line, including changes made outside the editor. Files with staged changes stay unselected. Select both paths of a rename. Use the terminal for partial files, binary data or large diffs.
+3. Enter a message and choose **Commit selected**. This creates a local commit on the displayed branch. If the files changed, refresh and review again.
+4. Confirm **Push branch** to send the branch to `origin`. Separately, enter a title and confirm **Create PR** to open a GitHub pull request into the starting branch.
+
+Push and PR creation require a branch created during this editor server session. Restarting the server or committing outside the editor can require finishing in the terminal. Git controls are unavailable with `remoteAccess`. See [local verification and recovery](docs/GIT.md).
+
 ## Current limits
 
 - Browser verification uses Chromium.

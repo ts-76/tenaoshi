@@ -1,3 +1,4 @@
+import { gitCommand, type GitReview } from './git-review.js';
 import { PreviewReads } from './preview-reads.js';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
@@ -31,6 +32,7 @@ const inlineStyle = z.strictObject({
   digest: z.string().regex(/^[0-9a-f]{64}$/),
 });
 const action = z.discriminatedUnion('action', [
+  gitCommand,
   z.strictObject({
     action: z.literal('create'),
     text,
@@ -94,6 +96,7 @@ function batchSummary(batch: AnnotationBatch) {
 }
 
 export function createAnnotationRoutes(options: {
+  git?: GitReview;
   previewReads?: PreviewReads;
   store: AnnotationStore;
   editorToken: string;
@@ -132,6 +135,10 @@ export function createAnnotationRoutes(options: {
       try {
         const command = input.data;
         switch (command.action) {
+          case 'git':
+            if (!options.git)
+              return c.json({ error: 'Git is only available in local sessions.' }, 403);
+            return c.json(await options.git.execute(command));
           case 'create': {
             const annotation = store.create(command.text, command.anchor, command.sourceDigest);
             return c.json({ annotations: store.list(), annotation });

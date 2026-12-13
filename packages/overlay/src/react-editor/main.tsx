@@ -1,3 +1,4 @@
+import { GitReview } from './git-review.js';
 import { ImageAssets } from './image-assets.js';
 import { DesignTokens } from './design-tokens.js';
 import { PreviewAccess } from './preview-access.js';
@@ -137,12 +138,14 @@ function findBranch(layers: Layer[], target: string): string[] | null {
 }
 
 function Layers({
+  gitConfig,
   editor,
   snapshot,
   revealed,
 }: {
   editor: EditorSession;
   snapshot: Snapshot;
+  gitConfig?: EditorConfig;
   revealed: boolean;
 }) {
   const [search, setSearch] = useState('');
@@ -321,6 +324,12 @@ function Layers({
     <>
       <div className="panel-header">
         <h2>Layers</h2>
+        {gitConfig?.gitEnabled && gitConfig.annotationsUrl && (
+          <GitReview
+            config={gitConfig}
+            disabled={snapshot.connection !== 'ready' || snapshot.saving || snapshot.hasDraft}
+          />
+        )}
       </div>
       <div className="layer-search">
         <TextInput
@@ -1033,6 +1042,12 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
               >
                 {sharingPreview ? 'MCP sharing' : name}
               </span>
+              {!compact && config.gitEnabled && config.annotationsUrl && (
+                <GitReview
+                  config={config}
+                  disabled={snapshot.connection !== 'ready' || snapshot.saving || snapshot.hasDraft}
+                />
+              )}
               {config.annotationsUrl && (
                 <DesignTokens
                   config={config}
@@ -1082,7 +1097,12 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
               label="Layers panel"
               resizable={compact ? undefined : layers.props}
             >
-              <Layers editor={editor} snapshot={snapshot} revealed={showLayers} />
+              <Layers
+                gitConfig={compact ? config : undefined}
+                editor={editor}
+                snapshot={snapshot}
+                revealed={showLayers}
+              />
             </LayoutPanel>
             {showLayers && !compact && (
               <ResizeHandle
