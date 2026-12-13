@@ -66,3 +66,42 @@ test('edits static Tailwind v3 and v4 tokens and individual JSX literals', async
   await f.store.editToken(uses['utility:--spacing-card'][0].id!, '8px', true);
   expect(f.read('App.tsx')).toContain('className="bg-brand p-[8px]"');
 });
+
+test('edits the v3 TypeScript template without removing satisfies Config', async () => {
+  const f = fixture();
+  const source =
+    "import type { Config } from 'tailwindcss';\nexport default { content: [], theme: { extend: { colors: { brand: '#abc' } } }, plugins: [] } satisfies Config;";
+  f.write('tailwind.config.ts', source);
+  const token = f.store.designTokens().definitions[0];
+  expect(token.name).toBe('--color-brand');
+  await f.store.editToken(token.id!, '#234', true);
+  expect(f.read('tailwind.config.ts')).toBe(source.replace('#abc', '#234'));
+  expect((await f.undo()).success).toBe(true);
+  expect(f.read('tailwind.config.ts')).toBe(source);
+});
+
+test('unmatched CSS and JSX references do not exhaust the findings budget', () => {
+  const f = fixture();
+  f.write(
+    'App.tsx',
+    'export const App=()=> <>' +
+      '<div className="p-4 m-2 text-sm bg-white" />'.repeat(501) +
+      '<div className="bg-brand" /></>',
+  );
+  f.write('styles.css', '.card{color:var(--other)}'.repeat(2001) + '@theme {--color-brand:#abc}');
+  const scan = f.store.designTokens();
+  expect(scan.limited).toBe(false);
+  expect(scan.definitions.map((d) => d.name)).toEqual(['--color-brand']);
+  expect(Object.keys(scan.uses)).toEqual(['utility:--color-brand']);
+  expect(scan.uses['utility:--color-brand']).toHaveLength(1);
+});
+
+test('reviews and applies zero as a length for the Tailwind v4 spacing multiplier', async () => {
+  const f = fixture();
+  f.write('theme.css', '@theme {--spacing: 0.25rem;}');
+  const { id } = f.store.designTokens().definitions[0];
+  const preview = await f.store.editToken(id!, '0', false);
+  expect(JSON.stringify(preview)).toContain('--spacing: 0px');
+  await f.store.editToken(id!, '0', true);
+  expect(f.read('theme.css')).toBe('@theme {--spacing: 0px;}');
+});
