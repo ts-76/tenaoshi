@@ -153,6 +153,7 @@ export function tenaoshiBridge(
     );
     if (selected) sendMsg('tenaoshi:element-selected', selected, false, true);
   }
+  var previewDocumentId = Math.random().toString(36).slice(2);
   var readyStateSent = false;
   var readyInterval = null;
 
@@ -449,7 +450,15 @@ export function tenaoshiBridge(
       var node = serializeDOMNode(body.children[i], 0);
       if (node) tree.push(node);
     }
-    window.parent.postMessage({ type: 'tenaoshi:dom-tree', tree: tree, rendered: !!rendered }, '*');
+    window.parent.postMessage(
+      {
+        type: 'tenaoshi:dom-tree',
+        documentId: previewDocumentId,
+        tree: tree,
+        rendered: !!rendered,
+      },
+      '*',
+    );
     sendAnnotationViewport(false);
   }
 
@@ -462,7 +471,12 @@ export function tenaoshiBridge(
     if (el) {
       var src = (el.getAttribute && el.getAttribute('__TENAOSHI_SOURCE_ATTR__')) || getElId(el);
       window.parent.postMessage(
-        { type: 'tenaoshi:ready', source: src, title: document.title },
+        {
+          type: 'tenaoshi:ready',
+          documentId: previewDocumentId,
+          source: src,
+          title: document.title,
+        },
         '*',
       );
       sendDOMTree(true);
@@ -1092,6 +1106,17 @@ export function tenaoshiBridge(
     // the page navigates; ancestorOrigins names the embedding page for the whole session.
     if (!trustedWindowMessage(e, window.parent, getEditorUrl())) return;
     if (!e.data) return;
+    if (e.data.type === 'tenaoshi:verify-document' && readyStateSent) {
+      window.parent.postMessage(
+        {
+          type: 'tenaoshi:verified-document',
+          documentId: previewDocumentId,
+          challenge: e.data.challenge,
+        },
+        '*',
+      );
+      return;
+    }
     if (e.data.type === 'tenaoshi:layer-protection') {
       var nextHidden = new Set(
         e.data.hidden

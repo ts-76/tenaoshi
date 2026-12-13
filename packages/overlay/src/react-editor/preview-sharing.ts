@@ -6,6 +6,10 @@ export function createPreviewSharing(
   target: () => HTMLIFrameElement | null,
 ) {
   let enabled = false;
+  let readyDocument: string | undefined;
+  let treeDocument: string | undefined;
+  let verifiedDocument: string | undefined;
+  let challenge: string | undefined;
   let revision = '';
   let last = '';
   let image: { data: string; capturedAt: number } | undefined;
@@ -21,7 +25,15 @@ export function createPreviewSharing(
   function context() {
     const s = current();
     const frame = target();
-    if (!enabled || s.connection !== 'ready' || !s.previewReady || !frame?.isConnected)
+    if (
+      !verifiedDocument ||
+      verifiedDocument !== readyDocument ||
+      treeDocument !== readyDocument ||
+      !enabled ||
+      s.connection !== 'ready' ||
+      !s.previewReady ||
+      !frame?.isConnected
+    )
       throw new Error('Preview is not shared or disconnected.');
     const viewport = { width: frame.offsetWidth, height: frame.offsetHeight };
     const key = JSON.stringify([
@@ -65,7 +77,8 @@ export function createPreviewSharing(
         ...info,
         selectedIds: s.selectedIds.slice(0, 300),
         count: s.selectedIds.length,
-        instanceId: selected?.instanceId ?? null,
+        instanceId:
+          selected && s.selectedIds.includes(selected.instanceId) ? selected.instanceId : null,
       };
     if (args.revision !== revision) throw new Error('Stale preview. Call get_selection again.');
     if (kind === 'image') {
@@ -93,6 +106,27 @@ export function createPreviewSharing(
   }
   return {
     invalidate,
+    // The iframe WindowProxy survives navigation. Challenge the live bridge
+    // on load as well as ready, since either event can arrive first.
+    verify(post: (message: object) => void) {
+      invalidate();
+      verifiedDocument = undefined;
+      challenge = crypto.randomUUID();
+      post({ type: 'tenaoshi:verify-document', challenge });
+    },
+    ready(id: string) {
+      readyDocument = id;
+      treeDocument = undefined;
+    },
+    tree(id: string) {
+      treeDocument = id;
+    },
+    verified(id: string, nonce: string) {
+      if (challenge && nonce === challenge && typeof id === 'string') {
+        verifiedDocument = id;
+        challenge = undefined;
+      }
+    },
     enable(value: boolean) {
       enabled = value;
       invalidate();

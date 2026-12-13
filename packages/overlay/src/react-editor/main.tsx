@@ -612,6 +612,7 @@ function Canvas({
                 >
                   <iframe
                     ref={attachFrame}
+                    onLoad={editor.verifyPreview}
                     src={editor.previewUrl}
                     title="App preview"
                     style={{ width, height: viewport.height, transform: `scale(${scale})` }}
