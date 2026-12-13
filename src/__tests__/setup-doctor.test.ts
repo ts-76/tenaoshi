@@ -1,5 +1,5 @@
 import { afterEach, afterAll, expect, test } from 'vite-plus/test';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { diagnose } from '../../packages/cli/src/doctor.js';
@@ -96,27 +96,52 @@ test.each(['vite', 'vite-plus'])('recognizes defineConfig from %s and its alias'
   expect(diagnose(root).status).toBe('configured');
 });
 
-test.each(['--config configs/dev.mjs', '--config=configs/dev.mjs', '-c configs/dev.mjs'])(
-  'avoids certifying an inactive config with %s',
-  (flag) => {
-    project();
-    write(
-      'package.json',
-      JSON.stringify({
-        devDependencies: { vite: '*', tenaoshi: '*' },
-        scripts: { dev: 'vite ' + flag },
-      }),
-    );
-    write('vite.config.ts', plugin + 'export default {plugins:[stamp()]}');
-    expect(diagnose(root).status).toBe('review');
-  },
-);
+test.each([
+  '--config configs/dev.mjs',
+  '--config=configs/dev.mjs',
+  '-c configs/dev.mjs',
+  "'--config=configs/dev.mjs'",
+  'frontend',
+])('avoids certifying an inactive config with %s', (flag) => {
+  project();
+  write(
+    'package.json',
+    JSON.stringify({
+      devDependencies: { vite: '*', tenaoshi: '*' },
+      scripts: { dev: 'vite ' + flag },
+    }),
+  );
+  write('vite.config.ts', plugin + 'export default {plugins:[stamp()]}');
+  expect(diagnose(root).status).toBe('review');
+});
 
 test.each(['cjs', 'cts'])('ignores obsolete Astro .%s configs', (ext) => {
   project('astro');
+  write('node_modules/astro/package.json', '{"version":"7.5.1","main":"index.js"}');
   const source = plugin + 'export default {vite:{plugins:[stamp()]}}';
   write('astro.config.' + ext, source);
   expect(diagnose(root).status).not.toBe('configured');
   write('astro.config.mjs', source);
   expect(diagnose(root).status).toBe('configured');
 });
+
+test('uses the installed Astro version to inspect legacy configuration', () => {
+  project('astro');
+  write('astro.config.cts', plugin + 'export default {vite:{plugins:[stamp()]}}');
+  write('node_modules/astro/package.json', '{"version":"5.18.0","main":"index.js"}');
+  expect(diagnose(root).status).toBe('configured');
+});
+
+test.skipIf(process.platform === 'win32')(
+  'checks the alternate Next.js directory after a symlink loop',
+  () => {
+    project('next');
+    symlinkSync('app', join(root, 'app'));
+    expect(diagnose(root)).toMatchObject({
+      status: 'review',
+      message: expect.stringContaining('app'),
+    });
+    write('src/app/layout.jsx', '');
+    expect(diagnose(root).message).toContain('--webpack');
+  },
+);
