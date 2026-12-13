@@ -1314,9 +1314,19 @@ document.body.append(<section className="legacy-layout-fixture">
     node.id = 'front';
     const style = document.createElement('style');
     style.id = 'hide-regression';
-    style.textContent =
-      '#front { visibility: visible !important; pointer-events: auto !important; }';
-    document.head.append(style);
+    style.textContent = `
+      #front { visibility: visible !important; pointer-events: auto !important; }
+      body .animated { animation: example 1s infinite !important; transition: opacity 1s !important; }
+    `;
+    document.head.firstElementChild.after(style);
+    node.classList.add('animated');
+  });
+  await waitForStyles(front, { 'animation-name': 'none', 'transition-property': 'none' });
+  const inlineFront = edgeFixture.locator('button').nth(1);
+  const authoredInline = await inlineFront.evaluate((node) => {
+    node.style.setProperty('visibility', 'visible', 'important');
+    node.style.setProperty('pointer-events', 'auto', 'important');
+    return node.getAttribute('style');
   });
   const visibleEdgeWidth = await front.evaluate((el) => el.offsetWidth);
   await layerAction('Hide edge-selection-fixture').press('Enter');
@@ -1330,11 +1340,33 @@ document.body.append(<section className="legacy-layout-fixture">
       return !!behind && !el.parentElement.contains(behind);
     }),
   );
+  // Inline important declarations still win the cascade. The empty clip must
+  // suppress painting and hit testing without modifying those declarations.
+  await waitForStyles(inlineFront, { 'clip-path': 'inset(50%)' });
+  assert.equal(await inlineFront.getAttribute('style'), authoredInline);
+  const hitsInline = () =>
+    inlineFront.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      return document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === node;
+    });
+  assert.equal(await hitsInline(), false);
   await layerAction('Show edge-selection-fixture').press('Space');
+  await waitForStyles(inlineFront, {
+    'clip-path': 'none',
+    visibility: 'visible',
+    'pointer-events': 'auto',
+  });
+  assert.equal(await inlineFront.getAttribute('style'), authoredInline);
+  assert.equal(await hitsInline(), true);
+  await inlineFront.evaluate((node) => {
+    node.style.removeProperty('visibility');
+    node.style.removeProperty('pointer-events');
+  });
   await front.waitFor();
   await waitForStyles(front, { visibility: 'visible', 'pointer-events': 'auto' });
   await front.evaluate((node) => {
     document.getElementById('hide-regression').remove();
+    node.classList.remove('animated');
     node.removeAttribute('id');
   });
   await layerAction('Lock edge-selection-fixture').click();
