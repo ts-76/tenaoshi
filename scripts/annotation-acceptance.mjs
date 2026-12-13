@@ -132,6 +132,7 @@ try {
   assert.ok(await insecure.getByRole('checkbox', { name: 'Share with MCP' }).isDisabled());
   await insecure.close();
   console.log('PASS: preview loads without secure UUIDs while sharing stays disabled');
+  await page.bringToFront();
   await page.goto(origin);
   const frame = page.frameLocator('iframe[title="App preview"]');
   const heading = frame.getByRole('heading', { name: 'Fixture heading' });
@@ -212,11 +213,18 @@ try {
   assert.match(inspected.source, /App\.tsx:/);
   assert.equal(inspected.tag.toLowerCase(), 'h1');
   assert.match(await failure('capture_screenshot', { revision }), /No current screenshot/);
+  // Keep the headless compositor producing frames during tab capture.
+  await page
+    .locator('.wordmark')
+    .evaluate((el) =>
+      el.animate([{ opacity: 1 }, { opacity: 0.8 }], { duration: 500, iterations: 16 }),
+    );
   await page.getByRole('button', { name: 'Capture board' }).click();
   const reviewedImage = page
     .getByRole('dialog', { name: 'Review board image' })
     .getByRole('img', { name: 'Board to share' });
-  await reviewedImage.waitFor();
+  await reviewedImage.or(page.getByText(/Capture unavailable/)).waitFor();
+  assert.ok(await reviewedImage.isVisible(), await page.locator('.preview-access').innerText());
   const reviewed = await reviewedImage.evaluate(async (img) => {
     await img.decode();
     return {
