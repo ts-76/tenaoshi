@@ -1468,7 +1468,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     selector: string,
     media: string | null,
     property: string,
-    value: string,
+    value: string | null,
     options?: {
       createBase?: boolean;
       createScoped?: boolean;
@@ -1761,6 +1761,29 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     if (!edits.length) return;
     if (snapshot.stagedMode) staged.stageMany(edits.map((edit) => ({ edit })));
     else await submit({ type: 'batch-edit', edits }, applied);
+  }
+
+  async function removeResponsiveOverride(
+    target: Selection,
+    context: DestinationContext,
+    property: StyleProperty,
+  ) {
+    const ref = selectedEdit(target);
+    const destination = resolveStyleDestination(context, property);
+    if (context.sources && context.sources.digest !== ref.expectedDigest)
+      throw new Error('The style sources changed. Wait for Properties to refresh.');
+    if (
+      destination?.kind !== 'css' ||
+      context.state ||
+      destinationReadOnly(destination, property) ||
+      (snapshot.stagedMode && target.sharedInstances !== 1)
+    )
+      throw new Error('Choose an editable responsive rule.');
+    const { rule, source } = destination.destination;
+    const key = camelToKebab(property);
+    if (!rule.media || !rule.matchesViewport || source.declarations[key] == null)
+      throw new Error('No override at this width.');
+    await saveStyleEdits([cssEdit(source, rule.selector, rule.media, key, null)]);
   }
 
   async function writeDestinationStyles(
@@ -3112,6 +3135,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     readStyleSources,
     readAuthoredCssRules,
     writeDestinationStyles,
+    removeResponsiveOverride,
     stagedStylexValues,
     stagedTailwindValues,
     readInlineStyles,
