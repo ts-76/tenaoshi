@@ -985,3 +985,40 @@ body {
   max-width: 90vw;
   overflow-wrap: anywhere;
 }
+
+.workbench[data-appearance='light'] :is(input, select, textarea) {
+  color-scheme: light;
+}
+.workbench[data-appearance='dark'] :is(input, select, textarea) {
+  color-scheme: dark;
+}
+.workbench :is(input, select, textarea, summary, pre):focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+.workbench .staged-dialog [role='alert'],
+.session-history [role='alert'] {
+  color: var(--color-text-error);
+  overflow-wrap: anywhere;
+}
+.workbench .tenaoshi-canvas-resize {
+  box-shadow:
+    0 0 0 1px #fff9,
+    0 0 0 2px #0004;
+}
+.workbench .session-history button[aria-current='step'] {
+  font-weight: 650;
+  color: var(--editor-active-text);
+}
+.workbench .source-diff-line[data-kind='add'] .source-diff-sign {
+  color: #126039;
+}
+.workbench .source-diff-line[data-kind='remove'] .source-diff-sign {
+  color: #972033;
+}
+.workbench[data-appearance='dark'] .source-diff-line[data-kind='add'] .source-diff-sign {
+  color: #8beabb;
+}
+.workbench[data-appearance='dark'] .source-diff-line[data-kind='remove'] .source-diff-sign {
+  color: #ffacb7;
+}
