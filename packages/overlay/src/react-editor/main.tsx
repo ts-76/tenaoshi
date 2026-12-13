@@ -1,3 +1,4 @@
+import { PreviewAccess } from './preview-access.js';
 import { viewportPresets, boardGap, comparisonUrl, responsiveBoards } from './responsive-boards.js';
 import {
   useCallback,
@@ -827,6 +828,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
   const [appearance, setAppearance] = useState<'light' | 'dark'>('light');
   const layers = useResizable({ defaultSize: 224, minSize: 176, maxSize: 320 });
   const [rightTab, setRightTab] = useState<RightTab>('properties');
+  const [sharingPreview, setSharingPreview] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [previewViewport, setPreviewViewport] = useState(config.viewport);
   const styleScope = useStyleScope(editor, snapshot, previewViewport.width);
@@ -1004,7 +1006,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                 <span>{snapshot.title}</span>
               </span>
               <span className="connection-label" data-state={snapshot.connection} role="status">
-                {name}
+                {sharingPreview ? 'MCP sharing' : name}
               </span>
               <StagedControls
                 controller={editor.staged}
@@ -1161,6 +1163,9 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                     aria-labelledby="right-tab-annotations"
                     hidden={rightTab !== 'annotations'}
                   >
+                    {snapshot.connection === 'ready' && (
+                      <PreviewAccess onChange={setSharingPreview} sharing={editor.sharing} />
+                    )}
                     <AnnotationPanel
                       notes={annotations}
                       placing={placing}

@@ -1,0 +1,179 @@
+import type { EditorSnapshot, Layer } from './editor-model.js';
+
+export function createPreviewSharing(
+  send: (message: object) => void,
+  current: () => EditorSnapshot,
+  target: () => HTMLIFrameElement | null,
+) {
+  let enabled = false;
+  let revision = '';
+  let last = '';
+  let image: { data: string; capturedAt: number } | undefined;
+  let expiry: ReturnType<typeof setTimeout> | undefined;
+  function clearImage() {
+    clearTimeout(expiry);
+    image = undefined;
+  }
+  function invalidate() {
+    revision = '';
+    clearImage();
+  }
+  function context() {
+    const s = current();
+    const frame = target();
+    if (!enabled || s.connection !== 'ready' || !s.previewReady || !frame?.isConnected)
+      throw new Error('Preview is not shared or disconnected.');
+    const viewport = { width: frame.offsetWidth, height: frame.offsetHeight };
+    const key = JSON.stringify([
+      s.previewPath,
+      s.previewSuffix,
+      s.previewScroll,
+      viewport,
+      s.selectedIds,
+      s.selection?.source,
+      s.styleRulesRevision,
+    ]);
+    if (!revision || key !== last) {
+      invalidate();
+      revision = crypto.randomUUID();
+      last = key;
+    }
+    return { revision, viewport };
+  }
+  function read(kind: string, args: { revision?: string; instanceId?: string }) {
+    const info = context();
+    const s = current();
+    const selected = s.selection;
+    if (kind === 'tree') {
+      const nodes: { instanceId: string; parentId: string | null; tag: string }[] = [];
+      let truncated = false;
+      function visit(layers: Layer[], parentId: string | null) {
+        for (const layer of layers) {
+          if (nodes.length >= 300) {
+            truncated = true;
+            return;
+          }
+          nodes.push({ instanceId: layer.instanceId, parentId, tag: layer.name.slice(0, 80) });
+          visit(layer.children, layer.instanceId);
+        }
+      }
+      visit(s.layers, null);
+      return { ...info, nodes, truncated };
+    }
+    if (kind === 'selection')
+      return {
+        ...info,
+        selectedIds: s.selectedIds.slice(0, 300),
+        count: s.selectedIds.length,
+        instanceId: selected?.instanceId ?? null,
+      };
+    if (args.revision !== revision) throw new Error('Stale preview. Call get_selection again.');
+    if (kind === 'image') {
+      if (!image || Date.now() - image.capturedAt >= 60000)
+        throw new Error('No current screenshot. Share an image in Annotations.');
+      return { ...info, image: image.data, capturedAt: image.capturedAt };
+    }
+    if (
+      kind !== 'inspect' ||
+      !selected ||
+      selected.instanceId !== args.instanceId ||
+      !s.selectedIds.includes(selected.instanceId)
+    )
+      throw new Error('Stale or missing selection. Select a layer and call get_selection again.');
+    const { display, width, height, position, fontSize, fontWeight, color, backgroundColor } =
+      selected.styles;
+    return {
+      ...info,
+      instanceId: selected.instanceId,
+      tag: selected.tag,
+      source: selected.source.split(/[\\/]/).pop(),
+      rect: selected.rect,
+      styles: { display, width, height, position, fontSize, fontWeight, color, backgroundColor },
+    };
+  }
+  return {
+    invalidate,
+    enable(value: boolean) {
+      enabled = value;
+      invalidate();
+      send({ type: 'preview-sharing', enabled });
+    },
+    answer(request: { requestId: string; kind: string; args: Record<string, string> }) {
+      const reply = { type: 'preview-answer', requestId: request.requestId };
+      try {
+        const value = read(request.kind, request.args);
+        if (new TextEncoder().encode(JSON.stringify(value)).length > 220000)
+          throw new Error('Preview response too large.');
+        send({ ...reply, value });
+      } catch (error) {
+        send({ ...reply, error: error instanceof Error ? error.message : 'Preview unavailable.' });
+      }
+    },
+    async capture() {
+      const before = context();
+      const frame = target()!;
+      const data = await captureBoard(frame);
+      const capturedAt = Date.now();
+      return {
+        data,
+        approve() {
+          if (context().revision !== before.revision || Date.now() - capturedAt >= 60000)
+            throw new Error('Preview changed or expired. Capture again.');
+          clearImage();
+          image = { data, capturedAt };
+          expiry = setTimeout(clearImage, 60000 - (Date.now() - capturedAt));
+        },
+      };
+    },
+    clearImage,
+  };
+}
+
+// Crop before attaching the stream to a video. Never fall back to a full tab.
+async function captureBoard(frame: HTMLIFrameElement) {
+  const crop = (window as Window & { CropTarget?: { fromElement(el: Element): Promise<unknown> } })
+    .CropTarget;
+  if (!crop || !navigator.mediaDevices?.getDisplayMedia)
+    throw new Error('Use Chromium with tab region capture.');
+  const stream = await navigator.mediaDevices.getDisplayMedia({
+    video: true,
+    audio: false,
+    preferCurrentTab: true,
+  } as DisplayMediaStreamOptions);
+  try {
+    const track = stream.getVideoTracks()[0] as MediaStreamTrack & {
+      cropTo: (target: unknown) => Promise<void>;
+    };
+    if (track.getSettings().displaySurface !== 'browser' || !track.cropTo)
+      throw new Error('Choose this editor tab.');
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timeout = setTimeout(() => reject(new Error('Capture timed out.')), 8000);
+    });
+    try {
+      await Promise.race([
+        crop.fromElement(frame).then((region) => track.cropTo(region)),
+        deadline,
+      ]);
+      const video = document.createElement('video');
+      video.muted = true;
+      video.srcObject = stream;
+      await Promise.race([video.play(), deadline]);
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d')!;
+      for (let limit = 1280; limit >= 320; limit /= 2) {
+        const scale = Math.min(1, limit / Math.max(video.videoWidth, video.videoHeight));
+        canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+        canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const data = canvas.toDataURL('image/jpeg', 0.82).split(',')[1];
+        if (data && data.length < 200000) return data;
+      }
+      throw new Error('Image too large.');
+    } finally {
+      clearTimeout(timeout);
+    }
+  } finally {
+    stream.getTracks().forEach((track) => track.stop());
+  }
+}

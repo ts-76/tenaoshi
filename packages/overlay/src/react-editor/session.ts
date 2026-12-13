@@ -1,3 +1,4 @@
+import { createPreviewSharing } from './preview-sharing.js';
 import { layerProtection, lockReason, type LayerToggle } from './layer-protection.js';
 import {
   baseStyleSelector as baseSelector,
@@ -187,6 +188,14 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   };
 
   function update(change: Partial<EditorSnapshot>) {
+    if (
+      change.previewReady === false ||
+      change.previewPath !== undefined ||
+      change.layers ||
+      (change.selectedIds &&
+        JSON.stringify(change.selectedIds) !== JSON.stringify(snapshot.selectedIds))
+    )
+      sharing.invalidate();
     const previousProtection = snapshot.protection;
     const wasMultiple = snapshot.selectedIds.length > 1;
     snapshot = { ...snapshot, ...change };
@@ -265,6 +274,11 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   const send = (message: object) => {
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
   };
+  const sharing = createPreviewSharing(
+    send,
+    () => snapshot,
+    () => frame,
+  );
   const sendToPreview = (message: object) =>
     frame?.contentWindow?.postMessage(message, preview.origin);
 
@@ -496,6 +510,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
 
   function receiveServer(event: MessageEvent) {
     const message = JSON.parse(event.data);
+    if (message.type === 'preview-read') return sharing.answer(message);
     if (message.type === 'authenticated') {
       update({ connection: 'ready', error: null });
       transport.connected();
@@ -2826,6 +2841,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       };
     },
     getSnapshot: () => snapshot,
+    sharing,
     toggleLayer,
     setInteractionMode,
     addAutoLayout,
