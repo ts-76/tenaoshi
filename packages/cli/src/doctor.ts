@@ -97,16 +97,27 @@ export function diagnose(directory: string) {
       'unsupported',
       'No supported setup detected. Run in a Vite, Astro or Next.js App Router app.',
     );
-  if (
-    deps.next &&
-    !['app', 'src/app'].some((dir) =>
-      statSync(join(root, dir), { throwIfNoEntry: false })?.isDirectory(),
-    )
-  )
-    return result(
-      'unsupported',
-      'Next.js needs an App Router app/ or src/app/ directory. Pages Router alone is unsupported.',
-    );
+  if (deps.next) {
+    const unreadable: string[] = [];
+    const router = ['app', 'src/app'].some((dir) => {
+      try {
+        return statSync(join(root, dir), { throwIfNoEntry: false })?.isDirectory();
+      } catch {
+        unreadable.push(dir);
+        return false;
+      }
+    });
+    if (!router && unreadable.length)
+      return result(
+        'review',
+        'Cannot inspect ' + unreadable.join(', ') + '. Check permissions and symbolic links.',
+      );
+    if (!router)
+      return result(
+        'unsupported',
+        'Next.js needs an App Router app/ or src/app/ directory. Pages Router alone is unsupported.',
+      );
+  }
   const entry = deps.next ? 'tenaoshi/next-loader' : 'tenaoshi/vite-plugin';
   if (!deps.tenaoshi)
     return result(
