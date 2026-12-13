@@ -252,11 +252,25 @@ try {
       await animation.ready;
       return animation;
     });
-    await btn('Export ' + target).click();
     const dialog = page.getByRole('dialog', { name: 'Export image' });
-    await dialog.waitFor();
-    await repaint.evaluate((animation) => animation.cancel());
-    await repaint.dispose();
+    try {
+      // Chromium occasionally stalls a tab capture in headless CI. Only
+      // retry that specific timeout, with a new stream and the real UI.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await btn('Export ' + target).click();
+        await dialog.waitFor();
+        const alert = dialog.getByRole('alert');
+        if (attempt || !(await alert.count())) break;
+        const message = await alert.innerText();
+        if (!message.startsWith('Capture timed out while ')) break;
+        console.warn(target + ' export — ' + message + ' Retrying once.');
+        await dialog.getByRole('button', { name: 'Close' }).click();
+        await dialog.waitFor({ state: 'hidden' });
+      }
+    } finally {
+      await repaint.evaluate((animation) => animation.cancel());
+      await repaint.dispose();
+    }
     assert.equal(
       await dialog.getByRole('alert').count(),
       0,
