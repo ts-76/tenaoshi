@@ -47,6 +47,14 @@ Vue・Svelte・Astro・HTML では、静的なコンテナを Layers で選び�
 
 ![見出しを囲む Auto layout レイヤーを選んだ画面。プロパティ欄に Flex と縦方向の設定が表示されている](.github/assets/screenshots/auto-layout.png)
 
+### CSS アニメーション
+
+即時保存モードでレイヤーを選び、**Properties → Animation** を開きます。クラスと対象件数を確認してください。同じクラスを使う別ページにも変更が反映されます。**Fade in**（フェードイン）、**Rise in**（下から登場）、**Pulse**（明滅）、または同じファイル内で一意のトップレベルの `@keyframes` を選びます。再生時間（100〜60,000ミリ秒）、緩急、繰り返し（**Loop**）を設定し、**Save animation** で保存します。
+
+**Preview** で再生し、**Select** で停止します。OS で動きの軽減を指定している場合は再生されません。**Cancel** で入力を破棄し、保存後は **Undo** で元の CSS に戻せます。保存した設定は **Animation** から再編集できます。
+
+対象は通常の CSS でトップレベルに一度だけ定義された単一クラスです。既存のキーフレーム定義は変更しません。手書きのアニメーション指定、CSS Modules、Sass、Tailwind のエントリーファイルは編集対象外です。同じクラスの要素で実行中の Web Animations は JavaScript 制御として区別します。JavaScript がスタイルを直接更新する処理には検出できないものがあります。
+
 ### SVG 図形
 
 Layers で JSX 内の `<svg>` を選び、**Properties → Draw SVG** を開きます。ドラッグで矩形・楕円・円・直線を描けます。**Pen** ではクリックした点を直線で結びます。拡大してハンドルを動かすか、SVG の座標を入力してください。**Save shape** で保存し、**Undo** で元に戻せます。**Cancel** ではファイルは変わりません。

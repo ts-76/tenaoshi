@@ -1271,11 +1271,127 @@ export function tenaoshiBridge(
     if (e.data.type === 'tenaoshi:inspector-rules') {
       var inspected = elementInstances.find(e.data.instanceId);
       var stylesheets = [];
+      var rules = inspected ? inspectorRules(window, inspected, stylesheets) : [];
+      var motion;
+      if (inspected && e.data.motion) {
+        // Design mode suppresses computed animation-name. Read authored rules
+        // without toggling that mode or starting animations on the page.
+        var keyframes = Object.create(null);
+        var animations = [];
+        var scannedSheets = new Set();
+        function scanMotionSheet(sheet) {
+          if (!sheet || sheet.ownerNode === style || scannedSheets.has(sheet)) return;
+          scannedSheets.add(sheet);
+          var list;
+          try {
+            list = sheet.cssRules;
+          } catch (_e) {
+            // An inaccessible import must not hide later rules in the importing sheet.
+            return;
+          }
+          collectMotion(list, null, null);
+        }
+        function motionSelector(text, parent) {
+          if (!parent) return text;
+          // CSSOM makes implicit nesting explicit. Group the parent selector
+          // list and leave escaped ampersands and attribute values untouched.
+          var scope = ':is(' + parent + ')';
+          var nested = false;
+          var resolved = text.replace(
+            /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\.|&/g,
+            function (token) {
+              if (token !== '&') return token;
+              nested = true;
+              return scope;
+            },
+          );
+          return nested ? resolved : scope + ' ' + text;
+        }
+        function collectMotion(list, condition, parent) {
+          for (var entry of list) {
+            if (entry.type === 3) {
+              scanMotionSheet(entry.styleSheet);
+              continue;
+            }
+            if (entry.type === 7) {
+              keyframes[entry.name] = (keyframes[entry.name] || 0) + 1;
+              continue;
+            }
+            var selector = entry.type === 1 ? motionSelector(entry.selectorText, parent) : parent;
+            // CSSNestedDeclarations inside a grouping rule inherit their enclosing selector.
+            if (
+              selector &&
+              entry.style &&
+              Array.from(entry.style).some(function (key) {
+                return /^animation(-|$)/.test(key);
+              })
+            )
+              animations.push({ selector: selector, condition: condition });
+            if (entry.cssRules)
+              collectMotion(
+                entry.cssRules,
+                entry.type === 4 ? entry.conditionText : condition,
+                selector,
+              );
+          }
+        }
+        for (var sheet of document.styleSheets) scanMotionSheet(sheet);
+        motion = [];
+        for (var rule of rules) {
+          if (
+            rule.media !== null ||
+            rule.generated ||
+            !/^\.[a-zA-Z_][\w-]*$/.test(rule.selector) ||
+            !/\.css$/i.test(rule.file) ||
+            /\.module\.css$/i.test(rule.file)
+          )
+            continue;
+          var matches = Array.from(document.querySelectorAll(rule.selector));
+          var scripted = matches.some(function (node) {
+            return node.getAnimations().some(function (animation) {
+              return !(animation instanceof CSSAnimation) && !(animation instanceof CSSTransition);
+            });
+          });
+          var inline = matches.some(function (node) {
+            return Array.from(node.style || []).some(function (key) {
+              return /^animation(-|$)/.test(key);
+            });
+          });
+          var affected = animations.filter(function (entry) {
+            try {
+              return matches.some(function (node) {
+                return node.matches(entry.selector);
+              });
+            } catch (_e) {
+              return false;
+            }
+          });
+          var authored =
+            affected.length > 1 ||
+            affected.some(function (entry) {
+              return (
+                entry.selector !== rule.selector ||
+                entry.condition !== '(prefers-reduced-motion: no-preference)'
+              );
+            });
+          motion.push({
+            selector: rule.selector,
+            file: rule.file,
+            count: matches.length,
+            scripted: scripted,
+            inline: inline,
+            authored: authored,
+            hasMotion: affected.length > 0,
+          });
+        }
+      }
       window.parent.postMessage(
         {
           type: 'tenaoshi:inspector-rules-result',
           requestId: e.data.requestId,
-          rules: inspected ? inspectorRules(window, inspected, stylesheets) : [],
+          rules: rules,
+          motion: motion,
+          keyframes: keyframes,
           stylesheets,
         },
         e.origin,

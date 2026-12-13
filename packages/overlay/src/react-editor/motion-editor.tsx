@@ -1,0 +1,179 @@
+import { useRef, useState } from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import type { EditorSession } from './session.js';
+import { canInsert, type EditorSnapshot, type Selection } from './editor-model.js';
+import './motion-editor.css';
+
+type Options = Awaited<ReturnType<EditorSession['motionOptions']>>;
+const labels: Record<string, string> = {
+  'tenaoshi-fade-in': 'Fade in',
+  'tenaoshi-rise-in': 'Rise in',
+  'tenaoshi-pulse': 'Pulse',
+};
+export function MotionEditor({
+  editor,
+  snapshot,
+}: {
+  editor: EditorSession;
+  snapshot: EditorSnapshot;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [target, select] = useState<Selection>();
+  const [options, list] = useState<Options>([]);
+  const [index, choose] = useState(0);
+  const [name, rename] = useState('');
+  const [duration, time] = useState('');
+  const [loop, repeat] = useState(false);
+  const [easing, ease] = useState('ease-out');
+  const [error, fail] = useState('');
+  const [busy, pending] = useState(false);
+  const option = options[index];
+  function reset(items: Options, i: number) {
+    choose(i);
+    const entry = items[i];
+    rename(entry.current?.name ?? entry.available[0]);
+    time(String(entry.current?.duration ?? 600));
+    repeat(entry.current?.loop ?? false);
+    ease(entry.current?.easing ?? 'ease-out');
+  }
+  async function open() {
+    const layer = snapshot.selection;
+    if (!layer) return;
+    select(layer);
+    list([]);
+    fail('');
+    pending(true);
+    dialog.current?.showModal();
+    try {
+      const items = await editor.motionOptions(layer);
+      list(items);
+      reset(items, 0);
+    } catch (e) {
+      fail(e instanceof Error ? e.message : String(e));
+    } finally {
+      pending(false);
+    }
+  }
+  async function save() {
+    if (!target || !option) return;
+    pending(true);
+    try {
+      await editor.saveMotion(target, option, { duration: Number(duration), name, loop, easing });
+      dialog.current?.close();
+    } catch (e) {
+      fail(e instanceof Error ? e.message : String(e));
+    } finally {
+      pending(false);
+    }
+  }
+  if (!snapshot.selection) return null;
+  return (
+    <div className="image-launch">
+      <Button
+        label="Animation"
+        size="sm"
+        variant="secondary"
+        onClick={open}
+        isDisabled={
+          !canInsert(snapshot) ||
+          snapshot.stagedMode ||
+          !snapshot.sourceReady ||
+          snapshot.selectedIds.length !== 1 ||
+          snapshot.selectionLocked
+        }
+      />
+      <dialog
+        ref={dialog}
+        className="staged-dialog motion-editor"
+        aria-label="CSS animation"
+        onCancel={(e) => {
+          if (busy) e.preventDefault();
+        }}
+      >
+        <header>
+          <strong>CSS animation</strong>
+        </header>
+        <div className="motion-fields">
+          {busy && !option && <span>Reading animation sources…</span>}
+          {error && <div role="alert">{error}</div>}
+          {option && (
+            <>
+              <label>
+                Apply to
+                <select value={index} onChange={(e) => reset(options, Number(e.target.value))}>
+                  {options.map((o, i) => (
+                    <option key={i} value={i}>
+                      {o.selector} · {o.file.split('/').pop()}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <small>
+                {option.count} matching {option.count === 1 ? 'element' : 'elements'} on this page.
+                Other pages using this class also change.
+              </small>
+              <label>
+                Keyframes
+                <select value={name} onChange={(e) => rename(e.target.value)}>
+                  {option.available.map((key) => (
+                    <option key={key} value={key}>
+                      {option.authored.includes(key) ? '@keyframes ' + key : labels[key]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Duration (ms)
+                <input
+                  type="number"
+                  min="100"
+                  max="60000"
+                  value={duration}
+                  onChange={(e) => time(e.target.value)}
+                />
+              </label>
+              <label>
+                Easing
+                <select value={easing} onChange={(e) => ease(e.target.value)}>
+                  {['linear', 'ease', 'ease-in', 'ease-out', 'ease-in-out'].map((v) => (
+                    <option key={v}>{v}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Loop
+                <input type="checkbox" checked={loop} onChange={(e) => repeat(e.target.checked)} />
+              </label>
+              <small>
+                Use Preview in the toolbar to play. Motion stays off while editing and when reduced
+                motion is requested.
+              </small>
+            </>
+          )}
+        </div>
+        <footer>
+          <Button
+            label="Cancel"
+            variant="secondary"
+            size="sm"
+            isDisabled={busy}
+            onClick={() => dialog.current?.close()}
+          />
+          <Button
+            label="Save animation"
+            size="sm"
+            isDisabled={
+              busy ||
+              !option ||
+              !!error ||
+              !Number.isInteger(+duration) ||
+              +duration < 100 ||
+              +duration > 60000
+            }
+            onClick={save}
+          />
+        </footer>
+      </dialog>
+    </div>
+  );
+}

@@ -840,9 +840,12 @@ export class TenaoshiServer {
               }
 
               if (
-                ['inspect-css-rule', 'inspect-inline-styles', 'inspect-stylesheet'].includes(
-                  message.type,
-                )
+                [
+                  'inspect-css-rule',
+                  'inspect-inline-styles',
+                  'inspect-stylesheet',
+                  'inspect-motion',
+                ].includes(message.type)
               ) {
                 const { requestId } = message;
                 if (typeof requestId !== 'string' || !/^[\w-]{1,128}$/.test(requestId)) return;
@@ -853,13 +856,15 @@ export class TenaoshiServer {
                           selector: message.selector,
                           media: message.media,
                         })
-                      : message.type === 'inspect-stylesheet'
-                        ? this.mutations.inspectStylesheet(message.file)
-                        : this.mutations.inspectInlineStyles(message.file, {
-                            line: message.line,
-                            column: message.column,
-                            expectedDigest: message.expectedDigest,
-                          });
+                      : message.type === 'inspect-motion'
+                        ? this.mutations.inspectMotion(message.file, message.selector)
+                        : message.type === 'inspect-stylesheet'
+                          ? this.mutations.inspectStylesheet(message.file)
+                          : this.mutations.inspectInlineStyles(message.file, {
+                              line: message.line,
+                              column: message.column,
+                              expectedDigest: message.expectedDigest,
+                            });
                   ws.send(JSON.stringify({ type: 'inspector-style-source', requestId, styles }));
                 } catch (error) {
                   ws.send(

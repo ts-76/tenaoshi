@@ -113,6 +113,133 @@ try {
   await page.locator('.connection-label[data-state="ready"]').waitFor();
   await button.click();
   assert.equal(await width(), '180px');
+  const motion = page.getByRole('dialog', { name: 'CSS animation' });
+  const openMotion = page.getByRole('button', { name: 'Animation', exact: true });
+  const mode = (name) => page.getByRole('button', { name, exact: true });
+  const currentMotion = () => button.evaluate((el) => getComputedStyle(el).animationName);
+  async function checkMotion(name) {
+    assert.equal(await pollPreview(currentMotion, (v) => v === name), name);
+  }
+  // Load native imports in the browser, without Vite flattening them.
+  await page.route('**/motion-import.css', (route) =>
+    route.fulfill({ contentType: 'text/css', body: '@import "./motion-child.css";' }),
+  );
+  await page.route('**/motion-child.css', (route) =>
+    route.fulfill({
+      contentType: 'text/css',
+      body: '.card { animation: authored 2s infinite } @keyframes authored {to{opacity:.8}}',
+    }),
+  );
+  await page.route('**/motion-name.css', (route) =>
+    route.fulfill({ contentType: 'text/css', body: '@keyframes tenaoshi-pulse {to{opacity:.7}}' }),
+  );
+  async function inspectMotion(cssText) {
+    await button.evaluate(async (_, css) => {
+      const sheet = document.createElement('style');
+      sheet.id = 'motion-probe';
+      sheet.textContent = css;
+      const loaded = css.startsWith('@import')
+        ? new Promise((resolve, reject) => {
+            sheet.onload = resolve;
+            sheet.onerror = () => reject(Error('Failed motion import'));
+          })
+        : null;
+      document.head.append(sheet);
+      await loaded;
+    }, cssText);
+    await openMotion.click({ timeout: 6000 });
+    await motion.locator('select,[role="alert"]').first().waitFor({ timeout: 6000 });
+    const blocked = await motion.getByRole('button', { name: 'Save animation' }).isDisabled();
+    const hasPulse = await motion.locator('option[value="tenaoshi-pulse"]').count();
+    await motion.getByRole('button', { name: 'Cancel' }).click();
+    await button.evaluate(() => document.querySelector('#motion-probe').remove());
+    return { blocked, hasPulse };
+  }
+  const checks = {
+    imported: (await inspectMotion('@import "/motion-import.css";')).blocked,
+    keyframe: await inspectMotion('@import "/motion-name.css";'),
+    unrelated: (await inspectMotion('.other { & { animation: authored 2s infinite } }')).blocked,
+    nested: (await inspectMotion('.card { & { animation: authored 2s infinite } }')).blocked,
+    descendant: (
+      await inspectMotion(
+        'body { @media (min-width:1px) { .card { animation: authored 2s infinite } } }',
+      )
+    ).blocked,
+    nestedDeclaration: (
+      await inspectMotion('.card { @media (min-width:1px) { animation: authored 2s infinite } }')
+    ).blocked,
+    list: (
+      await inspectMotion('.other, .card { &[class="card"] { animation: authored 2s infinite } }')
+    ).blocked,
+    otherParent: (await inspectMotion('.other { .card { animation: authored 2s infinite } }'))
+      .blocked,
+  };
+  assert.deepEqual(checks, {
+    imported: true,
+    keyframe: { blocked: false, hasPulse: 0 },
+    unrelated: false,
+    nested: true,
+    descendant: true,
+    nestedDeclaration: true,
+    list: true,
+    otherParent: false,
+  });
+  console.log('PASS: native CSS imports, keyframe collisions and scoped nested animations');
+  // A script on another matching element must not be replaced by a class-wide CSS edit.
+  await button.evaluate((el) => {
+    const sibling = document.createElement('div');
+    sibling.className = 'card';
+    sibling.id = 'motion-sibling';
+    el.after(sibling);
+    sibling.animate([{ opacity: 0.3 }, { opacity: 1 }], { duration: 1000, iterations: Infinity });
+  });
+  await openMotion.click({ timeout: 6000 });
+  await motion.getByText(/JavaScript controls/).waitFor({ timeout: 6000 });
+  assert.ok(await motion.getByRole('button', { name: 'Save animation' }).isDisabled());
+  await motion.getByRole('button', { name: 'Cancel' }).click();
+  await button.evaluate((el) =>
+    el.nextElementSibling.getAnimations().forEach((animation) => animation.cancel()),
+  );
+  await openMotion.click({ timeout: 6000 });
+  await motion.getByText(/2 matching elements/).waitFor({ timeout: 6000 });
+  await motion.getByLabel('Keyframes').selectOption('tenaoshi-pulse', { timeout: 6000 });
+  await motion.getByLabel('Loop').check();
+  await motion.getByLabel('Duration (ms)').fill('850');
+  await motion.getByRole('button', { name: 'Save animation' }).click();
+  await motion.waitFor({ state: 'hidden', timeout: 6000 });
+  assert.match(read('card.css'), /animation-duration: 850ms/);
+  await checkMotion('none');
+  await mode('Preview').click();
+  await checkMotion('tenaoshi-pulse');
+  assert.ok(
+    await button.evaluate((el) =>
+      el
+        .getAnimations()
+        .some((a) => a.playState === 'running' && a.effect.getTiming().iterations === Infinity),
+    ),
+  );
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await checkMotion('none');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await checkMotion('tenaoshi-pulse');
+  await mode('Select').click();
+  await checkMotion('none');
+  await button.click();
+  await openMotion.click();
+  await motion.getByLabel('Keyframes').waitFor({ timeout: 6000 });
+  assert.equal(await motion.getByLabel('Duration (ms)').inputValue(), '850');
+  await motion.getByRole('button', { name: 'Cancel' }).click();
+  await mode('Undo').click();
+  assert.equal(
+    await pollPreview(
+      () => read('card.css'),
+      (v) => v === css,
+    ),
+    css,
+  );
+  await button.evaluate(() => document.getElementById('motion-sibling')?.remove());
+  await button.click();
+  console.log('PASS: motion class save, editing pause, preview, reduced motion, reopen and Undo');
   const field = page.getByRole('textbox', { name: 'Width', exact: true });
   await field.fill('240');
   await field.press('Enter');

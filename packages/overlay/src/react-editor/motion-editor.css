@@ -1,0 +1,31 @@
+dialog.motion-editor {
+  width: min(400px, 95vw);
+  max-height: 90vh;
+  overflow: auto;
+}
+.motion-fields {
+  padding: 16px;
+  display: grid;
+  gap: 14px;
+}
+.motion-fields label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.motion-fields select,
+.motion-fields input[type='number'] {
+  width: 58%;
+  min-width: 0;
+  color: inherit;
+  background: var(--editor-panel);
+  border: 1px solid var(--editor-border);
+  padding: 6px;
+  border-radius: 6px;
+  font: inherit;
+}
+.motion-fields small {
+  color: var(--color-text-secondary);
+  line-height: 1.5;
+}
