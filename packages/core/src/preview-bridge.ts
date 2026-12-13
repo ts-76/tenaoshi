@@ -91,9 +91,17 @@ export function tenaoshiBridge(
   // An empty clip removes paint and hit testing even when inline important
   // visibility and pointer-events win. Leave the app's style attributes intact.
   hideStyle.textContent =
-    '@layer { [data-tenaoshi-preview-hidden], [data-tenaoshi-preview-hidden] * { visibility: hidden !important; pointer-events: none !important; clip-path: inset(50%) !important; } }';
+    '@layer { [data-tenaoshi-preview-hidden], [data-tenaoshi-preview-hidden] * { visibility: hidden !important; pointer-events: none !important; clip-path: inset(50%) !important; interactivity: inert !important; } }';
   if (document.head.firstChild) document.head.insertBefore(hideStyle, document.head.firstChild);
   else document.head.appendChild(hideStyle);
+  // Older engines need the HTML fallback. Mark only attributes we added so
+  // Show and clone cleanup both preserve the application's own inert state.
+  var cssInert = window.CSS?.supports?.('interactivity', 'inert');
+  function revealLayer(node) {
+    if (node.getAttribute('data-tenaoshi-preview-hidden') === 'added-inert')
+      node.removeAttribute('inert');
+    node.removeAttribute('data-tenaoshi-preview-hidden');
+  }
   var interactionMode = false;
   var editorShortcuts = false;
   if (document.documentElement) {
@@ -281,8 +289,7 @@ export function tenaoshiBridge(
   function serializeDOMNode(el, depth) {
     if (!el || el.nodeType !== 1) return null;
     // cloneNode copies attributes but cannot carry a session toggle to a new identity.
-    if (el.hasAttribute('data-tenaoshi-preview-hidden') && !hiddenLayers.has(el))
-      el.removeAttribute('data-tenaoshi-preview-hidden');
+    if (el.hasAttribute('data-tenaoshi-preview-hidden') && !hiddenLayers.has(el)) revealLayer(el);
     if (SKIP_TAGS[el.tagName]) return null;
     if (el.hasAttribute('data-tenaoshi-bridge')) return null;
     if (el.id === '__tenaoshi_styles__') return null;
@@ -1046,10 +1053,13 @@ export function tenaoshiBridge(
           .filter(Boolean),
       );
       hiddenLayers.forEach(function (node) {
-        if (!nextHidden.has(node)) node.removeAttribute('data-tenaoshi-preview-hidden');
+        if (!nextHidden.has(node)) revealLayer(node);
       });
       nextHidden.forEach(function (node) {
-        if (!hiddenLayers.has(node)) node.setAttribute('data-tenaoshi-preview-hidden', '');
+        if (hiddenLayers.has(node)) return;
+        var addInert = !cssInert && !node.hasAttribute('inert');
+        if (addInert) node.setAttribute('inert', '');
+        node.setAttribute('data-tenaoshi-preview-hidden', addInert ? 'added-inert' : '');
       });
       hiddenLayers = nextHidden;
       blockedLayers = new Set(e.data.blocked);
