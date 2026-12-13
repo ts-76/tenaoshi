@@ -720,7 +720,7 @@ export function tenaoshiBridge(
   }
 
   // Reports an element to the editor: its source, instance, bounds and the computed styles the inspector reads.
-  function svgSelection(el) {
+  function svgSelection(el, style) {
     if (typeof SVGElement === 'undefined' || !(el instanceof SVGElement)) return;
     var root = el.localName === 'svg' ? el : el.ownerSVGElement;
     if (
@@ -755,7 +755,12 @@ export function tenaoshiBridge(
     ]) {
       if (el.hasAttribute(key)) attrs[key] = el.getAttribute(key);
     }
-    return { bounds: bounds, attrs: attrs };
+    return {
+      bounds: bounds,
+      attrs: attrs,
+      needsPaint:
+        style.fill === 'none' && (style.stroke === 'none' || parseFloat(style.strokeWidth) === 0),
+    };
   }
   function sendMsg(type, el, isShift, refresh, selectedDisplays) {
     if (type === 'tenaoshi:element-selected') rememberSlot(el);
@@ -840,7 +845,7 @@ export function tenaoshiBridge(
         isHover: type === 'tenaoshi:element-hovered',
         owners: type === 'tenaoshi:element-hovered' ? [] : tenaoshiOwners(el),
         computedStyles: computedStyles,
-        svg: type === 'tenaoshi:element-selected' ? svgSelection(el) : undefined,
+        svg: type === 'tenaoshi:element-selected' ? svgSelection(el, cs) : undefined,
         plainImage: plainImage(el),
         selectedDisplays: selectedDisplays,
         sizing: type === 'tenaoshi:element-selected' ? previewSizing(el, cs) : null,

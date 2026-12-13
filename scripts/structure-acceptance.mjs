@@ -28,6 +28,7 @@ document.body.append(
     <aside><div><strong>Grouped child</strong></div></aside>
     <article style={{ minHeight: "200px", display: "flex" }} />
     <svg fill="none" viewBox="10 20 200 100" width="240" height="120" aria-label="Map"><rect x="25" y="35" width="50" height="30" fill="teal" aria-label="Park" /></svg>
+    <svg fill="none" style={{fill:"teal",color:"white"}} width="120" height="80" aria-label="Painted" />
   </main>
 );
 `;
@@ -189,21 +190,28 @@ try {
   await geometry.getByRole('button', { name: 'Cancel' }).click();
   await undoOnce();
   await map.locator('path').waitFor({ state: 'detached' });
-  await map.click();
-  await draw.click({ timeout: 6000 });
-  const canvas = await area.boundingBox();
-  await page.mouse.move(canvas.x + canvas.width * 0.25, canvas.y + canvas.height * 0.35);
-  await page.mouse.down();
-  await page.mouse.move(canvas.x + canvas.width * 0.65, canvas.y + canvas.height * 0.6, {
-    steps: 5,
-  });
-  await page.mouse.up();
-  await save.click({ timeout: 4000 });
-  const added = map.locator('rect:not([aria-label])');
-  await added.waitFor({ state: 'attached', timeout: 6000 });
-  assert.notEqual(await added.evaluate((el) => getComputedStyle(el).fill), 'none');
-  await undoOnce();
-  await added.waitFor({ state: 'detached' });
+  for (const rootSvg of [map, frame.locator('svg[aria-label="Painted"]')]) {
+    await rootSvg.click();
+    await draw.click({ timeout: 6000 });
+    const canvas = await area.boundingBox();
+    await page.mouse.move(canvas.x + canvas.width * 0.25, canvas.y + canvas.height * 0.35);
+    await page.mouse.down();
+    await page.mouse.move(canvas.x + canvas.width * 0.65, canvas.y + canvas.height * 0.6, {
+      steps: 5,
+    });
+    await page.mouse.up();
+    await save.click({ timeout: 4000 });
+    const added = rootSvg.locator('rect:not([aria-label])');
+    await added.waitFor({ state: 'attached', timeout: 6000 });
+    const fill = await added.evaluate((el) => getComputedStyle(el).fill);
+    assert.notEqual(fill, 'none');
+    if (rootSvg !== map) {
+      assert.equal(fill, 'rgb(0, 128, 128)');
+      assert.equal(await added.getAttribute('fill'), null);
+    }
+    await undoOnce();
+    await added.waitFor({ state: 'detached' });
+  }
   await park.click();
   await editShape.click({ timeout: 6000 });
   await geometry.getByLabel('X', { exact: true }).first().fill('32');
