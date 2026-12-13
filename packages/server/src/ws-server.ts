@@ -12,7 +12,7 @@ import {
 } from 'http';
 import type { Duplex } from 'stream';
 import * as fs from 'fs';
-import { randomUUID, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomUUID, randomBytes, timingSafeEqual } from 'node:crypto';
 import { homedir } from 'node:os';
 import { getEditorHTML } from '@tenaoshi/overlay';
 import {
@@ -550,6 +550,7 @@ export class TenaoshiServer {
             res.end(
               getEditorHTML(this.config, this.sessionToken, {
                 hosted: !!this.hosted,
+                workspaceId: createHash('sha256').update(this.projectPaths.root).digest('hex'),
                 previewOrigin,
                 annotationsUrl: annotationListener ? '/__tenaoshi/api/annotations' : undefined,
               }),

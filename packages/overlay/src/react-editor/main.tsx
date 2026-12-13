@@ -16,6 +16,7 @@ import {
   useSyncExternalStore,
   type CSSProperties,
 } from 'react';
+import { workspace, loadWorkspace, remember, resetWorkspace } from './workspace.js';
 import { createRoot } from 'react-dom/client';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
@@ -152,7 +153,8 @@ function Layers({
 }) {
   const [search, setSearch] = useState('');
   const query = useDeferredValue(search.trim().toLowerCase());
-  const [closed, setClosed] = useState<Set<string>>(() => new Set());
+  const [closed, setClosed] = useState<Set<string>>(() => new Set(workspace.closed));
+  useEffect(() => remember({ closed: [...closed] }), [closed]);
   const scroll = useRef<HTMLDivElement>(null);
   const targets = useMemo(() => layerMoveTargets(snapshot.layers), [snapshot.layers]);
   const canReorder =
@@ -861,6 +863,9 @@ function HistoryPanel({ editor, snapshot }: { editor: EditorSession; snapshot: S
     <details className="session-history">
       <summary>History</summary>
       <section aria-label="Session history">
+        <button disabled={snapshot.saving || snapshot.hasDraft} onClick={resetWorkspace}>
+          Reset workspace and reload
+        </button>
         <strong>Saved changes</strong>
         {snapshot.hasDraft && (
           <p>Pending edits are separate. Open Review changes for the staged diff.</p>
@@ -914,7 +919,8 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
   const snapshot = useSyncExternalStore(editor.subscribe, editor.getSnapshot);
   const compact = useSyncExternalStore(subscribeToLayout, isCompactLayout);
   const [compactPanel, setCompactPanel] = useState<Panel | null>(null);
-  const [panels, setPanels] = useState({ layers: true, properties: true });
+  const [panels, setPanels] = useState(workspace.panels ?? { layers: true, properties: true });
+  useEffect(() => remember({ panels }), [panels]);
   const [appearance, setAppearance] = useState<'light' | 'dark'>('light');
   const layers = useResizable({ defaultSize: 224, minSize: 176, maxSize: 320 });
   const [rightTab, setRightTab] = useState<RightTab>('properties');
@@ -1326,6 +1332,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
 }
 
 const config = JSON.parse(document.getElementById('editor-config')!.textContent!) as EditorConfig;
+loadWorkspace(config.workspaceId);
 const editor = createEditorSession(config, location);
 const stop = editor.start();
 window.addEventListener('pagehide', (event) => {
