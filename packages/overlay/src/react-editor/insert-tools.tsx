@@ -1,3 +1,4 @@
+import { useMessages } from './language.js';
 import { Icon } from '@astryxdesign/core/Icon';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Frame, Square, Type } from 'lucide-react';
@@ -22,13 +23,15 @@ export function InsertToolButtons({
   editor: EditorSession;
   snapshot: EditorSnapshot;
 }) {
+  const t = useMessages();
+
   return (
     <>
       {tools.map(({ tool, label, shortcut, icon }) => (
         <IconButton
           key={tool}
-          label={label}
-          tooltip={`${label} (${shortcut})`}
+          label={t(label)}
+          tooltip={`${t(label)} (${shortcut})`}
           aria-keyshortcuts={shortcut}
           aria-pressed={snapshot.insertTool === tool}
           size="sm"

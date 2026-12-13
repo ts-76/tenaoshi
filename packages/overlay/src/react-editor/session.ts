@@ -1,3 +1,4 @@
+import { translate } from './language.js';
 import { createPreviewSharing } from './preview-sharing.js';
 import { layerProtection, lockReason, type LayerToggle } from './layer-protection.js';
 import {
@@ -1887,15 +1888,13 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     if (
       shared &&
       !window.confirm(
-        'Remove ' +
-          key +
-          ' from ' +
-          rule.selector +
-          ' in ' +
-          rule.media +
-          '? This changes the shared rule for all matching widths, including ' +
-          shared +
-          '.',
+        translate(
+          'Remove {0} from {1} in {2}? This changes the shared rule for all matching widths, including {3}.',
+          key,
+          rule.selector,
+          rule.media,
+          shared,
+        ),
       )
     )
       return;
@@ -3081,7 +3080,11 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           ?.map((layer) => layer.className?.split(' ')[0] || layer.name)
           .join(' › ');
         const tag = tool === 'frame' ? frameTag : tool === 'text' ? 'span' : 'div';
-        if (!window.confirm(`Insert <${tag}> inside ${destination || parent.name}?\n${source}`))
+        if (
+          !window.confirm(
+            translate('Insert <{0}> inside {1}?', tag, destination || parent.name) + '\n' + source,
+          )
+        )
           return;
       }
       const styleTarget = template

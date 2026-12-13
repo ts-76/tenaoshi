@@ -1,3 +1,4 @@
+import { useMessages } from './language.js';
 import { useState, useEffect, useRef } from 'react';
 import type { EditorSession } from './session.js';
 
@@ -8,6 +9,8 @@ export function PreviewAccess({
   sharing: EditorSession['sharing'];
   onChange: (enabled: boolean) => void;
 }) {
+  const t = useMessages();
+
   const supported = typeof globalThis.crypto?.randomUUID === 'function';
   const [enabled, setEnabled] = useState(false);
   const [pending, setPending] = useState(false);
@@ -53,41 +56,45 @@ export function PreviewAccess({
             setNotice('');
           }}
         />{' '}
-        Share with MCP
+        {t('Share with MCP')}{' '}
       </label>
-      {!supported && <div>Use localhost or HTTPS to share a preview.</div>}
+      {!supported && <div>{t('Use localhost or HTTPS to share a preview.')}</div>}
       {enabled && (
         <>
           <div>
-            Shares layer tags, selection, source location and layout. Images require approval.
+            {t(
+              'Shares layer tags, selection, source location and layout. Images require approval.',
+            )}{' '}
           </div>
           <button type="button" onClick={capture} disabled={pending}>
-            Capture board
+            {t('Capture board')}{' '}
           </button>
           {preview && (
             <dialog
               className="staged-dialog preview-review"
               ref={dialog}
-              aria-label="Review board image"
+              aria-label={t('Review board image')}
               onClose={() => setPreview(undefined)}
             >
               <div className="staged-dialog-body">
-                <header>Check the full-size image for sensitive content before sharing.</header>
+                <header>
+                  {t('Check the full-size image for sensitive content before sharing.')}
+                </header>
                 <div
                   className="preview-review-scroll"
                   role="region"
-                  aria-label="Full-size board"
+                  aria-label={t('Full-size board')}
                   tabIndex={0}
                 >
                   <img
-                    alt="Board to share"
+                    alt={t('Board to share')}
                     src={'data:image/jpeg;base64,' + preview.data}
                     onLoad={() => setDecoded(true)}
                   />
                 </div>
                 <footer>
                   <button type="button" onClick={() => dialog.current?.close()}>
-                    Cancel
+                    {t('Cancel')}{' '}
                   </button>
                   <button
                     type="button"
@@ -102,13 +109,13 @@ export function PreviewAccess({
                       dialog.current?.close();
                     }}
                   >
-                    Share image
+                    {t('Share image')}{' '}
                   </button>
                 </footer>
               </div>
             </dialog>
           )}
-          <div role="status">{notice}</div>
+          <div role="status">{t(notice)}</div>
         </>
       )}
     </div>

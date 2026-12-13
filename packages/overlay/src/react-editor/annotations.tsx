@@ -1,3 +1,4 @@
+import { useMessages, notice } from './language.js';
 import { CssComparison } from './css-comparison.js';
 import {
   startTransition,
@@ -301,16 +302,18 @@ type Annotations = ReturnType<typeof useAnnotations>;
 
 /** The latest request still waiting for an agent: how its prompt reached the clipboard, or the prompt to copy. */
 function AgentHandoff({ notes, batchId }: { notes: Annotations; batchId: string }) {
+  const t = useMessages();
+
   return (
     <div className="annotation-handoff">
       {notes.copy === 'copied' ? (
-        <p role="status">Prompt copied. Paste it into your MCP-connected coding agent.</p>
+        <p role="status">{t('Prompt copied. Paste it into your MCP-connected coding agent.')}</p>
       ) : (
-        <p>Paste this prompt into your MCP-connected coding agent to start the request.</p>
+        <p>{t('Paste this prompt into your MCP-connected coding agent to start the request.')}</p>
       )}
       {notes.copy === 'manual' && (
         <textarea
-          aria-label="Agent prompt"
+          aria-label={t('Agent prompt')}
           value={agentPrompt(batchId)}
           readOnly
           rows={3}
@@ -318,7 +321,7 @@ function AgentHandoff({ notes, batchId }: { notes: Annotations; batchId: string 
         />
       )}
       <Button
-        label={notes.copy === 'copied' ? 'Copy again' : 'Copy prompt'}
+        label={notes.copy === 'copied' ? t('Copy again') : t('Copy prompt')}
         size="sm"
         variant="secondary"
         onClick={() => void notes.copyAgain(batchId)}
@@ -342,6 +345,8 @@ export function AnnotationPanel({
   onAddToSelection?: () => void;
   onFocus(note: Annotation): void;
 }) {
+  const t = useMessages();
+
   const { annotations, composer, pending, selected } = notes;
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -361,7 +366,7 @@ export function AnnotationPanel({
     <div className="annotation-panel">
       <div className="annotation-toolbar">
         <Button
-          label={placing ? 'Cancel pin' : 'Add pin'}
+          label={placing ? t('Cancel pin') : t('Add pin')}
           size="sm"
           variant="secondary"
           icon={<Icon icon={MessageSquarePlus} size="sm" />}
@@ -369,7 +374,7 @@ export function AnnotationPanel({
           isDisabled={!canPlace || pending || !!composer}
         />
         <Button
-          label="Annotate layer"
+          label={t('Annotate layer')}
           size="sm"
           variant="secondary"
           icon={<Icon icon={SquareMousePointer} size="sm" />}
@@ -377,7 +382,7 @@ export function AnnotationPanel({
           isDisabled={!onAddToSelection || pending || !!composer || placing}
         />
         <Button
-          label="Find inline styles…"
+          label={t('Find inline styles…')}
           size="sm"
           variant="secondary"
           aria-haspopup="dialog"
@@ -407,7 +412,8 @@ export function AnnotationPanel({
           }}
         >
           <label htmlFor="annotation-text">
-            Annotation{composer.anchor.label ? ` · ${composer.anchor.label}` : ''}
+            {t('Annotation')}
+            {composer.anchor.label ? ` · ${composer.anchor.label}` : ''}
           </label>
           <textarea
             id="annotation-text"
@@ -423,7 +429,7 @@ export function AnnotationPanel({
           <div className="annotation-actions">
             <Button
               type="button"
-              label="Cancel"
+              label={t('Cancel')}
               size="sm"
               variant="ghost"
               isDisabled={pending}
@@ -431,7 +437,7 @@ export function AnnotationPanel({
             />
             <Button
               type="submit"
-              label={composer.id ? 'Save' : 'Add annotation'}
+              label={composer.id ? t('Save') : t('Add annotation')}
               size="sm"
               isDisabled={pending || !composer.text.trim()}
             />
@@ -444,8 +450,8 @@ export function AnnotationPanel({
             <Icon icon={MessagesSquare} size="md" />
             <p>
               {placing
-                ? 'Click the canvas to place a pin.'
-                : 'Add notes or find inline styles, then copy a prompt for your coding agent.'}
+                ? t('Click the canvas to place a pin.')
+                : t('Add notes or find inline styles, then copy a prompt for your coding agent.')}
             </p>
           </div>
         )}
@@ -460,7 +466,7 @@ export function AnnotationPanel({
               <label className="annotation-select">
                 <input
                   type="checkbox"
-                  aria-label={`Include annotation ${index + 1}`}
+                  aria-label={t('Include annotation {0}', index + 1)}
                   checked={selected.includes(note.id)}
                   disabled={pending}
                   onChange={() => notes.toggleDraft(note.id)}
@@ -470,7 +476,7 @@ export function AnnotationPanel({
             <button
               type="button"
               className="annotation-jump"
-              aria-label={`Go to annotation ${index + 1}`}
+              aria-label={t('Go to annotation {0}', index + 1)}
               aria-describedby={`annotation-note-${note.id}`}
               onClick={() => onFocus(note)}
             >
@@ -480,7 +486,7 @@ export function AnnotationPanel({
                   {(note.status === 'done' || note.status === 'applied') && (
                     <Check size={13} aria-hidden="true" />
                   )}
-                  {labels[note.status]}
+                  {t(labels[note.status])}
                 </span>
                 <span className="annotation-target">
                   {note.anchor.kind === 'source'
@@ -496,7 +502,7 @@ export function AnnotationPanel({
             {note.status === 'draft' && (
               <div className="annotation-actions">
                 <Button
-                  label="Edit"
+                  label={t('Edit')}
                   size="sm"
                   variant="ghost"
                   isDisabled={pending || !!composer || placing}
@@ -505,7 +511,7 @@ export function AnnotationPanel({
                   }
                 />
                 <Button
-                  label="Delete"
+                  label={t('Delete')}
                   size="sm"
                   variant="ghost"
                   isDisabled={pending || !!composer || placing}
@@ -518,7 +524,7 @@ export function AnnotationPanel({
               note.status === 'applied') && (
               <div className="annotation-actions">
                 <Button
-                  label="Create follow-up"
+                  label={t('Create follow-up')}
                   size="sm"
                   variant="ghost"
                   isDisabled={pending || !!composer || placing}
@@ -532,7 +538,7 @@ export function AnnotationPanel({
                 />
                 {note.hasProposal && note.status !== 'applied' && note.batchId && (
                   <Button
-                    label="Review changes"
+                    label={t('Review changes')}
                     size="sm"
                     variant="ghost"
                     isDisabled={pending}
@@ -548,12 +554,12 @@ export function AnnotationPanel({
       </div>
       {notes.error && (
         <p className="annotation-error" role="alert">
-          {notes.error}
+          {notice(notes.error)}
         </p>
       )}
       <footer className="annotation-footer">
         <Button
-          label={`Copy agent prompt (${selected.length})`}
+          label={t('Copy agent prompt ({0})', selected.length)}
           size="sm"
           width="100%"
           onClick={() => notes.requestAgent({ action: 'submit', ids: selected })}
@@ -573,6 +579,8 @@ export function InlineStyleReview({
   notes: Annotations;
   viewport: AnnotationViewport;
 }) {
+  const t = useMessages();
+
   const dialog = useRef<HTMLDialogElement>(null);
   const batchId = useRef<string | undefined>(undefined);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -641,7 +649,7 @@ export function InlineStyleReview({
       <div className="staged-dialog-body">
         <header>
           <div>
-            <h2 id="inline-style-review-title">Inline styles</h2>
+            <h2 id="inline-style-review-title">{t('Inline styles')}</h2>
             {inlineScan && (
               <p>
                 {items.length} source {items.length === 1 ? 'location' : 'locations'}
@@ -649,7 +657,7 @@ export function InlineStyleReview({
             )}
           </div>
           <Button
-            label="Close"
+            label={t('Close')}
             size="sm"
             variant="ghost"
             isDisabled={pending}
@@ -657,15 +665,15 @@ export function InlineStyleReview({
           />
         </header>
         <div className="staged-review" aria-busy={pending}>
-          {!inlineScan && pending && <p role="status">Scanning JSX source…</p>}
+          {!inlineScan && pending && <p role="status">{t('Scanning JSX source…')}</p>}
           {inlineScan?.limited && (
-            <p>The scan reached its limit. The list shows partial results.</p>
+            <p>{t('The scan reached its limit. The list shows partial results.')}</p>
           )}
           {!!inlineScan?.skipped && (
             <p>{inlineScan.skipped} files or folders could not be scanned.</p>
           )}
           {inlineScan && !items.length && (
-            <p>No explicit style attributes found in scanned JSX source.</p>
+            <p>{t('No explicit style attributes found in scanned JSX source.')}</p>
           )}
           {!!items.length && (
             <div className="inline-style-selection">
@@ -673,7 +681,9 @@ export function InlineStyleReview({
                 size="sm"
                 variant="secondary"
                 isDisabled={pending}
-                label={diagnostics ? 'Show all inline styles' : `Diagnostics (${issueCount})`}
+                label={
+                  diagnostics ? t('Show all inline styles') : t('Diagnostics ({0})', issueCount)
+                }
                 onClick={() => {
                   changeSelection(new Set());
                   setDiagnostics(!diagnostics);
@@ -691,14 +701,14 @@ export function InlineStyleReview({
           {!!rows.length && (
             <div className="inline-style-selection">
               <Button
-                label="Select all"
+                label={t('Select all')}
                 size="sm"
                 variant="secondary"
                 isDisabled={pending || sendable.length === rows.length}
                 onClick={() => changeSelection(new Set(rows.map((row) => row.key)))}
               />
               <Button
-                label="Clear selection"
+                label={t('Clear selection')}
                 size="sm"
                 variant="ghost"
                 isDisabled={pending || !sendable.length}
@@ -745,13 +755,13 @@ export function InlineStyleReview({
           )}
           {!pending && notes.error && (
             <p className="staged-error" role="alert">
-              {notes.error}
+              {notice(notes.error)}
             </p>
           )}
         </div>
         <footer>
           <Button
-            label="Rescan"
+            label={t('Rescan')}
             size="sm"
             variant="secondary"
             isDisabled={pending}
@@ -761,7 +771,7 @@ export function InlineStyleReview({
             }}
           />
           <Button
-            label={`Copy agent prompt (${sendable.length})`}
+            label={t('Copy agent prompt ({0})', sendable.length)}
             size="sm"
             isDisabled={!sendable.length || overLimit || pending}
             onClick={() =>
@@ -853,6 +863,8 @@ export function AnnotationReview({
   previewUrl: string;
   path: string;
 }) {
+  const t = useMessages();
+
   const dialog = useRef<HTMLDialogElement>(null);
   const { review, pending } = notes;
   useEffect(() => {
@@ -864,7 +876,7 @@ export function AnnotationReview({
     <dialog
       ref={dialog}
       className="staged-dialog"
-      aria-label="Annotation changes"
+      aria-label={t('Annotation changes')}
       onCancel={(event) => {
         if (pending) event.preventDefault();
         else notes.closeReview();
@@ -873,9 +885,9 @@ export function AnnotationReview({
       {review && (
         <div className="staged-dialog-body">
           <header>
-            <h2>Annotation changes</h2>
+            <h2>{t('Annotation changes')}</h2>
             <Button
-              label="Close"
+              label={t('Close')}
               size="sm"
               variant="ghost"
               isDisabled={pending}
@@ -884,7 +896,11 @@ export function AnnotationReview({
           </header>
           <div className="staged-review">
             {review.groups.length > 1 && (
-              <p>Choose independent changes. Unchecked changes stay available for later review.</p>
+              <p>
+                {t(
+                  'Choose independent changes. Unchecked changes stay available for later review.',
+                )}
+              </p>
             )}
             {review.groups.map((group) => (
               <section key={group.id} className="annotation-review-group">
@@ -902,12 +918,12 @@ export function AnnotationReview({
                 )}
                 {group.error ? (
                   <p role="alert" className="staged-error">
-                    {group.error}
+                    {notice(group.error)}
                   </p>
                 ) : (
                   <>
                     {group.files.length > 1 && (
-                      <p>These files are linked and must be applied together.</p>
+                      <p>{t('These files are linked and must be applied together.')}</p>
                     )}
                     <SourceDiff files={group.files} />
                     {group.css &&
@@ -935,20 +951,20 @@ export function AnnotationReview({
                 )}
               </section>
             ))}
-            {!review.groups.length && <p>No source changes.</p>}
+            {!review.groups.length && <p>{t('No source changes.')}</p>}
             {notes.error && (
               <p className="staged-error" role="alert">
-                {notes.error}
+                {notice(notes.error)}
               </p>
             )}
-            {isStaged && <p>Apply or discard your staged editor changes first.</p>}
+            {isStaged && <p>{t('Apply or discard your staged editor changes first.')}</p>}
           </div>
           <footer>
             <Button
               label={
                 review.groups.length > 1
-                  ? `Apply selected (${review.selected.length})`
-                  : 'Apply changes'
+                  ? t('Apply selected ({0})', review.selected.length)
+                  : t('Apply changes')
               }
               size="sm"
               isDisabled={pending || isStaged || !review.selected.length}
@@ -986,6 +1002,8 @@ export function AnnotationCanvas({
   onSelect(note: Annotation): void;
   center?: { x: number; y: number };
 }) {
+  const t = useMessages();
+
   const placement = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (placing) placement.current?.focus({ preventScroll: true });
@@ -1004,11 +1022,11 @@ export function AnnotationCanvas({
         <button
           type="button"
           ref={placement}
-          aria-label="Place annotation on canvas"
+          aria-label={t('Place annotation on canvas')}
           className="annotation-placement"
           onClick={place}
         >
-          <span>Click to place a pin</span>
+          <span>{t('Click to place a pin')}</span>
         </button>
       )}
       {notes.annotations.map((note, index) => {
@@ -1025,7 +1043,7 @@ export function AnnotationCanvas({
           <button
             type="button"
             key={note.id}
-            aria-label={`Annotation ${index + 1}, ${labels[note.status]}`}
+            aria-label={t('Annotation {0}, {1}', index + 1, t(labels[note.status]))}
             aria-pressed={active}
             className="annotation-pin"
             data-complete={complete}

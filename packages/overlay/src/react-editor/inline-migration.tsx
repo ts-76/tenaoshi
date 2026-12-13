@@ -1,3 +1,4 @@
+import { useMessages } from './language.js';
 import { useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Selector } from '@astryxdesign/core/Selector';
@@ -26,6 +27,8 @@ export function InlineMigration({
   stylesheets: readonly string[];
   disabled: boolean;
 }) {
+  const t = useMessages();
+
   const dialog = useRef<HTMLDialogElement>(null);
   const [source, setSource] = useState<InspectorSource>();
   const [keys, setKeys] = useState<string[]>([]);
@@ -141,7 +144,7 @@ export function InlineMigration({
   return (
     <>
       <Button
-        label="Move inline styles…"
+        label={t('Move inline styles…')}
         size="sm"
         variant="secondary"
         isDisabled={disabled}
@@ -151,7 +154,7 @@ export function InlineMigration({
       <dialog
         ref={dialog}
         className="staged-dialog"
-        aria-label="Move inline styles"
+        aria-label={t('Move inline styles')}
         onClose={reset}
         onCancel={(event) => {
           if (busy) event.preventDefault();
@@ -160,11 +163,11 @@ export function InlineMigration({
         <div className="staged-dialog-body">
           <header>
             <div>
-              <h2>Move inline styles</h2>
-              <p>The base rule applies to every element matching its selector.</p>
+              <h2>{t('Move inline styles')}</h2>
+              <p>{t('The base rule applies to every element matching its selector.')}</p>
             </div>
             <Button
-              label="Cancel"
+              label={t('Cancel')}
               size="sm"
               variant="ghost"
               isDisabled={busy}
@@ -173,11 +176,11 @@ export function InlineMigration({
           </header>
           <div className="staged-review" aria-busy={busy}>
             {!base.length && !stylesheets.length && (
-              <p>Load a project stylesheet to create a base CSS rule.</p>
+              <p>{t('Load a project stylesheet to create a base CSS rule.')}</p>
             )}
             {!review && (base.length > 0 || stylesheets.length > 0) && (
               <Selector
-                label="Base CSS rule"
+                label={t('Base CSS rule')}
                 size="sm"
                 width="100%"
                 value={choice}
@@ -195,7 +198,7 @@ export function InlineMigration({
             {!review && choice === newRule && (
               <>
                 <Selector
-                  label="Stylesheet"
+                  label={t('Stylesheet')}
                   size="sm"
                   width="100%"
                   value={file}
@@ -208,7 +211,7 @@ export function InlineMigration({
                 />
                 {file && (
                   <Selector
-                    label="Class for new rule"
+                    label={t('Class for new rule')}
                     size="sm"
                     width="100%"
                     value={selector}
@@ -224,7 +227,7 @@ export function InlineMigration({
             )}
             {!review && source && (
               <fieldset className="inline-migration-fields" disabled={busy}>
-                <legend>Declarations to move</legend>
+                <legend>{t('Declarations to move')}</legend>
                 {Object.entries(source.declarations).map(([property, value]) => (
                   <label key={property}>
                     <input
@@ -249,7 +252,7 @@ export function InlineMigration({
             {review?.files.length ? (
               <SourceDiff files={review.files} />
             ) : (
-              review && <p>No source changes.</p>
+              review && <p>{t('No source changes.')}</p>
             )}
             {error && (
               <p className="staged-error" role="alert">
@@ -261,14 +264,14 @@ export function InlineMigration({
             {review ? (
               <>
                 <Button
-                  label="Back"
+                  label={t('Back')}
                   size="sm"
                   variant="ghost"
                   isDisabled={busy}
                   onClick={() => setReview(undefined)}
                 />
                 <Button
-                  label="Apply migration"
+                  label={t('Apply migration')}
                   size="sm"
                   variant="primary"
                   isLoading={busy}
@@ -278,7 +281,7 @@ export function InlineMigration({
               </>
             ) : (
               <Button
-                label="Review changes"
+                label={t('Review changes')}
                 size="sm"
                 variant="primary"
                 isLoading={busy}

@@ -1,3 +1,4 @@
+import { useMessages } from './language.js';
 import { useEffect, useRef, useState } from 'react';
 import {
   trustedWindowMessage,
@@ -17,18 +18,20 @@ type Props = {
 };
 
 export function CssComparison(props: Props) {
+  const t = useMessages();
+
   const [width, setWidth] = useState(0);
   const path = props.anchor?.url ?? props.path;
   if (!validPagePath(path)) return null;
   return (
     <div className="css-comparison">
       <button type="button" aria-expanded={!!width} onClick={() => setWidth(width ? 0 : 390)}>
-        {width ? 'Close comparison' : 'Compare CSS'}
+        {width ? t('Close comparison') : t('Compare CSS')}
       </button>
       {width > 0 && (
         <>
           <label>
-            Preview width{' '}
+            {t('Preview width')}{' '}
             <select value={width} onChange={(e) => setWidth(Number(e.target.value))}>
               <option value={390}>Mobile · 390 px</option>
               <option value={768}>Tablet · 768 px</option>
@@ -56,6 +59,8 @@ export function CssComparison(props: Props) {
 }
 
 function Comparison({ anchor, patch, previewUrl, path, width, verify }: Props & { width: number }) {
+  const t = useMessages();
+
   const [status, setStatus] = useState<'checking' | 'loading' | 'ready' | 'error'>('checking');
   const before = useRef<HTMLIFrameElement>(null);
   const after = useRef<HTMLIFrameElement>(null);
@@ -148,31 +153,33 @@ function Comparison({ anchor, patch, previewUrl, path, width, verify }: Props & 
   if (status === 'error')
     return (
       <p role="alert" className="staged-error">
-        Cannot verify this route or stylesheet. Reopen the review to check for stale changes.
+        {t(
+          'Cannot verify this route or stylesheet. Reopen the review to check for stale changes.',
+        )}{' '}
       </p>
     );
   const scale = Math.min(1, 336 / width);
   return (
     <>
       {status === 'ready' && (
-        <div role="group" aria-label="Scroll both previews">
+        <div role="group" aria-label={t('Scroll both previews')}>
           <button type="button" onClick={() => move(-1)}>
-            Page up
+            {t('Page up')}{' '}
           </button>
           <button type="button" onClick={() => move(0)}>
-            Show annotation
+            {t('Show annotation')}{' '}
           </button>
           <button type="button" onClick={() => move(1)}>
-            Page down
+            {t('Page down')}{' '}
           </button>
         </div>
       )}
-      {status !== 'ready' && <p role="status">Checking preview…</p>}
+      {status !== 'ready' && <p role="status">{t('Checking preview…')}</p>}
       {status !== 'checking' && (
         <div className="css-pair" style={{ visibility: status === 'ready' ? 'visible' : 'hidden' }}>
           {['Before', 'After'].map((label, index) => (
             <div key={label}>
-              <strong>{label}</strong>
+              <strong>{t(label)}</strong>
               <div style={{ width: width * scale, height: 800 * scale, overflow: 'hidden' }}>
                 <iframe
                   title={label + ' CSS'}

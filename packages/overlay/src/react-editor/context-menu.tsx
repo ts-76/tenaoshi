@@ -1,3 +1,4 @@
+import { useMessages } from './language.js';
 import { Fragment, useLayoutEffect, useRef, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { EditorSession } from './session.js';
@@ -28,6 +29,8 @@ export function ContextMenu({
   editor: EditorSession;
   snapshot: EditorSnapshot;
 }) {
+  const t = useMessages();
+
   const menu = useRef<HTMLDivElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
   const point = snapshot.contextMenu;
@@ -95,7 +98,7 @@ export function ContextMenu({
       className="tenaoshi-structure-menu"
       ref={menu}
       role="menu"
-      aria-label="Layer actions"
+      aria-label={t('Layer actions')}
       tabIndex={-1}
       onKeyDown={navigate}
       onContextMenu={(event) => event.preventDefault()}
@@ -117,7 +120,7 @@ export function ContextMenu({
               close();
             }}
           >
-            <span>{label}</span>
+            <span>{t(label)}</span>
             <span className="tenaoshi-structure-shortcut" aria-hidden="true">
               {shortcutLabel(key, isMac)}
             </span>

@@ -1,4 +1,4 @@
-import { useLanguage, setLanguage, translate } from './language.js';
+import { useMessages, notice, useLanguage, setLanguage } from './language.js';
 import { MotionEditor } from './motion-editor.js';
 import { SvgEditor } from './svg-editor.js';
 import { GitReview } from './git-review.js';
@@ -167,6 +167,8 @@ function Layers({
   gitConfig?: EditorConfig;
   revealed: boolean;
 }) {
+  const t = useMessages();
+
   const [search, setSearch] = useState('');
   const query = useDeferredValue(search.trim().toLowerCase());
   // Runtime instance IDs are random per document. Persist only authored locations
@@ -276,7 +278,7 @@ function Layers({
                     type="button"
                     className="layer-disclosure"
                     aria-expanded={!!open}
-                    aria-label={(open ? 'Collapse ' : 'Expand ') + label}
+                    aria-label={t(open ? 'Collapse' : 'Expand') + ' ' + label}
                     disabled={!!query}
                     onClick={() => toggle(layerKeys.get(layer.instanceId)!)}
                   >
@@ -310,8 +312,14 @@ function Layers({
                   const lock = key === 'locked';
                   const active = (lock ? locked : hidden).has(id);
                   const affected = (lock ? blocked : invisible).has(id);
-                  const action = lock ? (active ? 'Unlock' : 'Lock') : active ? 'Show' : 'Hide';
-                  const hint = lock ? 'Editing lock' : 'Preview only · keeps layout';
+                  const action = lock
+                    ? active
+                      ? t('Unlock')
+                      : t('Lock')
+                    : active
+                      ? t('Show')
+                      : t('Hide');
+                  const hint = lock ? t('Editing lock') : t('Preview only · keeps layout');
                   return (
                     <button
                       type="button"
@@ -359,7 +367,7 @@ function Layers({
   return (
     <>
       <div className="panel-header">
-        <h2>Layers</h2>
+        <h2>{t('Layers')}</h2>
         {gitConfig?.gitEnabled && gitConfig.annotationsUrl && (
           <GitReview
             config={gitConfig}
@@ -369,19 +377,19 @@ function Layers({
       </div>
       <div className="layer-search">
         <TextInput
-          label="Filter layers"
+          label={t('Filter layers')}
           isLabelHidden
           type="search"
           size="sm"
           width="100%"
           startIcon={Search}
-          placeholder="Filter layers"
+          placeholder={t('Filter layers')}
           value={search}
           onChange={setSearch}
           hasClear
         />
       </div>
-      <div className="layer-scroll" ref={scroll} aria-label="Canvas layers">
+      <div className="layer-scroll" ref={scroll} aria-label={t('Canvas layers')}>
         {[...snapshot.protection.deepLocks].map(([id, label]) => (
           <button
             type="button"
@@ -400,9 +408,9 @@ function Layers({
           <p className="panel-message">
             {snapshot.previewReady
               ? query
-                ? 'No matching layers'
-                : 'No layers available'
-              : 'Loading preview…'}
+                ? t('No matching layers')
+                : t('No layers available')
+              : t('Loading preview…')}
           </p>
         )}
       </div>
@@ -430,6 +438,8 @@ function Canvas({
   annotations?: AnnotationCanvasProps;
   onViewportChange?: (size: { width: number; height: number }) => void;
 }) {
+  const t = useMessages();
+
   const scene = useRef<HTMLDivElement>(null);
   const artboard = useRef<HTMLDivElement>(null);
   const [labelHost, setLabelHost] = useState<HTMLDivElement | null>(null);
@@ -633,12 +643,12 @@ function Canvas({
       padding={0}
       isScrollable={false}
       role="main"
-      label="Canvas"
+      label={t('Canvas')}
     >
       <dialog
         ref={exportDialog}
         className="staged-dialog"
-        aria-label="Export image"
+        aria-label={t('Export image')}
         onClose={() => setImage(undefined)}
       >
         {image ? (
@@ -646,7 +656,7 @@ function Canvas({
         ) : (
           <header>
             <p role="alert">{exportError}</p>
-            <button onClick={() => exportDialog.current?.close()}>Close</button>
+            <button onClick={() => exportDialog.current?.close()}>{t('Close')}</button>
           </header>
         )}
       </dialog>
@@ -660,22 +670,22 @@ function Canvas({
           cancel={() => setConfigure(false)}
         />
       )}
-      <div className="viewport-controls" role="group" aria-label="Preview viewport">
+      <div className="viewport-controls" role="group" aria-label={t('Preview viewport')}>
         <button disabled={exporting || !snapshot.previewReady} onClick={() => void savePng(false)}>
-          Export board
+          {t('Export board')}
         </button>
         {snapshot.selectedIds.length === 1 && snapshot.selection?.rect && (
           <button disabled={exporting} onClick={() => void savePng(true)}>
-            Export selection
+            {t('Export selection')}
           </button>
         )}
         <button disabled={busy} aria-pressed={!!layout} onClick={() => setConfigure(true)}>
-          Page boards
+          {t('Page boards')}
         </button>
         {!layout && (
           <>
             <Selector
-              label="Viewport"
+              label={t('Viewport')}
               isLabelHidden
               size="sm"
               width={104}
@@ -685,7 +695,7 @@ function Canvas({
             />
             <button
               type="button"
-              aria-label="Rotate viewport"
+              aria-label={t('Rotate viewport')}
               aria-describedby="viewport-explanation"
               title="Swap CSS pixel dimensions only. Device hardware and user agent are unchanged."
               onClick={() => {
@@ -705,7 +715,7 @@ function Canvas({
             </details>
             {preset.value === 'custom' && (
               <TextInput
-                label={rotated ? 'Viewport height' : 'Viewport width'}
+                label={rotated ? t('Viewport height') : t('Viewport width')}
                 isLabelHidden
                 size="sm"
                 width={100}
@@ -734,7 +744,7 @@ function Canvas({
           </>
         )}
         <Selector
-          label="Move mode"
+          label={t('Move mode')}
           isLabelHidden
           size="sm"
           width={120}
@@ -743,8 +753,8 @@ function Canvas({
           onChange={(mode) => setMoveMode(mode === 'absolute' ? 'absolute' : 'auto')}
         />
         <IconButton
-          label="Open Live Preview"
-          tooltip="Open Live Preview in a new tab"
+          label={t('Open Live Preview')}
+          tooltip={t('Open Live Preview in a new tab')}
           size="sm"
           variant="ghost"
           icon={<Icon icon={ExternalLink} size="sm" />}
@@ -760,8 +770,8 @@ function Canvas({
         />
         <IconButton
           isDisabled={!!layout}
-          label="Compare viewports"
-          tooltip="Compare Desktop, Tablet and Mobile"
+          label={t('Compare viewports')}
+          tooltip={t('Compare Desktop, Tablet and Mobile')}
           size="sm"
           variant="ghost"
           aria-pressed={compareWidths}
@@ -772,8 +782,8 @@ function Canvas({
           }}
         />
         <IconButton
-          label="Rulers and guides"
-          tooltip="Toggle rulers and guides"
+          label={t('Rulers and guides')}
+          tooltip={t('Toggle rulers and guides')}
           size="sm"
           variant="ghost"
           isDisabled={snapshot.interacting}
@@ -933,18 +943,18 @@ function Canvas({
       </div>
       {snapshot.actionError && (
         <p className="canvas-error" role="alert">
-          {snapshot.actionError}
+          {notice(snapshot.actionError)}
         </p>
       )}
       <Card className="canvas-dock" padding={1} elevation="high">
         <Toolbar
-          label="Canvas tools"
+          label={t('Canvas tools')}
           size="sm"
           startContent={
             <div className="canvas-tools">
               <IconButton
-                label="Undo"
-                tooltip="Undo last source change"
+                label={t('Undo')}
+                tooltip={t('Undo last source change')}
                 variant="ghost"
                 aria-keyshortcuts="Meta+Z Control+Z"
                 isDisabled={
@@ -958,8 +968,8 @@ function Canvas({
                 onClick={() => void editor.changeHistory('undo')}
               />
               <IconButton
-                label="Redo"
-                tooltip="Redo last source change"
+                label={t('Redo')}
+                tooltip={t('Redo last source change')}
                 variant="ghost"
                 aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y"
                 isDisabled={
@@ -974,8 +984,8 @@ function Canvas({
               />
               <span className="tool-divider" aria-hidden="true" />
               <IconButton
-                label="Select"
-                tooltip="Select layers (V)"
+                label={t('Select')}
+                tooltip={t('Select layers (V)')}
                 variant="ghost"
                 aria-keyshortcuts="V"
                 isDisabled={!snapshot.previewReady}
@@ -984,8 +994,8 @@ function Canvas({
                 onClick={navigation.selectTool}
               />
               <IconButton
-                label="Hand tool"
-                tooltip="Hand tool (H)"
+                label={t('Hand tool')}
+                tooltip={t('Hand tool (H)')}
                 variant="ghost"
                 aria-keyshortcuts="H"
                 isDisabled={!snapshot.previewReady}
@@ -997,8 +1007,8 @@ function Canvas({
               <InsertToolButtons editor={editor} snapshot={snapshot} />
               <span className="tool-divider" aria-hidden="true" />
               <IconButton
-                label="Preview"
-                tooltip="Interact with the live page"
+                label={t('Preview')}
+                tooltip={t('Interact with the live page')}
                 variant="ghost"
                 isDisabled={!snapshot.previewReady}
                 aria-pressed={snapshot.interacting}
@@ -1006,8 +1016,8 @@ function Canvas({
                 onClick={() => editor.setInteractionMode(true)}
               />
               <IconButton
-                label="Add auto layout"
-                tooltip="Add auto layout (Shift+A)"
+                label={t('Add auto layout')}
+                tooltip={t('Add auto layout (Shift+A)')}
                 variant="ghost"
                 aria-keyshortcuts="Shift+A"
                 isDisabled={
@@ -1021,25 +1031,25 @@ function Canvas({
               />
               <span className="tool-divider" aria-hidden="true" />
               <IconButton
-                label="Zoom out"
-                tooltip="Zoom out"
+                label={t('Zoom out')}
+                tooltip={t('Zoom out')}
                 variant="ghost"
                 isDisabled={scale <= MIN_CANVAS_ZOOM}
                 icon={<Icon icon={Minus} size="sm" />}
                 onClick={() => navigation.stepZoom(-1)}
               />
-              <output aria-label="Zoom">{Math.round(scale * 100)}%</output>
+              <output aria-label={t('Zoom')}>{Math.round(scale * 100)}%</output>
               <IconButton
-                label="Zoom in"
-                tooltip="Zoom in"
+                label={t('Zoom in')}
+                tooltip={t('Zoom in')}
                 variant="ghost"
                 isDisabled={scale >= MAX_CANVAS_ZOOM}
                 icon={<Icon icon={Plus} size="sm" />}
                 onClick={() => navigation.stepZoom(1)}
               />
               <IconButton
-                label="Fit"
-                tooltip="Fit page to canvas"
+                label={t('Fit')}
+                tooltip={t('Fit page to canvas')}
                 variant="ghost"
                 icon={<Icon icon={Maximize} size="sm" />}
                 aria-keyshortcuts="Shift+1"
@@ -1054,6 +1064,8 @@ function Canvas({
 }
 
 function HistoryPanel({ editor, snapshot }: { editor: EditorSession; snapshot: Snapshot }) {
+  const t = useMessages();
+
   const { stack, currentIndex } = snapshot.history ?? { stack: [], currentIndex: -1 };
   const [open, setOpen] = useState(false);
   const draft = useSyncExternalStore(editor.staged.subscribe, editor.staged.getSnapshot);
@@ -1091,27 +1103,27 @@ function HistoryPanel({ editor, snapshot }: { editor: EditorSession; snapshot: S
   const between = stack.slice(Math.min(index, currentIndex) + 1, Math.max(index, currentIndex) + 1);
   return (
     <details className="session-history" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>History</summary>
-      <section aria-label="Session history">
+      <summary>{t('History')}</summary>
+      <section aria-label={t('Session history')}>
         <button disabled={snapshot.saving || snapshot.hasDraft} onClick={resetWorkspace}>
-          Reset workspace and reload
+          {t('Reset workspace and reload')}{' '}
         </button>
-        {snapshot.historyNotice && <p role="status">{snapshot.historyNotice}</p>}
+        {snapshot.historyNotice && <p role="status">{notice(snapshot.historyNotice)}</p>}
         {draft.count > 0 && (
-          <div aria-label="Unapplied draft">
-            <strong>Staged · not saved</strong>
+          <div aria-label={t('Unapplied draft')}>
+            <strong>{t('Staged · not saved')}</strong>
             {draft.review.status === 'ready' ? (
               <SourceDiff files={draft.review.files} />
             ) : draft.review.status === 'error' ? (
-              <p role="alert">{draft.review.error}</p>
+              <p role="alert">{notice(draft.review.error)}</p>
             ) : (
-              <p>Preparing staged diff…</p>
+              <p>{t('Preparing staged diff…')}</p>
             )}
           </div>
         )}
-        <strong>Last saved changes</strong>
+        <strong>{t('Last saved changes')}</strong>
         {snapshot.recent === null ? (
-          <p>Last saved diff exceeds the preview limit.</p>
+          <p>{t('Last saved diff exceeds the preview limit.')}</p>
         ) : snapshot.recent?.length ? (
           <SourceDiff files={snapshot.recent} />
         ) : null}
@@ -1124,14 +1136,14 @@ function HistoryPanel({ editor, snapshot }: { editor: EditorSession; snapshot: S
             onClick={() => void review(entry?.id ?? 'start', i - 1)}
           >
             {i - 1 === currentIndex ? '● ' : ''}
-            {entry?.description ?? 'Start of available history'}
+            {entry?.description ?? t('Start of available history')}
             <small>{entry?.diffs.map((d) => d.file).join(', ')}</small>
           </button>
         ))}
         {valid && between.length > 0 && (
           <>
             <p>
-              {index < currentIndex ? 'Undo' : 'Redo'} {between.length} steps ·{' '}
+              {index < currentIndex ? t('Undo') : t('Redo')} {between.length} steps ·{' '}
               {[...new Set(between.flatMap((e) => e.diffs.map((d) => d.file)))].join(', ')}
             </p>
             {point?.result ? (
@@ -1143,7 +1155,7 @@ function HistoryPanel({ editor, snapshot }: { editor: EditorSession; snapshot: S
                 </p>
               )
             ) : (
-              <p role="status">Preparing restore diff…</p>
+              <p role="status">{t('Preparing restore diff…')}</p>
             )}
             <button
               disabled={
@@ -1159,16 +1171,18 @@ function HistoryPanel({ editor, snapshot }: { editor: EditorSession; snapshot: S
                 void editor.changeHistory(index < currentIndex ? 'undo' : 'redo', index)
               }
             >
-              Restore selected point
+              {t('Restore selected point')}{' '}
             </button>
           </>
         )}
-        {snapshot.actionError && <p role="alert">{snapshot.actionError}</p>}
+        {snapshot.actionError && <p role="alert">{notice(snapshot.actionError)}</p>}
       </section>
     </details>
   );
 }
 function Editor({ editor, config }: { editor: EditorSession; config: EditorConfig }) {
+  const t = useMessages();
+
   const language = useLanguage();
   useEffect(() => {
     document.documentElement.lang = language;
@@ -1211,12 +1225,12 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
   const showLayers = compact ? compactPanel === 'layers' : panels.layers;
   const showProperties = compact ? compactPanel === 'properties' : panels.properties;
   const name = snapshot.saving
-    ? 'Saving…'
+    ? t('Saving…')
     : snapshot.connection === 'ready'
-      ? 'Ready'
+      ? t('Ready')
       : snapshot.connection === 'connecting'
-        ? 'Connecting…'
-        : 'Disconnected';
+        ? t('Connecting…')
+        : t('Disconnected');
 
   function showAnnotationPanel() {
     setRightTab('annotations');
@@ -1363,8 +1377,8 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
           <LayoutHeader role="banner" className="header" hasDivider padding={0}>
             <div className="workbench-header">
               <IconButton
-                label="Layers"
-                tooltip="Toggle layers"
+                label={t('Layers')}
+                tooltip={t('Toggle layers')}
                 size="sm"
                 variant="ghost"
                 aria-expanded={showLayers}
@@ -1383,7 +1397,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                 data-sharing={sharingPreview}
                 role="status"
               >
-                {sharingPreview ? 'MCP sharing' : name}
+                {sharingPreview ? t('MCP sharing') : name}
               </span>
               {!compact && config.gitEnabled && config.annotationsUrl && (
                 <GitReview
@@ -1416,10 +1430,10 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                 disabled={snapshot.connection !== 'ready' || snapshot.saving}
               />
               {snapshot.connection === 'disconnected' && (
-                <Button size="sm" label="Reload" onClick={() => location.reload()} />
+                <Button size="sm" label={t('Reload')} onClick={() => location.reload()} />
               )}
               <select
-                aria-label={translate('Editor language')}
+                aria-label={t('Editor language')}
                 value={language}
                 onChange={(e) => setLanguage(e.target.value === 'ja' ? 'ja' : 'en')}
               >
@@ -1431,17 +1445,17 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                 </option>
               </select>
               <select
-                aria-label="Editor appearance"
+                aria-label={t('Editor appearance')}
                 value={theme}
                 onChange={(e) => setTheme(e.target.value)}
               >
-                <option value="light">Light</option>
-                <option value="dark">Dark</option>
-                <option value="system">System</option>
+                <option value="light">{t('Light')}</option>
+                <option value="dark">{t('Dark')}</option>
+                <option value="system">{t('System')}</option>
               </select>
               <IconButton
-                label="Properties"
-                tooltip="Toggle properties"
+                label={t('Properties')}
+                tooltip={t('Toggle properties')}
                 size="sm"
                 variant="ghost"
                 aria-expanded={showProperties}
@@ -1462,7 +1476,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
               hasDivider
               isScrollable={false}
               role="complementary"
-              label="Layers panel"
+              label={t('Layers panel')}
               resizable={compact ? undefined : layers.props}
             >
               <Layers
@@ -1475,7 +1489,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
             {showLayers && !compact && (
               <ResizeHandle
                 resizable={layers.props}
-                label="Resize layers panel"
+                label={t('Resize layers panel')}
                 isAlwaysVisible={false}
                 pillPlacement="center"
               />
@@ -1509,7 +1523,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
             {showProperties && !compact && (
               <ResizeHandle
                 resizable={properties.props}
-                label="Resize properties panel"
+                label={t('Resize properties panel')}
                 isReversed
                 isAlwaysVisible={false}
                 pillPlacement="center"
@@ -1523,12 +1537,12 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
               hasDivider
               isScrollable={false}
               role="complementary"
-              label="Properties panel"
+              label={t('Properties panel')}
               resizable={compact ? undefined : properties.props}
             >
               {config.annotationsUrl ? (
                 <>
-                  <div className="annotation-tabs" role="tablist" aria-label="Right panel">
+                  <div className="annotation-tabs" role="tablist" aria-label={t('Right panel')}>
                     {(['properties', 'annotations'] as const).map((tab) => (
                       <button
                         type="button"
@@ -1556,7 +1570,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                           document.getElementById(`right-tab-${next}`)?.focus();
                         }}
                       >
-                        {tab === 'properties' ? 'Properties' : 'Annotations'}
+                        {tab === 'properties' ? t('Properties') : t('Annotations')}
                       </button>
                     ))}
                     {rightTab === 'properties' && <SaveHint snapshot={snapshot} />}

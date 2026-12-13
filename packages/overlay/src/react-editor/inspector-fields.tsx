@@ -1,3 +1,4 @@
+import { notice } from './language.js';
 import { startTransition, useActionState, useOptimistic, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
@@ -270,7 +271,7 @@ export function StyleInput({
       )}
       {error && (
         <p role="alert" className="field-error">
-          {error}
+          {notice(error)}
         </p>
       )}
     </div>
@@ -311,7 +312,7 @@ export function StyleSelect({
         </div>
         {error && (
           <p role="alert" className="field-error">
-            {error}
+            {notice(error)}
           </p>
         )}
       </div>
