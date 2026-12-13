@@ -181,10 +181,8 @@ function opaqueChild(path: NodePath): boolean {
   if (path.isConditionalExpression())
     return opaqueChild(path.get('consequent')) || opaqueChild(path.get('alternate'));
   if (path.isLogicalExpression({ operator: '&&' })) return opaqueChild(path.get('right'));
-  if (path.isCallExpression() && callsImport(path, 'react', 'createElement')) {
-    const args = factoryArguments(path);
-    return !args || opaqueFactoryChildren(args);
-  }
+  // Nested factories get their own visit in the document scan.
+  if (path.isCallExpression() && callsImport(path, 'react', 'createElement')) return false;
   return true;
 }
 
@@ -228,7 +226,7 @@ function opaqueFactoryChildren(args: NodePath[]): boolean {
 function factoryMayProvideId(call: NodePath<t.CallExpression>, ids: Set<string>) {
   if (!callsImport(call, 'react', 'createElement')) return false;
   const args = factoryArguments(call);
-  if (!args) return true;
+  if (!args || opaqueFactoryChildren(args)) return true;
   // A component from another module may render an ID without receiving
   // it as a prop. Follow local aliases and namespace member accesses.
   let type: NodePath | undefined = args[0];
@@ -236,7 +234,7 @@ function factoryMayProvideId(call: NodePath<t.CallExpression>, ids: Set<string>)
   while (type && !seen.has(type.node)) {
     seen.add(type.node);
     // Fragments have no host element. The visitor still checks their children.
-    if (isImportedValue(type, 'react', 'Fragment')) return opaqueFactoryChildren(args);
+    if (isImportedValue(type, 'react', 'Fragment')) return false;
     if (isValueWrapper(type.node)) {
       type = type.get('expression') as NodePath;
     } else if (type.isMemberExpression()) {
