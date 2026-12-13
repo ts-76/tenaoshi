@@ -165,6 +165,40 @@ function hasPossibleLabelSibling(form: NodePath<t.JSXElement>, unused: Set<t.Nod
   return false;
 }
 
+// The document scan visits explicit JSX and factory IDs separately. A
+// Fragment may also receive children whose markup is outside this file.
+function opaqueChild(path: NodePath): boolean {
+  if (!path.node || path.isLiteral() || path.isJSXElement() || path.isJSXFragment()) return false;
+  if (isValueWrapper(path.node)) return opaqueChild(path.get('expression') as NodePath);
+  if (path.isArrayExpression())
+    return path.get('elements').some((child) => !!child.node && opaqueChild(child as NodePath));
+  if (path.isConditionalExpression())
+    return opaqueChild(path.get('consequent')) || opaqueChild(path.get('alternate'));
+  if (path.isLogicalExpression({ operator: '&&' })) return opaqueChild(path.get('right'));
+  if (path.isCallExpression() && callsImport(path, 'react', 'createElement'))
+    return opaqueFactoryChildren(path);
+  return true;
+}
+
+function opaqueFactoryChildren(call: NodePath<t.CallExpression>): boolean {
+  const args = call.get('arguments');
+  // Positional children replace props.children, even for a single null.
+  if (args.length > 2) return args.slice(2).some(opaqueChild);
+  let props: NodePath | undefined = args[1];
+  if (!props) return false;
+  while (isValueWrapper(props.node)) props = props.get('expression') as NodePath;
+  if (props.isNullLiteral()) return false;
+  if (!props.isObjectExpression()) return true;
+  for (const prop of props.get('properties').reverse()) {
+    if (t.isSpreadElement(prop.node)) return true;
+    const { key, computed } = prop.node;
+    if (computed && !t.isStringLiteral(key)) return true;
+    if (t.isIdentifier(key, { name: 'children' }) || t.isStringLiteral(key, { value: 'children' }))
+      return !prop.isObjectProperty() || opaqueChild(prop.get('value'));
+  }
+  return false;
+}
+
 function factoryMayProvideId(call: NodePath<t.CallExpression>, ids: Set<string>) {
   if (!callsImport(call, 'react', 'createElement')) return false;
   // A component from another module may render an ID without receiving
@@ -174,7 +208,7 @@ function factoryMayProvideId(call: NodePath<t.CallExpression>, ids: Set<string>)
   while (type && !seen.has(type.node)) {
     seen.add(type.node);
     // Fragments have no host element. The visitor still checks their children.
-    if (isImportedValue(type, 'react', 'Fragment')) return false;
+    if (isImportedValue(type, 'react', 'Fragment')) return opaqueFactoryChildren(call);
     if (isValueWrapper(type.node)) {
       type = type.get('expression') as NodePath;
     } else if (type.isMemberExpression()) {
