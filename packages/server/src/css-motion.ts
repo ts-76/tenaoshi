@@ -58,6 +58,15 @@ function inspect(root: Root, file: string, selector: string) {
       !rule.nodes.some((n) => n.type === 'decl' && /^(?:-webkit-)?animation(?:-|$)/i.test(n.prop))
     )
       return;
+    // A nested .card belongs to its enclosing selector or scope. The live
+    // preview checks which elements it matches, including on save. Only an
+    // unscoped rule can be the class-wide rule that this writer owns.
+    let ancestor = rule.parent;
+    while (ancestor?.type === 'atrule') {
+      if (ancestor.name.toLowerCase() === 'scope') return;
+      ancestor = ancestor.parent;
+    }
+    if (ancestor?.type === 'rule') return;
     const parent = rule.parent;
     const [comment, ...decls] = rule.nodes;
     if (

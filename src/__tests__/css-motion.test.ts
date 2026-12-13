@@ -50,3 +50,14 @@ test('rejects unsafe CSS, unknown names, and non-plain targets', () => {
   for (const path of ['card.module.css', 'card.scss'])
     expect(() => writeMotion(base, path, config)).toThrow();
 });
+test.each([
+  '.other { .card { animation: authored 2s infinite } }',
+  '.other { @media (min-width: 1px) { .card { animation: authored 2s } } }',
+  '@scope (.other) { .card { animation: authored 2s } }',
+])('preserves contextual rules alongside the managed class: %s', (nested) => {
+  const source = base + '\n' + nested;
+  const saved = writeMotion(source, file, config);
+  expect(saved.startsWith(source)).toBe(true);
+  expect(inspect(saved).current).toEqual(config);
+  expect(writeMotion(saved, file, { ...config, duration: 800 }).startsWith(source)).toBe(true);
+});
