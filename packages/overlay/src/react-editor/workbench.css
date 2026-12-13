@@ -1029,3 +1029,35 @@ body {
 .workbench[data-appearance='dark'] .source-diff-line[data-kind='remove'] .source-diff-sign {
   color: #ffacb7;
 }
+
+.workbench-header > select {
+  flex: none;
+}
+.annotation-tabs,
+.staged-dialog footer {
+  flex-wrap: wrap;
+}
+.inspector-row > span,
+.inspector-source-row small,
+.annotation-toolbar button,
+.annotation-footer button,
+.annotation-actions button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+:lang(ja).workbench .annotation-toolbar {
+  grid-template-columns: minmax(0, 1fr);
+}
+:lang(ja).workbench .annotation-tabs {
+  padding-block: 4px;
+  row-gap: 4px;
+}
+:lang(ja).workbench .annotation-tab {
+  padding-inline: 5px;
+}
+@media (max-width: 380px) {
+  .workbench {
+    --editor-header-height: 112px;
+  }
+}
