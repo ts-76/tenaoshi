@@ -967,7 +967,23 @@ function Canvas({
 
 function HistoryPanel({ editor, snapshot }: { editor: EditorSession; snapshot: Snapshot }) {
   const { stack, currentIndex } = snapshot.history ?? { stack: [], currentIndex: -1 };
-  const [target, setTarget] = useState<string>();
+  const [point, choose] = useState<{
+    target: string;
+    revision: string;
+    result?: import('@tenaoshi/core').SourcePreviewResult;
+  }>();
+  const target = point?.revision === snapshot.history?.revision ? point?.target : undefined;
+  async function review(target: string, index: number) {
+    const revision = snapshot.history?.revision;
+    if (!revision) return;
+    const request = { target, revision };
+    choose(request);
+    if (index === currentIndex) return;
+    const result = await editor
+      .previewHistory(index, revision)
+      .catch((error) => ({ success: false as const, error: String(error) }));
+    choose((current) => (current === request ? { ...request, result } : current));
+  }
   const index = target === 'start' ? -1 : stack.findIndex((entry) => entry.id === target);
   const valid = target === 'start' || index >= 0;
   const between = stack.slice(Math.min(index, currentIndex) + 1, Math.max(index, currentIndex) + 1);
@@ -993,7 +1009,7 @@ function HistoryPanel({ editor, snapshot }: { editor: EditorSession; snapshot: S
             type="button"
             aria-current={i - 1 === currentIndex ? 'step' : undefined}
             aria-pressed={target === (entry?.id ?? 'start')}
-            onClick={() => setTarget(entry?.id ?? 'start')}
+            onClick={() => void review(entry?.id ?? 'start', i - 1)}
           >
             {i - 1 === currentIndex ? '● ' : ''}
             {entry?.description ?? 'Start of available history'}
@@ -1006,8 +1022,20 @@ function HistoryPanel({ editor, snapshot }: { editor: EditorSession; snapshot: S
               {index < currentIndex ? 'Undo' : 'Redo'} {between.length} steps ·{' '}
               {[...new Set(between.flatMap((e) => e.diffs.map((d) => d.file)))].join(', ')}
             </p>
+            {point?.result ? (
+              point.result.success ? (
+                <SourceDiff files={point.result.files} />
+              ) : (
+                <p role="alert">
+                  {point.result.error} Review affected files in your code editor before restoring.
+                </p>
+              )
+            ) : (
+              <p role="status">Preparing restore diff…</p>
+            )}
             <button
               disabled={
+                !point?.result?.success ||
                 snapshot.connection !== 'ready' ||
                 snapshot.saving ||
                 snapshot.hasDraft ||

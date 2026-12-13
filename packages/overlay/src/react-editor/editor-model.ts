@@ -123,7 +123,10 @@ export interface EditorSnapshot {
   sourceReady: boolean;
   removableAutoLayout: boolean;
   recent?: import('@tenaoshi/core').SourcePreviewFile[] | null;
-  history?: { stack: import('@tenaoshi/core').HistoryEntry[]; currentIndex: number };
+  history?: Pick<
+    import('@tenaoshi/core').HistoryUpdateMessage,
+    'stack' | 'revision' | 'currentIndex'
+  >;
   direct?: { expires: number; label: string } | null;
   canUndo: boolean;
   canRedo: boolean;

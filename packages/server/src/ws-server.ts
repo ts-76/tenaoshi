@@ -383,7 +383,17 @@ export class TenaoshiServer {
         this.history.push(
           {
             description: operations
-              .map((op) => op.change.type + ' · ' + op.line + ':' + op.column)
+              .map((op) => {
+                const change = op.change;
+                const location = path.relative(this.projectPaths.root, op.filePath);
+                const value = 'value' in change ? change.value : undefined;
+                const target =
+                  value && typeof value === 'object' && 'selector' in value
+                    ? String(value.selector) +
+                      ('property' in value ? ' · ' + String(value.property) : '')
+                    : op.line + ':' + op.column;
+                return change.type.replaceAll('-', ' ') + ' · ' + location + ' · ' + target;
+              })
               .join(', '),
             diffs,
             ...typingStep(operations),
@@ -780,6 +790,17 @@ export class TenaoshiServer {
                 return;
               }
 
+              if (message.type === 'preview-history') {
+                if (typeof message.requestId === 'string' && message.requestId.length <= 128)
+                  ws.send(
+                    JSON.stringify({
+                      type: 'source-preview',
+                      requestId: message.requestId,
+                      ...this.history.preview(message.index, message.revision),
+                    }),
+                  );
+                return;
+              }
               if (message.type === 'preview-batch') {
                 const { requestId, edits } = message;
                 if (typeof requestId !== 'string' || !/^[\w-]{1,128}$/.test(requestId)) return;
@@ -905,6 +926,7 @@ export class TenaoshiServer {
                     transactionId,
                     this.history,
                     action,
+                    message.revision,
                   );
                   if (result.success) {
                     for (const file of result.changedFiles) this.recordSelfWrite(file.path);

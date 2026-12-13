@@ -302,7 +302,10 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   const sendToPreview = (message: object) =>
     frame?.contentWindow?.postMessage(message, preview.origin);
 
-  function previewBatch(edits: StagedEdit[]): Promise<SourcePreviewResult> {
+  function previewBatch(edits: StagedEdit[]) {
+    return requestDiff({ type: 'preview-batch', edits });
+  }
+  function requestDiff(message: object): Promise<SourcePreviewResult> {
     return new Promise((resolve, reject) => {
       if (snapshot.connection !== 'ready') {
         reject(new Error('Reconnect to Tenaoshi to review changes.'));
@@ -322,7 +325,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           );
       }
       sourcePreviews.set(requestId, { finish });
-      send({ type: 'preview-batch', requestId, edits });
+      send({ ...message, requestId });
     });
   }
 
@@ -544,7 +547,11 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     ) {
       update({
         recent: message.recent,
-        history: { stack: message.stack, currentIndex: message.currentIndex },
+        history: {
+          revision: message.revision,
+          stack: message.stack,
+          currentIndex: message.currentIndex,
+        },
         canUndo: message.currentIndex >= 0,
         canRedo: message.currentIndex < message.stack.length - 1,
       });
@@ -2336,7 +2343,9 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     update({ actionError: null });
     try {
       await submit(
-        index === undefined ? { type: action } : { type: 'JUMP_TO_HISTORY', index },
+        index === undefined
+          ? { type: action }
+          : { type: 'JUMP_TO_HISTORY', index, revision: snapshot.history?.revision },
         (_remaps, files) => {
           if (!files.length) return;
           for (const file of files) {
@@ -2942,6 +2951,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     jsxSelection: (source?: string) => {
       selectAfterRender = source ? { source, parent: false } : undefined;
     },
+    previewHistory: (index: number, revision: string) =>
+      requestDiff({ type: 'preview-history', index, revision }),
     jsxTarget: selectedEdit,
     writeTag,
     motionOptions,

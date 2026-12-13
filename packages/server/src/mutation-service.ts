@@ -838,6 +838,7 @@ export class MutationService {
     transactionId: string,
     history: HistoryStore,
     action: 'undo' | 'redo' | number,
+    revision?: string,
   ): Promise<MutationResult> {
     const run = this.queue.then(() => {
       const signature = `history:${JSON.stringify(action)}`;
@@ -858,7 +859,7 @@ export class MutationService {
       if (action === 'undo' && target < -1) throw new Error('NOTHING_TO_UNDO: Nothing to undo.');
       if (action === 'redo' && target >= state.stack.length)
         throw new Error('NOTHING_TO_REDO: Nothing to redo.');
-      const plan = history.prepareRestore(target);
+      const plan = history.prepareRestore(target, revision);
       const operations = plan.writes.map((diff, index): MutationOperation => ({
         operationId: `${transactionId}:${index}`,
         filePath: diff.file,

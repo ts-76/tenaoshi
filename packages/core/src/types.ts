@@ -167,6 +167,7 @@ export interface HistoryEntry {
 
 export interface JumpToHistoryMessage {
   type: 'JUMP_TO_HISTORY';
+  revision?: string;
   index: number;
 }
 
@@ -176,6 +177,10 @@ export interface GetHistoryMessage {
 
 export interface HistoryUpdateMessage {
   type: 'HISTORY_UPDATE';
-  stack: HistoryEntry[];
+  revision: string;
+  recent: import('./staged-edits.js').SourcePreviewFile[] | null;
+  stack: (Pick<HistoryEntry, 'id' | 'description' | 'timestamp'> & {
+    diffs: Pick<FileDiff, 'file'>[];
+  })[];
   currentIndex: number;
 }
