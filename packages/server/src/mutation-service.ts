@@ -38,7 +38,7 @@ import { readSvelteClassAt } from '@tenaoshi/adapter-svelte';
 import { readVueClass } from '@tenaoshi/adapter-vue';
 import { parse } from '@babel/parser';
 import type { HistoryStore } from './history-manager.js';
-import { scanImages } from './image-assets.js';
+import { importImage, validateImage, scanImages } from './image-assets.js';
 import { ProjectPaths } from './project-paths.js';
 import { sourcePreview } from './source-preview.js';
 import {
@@ -195,6 +195,15 @@ interface BufferState {
 /** Apply edits in memory before any file write. */
 export class MutationService {
   private queue: Promise<unknown> = Promise.resolve();
+  private uploads = new Map<string, { name: string; data: Buffer }>();
+  stageImage(name: string, data: Buffer) {
+    validateImage(name, data);
+    if (this.uploads.size >= 4) throw Error('Too many pending images. Try again in a minute.');
+    const key = 'upload:' + randomUUID();
+    this.uploads.set(key, { name, data });
+    setTimeout(() => this.uploads.delete(key), 60000).unref();
+    return key;
+  }
   private completed = new Map<string, { signature: string; result: MutationResult }>();
   readonly projectRoot: string;
   private paths: ProjectPaths;
@@ -904,6 +913,7 @@ export class MutationService {
     operations: MutationOperation[],
     restorationContents?: string[],
     preview = false,
+    imported?: ReturnType<typeof importImage>,
   ) {
     const buffers = new Map<string, BufferState>();
     let sourceBytes = 0;
@@ -1001,7 +1011,10 @@ export class MutationService {
           throw new Error('INVALID_OPERATION: A change kind is required.');
         if (
           change.type === 'image' &&
-          (!change.src || !scanImages(this.paths).images.includes(change.src))
+          (!change.src ||
+            (imported
+              ? change.src !== imported.src || !imported.verify()
+              : !scanImages(this.paths).images.includes(change.src)))
         )
           throw new Error('INVALID_TARGET: Choose an existing image from public/.');
         const refs = [
@@ -1189,6 +1202,7 @@ export class MutationService {
       operationResults: operations.map((op) => ({ operationId: op.operationId, ok: false, error })),
     });
     let buffers = new Map<string, BufferState>();
+    let imported: ReturnType<typeof importImage> | undefined;
     const written: BufferState[] = [];
     const rename = retryBusy(this.options.rename ?? fs.renameSync);
     try {
@@ -1201,7 +1215,27 @@ export class MutationService {
           throw new Error('TRANSACTION_CONFLICT: This ID belongs to another request.');
         return previous.result;
       }
-      const prepared = this.prepare(operations, restoration?.contents);
+      const operation = operations[0];
+      const change = operation.change;
+      if (
+        !restoration &&
+        operations.length === 1 &&
+        change?.type === 'image' &&
+        typeof change.src === 'string' &&
+        change.src.startsWith('upload:')
+      ) {
+        const upload = this.uploads.get(change.src);
+        if (!upload) throw Error('Image upload expired. Choose the image again.');
+        this.uploads.delete(change.src);
+        imported = importImage(this.paths, upload.name, upload.data);
+        operations = [{ ...operation, change: { ...change, src: imported.src } }];
+      }
+      const prepared = this.prepare(operations, restoration?.contents, false, imported);
+      if (
+        imported &&
+        !Array.from(prepared.buffers.values()).some((buffer) => buffer.before !== buffer.after)
+      )
+        throw Error('No image placement was saved.');
       const { selectionRemaps, deletedSourceIds } = prepared;
       buffers = prepared.buffers;
       for (const buffer of buffers.values()) {
@@ -1271,6 +1305,13 @@ export class MutationService {
           retryBusy(fs.renameSync)(recovery, buffer.file);
         } catch (rollbackError) {
           reason += ` ${String(rollbackError)}`;
+        }
+      }
+      if (imported) {
+        try {
+          imported.rollback();
+        } catch {
+          reason += ' Check public/assets for the imported image.';
         }
       }
       return failure(reason);

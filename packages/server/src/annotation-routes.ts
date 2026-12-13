@@ -1,3 +1,4 @@
+import { maxImageBytes } from './image-assets.js';
 import { jsxAction } from './jsx-tools.js';
 import { gitCommand, type GitReview } from './git-review.js';
 import { PreviewReads } from './preview-reads.js';
@@ -133,6 +134,25 @@ export function createAnnotationRoutes(options: {
     c.header('Cache-Control', 'no-store');
   });
 
+  app.put(
+    editorPath,
+    bodyLimit({
+      maxSize: maxImageBytes,
+      onError: (c) => c.json({ error: 'Choose an image up to 5 MiB.' }, 413),
+    }),
+    async (c) => {
+      try {
+        const name = decodeURIComponent(c.req.header('X-Tenaoshi-Image') ?? '');
+        const data = Buffer.from(await c.req.arrayBuffer());
+        return c.json({ src: store.stageImage(name, data) });
+      } catch (error) {
+        return c.json(
+          { error: error instanceof Error ? error.message : 'Could not read image.' },
+          400,
+        );
+      }
+    },
+  );
   app.get(editorPath, (c) => c.json({ annotations: store.list() }));
   app.post(
     editorPath,

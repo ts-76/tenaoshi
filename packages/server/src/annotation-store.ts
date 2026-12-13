@@ -238,6 +238,9 @@ export class AnnotationStore {
     if (!result.success) throw Error(result.error);
     return { items, file: original.file, files: result.files, selection };
   }
+  stageImage(name: string, data: Buffer) {
+    return this.mutations.stageImage(name, data);
+  }
   imageAssets() {
     return scanImages(this.paths);
   }

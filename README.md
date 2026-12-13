@@ -85,7 +85,9 @@ Select a direct child and choose **Edit SVG shape** to adjust its geometry in is
 
 Select one JSX container and open **Properties → Image assets**. Choose a thumbnail, enter alternative text or check **Decorative image**, then choose **Insert image**. Select an existing image and use **Replace image** to keep its alt text and other props. Each change has its own Undo.
 
-Place PNG, JPEG, WebP, GIF or AVIF files in the project's `public/` directory and reopen the dialog to refresh it. The picker lists up to 300 paths and assumes the app serves them at the site root. It never writes image files. Replacement requires a literal root-relative `src` on an `img` without spreads, `srcSet` or a surrounding `picture`. Edit imported or dynamic references in source.
+Choose a local PNG, JPEG, WebP, GIF or AVIF up to 5 MiB, or drop one onto the editable preview or the dialog. The current selection determines placement. Check the target and preview before confirming. Closing the dialog cancels the import. Confirming creates a public file in `public/assets/`. Rename your local file if the name is taken. Undo restores the JSX and keeps the file for reuse or Redo.
+
+The picker also lists up to 300 existing images in `public/` and assumes the app serves them at the site root. Replacement requires a literal root-relative `src` on an `img` without spreads, `srcSet` or a surrounding `picture`. Edit imported or dynamic references in source.
 
 ### Check shared styles before saving
 

@@ -719,3 +719,23 @@ test('unsupported CSS changes stay diff-only', async () => {
     expect(annotationCss(source, { ...source, content: after })).toBeUndefined();
   }
 });
+
+test('only the editor can stage a bounded image and staging writes nothing', async () => {
+  const f = fixture();
+  const send = (token: string, body: Uint8Array<ArrayBuffer>) =>
+    f.request(uiPath, {
+      method: 'PUT',
+      headers: { Authorization: 'Bearer ' + token, 'X-Tenaoshi-Image': 'photo.png' },
+      body,
+    });
+  const image = new Uint8Array(
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    ),
+  );
+  expect((await send(mcpToken, image)).status).toBe(401);
+  expect((await send(editorToken, new Uint8Array(5 * 1024 * 1024 + 1))).status).toBe(413);
+  expect((await send(editorToken, image)).status).toBe(200);
+  expect(fs.existsSync(path.join(path.dirname(f.filename), 'public'))).toBe(false);
+});
