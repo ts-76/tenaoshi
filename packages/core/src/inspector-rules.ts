@@ -21,7 +21,7 @@ export function inspectorRules(
   stylesheets?: string[],
 ): InspectorRule[] {
   const result: InspectorRule[] = [];
-  const seen = new Map<string, InspectorRule>();
+  const seen = new Set<string>();
   // This function runs both as a module and as inlined bridge code.
   function matchingArms(selector: string) {
     if (!selector.includes(',')) return;
@@ -128,33 +128,29 @@ export function inspectorRules(
         try {
           if (element.matches(selector)) {
             const key = JSON.stringify([file, selector, media]);
-            let match = cascadeOnly ? undefined : seen.get(key);
-            if (!match) {
-              const matchedSelectors = matchingArms(selector);
-              match = {
-                file,
-                selector,
-                media,
-                ...(cascadeOnly && { cascadeOnly: true }),
-                ...(matchedSelectors && { matchedSelectors }),
-                ...(matchesViewport && { matchesViewport: true }),
-                ...(matchesMedia && { matchesMedia: true }),
-                ...(authored && !authored.has(selector) && { generated: true }),
-              };
-              if (!cascadeOnly) seen.set(key, match);
-              result.push(match);
-            }
+            // The menu needs one lookup per source, but equal-specificity
+            // declarations must retain their individual positions.
+            const matchedSelectors = matchingArms(selector);
+            const match: InspectorRule = {
+              file,
+              selector,
+              media,
+              ...((cascadeOnly || seen.has(key)) && { cascadeOnly: true }),
+              ...(matchedSelectors && { matchedSelectors }),
+              ...(matchesViewport && { matchesViewport: true }),
+              ...(matchesMedia && { matchesMedia: true }),
+              ...(authored && !authored.has(selector) && { generated: true }),
+            };
+            if (!cascadeOnly) seen.add(key);
+            result.push(match);
             const style = (rule as CSSStyleRule).style;
             if (style && !match.generated) {
               const properties = Array.from(style);
               match.cascade = {
-                properties: [...new Set([...(match.cascade?.properties ?? []), ...properties])],
-                important: [
-                  ...new Set([
-                    ...(match.cascade?.important ?? []),
-                    ...properties.filter((name) => style.getPropertyPriority(name) === 'important'),
-                  ]),
-                ],
+                properties,
+                important: properties.filter(
+                  (name) => style.getPropertyPriority(name) === 'important',
+                ),
               };
             }
           }
