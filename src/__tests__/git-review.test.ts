@@ -254,3 +254,33 @@ test('hook message bytes survive cleanup with a legacy commit encoding', async (
     rmSync(root, { recursive: true, force: true });
   }
 });
+test.each(['verbose', 'slow'])(
+  'a %s committed reference hook leaves the index usable',
+  async (mode) => {
+    const { root, git, revision } = fixture();
+    const service = new GitReview(root, 1000);
+    try {
+      writeFileSync(join(root, 'other'), 'unrelated');
+      git('add', 'other');
+      writeFileSync(
+        join(root, '.git/hooks/reference-transaction'),
+        '#!/bin/sh\nif test "$1" = committed; then\n' +
+          (mode === 'verbose' ? 'head -c 2097152 /dev/zero >&2' : 'sleep 3') +
+          '\nfi\n',
+        { mode: 0o755 },
+      );
+      const commit = await reviewedFile(service, root, revision);
+      const result = await commit();
+      expect(result).toMatchObject({ branch: 'main', head: git('rev-parse', 'HEAD') });
+      expect(git('show', 'HEAD:file')).toBe('edited');
+      expect(git('diff', '--cached', '--name-only')).toBe('other');
+      expect(git('diff', '--name-only')).toBe('');
+      await expect(service.execute({ action: 'git', operation: 'status' })).resolves.toMatchObject({
+        branch: 'main',
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+  10000,
+);

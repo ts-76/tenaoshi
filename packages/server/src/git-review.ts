@@ -1,5 +1,5 @@
 import { createInterface } from 'node:readline';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import {
   mkdtemp,
@@ -43,7 +43,10 @@ type Branch = {
 export class GitReview {
   private busy = false;
   private branch?: Branch;
-  constructor(private root: string) {}
+  constructor(
+    private root: string,
+    private readonly refTimeout = 30000,
+  ) {}
   private async exec(program: string, args: string[], index?: string, input?: Buffer) {
     return (await this.execBytes(program, args, index, input)).toString('utf8');
   }
@@ -80,34 +83,42 @@ export class GitReview {
   private async publishHead(branch: string, head: string, next: string, subject: string) {
     // prepare locks HEAD and its referent. A checkout that has already released
     // index.lock may still be about to change HEAD, even at the same object ID.
-    const transaction = run('git', ['update-ref', '--stdin', '-m', 'commit: ' + subject], {
+    // Hook diagnostics must not fill an execFile buffer. Only the protocol on
+    // stdout is needed. A hook can outlive Git and keep its pipes open.
+    const transaction = spawn('git', ['update-ref', '--stdin', '-m', 'commit: ' + subject], {
       cwd: this.root,
-      timeout: 30000,
+      timeout: this.refTimeout,
+      stdio: ['pipe', 'pipe', 'ignore'],
       env: { ...process.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' },
     });
-    const completed = transaction.then(
-      () => true,
-      () => false,
-    );
-    const { stdin, stdout } = transaction.child;
-    const lines = createInterface({ input: stdout! })[Symbol.asyncIterator]();
-    stdin!.on('error', () => {
-      /* The transaction result reports a failed pipe. */
+    const exited = new Promise<void>((resolve) => {
+      transaction.once('exit', () => resolve());
+      transaction.once('error', () => resolve());
+    });
+    const { stdin, stdout } = transaction;
+    const reader = createInterface({ input: stdout });
+    const lines = reader[Symbol.asyncIterator]();
+    const response = () => Promise.race([lines.next().then((line) => line.value), exited]);
+    stdin.on('error', () => {
+      /* Exit and the resulting ref determine the outcome. */
     });
     try {
-      stdin!.write(`start\nupdate HEAD ${next} ${head}\nprepare\n`);
-      if (
-        (await lines.next()).value !== 'start: ok' ||
-        (await lines.next()).value !== 'prepare: ok'
-      )
+      stdin.write(`start\nupdate HEAD ${next} ${head}\nprepare\n`);
+      if ((await response()) !== 'start: ok' || (await response()) !== 'prepare: ok')
         throw Error(stale);
       const ref = await this.git('symbolic-ref', '-q', 'HEAD').catch(() => '');
       if (ref.trim() !== 'refs/heads/' + branch) throw Error(stale);
-      stdin!.end('commit\n');
-      if ((await lines.next()).value !== 'commit: ok' || !(await completed)) throw Error(stale);
+      stdin.end('commit\n');
+      // A committed hook may time out before Git acknowledges the update.
+      // Install the prepared index only if the reviewed branch actually moved.
+      await exited;
+      if ((await this.git('rev-parse', '--verify', ref.trim())).trim() !== next) throw Error(stale);
     } finally {
-      if (!stdin!.writableEnded) stdin!.end('abort\n');
-      await completed;
+      if (!stdin.writableEnded) stdin.end('abort\n');
+      await exited;
+      reader.close();
+      stdout.destroy();
+      stdin.destroy();
     }
   }
   private async status(ownsIndexLock = false) {
