@@ -300,6 +300,34 @@ try {
     page.frameLocator('iframe[title="' + label + ' comparison"]').locator('.responsive');
   assert.deepEqual(await mirror('Desktop').evaluate(dimensions), ['220px', '48px']);
   assert.deepEqual(await mirror('Tablet').evaluate(dimensions), ['160px', '48px']);
+  // History-only transitions do not trigger a DOM-tree refresh.
+  const initialRoute = await responsiveButton.evaluate(() => location.href);
+  for (const [method, route] of [
+    ['pushState', '?details=1'],
+    ['replaceState', '?details=2#summary'],
+    ['replaceState', initialRoute],
+  ]) {
+    await responsiveButton.evaluate(
+      (_, [method, route]) => history[method](history.state, '', route),
+      [method, route],
+    );
+    const expected = new URL(route, initialRoute).href;
+    await page.waitForFunction(
+      (url) => {
+        const boards = document.querySelectorAll('.comparison-board iframe');
+        return boards.length === 2 && Array.from(boards).every((frame) => frame.src === url);
+      },
+      expected,
+      { timeout: 5000 },
+    );
+    for (const label of ['Desktop', 'Tablet']) {
+      const frame = await (
+        await page.locator('iframe[title="' + label + ' comparison"]').elementHandle()
+      ).contentFrame();
+      await frame.waitForURL(expected, { timeout: 5000 });
+    }
+  }
+  console.log('PASS: comparison frames follow pushState and replaceState without DOM changes');
   await mirror('Tablet').evaluate((el) =>
     el.ownerDocument.defaultView.parent.postMessage(
       { type: 'tenaoshi:dom-tree', tree: [], rendered: true },
