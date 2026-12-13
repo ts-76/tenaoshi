@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import type { EditorSession } from './session.js';
 
 export function PreviewAccess({
@@ -11,6 +11,11 @@ export function PreviewAccess({
   const [enabled, setEnabled] = useState(false);
   const [pending, setPending] = useState(false);
   const [preview, setPreview] = useState<Awaited<ReturnType<typeof sharing.capture>>>();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [decoded, setDecoded] = useState(false);
+  useEffect(() => {
+    if (preview) dialog.current?.showModal();
+  }, [preview]);
   const [notice, setNotice] = useState('');
   useEffect(
     () => () => {
@@ -22,6 +27,7 @@ export function PreviewAccess({
   async function capture() {
     sharing.clearImage();
     setNotice('');
+    setDecoded(false);
     setPending(true);
     try {
       setPreview(await sharing.capture());
@@ -52,32 +58,52 @@ export function PreviewAccess({
           <div>
             Shares layer tags, selection, source location and layout. Images require approval.
           </div>
-          {preview ? (
-            <>
-              <img alt="Board to share" src={'data:image/jpeg;base64,' + preview.data} />
-              <div>Check for sensitive content before sharing.</div>
-              <button
-                type="button"
-                onClick={() => {
-                  try {
-                    preview.approve();
-                    setNotice('Image shared for up to 60 seconds.');
-                  } catch {
-                    setNotice('Preview changed or expired. Capture again.');
-                  }
-                  setPreview(undefined);
-                }}
-              >
-                Share image
-              </button>
-              <button type="button" onClick={() => setPreview(undefined)}>
-                Cancel
-              </button>
-            </>
-          ) : (
-            <button type="button" onClick={capture} disabled={pending}>
-              Capture board
-            </button>
+          <button type="button" onClick={capture} disabled={pending}>
+            Capture board
+          </button>
+          {preview && (
+            <dialog
+              className="staged-dialog preview-review"
+              ref={dialog}
+              aria-label="Review board image"
+              onClose={() => setPreview(undefined)}
+            >
+              <div className="staged-dialog-body">
+                <header>Check the full-size image for sensitive content before sharing.</header>
+                <div
+                  className="preview-review-scroll"
+                  role="region"
+                  aria-label="Full-size board"
+                  tabIndex={0}
+                >
+                  <img
+                    alt="Board to share"
+                    src={'data:image/jpeg;base64,' + preview.data}
+                    onLoad={() => setDecoded(true)}
+                  />
+                </div>
+                <footer>
+                  <button type="button" onClick={() => dialog.current?.close()}>
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!decoded}
+                    onClick={() => {
+                      try {
+                        preview.approve();
+                        setNotice('Image shared for up to 60 seconds.');
+                      } catch {
+                        setNotice('Preview changed or expired. Capture again.');
+                      }
+                      dialog.current?.close();
+                    }}
+                  >
+                    Share image
+                  </button>
+                </footer>
+              </div>
+            </dialog>
           )}
           <div role="status">{notice}</div>
         </>
