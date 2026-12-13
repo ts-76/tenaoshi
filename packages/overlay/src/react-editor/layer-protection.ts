@@ -12,7 +12,7 @@ export function layerProtection(
   const invisible = new Set<string>();
   const mounted = new Set<string>();
   const sources = new Set<string>();
-  const nodes: Layer[] = [];
+  const nodes: Pick<Layer, 'id' | 'instanceId'>[] = [];
   function visit(layer: Layer, inherited: boolean, concealed: boolean) {
     const id = layer.instanceId;
     mounted.add(id);
@@ -20,6 +20,14 @@ export function layerProtection(
     const protect = inherited || locked.has(id);
     const hide = concealed || hidden.has(id);
     if (hide) invisible.add(id);
+    for (const node of layer.canvasDescendants ?? []) {
+      nodes.push(node);
+      if (hide) invisible.add(node.instanceId);
+      if (protect) {
+        blocked.add(node.instanceId);
+        if (node.id) sources.add(node.id);
+      }
+    }
     let containsLock = protect;
     for (const child of layer.children) {
       if (visit(child, protect, hide)) containsLock = true;

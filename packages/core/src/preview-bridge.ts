@@ -313,6 +313,16 @@ export function tenaoshiBridge(
       imageLabel = alt || imgName || 'Image';
     }
 
+    // Keep the visual tree bounded, but retain identities for canvas-only targets.
+    var canvasDescendants;
+    if (depth === MAX_DEPTH && el.children.length) {
+      canvasDescendants = Array.from(el.querySelectorAll('*'), function (node) {
+        return {
+          instanceId: elementInstances.identify(node),
+          id: node.getAttribute('__TENAOSHI_SOURCE_ATTR__') || '',
+        };
+      });
+    }
     var children = [];
     if (depth < MAX_DEPTH && el.children) {
       for (var i = 0; i < el.children.length; i++) {
@@ -337,6 +347,7 @@ export function tenaoshiBridge(
           '__TENAOSHI_SELECTED_ATTR__',
         ) || undefined,
       children: children,
+      canvasDescendants: canvasDescendants,
     };
   }
 
