@@ -805,6 +805,14 @@ document.body.append(<section className="legacy-layout-fixture">
     .waitFor();
   await diff.getByRole('button', { name: 'Discard changes', exact: true }).click();
   await diff.waitFor({ state: 'hidden' });
+  const tokenToggle = page.getByRole('button', { name: 'Design tokens', exact: true });
+  for (const control of [tokenToggle, mode, propertiesToggle]) {
+    const box = await control.boundingBox();
+    assert.ok(
+      box && box.x >= 0 && box.x + box.width <= 320,
+      'Header controls must fit after discarding a draft',
+    );
+  }
   await page.setViewportSize(editorViewport);
   await direct.filter({ hasText: /^Edited on the canvas$/ }).waitFor();
   await waitForStyles(direct, { width: '160px' });
