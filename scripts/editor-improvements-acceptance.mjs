@@ -580,7 +580,12 @@ try {
   await page.locator('html[lang=ja]').waitFor();
   await child.waitFor();
   await select('Static child');
-  await page.getByRole('textbox', { name: '幅', exact: true }).waitFor();
+  const jaWidth = page.getByRole('textbox', { name: '幅', exact: true });
+  await jaWidth.fill('bogus');
+  await jaWidth.press('Enter');
+  await page.getByRole('alert').filter({ hasText: '有効なCSSの値を入力してください。' }).waitFor();
+  await jaWidth.press('Escape');
+  await expectFile(gridCss, 'app.css');
   await page.addStyleTag({
     content:
       '.workbench-panel.layers-panel {width:176px!important;max-width:176px!important} .workbench-panel.properties-panel {width:244px!important;max-width:244px!important}',
@@ -602,6 +607,31 @@ try {
       );
     assert.deepEqual(clipped, []);
   }
+  await page.setViewportSize({ width: 600, height: 760 });
+  await page.locator('.workbench[data-compact=true]').waitFor();
+  assert.equal(await mode.inputValue(), 'instant');
+  for (const lang of ['en', 'ja']) {
+    if (lang === 'ja') await language.selectOption('ja');
+    const header = page.locator('.workbench-header');
+    const bounds = await header.boundingBox();
+    for (const control of [
+      btn(lang === 'ja' ? 'レイヤー' : 'Layers'),
+      btn(lang === 'ja' ? 'プロパティ' : 'Properties'),
+      lang === 'ja' ? japanese : language,
+      lang === 'ja' ? page.getByLabel('保存方法') : mode,
+    ]) {
+      const box = await control.boundingBox();
+      assert.ok(
+        box.x >= 0 &&
+          box.x + box.width <= 600 &&
+          box.y >= bounds.y &&
+          box.y + box.height <= bounds.y + bounds.height,
+        JSON.stringify(box),
+      );
+      await control.click({ trial: true });
+    }
+  }
+  await japanese.selectOption('en');
   await page.setViewportSize({ width: 320, height: 760 });
   await language.selectOption('ja');
   await btn('プロパティ').click();
