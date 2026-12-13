@@ -286,10 +286,13 @@ export function tenaoshiBridge(
   // Skips script/style/noscript/template and Tenaoshi-injected nodes.
   var SKIP_TAGS = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEMPLATE: 1, META: 1, LINK: 1, TITLE: 1 };
   var MAX_DEPTH = 12;
-  function serializeDOMNode(el, depth) {
-    if (!el || el.nodeType !== 1) return null;
+  function clearCopiedHide(el) {
     // cloneNode copies attributes but cannot carry a session toggle to a new identity.
     if (el.hasAttribute('data-tenaoshi-preview-hidden') && !hiddenLayers.has(el)) revealLayer(el);
+  }
+  function serializeDOMNode(el, depth) {
+    if (!el || el.nodeType !== 1) return null;
+    clearCopiedHide(el);
     if (SKIP_TAGS[el.tagName]) return null;
     if (el.hasAttribute('data-tenaoshi-bridge')) return null;
     if (el.id === '__tenaoshi_styles__') return null;
@@ -333,6 +336,7 @@ export function tenaoshiBridge(
     var canvasDescendants;
     if (depth === MAX_DEPTH && el.children.length) {
       canvasDescendants = Array.from(el.querySelectorAll('*'), function (node) {
+        clearCopiedHide(node);
         return {
           instanceId: elementInstances.identify(node),
           id: node.getAttribute('__TENAOSHI_SOURCE_ATTR__') || '',
