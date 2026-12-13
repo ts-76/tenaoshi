@@ -1,6 +1,15 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, rm, realpath, access } from 'node:fs/promises';
+import {
+  mkdtemp,
+  rm,
+  realpath,
+  access,
+  writeFile,
+  copyFile,
+  rename,
+  constants,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -175,20 +184,71 @@ export class GitReview {
           current.files.some((f) => paths.includes(f.path) && ![' ', '?'].includes(f.status[0]))
         )
           throw Error(stale);
-        const entries = () => this.git('ls-files', '--stage', '-z', '--', ...paths);
-        const initial = await entries();
-        await isolated('commit', '-m', text);
-        const next = (await this.git('rev-parse', 'HEAD')).trim();
-        if (
-          (await this.git('rev-parse', 'HEAD^{tree}')).trim() !== tree ||
-          (await this.git('rev-parse', 'HEAD^')).trim() !== head ||
-          (await entries()) !== initial
-        )
-          throw Error(
-            'The commit or index changed unexpectedly. Inspect HEAD and the index in your terminal before continuing.',
+        // A normal commit advances HEAD before its tree can be checked. Run the
+        // commit hooks on the private index, then publish only the reviewed tree.
+        const message = join(temp, 'COMMIT_EDITMSG');
+        await writeFile(message, text + '\n');
+        const hook = (name: string, ...args: string[]) =>
+          isolated(
+            'hook',
+            'run',
+            '--ignore-missing',
+            name,
+            ...(args.length ? ['--', ...args] : []),
           );
-        await this.git('reset', '-q', next, '--', ...paths);
+        await hook('pre-commit');
+        await hook('prepare-commit-msg', message, 'message');
+        await hook('commit-msg', message);
+        if ((await isolated('write-tree')).trim() !== tree)
+          throw Error(
+            'A Git hook changed the selected files. Refresh and review the formatted changes before committing again.',
+          );
+        const sign = await this.git('config', '--bool', '--get', 'commit.gpgsign').catch(() => '');
+        const next = (
+          await isolated(
+            'commit-tree',
+            tree,
+            '-p',
+            head,
+            ...(sign.trim() === 'true' ? ['-S'] : []),
+            '-F',
+            message,
+          )
+        ).trim();
+        const latest = await this.status();
+        if (
+          latest.revision !== state.revision ||
+          latest.files.some((f) => paths.includes(f.path) && ![' ', '?'].includes(f.status[0]))
+        )
+          throw Error(stale);
+        // Prepare the real index update under Git's lock. Preserve unrelated
+        // staged entries and never overwrite a ref that moved during review.
+        const realIndex = resolve(
+          this.root,
+          (await this.git('rev-parse', '--git-path', 'index')).trimEnd(),
+        );
+        const lock = realIndex + '.lock';
+        await copyFile(realIndex, lock, constants.COPYFILE_EXCL);
+        try {
+          const locked = (...args: string[]) => this.exec('git', args, lock);
+          await locked('diff', '--cached', '--quiet', head, '--', ...paths);
+          await locked('reset', '-q', next, '--', ...paths);
+          await this.git(
+            'update-ref',
+            '-m',
+            'commit: ' + text.split('\n')[0],
+            'refs/heads/' + branch,
+            next,
+            head,
+          );
+          await rename(lock, realIndex);
+        } catch (error) {
+          await rm(lock, { force: true });
+          throw error;
+        }
         if (managed) managed.head = next;
+        // A post-commit hook cannot veto a completed commit.
+        await this.git('hook', 'run', '--ignore-missing', 'post-commit').catch(() => {});
         return this.status();
       } finally {
         await rm(temp, { recursive: true, force: true });

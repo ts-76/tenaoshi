@@ -65,3 +65,53 @@ test('review binds selected literal paths to the commit and preserves the index'
     rmSync(root, { recursive: true, force: true });
   }
 }, 20000);
+
+function fixture() {
+  const root = mkdtempSync(join(tmpdir(), 'git-hooks-'));
+  const git = (...args: string[]) =>
+    execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.email', 'test@example.com');
+  git('config', 'user.name', 'Test');
+  git('config', 'commit.gpgsign', 'false');
+  git('config', 'core.hooksPath', '.git/hooks');
+  writeFileSync(join(root, 'file'), 'base');
+  git('add', 'file');
+  git('commit', '-qm', 'base');
+  const head = git('rev-parse', 'HEAD');
+  const service = new GitReview(root);
+  return { root, git, head, service, revision: head + ':main' };
+}
+
+test('a restaging formatter requires fresh review before moving HEAD', async () => {
+  const { root, git, head, service, revision } = fixture();
+  try {
+    writeFileSync(join(root, 'other'), 'staged');
+    git('add', 'other');
+    const index = git('ls-files', '--stage');
+    writeFileSync(join(root, 'file'), 'unformatted');
+    writeFileSync(
+      join(root, '.git/hooks/pre-commit'),
+      '#!/bin/sh\nprintf formatted > file\ngit add file\n',
+      { mode: 0o755 },
+    );
+    const input = { action: 'git' as const, revision, paths: ['file'] };
+    const preview = async () => {
+      const result = await service.execute({ ...input, operation: 'preview' });
+      if (!('review' in result)) throw Error();
+      return result;
+    };
+    const commit = (review: string) =>
+      service.execute({ ...input, operation: 'commit', text: 'edit', review });
+    await expect(commit((await preview()).review)).rejects.toThrow(/hook changed/);
+    expect(git('rev-parse', 'HEAD')).toBe(head);
+    expect(git('ls-files', '--stage')).toBe(index);
+    const updated = await preview();
+    expect(updated.diff).toContain('+formatted');
+    await commit(updated.review);
+    expect(git('show', 'HEAD:file')).toBe('formatted');
+    expect(git('diff', '--cached', '--name-only')).toBe('other');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
