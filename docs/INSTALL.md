@@ -1,18 +1,35 @@
 # Install Tenaoshi
 
-Use Node.js 24.11 or newer, npm 11 or newer, and a Vite or Astro development project.
+[日本語](INSTALL.ja.md)
 
-Build a package from the repository.
+On 2026-12-13 the [public npm registry](https://registry.npmjs.org/tenaoshi) returned 404 for `tenaoshi`. Build a local package with [Vite+](https://viteplus.dev) (`vp`), Node.js 24.11+ and pnpm 12. Start in a directory outside any workspace with both destination names available.
 
 ```sh
 git clone https://github.com/ts-76/tenaoshi.git
 cd tenaoshi
-npm ci
-npm run build
-npm pack
+vp install
+vp run build
+vp pm pack -- --ignore-scripts
 ```
 
-Then run `npm install -D /path/to/tenaoshi-0.1.0.tgz` in your app, using the actual path to the file printed by `npm pack`.
+## Try a first edit
+
+From the repository root, copy the [React sample](../examples/first-edit) alongside the checkout. Substitute the filename printed by the pack command if it differs. The sample allows esbuild's install script. Approval for optional agent skills is unnecessary for this edit.
+
+```sh
+cp -R examples/first-edit ../tenaoshi-first-edit
+cd ../tenaoshi-first-edit
+pnpm add -D ../tenaoshi/tenaoshi-0.1.0.tgz
+pnpm run dev
+```
+
+Open the URL after `[Tenaoshi] Editor:`. In **Desktop** and **Instant**, click **First edit** in the preview, set **Width** to `240` and press Enter. Check that `card.css` changes from `180px` to `240px` and `App.jsx` stays unchanged. Reload and select the button again to verify the width. Stop the server with Ctrl+C.
+
+See [framework support](../README.md#edit-the-canvas) and [contributing](../CONTRIBUTING.md#verify-a-change).
+
+## Add to an existing app
+
+Run `pnpm add -D /absolute/path/to/tenaoshi-0.1.0.tgz` in the app with the actual archive path. Keep the archive available for future installs.
 
 Add Tenaoshi to the existing plugin list. Keep the framework plugins in place.
 
@@ -41,7 +58,7 @@ Start the development server and open the URL printed after `[Tenaoshi] Editor:`
 
 ## Separate editor process
 
-With the dev server running, run `npx tenaoshi` from the app directory. This starts the editor on `http://127.0.0.1:7777` by default and proxies the app. It tries the configured app port and then common local ports. Use `npx tenaoshi 4321` to select an app port explicitly. Set `PORT` to change the editor port. Use `tenaoshiSourceStamping({ editor: false })` to keep source stamping and disable the editor on the Vite server.
+With the dev server running, run `pnpm exec tenaoshi` from the app directory. This starts the editor on `http://127.0.0.1:7777` by default and proxies the app. It tries the configured app port and then common local ports. Use `pnpm exec tenaoshi 4321` to select an app port explicitly. Set `PORT` to change the editor port. Use `tenaoshiSourceStamping({ editor: false })` to keep source stamping and disable the editor on the Vite server.
 
 Both entry points read project settings from `tenaoshi.config.json` or a default export in `tenaoshi.config.ts`, `tenaoshi.config.js` or `tenaoshi.config.mjs`. The CLI uses `port` and `targetPort`. The editor uses settings such as `defaultViewport`.
 
@@ -49,7 +66,7 @@ If the preview is blank, check that the app URL works directly. If you can selec
 
 ## Coding agents
 
-Run `npx tenaoshi install-skills` to install the bundled [editing](../skills/tenaoshi/SKILL.md), [setup](../skills/tenaoshi-setup/SKILL.md) and [component registry](../skills/tenaoshi-component-segregator/SKILL.md) skills. The installer uses `.agents/skills/` by default and also copies to `.claude/skills/` when it detects Claude Code. Use `--agent agents`, `--agent claude` or `--agent all` to choose.
+Run `pnpm exec tenaoshi install-skills` to install the bundled [editing](../skills/tenaoshi/SKILL.md), [setup](../skills/tenaoshi-setup/SKILL.md) and [component registry](../skills/tenaoshi-component-segregator/SKILL.md) skills. The installer uses `.agents/skills/` by default and also copies to `.claude/skills/` when it detects Claude Code. Use `--agent agents`, `--agent claude` or `--agent all` to choose.
 
 To connect an MCP client, supply a value for `TENAOSHI_MCP_TOKEN` in the environment of the editor process. Configure the client for HTTP at the editor origin plus `/__tenaoshi/mcp`, with that value as its bearer token. Use **Copy agent prompt** in **Annotations** to queue the selected notes and copy their request.
 

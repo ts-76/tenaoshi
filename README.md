@@ -8,15 +8,21 @@ Tenaoshi is a visual editor for an app running on a Vite development server. Sel
 
 ## Get started
 
-Build the Tenaoshi package from the repository and install the resulting tarball in your app. Import `tenaoshiSourceStamping` from `tenaoshi/vite-plugin` and add `tenaoshiSourceStamping()` to your existing Vite plugins. Start your dev server and open the printed editor URL, for example `http://127.0.0.1:5173/__tenaoshi/`.
+The public npm registry had no listing on 2026-12-13. Follow the [installation guide](docs/INSTALL.md) to build a local package, install it with pnpm and change the [React sample](examples/first-edit) button width from 180px to 240px in CSS.
 
-You can also run `npx tenaoshi` with the app already running. It looks for the dev server and opens a separate editor on port 7777 by default. Pass the app port explicitly with a command such as `npx tenaoshi 4321`. Keep the Vite plugin for source mapping in either mode. [Installation and configuration](docs/INSTALL.md)
+You can also run `pnpm exec tenaoshi` with the app already running. It looks for the dev server and opens a separate editor on port 7777 by default. Pass the app port explicitly with a command such as `pnpm exec tenaoshi 4321`. Keep the Vite plugin for source mapping in either mode. [Installation and configuration](docs/INSTALL.md)
 
 ## Edit the canvas
 
 Select elements on the canvas or in Layers. Drag or resize a layer and use viewport presets or custom sizes to check responsive layouts. Rulers and guides help with alignment.
 
-React JSX/TSX also supports structural edits such as inserting frames, reordering siblings and moving a layer to another parent. Use `Shift+A` to add flex auto layout to eligible layers. **Hug** sizes a layer to its contents and **Fill** uses available space where the layout supports it. Vue, Svelte, Astro and plain HTML support edits to authored classes and literal text, including supported Tailwind drag and resize edits. Plain HTML stamping is for projects without a detected framework.
+| Source                                  | Authored classes and literal text | Insert frames, reorder and reparent |
+| --------------------------------------- | --------------------------------- | ----------------------------------- |
+| React JSX/TSX                           | Yes                               | Yes                                 |
+| Vue, Svelte, Astro                      | Yes                               | No                                  |
+| Plain HTML without a detected framework | Yes                               | No                                  |
+
+Templates also support drag and resize with eligible Tailwind classes. Use `Shift+A` to add flex auto layout to eligible layers. **Hug** sizes a layer to its contents and **Fill** uses available space where the layout supports it.
 
 **Instant** saves edits as you work. **Staged** lets you preview supported edits, review the source diff, then apply or discard the changes. Use undo and redo for saved edits. The editor also provides keyboard shortcuts for canvas actions.
 
