@@ -304,7 +304,9 @@ function opaqueComponentProps(props: NodePath | undefined): boolean {
   names.delete('key');
   for (const name of names) {
     const value = inlineProp(props, name);
-    if (!value || (opaqueChild(value) && !isStaticData(value.resolve().node))) return true;
+    // A const binding does not freeze its properties. Only exempt data
+    // written directly in the prop, never an object's earlier initializer.
+    if (!value || (opaqueChild(value) && !isStaticData(value.node))) return true;
   }
   return false;
 }
