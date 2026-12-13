@@ -19,6 +19,7 @@ export interface InlineStyleReference {
 export interface InlineStyleFinding extends InlineStyleReference {
   element: string;
   preview: string;
+  issues: { kind: 'color' | 'spacing' | 'duplicate'; property: string; value: string }[];
 }
 
 export interface InlineStyleScan {

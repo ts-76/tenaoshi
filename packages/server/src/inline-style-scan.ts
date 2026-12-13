@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { findInlineStyleLocations } from '@tenaoshi/ast-writer';
 import type { InlineStyleFinding, InlineStyleScan } from '@tenaoshi/core';
+import { diagnoseStyles } from './style-diagnostics.js';
 import { contentDigest } from './mutation-service.js';
 import type { ProjectPaths } from './project-paths.js';
 
@@ -32,10 +33,19 @@ export function readInlineStyleFile(paths: ProjectPaths, file: string, byteBudge
   const code = bytes.toString('utf8');
   const digest = contentDigest(code);
   const locations = code.includes('style') ? findInlineStyleLocations(code) : [];
+  const issues = diagnoseStyles(locations);
   return {
     bytes: bytes.length,
     digest,
-    items: locations.map((location) => ({ file, digest, ...location })),
+    items: locations.map(({ line, column, element, preview }, index) => ({
+      file,
+      digest,
+      line,
+      column,
+      element,
+      preview,
+      issues: issues[index],
+    })),
   };
 }
 
