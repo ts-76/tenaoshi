@@ -17,8 +17,11 @@ export function createPreviewSharing(
     const before = context();
     const expected = verifiedDocument;
     const nonce = crypto.randomUUID();
-    const live = await new Promise<boolean>((resolve) => {
-      const timer = setTimeout(() => finish(), 1000);
+    const live = await new Promise<boolean | 'timeout'>((resolve) => {
+      const timer = setTimeout(() => {
+        probes.delete(nonce);
+        resolve('timeout');
+      }, 1000);
       function finish(id?: string) {
         clearTimeout(timer);
         probes.delete(nonce);
@@ -27,8 +30,10 @@ export function createPreviewSharing(
       probes.set(nonce, finish);
       post({ type: 'tenaoshi:verify-document', challenge: nonce });
     });
-    if (!live || context().revision !== before.revision) {
-      if (!live && revision === before.revision) invalidate();
+    // Silence denies this read, but only a conflicting reply proves a
+    // document change. A retry must pass its own challenge before reading.
+    if (live !== true || context().revision !== before.revision) {
+      if (live === false && revision === before.revision) invalidate();
       throw new Error('Preview disconnected or changed. Retry with the current selection.');
     }
   }
