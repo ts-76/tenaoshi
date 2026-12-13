@@ -116,6 +116,14 @@ export function createPreviewSharing(
       if (!challenge) return;
       post({ type: 'tenaoshi:verify-document', challenge });
     },
+    departed(id: string) {
+      if (id !== readyDocument) return;
+      challenge = undefined;
+      verifiedDocument = undefined;
+      readyDocument = undefined;
+      treeDocument = undefined;
+      invalidate();
+    },
     ready(id: string) {
       readyDocument = id;
       treeDocument = undefined;

@@ -648,6 +648,10 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       held.push(event);
       return;
     }
+    if (data.type === 'tenaoshi:document-departed') {
+      sharing.departed(data.documentId);
+      return;
+    }
     if (data.type === 'tenaoshi:verified-document') {
       sharing.verified(data.documentId, data.challenge);
       return;

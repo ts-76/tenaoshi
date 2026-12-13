@@ -488,6 +488,20 @@ export function tenaoshiBridge(
     }
   }
 
+  window.addEventListener('pagehide', function () {
+    readyStateSent = false;
+    window.parent.postMessage(
+      { type: 'tenaoshi:document-departed', documentId: previewDocumentId },
+      '*',
+    );
+  });
+  window.addEventListener('pageshow', function (event) {
+    if (event.persisted) {
+      lastAnnotationViewport = '';
+      sendReadyState();
+    }
+  });
+
   window.__tenaoshi_refresh_selection__ = function () {
     if (selected) {
       sendMsg('tenaoshi:element-selected', selected, false, true);
