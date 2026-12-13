@@ -1,6 +1,7 @@
 import { test, expect } from 'vite-plus/test';
 import {
   responsiveBoards,
+  validPageLayout,
   comparisonUrl,
 } from '../../packages/overlay/src/react-editor/responsive-boards.js';
 
@@ -50,4 +51,36 @@ test('remote CLI uses only a credential-free HTTP app origin for Live Preview', 
   ]) {
     expect(origin(value)).toBeUndefined();
   }
+});
+
+test('only restore bounded board sets with app-local paths and an existing active board', () => {
+  const page = { path: '/products/日本語', width: 390 };
+  const layout = { pages: [page, { path: '/', width: 1200 }], active: 1 };
+  expect(validPageLayout(layout)).toBe(true);
+  for (const path of [
+    '//example.org',
+    '/../escape',
+    '/%2e./escape',
+    '/a%2fb',
+    '/\\example.org',
+    '/page?token=value',
+    '/#secret',
+    '/__tenaoshi/',
+    '/%5f_tenaoshi/',
+    '/%00',
+    '/%',
+  ]) {
+    expect(validPageLayout({ ...layout, pages: [page, { path, width: 500 }] })).toBe(false);
+  }
+  for (const bad of [
+    null,
+    {},
+    { ...layout, active: 2 },
+    { ...layout, active: 0.5 },
+    { ...layout, pages: [page] },
+    { ...layout, pages: Array(7).fill(page) },
+    { ...layout, pages: [page, null] },
+    ...[239, 4097, 310.5, '390'].map((width) => ({ ...layout, pages: [page, { ...page, width }] })),
+  ])
+    expect(validPageLayout(bad)).toBe(false);
 });

@@ -1070,6 +1070,51 @@ try {
     .filter({ hasText: 'Image canvas' })
     .waitFor();
   console.log('PASS: image preview, insert, replacement, alt retention and two undos');
+  const configureBoards = page.getByRole('button', { name: 'Page boards', exact: true });
+  await configureBoards.click();
+  const settings = page.getByRole('dialog', { name: 'Page boards' });
+  await settings.getByLabel('Path 1').fill('/catalog');
+  await settings.getByLabel('Width 1').fill('820');
+  await settings.getByLabel('Path 2').fill('/pricing');
+  await settings.getByLabel('Width 2').fill('420');
+  await settings.getByRole('button', { name: 'Move Board 2 left' }).click();
+  await settings.getByRole('button', { name: 'Apply boards' }).click();
+  const boardInfo = (el) => [
+    el.ownerDocument.location.pathname,
+    el.ownerDocument.defaultView.innerWidth,
+  ];
+  const editable = workbenchFrame.locator('.responsive');
+  assert.deepEqual(await editable.evaluate(boardInfo), ['/catalog', 820]);
+  assert.deepEqual(await mirror('/pricing').evaluate(boardInfo), ['/pricing', 420]);
+  assert.equal(await page.locator('.comparison-board iframe[inert]').count(), 1);
+  await editable.click();
+  await workbenchFrame.locator('[data-tenaoshi-selected]').waitFor();
+  const exportSelected = page.getByRole('button', { name: 'Export selection', exact: true });
+  await exportSelected.waitFor();
+  await mirror('/pricing').evaluate(() =>
+    parent.postMessage({ type: 'tenaoshi:clear-selection' }, '*'),
+  );
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
+  assert.equal(await exportSelected.count(), 1, 'a mirror cannot clear the active selection');
+  await page.getByRole('button', { name: 'Edit /pricing artboard' }).click();
+  assert.equal(await exportSelected.count(), 0);
+  assert.deepEqual(await editable.evaluate(boardInfo), ['/pricing', 420]);
+  await page.locator('.canvas-loading').waitFor({ state: 'hidden' });
+  assert.equal(await workbenchFrame.locator('[data-tenaoshi-selected]').count(), 0);
+  await page.reload();
+  assert.deepEqual(await editable.evaluate(boardInfo), ['/pricing', 420]);
+  assert.deepEqual(await mirror('/catalog').evaluate(boardInfo), ['/catalog', 820]);
+  assert.equal(
+    await page.locator('.artboard-group[data-editing=true]').evaluate((el) => el.style.order),
+    '0',
+  );
+  await configureBoards.click();
+  await settings.getByRole('button', { name: 'Exit page boards' }).click();
+  await workbenchFrame.locator('.responsive').waitFor();
+  assert.equal(await page.locator('.comparison-board').count(), 0);
+  console.log('PASS: page board paths, editing isolation, order and active width survive reload');
   assert.deepEqual(errors, [], 'no browser errors');
   console.log('PASS: no browser errors');
 } finally {
