@@ -4,9 +4,19 @@ export interface EditorConfig {
   token: string;
   hosted: boolean;
   previewUrl: string;
-  livePreviewPort?: number;
+  livePreviewOrigin?: string;
   annotationsUrl?: string;
   viewport: { width: number; height: number };
+}
+
+function livePreviewOrigin(config: TenaoshiConfig) {
+  if (!config.remoteAccess) return `http://localhost:${config.targetPort}`;
+  // With only the editor forwarded, keep using its working preview proxy.
+  const origin = config.remoteAccess.livePreviewOrigin;
+  if (typeof origin !== 'string' || !URL.canParse(origin)) return;
+  const url = new URL(origin);
+  if ((url.protocol === 'https:' || url.protocol === 'http:') && url.href === url.origin + '/')
+    return url.origin;
 }
 
 export function getEditorHTML(
@@ -18,7 +28,7 @@ export function getEditorHTML(
     token,
     hosted: options.hosted,
     previewUrl: options.hosted ? '/' : (options.previewOrigin || '') + '/__tenaoshi_proxy__/',
-    livePreviewPort: options.hosted ? undefined : config.targetPort,
+    livePreviewOrigin: options.hosted ? undefined : livePreviewOrigin(config),
     viewport: config.defaultViewport,
     annotationsUrl: options.annotationsUrl,
   };

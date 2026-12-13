@@ -20,7 +20,12 @@ export interface TenaoshiConfig {
   // Server
   port: number;
   targetPort: number;
-  remoteAccess?: { bindAddress: string; allowedHosts: string[]; allowedOrigins: string[] };
+  remoteAccess?: {
+    bindAddress: string;
+    allowedHosts: string[];
+    allowedOrigins: string[];
+    livePreviewOrigin?: string;
+  };
   // Behavior
   historyLimit: number;
   selfWriteDebounceMs: number;
