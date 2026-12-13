@@ -1,3 +1,4 @@
+import { lockReason } from './layer-protection.js';
 import { Fragment, memo, startTransition, useActionState, useOptimistic, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
@@ -719,7 +720,11 @@ function InspectorView({ editor, snapshot, styleScope, hasHeader = true }: Inspe
           <SaveHint snapshot={snapshot} />
         </div>
       )}
-      {snapshot.insertTool ? (
+      {snapshot.selectionLocked && !snapshot.insertTool ? (
+        <p className="panel-message" role="status">
+          {lockReason}
+        </p>
+      ) : snapshot.insertTool ? (
         <InsertPanel editor={editor} snapshot={snapshot} />
       ) : snapshot.selectedIds.length > 1 ? (
         selection ? (

@@ -824,3 +824,29 @@ body {
     flex-wrap: wrap;
   }
 }
+
+.layer-toggle {
+  display: grid;
+  place-items: center;
+  flex: 0 0 22px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--editor-muted);
+  border-radius: 4px;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .layer-row:not(:hover):not(:focus-within) .layer-toggle[data-affected='false'] {
+    opacity: 0;
+  }
+}
+.layer-toggle:hover {
+  background: var(--editor-hover);
+}
+.layer-toggle[aria-pressed='true'] {
+  color: var(--color-text-blue);
+}
+.layer-row[data-concealed='true'] .layer-select {
+  opacity: 0.5;
+}

@@ -71,9 +71,12 @@ export function tenaoshiBridge(
   var workbenchDrag = createWorkbenchDrag(window);
 
   // Inject highlight styles
+  var hiddenLayers = new Set();
+  var blockedLayers = new Set();
   var style = document.createElement('style');
   style.id = '__tenaoshi_styles__';
   style.textContent = [
+    '[data-tenaoshi-preview-hidden], [data-tenaoshi-preview-hidden] * { visibility: hidden !important; pointer-events: none !important; }',
     'html[data-tenaoshi-workbench-overlay]:not([data-tenaoshi-workbench-dragging]) [__TENAOSHI_HOVER_ATTR__]:not([__TENAOSHI_SELECTED_ATTR__]){outline:1px solid #5187eb!important;outline-offset:0!important;}',
     'html[data-tenaoshi-workbench-overlay="multiple"] [__TENAOSHI_SELECTED_ATTR__], html[data-tenaoshi-scrolling] [__TENAOSHI_SELECTED_ATTR__]{outline:1px solid #3478ed!important;outline-offset:0!important;}',
     // Editing must preserve authored layout, typography and gradient paint.
@@ -268,6 +271,9 @@ export function tenaoshiBridge(
   var MAX_DEPTH = 12;
   function serializeDOMNode(el, depth) {
     if (!el || el.nodeType !== 1) return null;
+    // cloneNode copies attributes but cannot carry a session toggle to a new identity.
+    if (el.hasAttribute('data-tenaoshi-preview-hidden') && !hiddenLayers.has(el))
+      el.removeAttribute('data-tenaoshi-preview-hidden');
     if (SKIP_TAGS[el.tagName]) return null;
     if (el.hasAttribute('data-tenaoshi-bridge')) return null;
     if (el.id === '__tenaoshi_styles__') return null;
@@ -871,6 +877,7 @@ export function tenaoshiBridge(
         el.setAttribute('__TENAOSHI_SELECTED_ATTR__', '');
         sendMsg('tenaoshi:element-selected', el, false);
 
+        if (blockedLayers.has(elementInstances.identify(el))) return;
         var textVal = getElementTextContent(el);
         // Rich text/container edits need a source-aware operation; contentEditable
         // would flatten their nested markup before a source write can validate it.
@@ -1010,6 +1017,24 @@ export function tenaoshiBridge(
     // the page navigates; ancestorOrigins names the embedding page for the whole session.
     if (!trustedWindowMessage(e, window.parent, getEditorUrl())) return;
     if (!e.data) return;
+    if (e.data.type === 'tenaoshi:layer-protection') {
+      var nextHidden = new Set(
+        e.data.hidden
+          .map(function (id) {
+            return elementInstances.find(id);
+          })
+          .filter(Boolean),
+      );
+      hiddenLayers.forEach(function (node) {
+        if (!nextHidden.has(node)) node.removeAttribute('data-tenaoshi-preview-hidden');
+      });
+      nextHidden.forEach(function (node) {
+        if (!hiddenLayers.has(node)) node.setAttribute('data-tenaoshi-preview-hidden', '');
+      });
+      hiddenLayers = nextHidden;
+      blockedLayers = new Set(e.data.blocked);
+      return;
+    }
     if (e.data.type === 'tenaoshi:enable-editor-shortcuts') editorShortcuts = true;
     if (e.data.type === 'tenaoshi:workbench-select-point') {
       if (!interactionMode && Number.isFinite(e.data.x) && Number.isFinite(e.data.y)) {
