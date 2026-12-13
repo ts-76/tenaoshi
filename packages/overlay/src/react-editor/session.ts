@@ -2467,7 +2467,12 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     const layer = path.at(-1)!;
     const parent = path.at(-2);
     const ref = sourceRef(selection.source);
-    if (!ref || !/\.[jt]sx?$/.test(ref.file)) return;
+    if (!ref) return;
+    if (
+      !/\.[jt]sx?$/.test(ref.file) &&
+      (action !== 'delete' || !parent || !/\.(vue|svelte|astro|html)$/i.test(ref.file))
+    )
+      return;
     const sources = paths.flatMap((path) => (path ? [liveSource(path.at(-1)!.id)] : []));
     if (
       sources.length !== selectedIds.length ||
@@ -2709,9 +2714,16 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       if (!isCurrent()) return;
       const source = selected?.source ?? (hit && liveSource(hit.parentId));
       const ref = source && sourceRef(source);
-      if (!source || !ref || !/\.[jt]sx?$/.test(ref.file) || restoredFiles.has(ref.file)) {
-        throw new Error('Choose an authored JSX container to insert a layer.');
+      if (!source || !ref || restoredFiles.has(ref.file)) {
+        throw new Error('Choose an authored container to insert a layer.');
       }
+      const template = /\.(vue|svelte|astro|html)$/i.test(ref.file);
+      if (template && (!selected || (tool !== 'frame' && tool !== 'text')))
+        throw new Error(
+          'Select a static container in Layers and use Insert inside with Frame or Text.',
+        );
+      if (!template && !/\.[jt]sx?$/.test(ref.file))
+        throw new Error('Choose an authored JSX or static template container.');
       const ownSource = () => findLayers(snapshot.layers, source, true).length === 1;
       // During a Vite reload the editor briefly holds an empty tree while the new page already answers.
       const treeSettle = Date.now() + 2000;
@@ -2742,7 +2754,9 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         if (!window.confirm(`Insert <${tag}> inside ${destination || parent.name}?\n${source}`))
           return;
       }
-      const styleTarget = await structureStyleTarget({ ...ref, expectedDigest }, parent.instanceId);
+      const styleTarget = template
+        ? undefined
+        : await structureStyleTarget({ ...ref, expectedDigest }, parent.instanceId);
       if (!isCurrent()) return;
       if (expectedDigest !== digests.get(ref.file) || !ownSource())
         throw new Error('The source changed. Try drawing again.');

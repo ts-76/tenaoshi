@@ -618,6 +618,8 @@ export const Inspector = memo(InspectorView, sameInspectorProps);
 
 function InsertPanel({ editor, snapshot }: Pick<InspectorProps, 'editor' | 'snapshot'>) {
   const { insertTool, frameTag, selection } = snapshot;
+  const template =
+    selection && /\.(vue|svelte|astro|html):\d+:\d+(?::[a-f0-9]+)?$/i.test(selection.source);
   const path = selection && layerPath(snapshot.layers, selection.instanceId);
   const tag = insertTool === 'frame' ? frameTag : insertTool === 'text' ? 'span' : 'div';
   const parent =
@@ -625,7 +627,9 @@ function InsertPanel({ editor, snapshot }: Pick<InspectorProps, 'editor' | 'snap
     snapshot.selectedIds.length === 1 &&
     selection.sharedInstances === 1 &&
     canReparentLayer(tag, selection.tag) &&
-    /\.[jt]sx?:\d+:\d+(?::[a-f0-9]+)?$/i.test(selection.source)
+    (template
+      ? insertTool === 'frame' || insertTool === 'text'
+      : /\.[jt]sx?:\d+:\d+(?::[a-f0-9]+)?$/i.test(selection.source))
       ? selection
       : null;
   const conflict = parent && path?.find((layer) => forbiddenFrameAncestor(tag, layer.name));
@@ -658,7 +662,9 @@ function InsertPanel({ editor, snapshot }: Pick<InspectorProps, 'editor' | 'snap
           </div>
         )}
         <p className="panel-message">
-          Draw on the canvas or select a parent in Layers to append a child.
+          {template
+            ? 'Use Frame or Text to append an unstyled child inside a static container.'
+            : 'Draw on the canvas or select a parent in Layers to append a child.'}
         </p>
         {snapshot.canvasParent !== undefined ? (
           <p className="panel-message" role="status">
@@ -683,7 +689,9 @@ function InsertPanel({ editor, snapshot }: Pick<InspectorProps, 'editor' | 'snap
             />
           </>
         ) : (
-          <p className="panel-message">Select one JSX container with its own source.</p>
+          <p className="panel-message">
+            Select one JSX or static template container with its own source.
+          </p>
         )}
       </section>
     </div>
