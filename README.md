@@ -39,6 +39,12 @@ Templates also support drag and resize with eligible Tailwind classes. Use `Shif
 
 ![A selected Auto layout wrapper around the heading, with Flex and vertical direction shown in Properties](.github/assets/screenshots/auto-layout.png)
 
+### Image assets
+
+Select one JSX container and open **Properties → Image assets**. Choose a thumbnail, enter alternative text or check **Decorative image**, then choose **Insert image**. Select an existing image and use **Replace image** to keep its alt text and other props. Each change has its own Undo.
+
+Place PNG, JPEG, WebP, GIF or AVIF files in the project's `public/` directory and reopen the dialog to refresh it. The picker lists up to 300 paths and assumes the app serves them at the site root. It never writes image files. Replacement requires a literal root-relative `src` on an `img` without spreads, `srcSet` or a surrounding `picture`. Edit imported or dynamic references in source.
+
 ### Design tokens
 
 Open **Design tokens** in the editor header, search by name, value or file and select a definition. **Apply to** lets you edit the shared definition or replace one authored reference with a literal. A rule or component used in several places changes everywhere that source is used. Check **Review change** before **Apply change**. Undo restores the file. Apply or discard staged edits first.
