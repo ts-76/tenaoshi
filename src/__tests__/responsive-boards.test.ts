@@ -21,3 +21,33 @@ test('comparison frames stay on the configured preview origin and proxy path', (
     expect(comparisonUrl(base, path)).toBe(base);
   expect(comparisonUrl('http://localhost:5173/', '/a', '#b')).toBe('http://localhost:5173/a#b');
 });
+
+test('remote CLI uses only a credential-free HTTP app origin for Live Preview', async () => {
+  const { getEditorHTML } = await import('../../packages/overlay/src/editor-html.js');
+  const { DEFAULT_CONFIG } = await import('../../packages/core/src/config.js');
+  const origin = (livePreviewOrigin: string, hosted = false) => {
+    const remoteAccess = {
+      bindAddress: '127.0.0.1',
+      allowedHosts: [],
+      allowedOrigins: [],
+      livePreviewOrigin,
+    };
+    const html = getEditorHTML({ ...DEFAULT_CONFIG, remoteAccess }, 'test', { hosted });
+    return JSON.parse(
+      html.match(/<script id="editor-config" type="application\/json">(.*?)<\/script>/)![1],
+    ).livePreviewOrigin;
+  };
+  expect(origin('https://app.example:8443/')).toBe('https://app.example:8443');
+  expect(origin('https://app.example', true)).toBeUndefined();
+  for (const value of [
+    'file:///tmp',
+    'javascript:void(0)',
+    '//app.example',
+    'https://user@app.example',
+    'https://app.example/path',
+    'https://app.example/?token=1',
+    'https://app.example/#part',
+  ]) {
+    expect(origin(value)).toBeUndefined();
+  }
+});

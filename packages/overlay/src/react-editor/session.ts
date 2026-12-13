@@ -2829,6 +2829,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
 
   return {
     previewUrl: preview.href,
+    livePreviewBase: config.livePreviewOrigin ? config.livePreviewOrigin + '/' : preview.href,
     writeTag,
     async writeImage(target: Selection, src: string, alt?: string) {
       const anchor = target.source;

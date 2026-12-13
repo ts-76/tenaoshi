@@ -28,6 +28,7 @@ import { neutralTheme } from '@astryxdesign/theme-neutral/built';
 import {
   Box,
   Columns3,
+  ExternalLink,
   ChevronRight,
   File,
   Frame,
@@ -540,6 +541,22 @@ function Canvas({
           options={moveModes}
           value={moveMode}
           onChange={(mode) => setMoveMode(mode === 'absolute' ? 'absolute' : 'auto')}
+        />
+        <IconButton
+          label="Open Live Preview"
+          tooltip="Open Live Preview in a new tab"
+          size="sm"
+          variant="ghost"
+          icon={<Icon icon={ExternalLink} size="sm" />}
+          isDisabled={!snapshot.previewReady}
+          onClick={() => {
+            const url = comparisonUrl(
+              editor.livePreviewBase,
+              snapshot.previewPath,
+              snapshot.previewSuffix,
+            );
+            window.open(url, '_blank', 'noopener,noreferrer');
+          }}
         />
         <IconButton
           label="Compare viewports"

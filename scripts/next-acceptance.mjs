@@ -15,11 +15,12 @@ const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tenaoshi-nex
 const app = path.join(temp, 'fixture');
 const children = [];
 let browser;
-async function start(entry, args) {
+async function start(entry, args, configure) {
   const socket = createServer().listen(0, '127.0.0.1');
   await once(socket, 'listening');
   const { port } = socket.address();
   await new Promise((resolve) => socket.close(resolve));
+  configure?.(port);
   const child = spawn(process.execPath, [path.join(app, 'node_modules', entry), ...args], {
     cwd: app,
     stdio: 'inherit',
@@ -92,6 +93,18 @@ try {
     .locator('html[data-tenaoshi-design-mode]')
     .waitFor({ state: 'attached', timeout: 15000 });
   await heading.click();
+  const opened = page.context().waitForEvent('page');
+  await page.getByRole('button', { name: 'Open Live Preview' }).click();
+  const live = await opened;
+  try {
+    await live.waitForURL('http://localhost:' + port + '/');
+    await live.getByRole('heading', { level: 1 }).waitFor();
+    await live.reload();
+    await live.getByRole('heading', { level: 1 }).waitFor();
+    assert.equal(await live.locator('#editor-root').count(), 0);
+  } finally {
+    await live.close();
+  }
   await page
     .getByRole('textbox', { name: 'Text content', exact: true })
     .fill('Saved in Next', { timeout: 10000 });
@@ -120,6 +133,42 @@ try {
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await verify(before, 'First Next edit');
   assert.deepEqual(errors, []);
+  for (const livePreviewOrigin of [undefined, 'http://127.0.0.1:' + port]) {
+    const remotePort = await start(
+      'tenaoshi/dist/cli.js',
+      [String(port), '--no-skills'],
+      (editorPort) => {
+        const host = '127.0.0.1:' + editorPort;
+        fs.writeFileSync(
+          path.join(app, 'tenaoshi.config.json'),
+          JSON.stringify({
+            remoteAccess: {
+              bindAddress: '127.0.0.1',
+              allowedHosts: [host],
+              allowedOrigins: ['http://' + host],
+              livePreviewOrigin,
+            },
+          }),
+        );
+      },
+    );
+    const remote = 'http://127.0.0.1:' + remotePort;
+    await page.goto(remote);
+    const open = page.context().waitForEvent('page');
+    await page.getByRole('button', { name: 'Open Live Preview' }).click();
+    const tab = await open;
+    try {
+      await tab.waitForURL(
+        livePreviewOrigin ? livePreviewOrigin + '/' : remote + '/__tenaoshi_proxy__/',
+        { timeout: 10000 },
+      );
+      await tab.reload();
+      await tab.getByRole('heading', { level: 1 }).waitFor({ timeout: 10000 });
+    } finally {
+      await tab.close();
+    }
+  }
+  console.log('PASS: remote CLI Live Preview uses the forwarded proxy or configured origin');
   console.log('PASS: Next App Router selection, JSX write, refresh and Undo');
 } finally {
   await browser?.close();
