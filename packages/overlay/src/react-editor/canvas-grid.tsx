@@ -1,0 +1,176 @@
+import { useRef, useState } from 'react';
+import { camelToKebab } from '@tenaoshi/core';
+import type { Selection } from './editor-model.js';
+import type { EditorSession } from './session.js';
+import type { StyleScope } from './inspector-source.js';
+import { gridFields, gridSource, staticGridValue, type GridField } from './grid-tracks.js';
+import { ruleKey } from './style-destinations.js';
+import './canvas-grid.css';
+
+function axis(value?: string, gap?: string) {
+  const sizes = value?.trim().split(/\s+/) ?? [];
+  if (sizes.length > 24 || !sizes.every((size) => /^\d+(?:\.\d+)?px$/.test(size))) return;
+  const spacing = gap === 'normal' ? 0 : gap?.endsWith('px') ? parseFloat(gap) : NaN;
+  if (!Number.isFinite(spacing)) return;
+  let end = 0;
+  const tracks = sizes.map((size, i) => {
+    const start = end + (i ? spacing : 0);
+    end = start + parseFloat(size);
+    return { start, size: parseFloat(size) };
+  });
+  return end > 0 ? { tracks, end } : undefined;
+}
+
+function GridDiagram({ styles }: Pick<Selection, 'styles'>) {
+  const x = axis(styles.gridTemplateColumns, styles.columnGap);
+  const y = axis(styles.gridTemplateRows, styles.rowGap);
+  return (
+    <div className="grid-diagram">
+      {x && y && (
+        <svg aria-hidden="true" viewBox={`0 0 ${x.end} ${y.end}`} preserveAspectRatio="none">
+          {y.tracks.map((row, i) =>
+            x.tracks.map((column, j) => (
+              <rect
+                key={i + '-' + j}
+                x={column.start}
+                y={row.start}
+                width={column.size}
+                height={row.size}
+              />
+            )),
+          )}
+        </svg>
+      )}
+      <p>Rendered columns · {styles.gridTemplateColumns}</p>
+      <p>Rendered rows · {styles.gridTemplateRows}</p>
+      <p>
+        Row gap · {styles.rowGap}　Column gap · {styles.columnGap}
+      </p>
+    </div>
+  );
+}
+
+export function CanvasGrid({
+  selection,
+  scope,
+  editor,
+  enabled,
+}: {
+  selection: Selection;
+  scope: StyleScope;
+  editor: EditorSession;
+  enabled: boolean;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [field, setField] = useState<GridField>('gridTemplateColumns');
+  const [draft, setDraft] = useState<string>();
+  const [error, setError] = useState('');
+  const context = { ...scope, rules: scope.destinations, cssHas: editor.cssHas };
+  const fields = Object.keys(gridFields) as GridField[];
+  const source = (name: GridField) => gridSource(context, name);
+  const target = source(field);
+  const value = draft ?? target?.value ?? '';
+  const valid = staticGridValue(field, value) && CSS.supports(camelToKebab(field), value);
+  function choose(next: GridField) {
+    setField(next);
+    setDraft(undefined);
+    setError('');
+  }
+  async function save() {
+    if (!target || !enabled || !valid || value.trim() === target.value) return;
+    try {
+      await editor.writeDestinationStyles(
+        selection,
+        { ...context, preferred: ruleKey(target.rule) },
+        { [field]: value.trim() },
+      );
+      dialog.current?.close();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save this grid.');
+    }
+  }
+  return (
+    <>
+      <button
+        type="button"
+        className="canvas-grid-toggle"
+        disabled={!enabled}
+        aria-label="Edit grid"
+        onClick={() => {
+          choose(fields.find((name) => source(name)) ?? fields[0]);
+          dialog.current?.showModal();
+        }}
+      >
+        Grid
+      </button>
+      <dialog ref={dialog} aria-label="Edit grid" className="staged-dialog canvas-grid-dialog">
+        <header>
+          <h2>Grid</h2>
+          <button type="button" onClick={() => dialog.current?.close()}>
+            Close
+          </button>
+        </header>
+        <GridDiagram styles={selection.styles} />
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+          }}
+        >
+          <div className="grid-fields">
+            <select
+              aria-label="Grid property"
+              value={field}
+              onChange={(e) => choose(e.target.value as GridField)}
+            >
+              {fields.map((name) => (
+                <option key={name} value={name} disabled={!source(name)}>
+                  {gridFields[name]}
+                </option>
+              ))}
+            </select>
+            <input
+              aria-label="Grid value"
+              value={value}
+              disabled={!target}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                setError('');
+              }}
+            />
+          </div>
+          <footer>
+            <div>
+              {target ? (
+                <>
+                  <p>
+                    {target.rule.selector} · {target.rule.media ?? 'Base'} ·{' '}
+                    {target.rule.file.split(/[\\/]/).at(-1)}
+                  </p>
+                  <p>
+                    {valid
+                      ? 'Applies to all matching elements.'
+                      : 'Enter a static CSS size or track list.'}
+                  </p>
+                </>
+              ) : (
+                <p>
+                  Choose an existing static CSS grid declaration in Properties. Dynamic values are
+                  read-only.
+                </p>
+              )}
+              {error && (
+                <p role="alert" className="staged-error">
+                  {error}
+                </p>
+              )}
+            </div>
+            <button disabled={!enabled || !target || !valid || value.trim() === target.value}>
+              Save grid
+            </button>
+          </footer>
+        </form>
+      </dialog>
+    </>
+  );
+}
