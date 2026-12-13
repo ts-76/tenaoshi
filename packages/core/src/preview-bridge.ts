@@ -1192,6 +1192,84 @@ export function tenaoshiBridge(
     }
   });
 
+  var pendingComparison = null;
+  function scrollComparison(request, expires) {
+    // A manual page action supersedes any pending centering request.
+    pendingComparison = null;
+    const { direction, x, y, source } = request;
+    const paging = direction === 1 || direction === -1;
+    // Responsive reflow may have moved the pinned element. Prefer a unique
+    // source occurrence, falling back to the pin for repeated or large layers.
+    if (typeof source === 'string' && source) {
+      // Vite stamps absolute paths while stored annotations are project-relative.
+      const targets = Array.from(document.querySelectorAll('[__TENAOSHI_SOURCE_ATTR__]')).filter(
+        (node) => {
+          const stamp = node.getAttribute('__TENAOSHI_SOURCE_ATTR__').replaceAll('\\', '/');
+          return stamp === source || stamp.endsWith('/' + source);
+        },
+      );
+      // A script or app shell can trigger ready before the annotated
+      // component mounts. Keep the coordinate fallback until its stamp arrives.
+      if (!paging && !targets.length && Date.now() < expires) {
+        pendingComparison = { request, expires };
+      }
+      if (targets.length === 1) {
+        const target = targets[0];
+        // scrollIntoView can move the embedding approval dialog. Scroll
+        // each inner pane directly, then center within this window only.
+        for (
+          let pane = target.parentElement;
+          pane && pane !== document.scrollingElement;
+          pane = pane.parentElement
+        ) {
+          const style = getComputedStyle(pane);
+          const vertical =
+            /(auto|scroll|overlay)/.test(style.overflowY) && pane.scrollHeight > pane.clientHeight;
+          const horizontal =
+            /(auto|scroll|overlay)/.test(style.overflowX) && pane.scrollWidth > pane.clientWidth;
+          if (paging) {
+            if (!vertical) continue;
+            const previous = pane.scrollTop;
+            pane.scrollBy({ top: direction * pane.clientHeight * 0.8, behavior: 'instant' });
+            if (previous !== pane.scrollTop) return;
+            continue;
+          }
+          if (!vertical && !horizontal) continue;
+          const box = pane.getBoundingClientRect();
+          const rect = target.getBoundingClientRect();
+          pane.scrollBy({
+            left: horizontal
+              ? rect.left + rect.width / 2 - box.left - pane.clientLeft - pane.clientWidth / 2
+              : 0,
+            top: vertical
+              ? rect.top + rect.height / 2 - box.top - pane.clientTop - pane.clientHeight / 2
+              : 0,
+            behavior: 'instant',
+          });
+        }
+        const rect = target.getBoundingClientRect();
+        if (!paging && rect.height <= window.innerHeight && rect.height > 0) {
+          window.scrollBy({
+            left: rect.left + rect.width / 2 - window.innerWidth / 2,
+            top: rect.top + rect.height / 2 - window.innerHeight / 2,
+            behavior: 'instant',
+          });
+          return;
+        }
+      }
+    }
+    if (paging) {
+      window.scrollBy({ top: direction * window.innerHeight * 0.8, behavior: 'instant' });
+      return;
+    }
+    if (Number.isFinite(x) && Number.isFinite(y))
+      window.scrollTo({
+        left: x - window.innerWidth / 2,
+        top: y - window.innerHeight / 2,
+        behavior: 'instant',
+      });
+  }
+
   window.addEventListener('message', function (e) {
     // The editor may have another origin than this page. The referrer names it only until
     // the page navigates; ancestorOrigins names the embedding page for the whole session.
@@ -1295,74 +1373,7 @@ export function tenaoshiBridge(
       return;
     }
     if (e.data.type === 'tenaoshi:comparison-scroll') {
-      const { direction, x, y, source } = e.data;
-      const paging = direction === 1 || direction === -1;
-      // Responsive reflow may have moved the pinned element. Prefer a unique
-      // source occurrence, falling back to the pin for repeated or large layers.
-      if (typeof source === 'string' && source) {
-        // Vite stamps absolute paths while stored annotations are project-relative.
-        const targets = Array.from(document.querySelectorAll('[__TENAOSHI_SOURCE_ATTR__]')).filter(
-          (node) => {
-            const stamp = node.getAttribute('__TENAOSHI_SOURCE_ATTR__').replaceAll('\\', '/');
-            return stamp === source || stamp.endsWith('/' + source);
-          },
-        );
-        if (targets.length === 1) {
-          const target = targets[0];
-          // scrollIntoView can move the embedding approval dialog. Scroll
-          // each inner pane directly, then center within this window only.
-          for (
-            let pane = target.parentElement;
-            pane && pane !== document.scrollingElement;
-            pane = pane.parentElement
-          ) {
-            const style = getComputedStyle(pane);
-            const vertical =
-              /(auto|scroll|overlay)/.test(style.overflowY) &&
-              pane.scrollHeight > pane.clientHeight;
-            const horizontal =
-              /(auto|scroll|overlay)/.test(style.overflowX) && pane.scrollWidth > pane.clientWidth;
-            if (paging) {
-              if (!vertical) continue;
-              const previous = pane.scrollTop;
-              pane.scrollBy({ top: direction * pane.clientHeight * 0.8, behavior: 'instant' });
-              if (previous !== pane.scrollTop) return;
-              continue;
-            }
-            if (!vertical && !horizontal) continue;
-            const box = pane.getBoundingClientRect();
-            const rect = target.getBoundingClientRect();
-            pane.scrollBy({
-              left: horizontal
-                ? rect.left + rect.width / 2 - box.left - pane.clientLeft - pane.clientWidth / 2
-                : 0,
-              top: vertical
-                ? rect.top + rect.height / 2 - box.top - pane.clientTop - pane.clientHeight / 2
-                : 0,
-              behavior: 'instant',
-            });
-          }
-          const rect = target.getBoundingClientRect();
-          if (!paging && rect.height <= window.innerHeight && rect.height > 0) {
-            window.scrollBy({
-              left: rect.left + rect.width / 2 - window.innerWidth / 2,
-              top: rect.top + rect.height / 2 - window.innerHeight / 2,
-              behavior: 'instant',
-            });
-            return;
-          }
-        }
-      }
-      if (paging) {
-        window.scrollBy({ top: direction * window.innerHeight * 0.8, behavior: 'instant' });
-        return;
-      }
-      if (Number.isFinite(x) && Number.isFinite(y))
-        window.scrollTo({
-          left: x - window.innerWidth / 2,
-          top: y - window.innerHeight / 2,
-          behavior: 'instant',
-        });
+      scrollComparison(e.data, Date.now() + 10000);
       return;
     }
     if (e.data.type === 'tenaoshi:annotation-scroll') {
@@ -2000,6 +2011,11 @@ export function tenaoshiBridge(
         // The tree goes first: it tells the editor the page re-rendered, so the stamps that follow are current.
         if (treeDirty) {
           treeDirty = false;
+          if (stampsDirty && pendingComparison) {
+            const { request, expires } = pendingComparison;
+            pendingComparison = null;
+            if (Date.now() < expires) scrollComparison(request, expires);
+          }
           sendDOMTree(stampsDirty, stylesDirty);
           stylesDirty = false;
           stampsDirty = false;
