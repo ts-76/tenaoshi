@@ -2149,6 +2149,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         if (!expectedDigest)
           throw new Error('The selected source changed before saving. Try again.');
         const source = { ...ref, expectedDigest };
+        // Keep fixed anchors in the revision checks without requiring writable styles.
+        if (offsets && !offsets.has(layer.instanceId)) return { layer, ref: source };
         const inlineStyle = snapshot.selectedStyles[layer.instanceId]?.inlineStyle;
         try {
           const [context, inline] = await Promise.all([
@@ -2167,7 +2169,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     for (const { layer, ref, context, inline } of changes) {
       try {
         const translate = offsets?.get(layer.instanceId);
-        if (offsets && !translate) continue;
+        if (!context) continue;
         edits.push(
           ...(await destinationEdits(
             ref,
