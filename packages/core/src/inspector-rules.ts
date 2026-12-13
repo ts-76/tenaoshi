@@ -11,6 +11,8 @@ export interface InspectorRule {
   cascade?: { properties: string[]; important: string[] };
   /** The original Tailwind entry is available and has no such selector. */
   generated?: true;
+  /** Participates in the cascade without being an addressable editor target. */
+  cascadeOnly?: true;
 }
 
 export function inspectorRules(
@@ -96,10 +98,15 @@ export function inspectorRules(
     authored: Set<string> | undefined,
     matchesViewport = false,
     matchesMedia = false,
+    cascadeOnly = false,
   ) {
     for (const rule of Array.from(rules)) {
       if (result.length >= 60) return;
-      if (!media && rule.type === 4) {
+      if (rule.type === 12) {
+        const feature = rule as CSSSupportsRule;
+        if (CSS.supports(feature.conditionText))
+          add(feature.cssRules, file, media, authored, matchesViewport, matchesMedia, true);
+      } else if (!media && rule.type === 4) {
         const mediaRule = rule as CSSMediaRule;
         const matchesWidth = Array.from(mediaRule.media).some(
           (query) =>
@@ -113,6 +120,7 @@ export function inspectorRules(
           authored,
           matchesWidth,
           win.matchMedia(mediaRule.conditionText).matches,
+          cascadeOnly,
         );
       } else if (rule.type === 1) {
         const selector = (rule as CSSStyleRule).selectorText;
@@ -120,19 +128,20 @@ export function inspectorRules(
         try {
           if (element.matches(selector)) {
             const key = JSON.stringify([file, selector, media]);
-            let match = seen.get(key);
+            let match = cascadeOnly ? undefined : seen.get(key);
             if (!match) {
               const matchedSelectors = matchingArms(selector);
               match = {
                 file,
                 selector,
                 media,
+                ...(cascadeOnly && { cascadeOnly: true }),
                 ...(matchedSelectors && { matchedSelectors }),
                 ...(matchesViewport && { matchesViewport: true }),
                 ...(matchesMedia && { matchesMedia: true }),
                 ...(authored && !authored.has(selector) && { generated: true }),
               };
-              seen.set(key, match);
+              if (!cascadeOnly) seen.set(key, match);
               result.push(match);
             }
             const style = (rule as CSSStyleRule).style;

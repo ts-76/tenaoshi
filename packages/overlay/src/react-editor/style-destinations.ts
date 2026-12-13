@@ -732,6 +732,10 @@ export function authoredCssRules(
   const result: Candidate[] = [];
   for (const rule of previewRules) {
     if (rule.generated || isGeneratedStylesheet(rule.file)) continue;
+    if (rule.cascadeOnly) {
+      result.push({ rule, cascadeOnly: true });
+      continue;
+    }
     if (!isModule(rule.file)) {
       result.push({ rule });
       continue;

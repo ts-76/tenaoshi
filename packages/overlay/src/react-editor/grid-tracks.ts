@@ -31,7 +31,7 @@ export function gridSource(context: DestinationContext, field: GridField) {
   // an unrelated media override, or skip an uneditable cascade winner.
   const rules = context.matchedRules ?? [];
   const winner = previewOrigin(rules, undefined, field === 'gap' ? 'rowGap' : field);
-  if (!winner || typeof winner === 'string') return;
+  if (!winner || typeof winner === 'string' || winner.cascadeOnly) return;
   if (field === 'gap' && previewOrigin(rules, undefined, 'columnGap') !== winner) return;
   const key = ruleKey(winner);
   if (context.preferred !== 'auto' && context.preferred !== key) return;
