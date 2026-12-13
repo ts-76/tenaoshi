@@ -110,3 +110,24 @@ test.each([
   expect(result.success).toBe(false);
   expect(code).toBe(original);
 });
+
+test('preserves @ in Vite image URLs without exposing special routes', async () => {
+  const { root, dir, edit } = project();
+  for (const folder of ['@fs', '@id', 'brand @2x']) {
+    fs.mkdirSync(path.join(dir, folder));
+    fs.writeFileSync(path.join(dir, folder, 'logo@2x.png'), 'asset');
+  }
+  fs.writeFileSync(path.join(dir, 'logo@2x.png'), 'asset');
+  expect(scanImages(new ProjectPaths(root)).images).toEqual([
+    '/a%20b.png',
+    '/brand%20@2x/logo@2x.png',
+    '/logo@2x.png',
+  ]);
+  const source = 'const a=<img src="/original.png" alt="logo" />';
+  const { result, code } = await edit(source, '/logo@2x.png');
+  expect(result.success).toBe(true);
+  expect(code).toContain('/logo@2x.png');
+  for (const url of ['/@fs/logo@2x.png', '/@id/logo@2x.png', '/logo%402x.png']) {
+    expect((await edit(source, url)).code).toBe(source);
+  }
+});
