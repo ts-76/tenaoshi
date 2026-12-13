@@ -47,6 +47,12 @@ Vue・Svelte・Astro・HTML では、静的なコンテナを Layers で選び�
 
 ![見出しを囲む Auto layout レイヤーを選んだ画面。プロパティ欄に Flex と縦方向の設定が表示されている](.github/assets/screenshots/auto-layout.png)
 
+### SVG 図形
+
+Layers で JSX 内の `<svg>` を選び、**Properties → Draw SVG** を開きます。ドラッグで矩形・楕円・円・直線を描けます。**Pen** ではクリックした点を直線で結びます。拡大してハンドルを動かすか、SVG の座標を入力してください。**Save shape** で保存し、**Undo** で元に戻せます。**Cancel** ではファイルは変わりません。
+
+直下の図形を選んで **Edit SVG shape** を開くと、その図形だけを表示して調整できます。静的な数値属性と、絶対座標の `M` と `L` を明記した開いたパス（最大256点）が対象です。グループ、変形済みの子要素、曲線、動的な座標、スプレッド属性には対応していません。
+
 ### 画像の配置と差し替え
 
 JSX のコンテナを1つ選び、**Properties → Image assets** を開きます。画像を選び、代替テキストを入力して **Insert image** を押します。装飾用の画像には **Decorative image** を指定します。既存の画像を選んで **Replace image** を押すと、代替テキストやサイズを保ったまま差し替えられます。配置と差し替えはそれぞれ Undo で戻せます。

@@ -47,6 +47,12 @@ Templates also support drag and resize with eligible Tailwind classes. Use `Shif
 
 ![A selected Auto layout wrapper around the heading, with Flex and vertical direction shown in Properties](.github/assets/screenshots/auto-layout.png)
 
+### SVG shapes
+
+Select an inline JSX `<svg>` in Layers and choose **Properties → Draw SVG**. Drag a rectangle, ellipse, circle or line, or choose **Pen** and click successive points. Zoom and drag handles or enter coordinates in SVG units. **Save shape** writes one change. **Cancel** leaves the source untouched. Use **Undo** to revert a save.
+
+Select a direct child and choose **Edit SVG shape** to adjust its geometry in isolation. Use static numeric attributes and open paths with explicit absolute `M` and `L` commands (up to 256 points). Groups, transformed children, curves, dynamic geometry and spread props are outside this workflow.
+
 ### Image assets
 
 Select one JSX container and open **Properties → Image assets**. Choose a thumbnail, enter alternative text or check **Decorative image**, then choose **Insert image**. Select an existing image and use **Replace image** to keep its alt text and other props. Each change has its own Undo.
