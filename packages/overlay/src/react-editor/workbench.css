@@ -906,9 +906,9 @@ body {
   position: fixed;
   z-index: 100;
   right: 12px;
-  top: 52px;
+  top: calc(var(--editor-header-height) + 8px);
   width: min(420px, 90vw);
-  max-height: 75vh;
+  max-height: min(75vh, calc(100dvh - var(--editor-header-height) - 16px));
   overflow: auto;
   padding: 14px;
   background: var(--editor-panel);

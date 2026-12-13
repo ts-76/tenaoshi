@@ -183,11 +183,21 @@ try {
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], {
     origin: new URL(page.url()).origin,
   });
+  const history = page.locator('.session-history');
+  const fullSize = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 800 });
+  await history.locator('summary').click();
+  const header = await page.locator('.workbench-header').boundingBox();
+  const panel = await history.locator('section[aria-label="Session history"]').boundingBox();
+  assert.ok(panel.y >= header.y + header.height, 'History must clear the wrapped header');
+  await btn('Properties').click({ trial: true });
+  await page.getByLabel('Editor appearance').click({ trial: true });
+  await history.locator('summary').click();
+  await page.setViewportSize(fullSize);
   const mode = page.getByLabel('Writeback mode');
   await mode.selectOption('staged');
   await width.fill('201');
   await width.press('Enter');
-  const history = page.locator('.session-history');
   await history.locator('summary').click();
   const draft = history.locator('[aria-label="Unapplied draft"]');
   await draft.locator('pre').filter({ hasText: '201px' }).waitFor();
