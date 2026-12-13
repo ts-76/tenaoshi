@@ -2,7 +2,7 @@ module.exports = {
   webpack(config, { dev }) {
     if (dev)
       config.module.rules.push({
-        test: /\.[jt]sx?$/,
+        test: /\.(?:jsx?|tsx)$/,
         include: __dirname,
         exclude: /[\\/](node_modules|\.next)[\\/]/,
         enforce: 'pre',

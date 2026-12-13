@@ -11,7 +11,7 @@ interface LoaderContext {
 
 /** Development-only webpack pre-loader. Never label generated JSX with original coordinates. */
 export default function nextLoader(this: LoaderContext, source: string) {
-  if (this.mode !== 'development' || !/\.[jt]sx?$/.test(this.resourcePath)) return source;
+  if (this.mode !== 'development' || !/\.(?:jsx?|tsx)$/.test(this.resourcePath)) return source;
   const file = realpathSync(this.resourcePath);
   const local = relative(realpathSync(this.rootContext), file);
   if (
