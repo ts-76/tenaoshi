@@ -1032,6 +1032,11 @@ export function createEditorSession(config: EditorConfig, location: Location) {
 
   function selectedEdit(target: Selection) {
     requireUnlocked([target.instanceId, ...snapshot.selectedIds]);
+    return selectedSource(target);
+  }
+
+  // Inspection must keep working while locked. Properties caches these reads across unlock.
+  function selectedSource(target: Selection) {
     const ref =
       snapshot.selection?.instanceId === target.instanceId && sourceRef(snapshot.selection.source);
     const digest = ref && digests.get(ref.file);
@@ -1089,7 +1094,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   }
 
   async function readInlineStyles(target: Selection) {
-    const ref = selectedEdit(target);
+    const ref = selectedSource(target);
     const { styles } = await readInspector('server', { type: 'inspect-inline-styles', ...ref });
     if (!styles) throw new Error('Tenaoshi could not read the element’s inline styles.');
     return styles;
@@ -1140,14 +1145,14 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   }
 
   async function readStyleSources(target: Selection, signal?: AbortSignal) {
-    const { file, line, column, expectedDigest, hash } = selectedEdit(target);
+    const { file, line, column, expectedDigest, hash } = selectedSource(target);
     const revision = snapshot.styleRulesRevision;
     const sources = await inspectStyleSources(
       { file, line, column, expectedDigest, hash },
       target.owners,
       signal,
     );
-    const current = selectedEdit(target);
+    const current = selectedSource(target);
     if (
       (sources.editScopes &&
         (revision !== snapshot.styleRulesRevision ||
