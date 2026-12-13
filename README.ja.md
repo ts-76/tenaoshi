@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-Tenaoshi は、Vite の開発サーバーで動いているアプリを画面上で編集するツールです。プレビューで要素を選び、キャンバスやプロパティ欄で変更すると、アプリのソースファイルに保存できます。
+Tenaoshi は、Vite または Next.js の開発サーバーで動いているアプリを画面上で編集するツールです。プレビューで要素を選び、キャンバスやプロパティ欄で変更すると、アプリのソースファイルに保存できます。
 
 ![見出しを選んだ Tenaoshi の画面。左にレイヤー一覧、右に見出しのプロパティが表示されている](.github/assets/screenshots/editor-overview.png)
 
@@ -10,7 +10,9 @@ Tenaoshi は、Vite の開発サーバーで動いているアプリを画面上
 
 2026年12月13日時点で公開 npm レジストリに登録がないため、手元で配布ファイルを作り、pnpm で導入します。[導入ガイド](docs/INSTALL.ja.md)では、[React サンプル](examples/first-edit)のボタン幅を 180px から 240px に変更し、CSS に保存されるところまで試せます。
 
-アプリを起動した状態で `pnpm exec tenaoshi` を実行する方法もあります。開発サーバーを探し、既定ではポート 7777 で別の編集画面を開きます。アプリ側のポートは `pnpm exec tenaoshi 4321` のように指定できます。どちらの方法でも、画面上の要素とソースの位置を結びつけるために Vite プラグインを使います。[インストールと設定](docs/INSTALL.ja.md)
+アプリを起動した状態で `pnpm exec tenaoshi` を実行する方法もあります。開発サーバーを探し、既定ではポート 7777 で別の編集画面を開きます。アプリ側のポートは `pnpm exec tenaoshi 4321` のように指定できます。Vite アプリでは、画面上の要素とソースの位置を結びつけるために Vite プラグインを使います。[インストールと設定](docs/INSTALL.ja.md)
+
+Next.js App Router では [webpack 用の導入手順](docs/INSTALL.ja.md#nextjs-app-router) と [最小例](examples/next-app) を使います。
 
 ## 画面上で編集する
 

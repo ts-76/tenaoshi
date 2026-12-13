@@ -2,7 +2,7 @@
 
 [日本語](README.ja.md)
 
-Tenaoshi is a visual editor for an app running on a Vite development server. Select an element in the live preview, change it on the canvas or in the properties panel, and save the edit to the app's source files.
+Tenaoshi is a visual editor for an app running on a Vite or Next.js development server. Select an element in the live preview, change it on the canvas or in the properties panel, and save the edit to the app's source files.
 
 ![Tenaoshi showing a selected page heading, the Layers panel, and the heading's properties](.github/assets/screenshots/editor-overview.png)
 
@@ -10,7 +10,9 @@ Tenaoshi is a visual editor for an app running on a Vite development server. Sel
 
 The public npm registry had no listing on 2026-12-13. Follow the [installation guide](docs/INSTALL.md) to build a local package, install it with pnpm and change the [React sample](examples/first-edit) button width from 180px to 240px in CSS.
 
-You can also run `pnpm exec tenaoshi` with the app already running. It looks for the dev server and opens a separate editor on port 7777 by default. Pass the app port explicitly with a command such as `pnpm exec tenaoshi 4321`. Keep the Vite plugin for source mapping in either mode. [Installation and configuration](docs/INSTALL.md)
+You can also run `pnpm exec tenaoshi` with the app already running. It looks for the dev server and opens a separate editor on port 7777 by default. Pass the app port explicitly with a command such as `pnpm exec tenaoshi 4321`. For Vite apps, keep the Vite plugin for source mapping in either mode. [Installation and configuration](docs/INSTALL.md)
+
+For Next.js App Router, see the [webpack setup](docs/INSTALL.md#nextjs-app-router) and [minimal example](examples/next-app).
 
 ## Edit the canvas
 
