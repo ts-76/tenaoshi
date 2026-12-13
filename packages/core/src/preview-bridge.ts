@@ -1303,8 +1303,12 @@ export function tenaoshiBridge(
       // Responsive reflow may have moved the pinned element. Prefer a unique
       // source occurrence, falling back to the pin for repeated or large layers.
       if (typeof source === 'string' && source) {
-        const targets = document.querySelectorAll(
-          '[__TENAOSHI_SOURCE_ATTR__="' + CSS.escape(source) + '"]',
+        // Vite stamps absolute paths while stored annotations are project-relative.
+        const targets = Array.from(document.querySelectorAll('[__TENAOSHI_SOURCE_ATTR__]')).filter(
+          (node) => {
+            const stamp = node.getAttribute('__TENAOSHI_SOURCE_ATTR__').replaceAll('\\', '/');
+            return stamp === source || stamp.endsWith('/' + source);
+          },
         );
         if (
           targets.length === 1 &&
