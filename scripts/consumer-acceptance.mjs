@@ -339,10 +339,14 @@ function h(tag, attrs, ...children) {
     .getByRole('button', { name: 'Vertical', exact: true })
     .click();
   await waitForStyles(reactButton, { 'flex-direction': 'column' });
-  await page.getByRole('button', { name: 'Wrap', exact: true }).press('Space');
+  // CSS can render before Properties finishes refreshing the matching rules.
+  // Keyboard presses need an enabled target, even after waitForStyles succeeds.
+  await page.getByRole('button', { name: 'Wrap', exact: true, disabled: false }).press('Space');
   await waitForStyles(reactButton, { 'flex-wrap': 'wrap' });
   const alignmentGrid = page.getByRole('group', { name: 'Alignment', exact: true });
-  await alignmentGrid.getByRole('button', { name: 'Top left' }).press('ArrowRight');
+  await alignmentGrid
+    .getByRole('button', { name: 'Top left', disabled: false })
+    .press('ArrowRight');
   await page.keyboard.press('ArrowDown');
   assert.ok(
     await alignmentGrid
