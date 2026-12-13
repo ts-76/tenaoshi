@@ -523,6 +523,14 @@ try {
   );
   const selectAll = inline.getByRole('button', { name: 'Select all', exact: true });
   const clearSelection = inline.getByRole('button', { name: 'Clear selection', exact: true });
+  await inline.getByRole('button', { name: 'Diagnostics (2)' }).click();
+  const diagnostics = inline.getByRole('group', { name: 'Style diagnostics' });
+  await selectAll.click();
+  assert.equal(await diagnostics.getByRole('checkbox', { checked: true }).count(), 2);
+  await diagnostics.getByRole('checkbox', { name: /Hardcoded color · color: blue/ }).uncheck();
+  assert.ok(await inline.getByRole('button', { name: 'Copy agent prompt (1)' }).isEnabled());
+  await inline.getByRole('button', { name: 'Show all inline styles' }).click();
+  assert.equal(await rows.getByRole('checkbox', { checked: true }).count(), 0);
   await selectAll.click();
   assert.ok((await first.isChecked()) && (await second.isChecked()));
   assert.ok(
