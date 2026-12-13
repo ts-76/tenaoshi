@@ -1,3 +1,4 @@
+import { SharedImpact } from './shared-impact.js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Selector } from '@astryxdesign/core/Selector';
@@ -111,6 +112,11 @@ function PropertyDetails({
   }, [declarations, selection.inlineStyle, property]);
   const destination = moving && target ? dedicatedInlineDestination(context, target) : target;
   const rule = destination?.kind === 'css' ? destination.destination.rule : undefined;
+  // A new declaration can reuse an existing class without adding one to JSX.
+  const impactRule =
+    destination?.kind === 'new-rule' && !destination.className && !destination.module
+      ? { file: destination.file, selector: destination.selector, media: destination.media ?? null }
+      : rule;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const css = destination?.kind === 'css' ? destination.destination : undefined;
@@ -212,6 +218,7 @@ function PropertyDetails({
           <dd>{editLabel(destination)}</dd>
         </dl>
       )}
+      {!pending && impactRule && <SharedImpact editor={editor} rule={impactRule} />}
       {!pending && shared && (
         <p className="panel-message">
           Shared rule for {shared}. Removal affects all matching widths.
@@ -778,7 +785,7 @@ export function useInspectorSource(
         )}
         {scope.destination && (
           <p className="panel-message">
-            CSS rule edits affect every matching element.
+            CSS rule edits affect every matching element. Check impact by property in Details.
             {stagedMode && ' The canvas updates after Apply.'}
           </p>
         )}

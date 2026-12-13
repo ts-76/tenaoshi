@@ -50,6 +50,13 @@ const action = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('delete'), id }),
   z.strictObject({ action: z.literal('submit'), ids: z.array(id).min(1).max(100) }),
   z.strictObject({ action: z.literal('scan-images') }),
+  z.strictObject({
+    action: z.literal('scan-class'),
+    name: z
+      .string()
+      .max(256)
+      .regex(/^[a-zA-Z_-][\w-]*$/),
+  }),
   z.strictObject({ action: z.literal('scan-tokens') }),
   z.strictObject({
     action: z.literal('edit-token'),
@@ -161,6 +168,8 @@ export function createAnnotationRoutes(options: {
           }
           case 'scan-images':
             return c.json(store.imageAssets());
+          case 'scan-class':
+            return c.json(store.classImpact(command.name));
           case 'scan-tokens':
             return c.json(store.designTokens());
           case 'edit-token':

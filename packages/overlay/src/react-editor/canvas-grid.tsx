@@ -1,3 +1,4 @@
+import { SharedImpact } from './shared-impact.js';
 import { useRef, useState } from 'react';
 import { camelToKebab } from '@tenaoshi/core';
 import type { Selection } from './editor-model.js';
@@ -62,6 +63,7 @@ export function CanvasGrid({
   enabled: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
   const [field, setField] = useState<GridField>('gridTemplateColumns');
   const [draft, setDraft] = useState<string>();
   const [error, setError] = useState('');
@@ -98,12 +100,18 @@ export function CanvasGrid({
         aria-label="Edit grid"
         onClick={() => {
           choose(fields.find((name) => source(name)) ?? fields[0]);
+          setOpen(true);
           dialog.current?.showModal();
         }}
       >
         Grid
       </button>
-      <dialog ref={dialog} aria-label="Edit grid" className="staged-dialog canvas-grid-dialog">
+      <dialog
+        onClose={() => setOpen(false)}
+        ref={dialog}
+        aria-label="Edit grid"
+        className="staged-dialog canvas-grid-dialog"
+      >
         <header>
           <h2>Grid</h2>
           <button type="button" onClick={() => dialog.current?.close()}>
@@ -139,6 +147,7 @@ export function CanvasGrid({
               }}
             />
           </div>
+          {open && target && <SharedImpact rule={target.rule} editor={editor} />}
           <footer>
             <div>
               {scope.cascadeIncomplete ? (

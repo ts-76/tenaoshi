@@ -105,3 +105,20 @@ test('reviews and applies zero as a length for the Tailwind v4 spacing multiplie
   await f.store.editToken(id!, '0', true);
   expect(f.read('theme.css')).toBe('@theme {--spacing: 0px;}');
 });
+
+test('finds literal class candidates across routes and reports incomplete scans', () => {
+  const f = fixture();
+  f.write('home.tsx', '<div className="card featured"><p className="card-title"/></div>');
+  f.write('other.jsx', '\n<aside className={"card"} />');
+  f.write('unknown.tsx', '<div className={dynamic} />');
+  f.write('big.tsx', ' '.repeat(513 * 1024));
+  const impact = f.store.classImpact('card');
+  expect(impact.sites.map((s) => s.file + ':' + s.line).sort()).toEqual([
+    'home.tsx:1',
+    'other.jsx:2',
+  ]);
+  expect(impact.skipped).toBe(1);
+  expect(f.store.classImpact('constructor').sites).toEqual([]);
+  f.write('many.jsx', '<>' + '<p className="card"/>'.repeat(2001) + '</>');
+  expect(f.store.classImpact('card')).toMatchObject({ limited: true, sites: { length: 2000 } });
+});

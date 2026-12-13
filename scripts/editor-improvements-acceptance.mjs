@@ -26,6 +26,7 @@ try {
     join(root, 'index.html'),
     '<html><head></head><body><div id="app"></div><script type="module" src="/App.tsx"></script></body></html>',
   );
+  await writeFile(join(root, 'Other.tsx'), 'export default () => <aside className="chip"/>');
   await writeFile(join(root, 'App.tsx'), source);
   await writeFile(join(root, 'app.css'), css);
   await writeFile(join(root, 'package.json'), '{"type":"module","private":true}');
@@ -116,6 +117,21 @@ try {
   await btn('Properties').click();
   await btn('Fit').click();
   console.log('PASS workspace pan, zoom, panel and layer state');
+  await select('Receiver');
+  const details = page.locator('.property-details');
+  await frame.locator('.destination').evaluate((el) => {
+    const peer = document.createElement('aside');
+    peer.className = 'destination';
+    peer.id = 'peer';
+    el.after(peer);
+  });
+  await details.locator('> summary').click();
+  await details.getByText('Check impact · .destination · Base').click();
+  await details.getByText(/2 class matches/).waitFor();
+  await details.getByText('App.tsx:5').waitFor();
+  await expectFile(css, 'app.css');
+  await details.locator('> summary').click();
+  await frame.locator('#peer').evaluate((el) => el.remove());
   await select('Static child');
   const color = () => child.evaluate((el) => getComputedStyle(el).color);
   const originalColor = await color();
@@ -167,6 +183,20 @@ try {
     );
     assert.equal(await layer('Static child').getAttribute('aria-pressed'), 'true');
   };
+  await child.evaluate((el) => {
+    const extra = document.createElement('aside');
+    extra.hidden = true;
+    extra.className = 'chip';
+    extra.id = 'also';
+    el.after(extra);
+  });
+  await details.locator('> summary').click();
+  await details.locator('.shared-impact summary').click();
+  await details.getByText(/390px · 2 class matches/).waitFor();
+  await details.getByText('Other.tsx:1').waitFor();
+  await details.locator('> summary').click();
+  await frame.locator('#also').evaluate((el) => el.remove());
+  await expectFile(css, 'app.css');
   await writeWidth(155);
   assert.match(await read('app.css'), /max-width:480px[\s\S]*155px/);
   await btn('Undo').click();
@@ -225,6 +255,10 @@ try {
   );
   await expectFile(css, 'app.css');
   await btn('Review changes').click();
+  const review = page.getByRole('dialog', { name: 'Source changes' });
+  await review.locator('.shared-impact summary').click();
+  await review.getByText(/1 class match /).waitFor();
+  await review.getByText('Other.tsx:1').waitFor();
   await btn('Discard changes').click();
   await draft.waitFor({ state: 'hidden' });
   assert.ok(!(await history.innerText()).includes('201px'));
@@ -420,6 +454,24 @@ try {
     await btn('Edit grid').click();
     await gridEditor.locator('svg rect').first().waitFor();
     await gridEditor.getByLabel('Grid property').selectOption(property);
+    if (before === '80px 1fr' && !label) {
+      await gridEditor.locator('.shared-impact summary').click();
+      await gridEditor.getByText(/390px · 1 class match /).waitFor();
+      await gridEditor.getByText('App.tsx:5').waitFor();
+      await gridEditor.getByRole('button', { name: 'Close' }).click();
+      await gridEditor.locator('.shared-impact').waitFor({ state: 'detached' });
+      await grid.evaluate((el) => {
+        const peer = document.createElement('aside');
+        peer.className = 'destination';
+        peer.id = 'peer';
+        el.after(peer);
+      });
+      await btn('Edit grid').click();
+      await gridEditor.locator('.shared-impact summary').click();
+      await gridEditor.getByText(/390px · 2 class matches/).waitFor();
+      await frame.locator('#peer').evaluate((el) => el.remove());
+      await gridEditor.locator('.shared-impact summary').click();
+    }
     if (label) await gridEditor.locator('footer').getByText(label, { exact: true }).waitFor();
     const value = gridEditor.getByLabel('Grid value');
     assert.equal(await value.inputValue(), before);

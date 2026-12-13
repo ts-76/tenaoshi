@@ -1,3 +1,4 @@
+import { SharedImpact } from './shared-impact.js';
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import type { SourcePreviewFile } from '@tenaoshi/core';
@@ -60,9 +61,11 @@ export function SourceDiff({ files }: { files: SourcePreviewFile[] }) {
 }
 
 export function StagedControls({
+  editor,
   controller,
   disabled,
 }: {
+  editor: import('./session.js').EditorSession;
   controller: StagedChanges;
   disabled?: boolean;
 }) {
@@ -159,7 +162,12 @@ export function StagedControls({
             )}
             {review.status === 'ready' &&
               (review.files.length ? (
-                <SourceDiff files={review.files} />
+                <>
+                  {controller.cssTargets().map((rule) => (
+                    <SharedImpact key={JSON.stringify(rule)} editor={editor} rule={rule} />
+                  ))}
+                  <SourceDiff files={review.files} />
+                </>
               ) : (
                 <p>No source changes.</p>
               ))}

@@ -117,6 +117,7 @@ type MotionSettings = {
 };
 type MotionSource = { current?: MotionSettings; available: string[]; authored: string[] };
 type InspectorResponse = {
+  impact?: { count: number; examples: string[]; width: number; path: string; active: boolean };
   boxes?: LayerBox[];
   motion?: MotionTarget[];
   keyframes?: Record<string, number>;
@@ -689,6 +690,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       return;
     }
     if (
+      data.type === 'tenaoshi:class-impact-result' ||
       data.type === 'tenaoshi:inspector-rules-result' ||
       data.type === 'tenaoshi:measure-layers-result' ||
       data.type === 'tenaoshi:check-image-result' ||
@@ -3343,6 +3345,30 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     },
     writeAutoStyles,
     writeText,
+    async classImpact(name: string, media: string | null, signal: AbortSignal) {
+      type Scan = { sites: { file: string; line: number }[]; skipped: number; limited: boolean };
+      const [live, scan] = await Promise.all([
+        readInspector('preview', { type: 'tenaoshi:class-impact', name, media }, signal)
+          .then((data) => data.impact)
+          .catch(() => undefined),
+        config.annotationsUrl
+          ? fetch(config.annotationsUrl, {
+              method: 'POST',
+              signal,
+              headers: {
+                Authorization: 'Bearer ' + config.token,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({ action: 'scan-class', name }),
+            })
+              .then(async (response): Promise<Scan | undefined> =>
+                response.ok ? await response.json() : undefined,
+              )
+              .catch(() => undefined)
+          : undefined,
+      ]);
+      return { live, scan };
+    },
     styleRules,
     readStyleSources,
     readAuthoredCssRules,

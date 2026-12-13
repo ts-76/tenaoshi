@@ -1406,6 +1406,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                 )}
               <HistoryPanel editor={editor} snapshot={snapshot} />{' '}
               <StagedControls
+                editor={editor}
                 controller={editor.staged}
                 disabled={snapshot.connection !== 'ready' || snapshot.saving}
               />

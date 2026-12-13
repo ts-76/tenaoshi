@@ -586,7 +586,7 @@ try {
   await responsiveButton.click();
   await expectTarget('Auto · .responsive · (width <= 600px)');
   const details = page.locator('.property-details');
-  await details.locator('summary').click();
+  await details.locator('> summary').click();
   await details.getByText('220px', { exact: true }).waitFor();
   await details.locator('dt:has-text("Override") + dd').filter({ hasText: '150px' }).waitFor();
   const removeWidth = details.getByRole('button', { name: 'Remove width override' });
@@ -606,7 +606,7 @@ try {
   );
   await sharedWidth.waitFor({ state: 'hidden' });
   await expectTarget('Auto · .responsive · (width <= 600px)');
-  if (!(await details.evaluate((el) => el.open))) await details.locator('summary').click();
+  if (!(await details.evaluate((el) => el.open))) await details.locator('> summary').click();
   await details.getByText('Not set', { exact: true }).waitFor();
   await details
     .locator('dt:has-text("Save to") + dd')
@@ -635,7 +635,7 @@ try {
   await setViewport('Mobile');
   const split = workbenchFrame.getByRole('button', { name: 'Split dimensions', exact: true });
   await split.click();
-  await details.locator('summary').click();
+  await details.locator('> summary').click();
   await details.getByText(/Shared rule for Tablet .*Mobile/).waitFor();
   assert.equal(await removeWidth.count(), 0);
   const beforeCorner = read('responsive.css');

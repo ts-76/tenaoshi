@@ -905,6 +905,9 @@ document.body.append(<section className="legacy-layout-fixture">
   await page.locator('output[aria-label="Zoom"]').filter({ hasText: '20%' }).waitFor();
   const tinyBoard = await page.locator('iframe[title="App preview"]').boundingBox();
   assert.ok(Math.abs(tinyBoard.width - 78) < 1);
+  // Wait for the scaled iframe to settle and receive pointer events before
+  // sampling the drag origin. The zoom readout can update a frame earlier.
+  await direct.hover({ trial: true });
   const tinyLayer = await direct
     .and(reactFrame.locator('[data-tenaoshi-workbench-draggable]'))
     .boundingBox();
@@ -1985,7 +1988,7 @@ document.body.append(<section className="inspector-test-grid">
   await gridLayer.click();
   const details = page.locator('details.property-details');
   const inspectProperty = async (name) => {
-    if (!(await details.evaluate((el) => el.open))) await details.locator('summary').click();
+    if (!(await details.evaluate((el) => el.open))) await details.locator('> summary').click();
     await details.getByRole('combobox', { name: 'Inspect property' }).click();
     await page.getByRole('option', { name, exact: true }).click();
   };
