@@ -87,6 +87,12 @@ Select one JSX container and open **Properties → Image assets**. Choose a thum
 
 Place PNG, JPEG, WebP, GIF or AVIF files in the project's `public/` directory and reopen the dialog to refresh it. The picker lists up to 300 paths and assumes the app serves them at the site root. It never writes image files. Replacement requires a literal root-relative `src` on an `img` without spreads, `srcSet` or a surrounding `picture`. Edit imported or dynamic references in source.
 
+### Check shared styles before saving
+
+In **Property details**, select the property and expand **Check impact**. Grid and the Staged review also offer this check. For a simple global class such as `.card`, the preview snapshot counts mounted elements at the displayed path and width, including hidden elements. Other rules can override the edit. Reopen the check to refresh it.
+
+Source candidates list literal `className` uses in JSX and TSX, including files outside the current route. Dynamic classes, CSS Modules, other templates and unvisited states remain unverified. Token review lists name matches only, since inheritance and overrides can change which definition applies. Check for skipped files and scan limits before applying a shared change.
+
 ### Design tokens
 
 Open **Design tokens** in the editor header, search by name, value or file and select a definition. **Apply to** lets you edit the shared definition or replace one authored reference with a literal. A rule or component used in several places changes everywhere that source is used. Check **Review change** before **Apply change**. Undo restores the file. Apply or discard staged edits first.
