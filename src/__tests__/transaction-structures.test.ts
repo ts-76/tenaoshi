@@ -995,3 +995,25 @@ test.each([
     expect(f.history.getState().stack).toHaveLength(0);
   }
 });
+
+test.each([
+  ['{color: "red"}', true],
+  ['{opacity: 0.5, marginTop: -2, "--unit": "4px"} as const', true],
+  ['{...{color: "red"}, padding: 4}', true],
+  ['{theme: {palette: ["red", "blue"], enabled: true}}', true],
+  ['{theme: {heading: headingProps.children}}', false],
+  ['{theme: {...headingProps}}', false],
+  ['{get heading() { return headingProps.children }}', false],
+] as const)('checks local factory component data %s', async (data, allowed) => {
+  const code = `import {createElement as h} from "react"; import {createRoot} from "react-dom/client"; import {headingProps} from "./heading"; const Panel = ({style}) => <p style={style}>Other</p>; const layout = <div><main /><form aria-labelledby="title" /></div>; createRoot(a).render(layout); createRoot(b).render(h(Panel, {style: ${data}}))`;
+  const f = fixture(code);
+  const result = await f.service.execute('move', [
+    f.op('<main', { type: 'reparent', parentId: f.ref('<form') }),
+  ]);
+  expect(result.success, result.error).toBe(allowed);
+  if (!allowed) {
+    expect(result.error).toContain('<main> cannot go inside <form>');
+    expect(f.read()).toBe(code);
+    expect(f.history.getState().stack).toHaveLength(0);
+  }
+});
