@@ -1,0 +1,140 @@
+import { useEffect, useRef, useState } from 'react';
+import { trustedWindowMessage, type AnnotationReviewGroup } from '@tenaoshi/core';
+import { comparisonUrl, validPagePath } from './responsive-boards.js';
+
+type Patch = NonNullable<AnnotationReviewGroup['css']>;
+type Props = {
+  patch: Patch;
+  revision: number;
+  previewUrl: string;
+  path: string;
+  verify: (signal: AbortSignal) => Promise<boolean>;
+};
+
+export function CssComparison(props: Props) {
+  const [width, setWidth] = useState(0);
+  if (!validPagePath(props.path)) return null;
+  return (
+    <div className="css-comparison">
+      <button type="button" aria-expanded={!!width} onClick={() => setWidth(width ? 0 : 390)}>
+        {width ? 'Close comparison' : 'Compare CSS'}
+      </button>
+      {width > 0 && (
+        <>
+          <label>
+            Preview width{' '}
+            <select value={width} onChange={(e) => setWidth(Number(e.target.value))}>
+              <option value={390}>Mobile · 390 px</option>
+              <option value={768}>Tablet · 768 px</option>
+              <option value={1280}>Desktop · 1280 px</option>
+            </select>
+          </label>
+          <p>{props.path} · This change only. Each view loads the app separately.</p>
+          <Comparison
+            key={JSON.stringify([width, props.path, props.revision])}
+            {...props}
+            width={width}
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
+function Comparison({ patch, previewUrl, path, width, verify }: Props & { width: number }) {
+  const [status, setStatus] = useState<'checking' | 'loading' | 'ready' | 'error'>('checking');
+  const before = useRef<HTMLIFrameElement>(null);
+  const after = useRef<HTMLIFrameElement>(null);
+  const url = comparisonUrl(previewUrl, path);
+  const check = useRef(verify);
+  useEffect(() => {
+    const controller = new AbortController();
+    const completed = new Set<Window>();
+    const timer = setTimeout(() => {
+      controller.abort();
+      setStatus('error');
+    }, 15000);
+    function receive(event: MessageEvent) {
+      const target = [before.current, after.current].find((frame) =>
+        trustedWindowMessage(event, frame?.contentWindow, url),
+      )?.contentWindow;
+      if (!target) return;
+      if (event.data.type === 'tenaoshi:ready') {
+        if (completed.has(target)) {
+          setStatus('error');
+          return;
+        }
+        target.postMessage(
+          {
+            type: 'tenaoshi:compare-css',
+            patch,
+            path: new URL(url).pathname.replace(/^\/__tenaoshi_proxy__(?=\/|$)/, '') || '/',
+            after: target === after.current?.contentWindow,
+          },
+          new URL(url).origin,
+        );
+      } else if (event.data.type === 'tenaoshi:css-result') {
+        if (event.data.ok !== true) {
+          setStatus('error');
+          return;
+        }
+        completed.add(target);
+        if (completed.size === 2) {
+          clearTimeout(timer);
+          setStatus('ready');
+        }
+      }
+    }
+    window.addEventListener('message', receive);
+    void check
+      .current(controller.signal)
+      .then((ok) => {
+        if (!controller.signal.aborted) setStatus(ok ? 'loading' : 'error');
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setStatus('error');
+      });
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+      window.removeEventListener('message', receive);
+    };
+  }, [url, patch]);
+  if (status === 'error')
+    return (
+      <p role="alert" className="staged-error">
+        Cannot verify this route or stylesheet. Reopen the review to check for stale changes.
+      </p>
+    );
+  const scale = Math.min(1, 336 / width);
+  return (
+    <>
+      {status !== 'ready' && <p role="status">Checking preview…</p>}
+      {status !== 'checking' && (
+        <div className="css-pair" style={{ visibility: status === 'ready' ? 'visible' : 'hidden' }}>
+          {['Before', 'After'].map((label, index) => (
+            <div key={label}>
+              <strong>{label}</strong>
+              <div style={{ width: width * scale, height: 800 * scale, overflow: 'hidden' }}>
+                <iframe
+                  title={label + ' CSS'}
+                  inert
+                  tabIndex={-1}
+                  src={url}
+                  ref={index ? after : before}
+                  style={{
+                    border: 0,
+                    width,
+                    height: 800,
+                    transformOrigin: 'top left',
+                    transform: 'scale(' + scale + ')',
+                  }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}

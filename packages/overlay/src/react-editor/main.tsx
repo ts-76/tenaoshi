@@ -1592,7 +1592,13 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                       }
                     />
                   </div>
-                  <AnnotationReview notes={annotations} isStaged={snapshot.hasDraft} />
+                  <AnnotationReview
+                    revision={snapshot.styleRulesRevision}
+                    previewUrl={editor.previewUrl}
+                    path={snapshot.previewPath}
+                    notes={annotations}
+                    isStaged={snapshot.hasDraft}
+                  />
                   <InlineStyleReview
                     notes={annotations}
                     viewport={{
