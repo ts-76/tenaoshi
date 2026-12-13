@@ -18,6 +18,9 @@ which looks like a broken install.
 ## Before you start
 
 - **Node.js 24.11 or later.** Check with `node -v`.
+- **Vite+ for building the archive.** [Install the global CLI](https://viteplus.dev/guide/global-cli#install)
+  and check that `vp --version` works before building from the Tenaoshi checkout.
+  Skip this step if you already have the tarball.
 - **A Vite-based project**: a Vite app or an Astro project. Look
   for `vite` or `astro` in `package.json`. Check the config that starts the development server.
 - **The package manager**: use the one whose lockfile is present (`package-lock.json` → npm,
