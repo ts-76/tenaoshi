@@ -1,4 +1,4 @@
-import { viewportPresets } from './responsive-boards.js';
+import { viewportPresets, boardGap, comparisonUrl, responsiveBoards } from './responsive-boards.js';
 import {
   useCallback,
   useDeferredValue,
@@ -24,6 +24,7 @@ import { Theme } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
 import {
   Box,
+  Columns3,
   ChevronRight,
   File,
   Frame,
@@ -387,6 +388,7 @@ function Canvas({
   const [labelHost, setLabelHost] = useState<HTMLDivElement | null>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [sceneSize, setSceneSize] = useState<{ width: number; height: number } | null>(null);
+  const [comparing, setComparing] = useState(false);
   const [preset, setPreset] = useState(viewportPresets[0]);
   const [customWidth, setCustomWidth] = useState<number | null>(null);
   const [widthDraft, setWidthDraft] = useState<string | null>(null);
@@ -397,6 +399,12 @@ function Canvas({
   const showRulers = rulers && !snapshot.interacting;
   const width =
     preset.width ?? (preset.value === 'custom' ? (customWidth ?? viewport.width) : viewport.width);
+  const boards = comparing ? responsiveBoards(viewport.width, preset.value, width) : [];
+  const totalWidth = comparing ? boards.reduce((sum, board) => sum + board.width, 0) : width;
+  const gaps = comparing ? boardGap * (boards.length - 1) : 0;
+  const mirrorUrl = comparing
+    ? comparisonUrl(editor.previewUrl, snapshot.previewPath, snapshot.previewSuffix)
+    : '';
   const activeGuides = useMemo(
     () =>
       guides.filter((guide) => guide.position <= (guide.axis === 'x' ? width : viewport.height)),
@@ -407,7 +415,10 @@ function Canvas({
         1,
         Math.max(
           0.1,
-          Math.min((sceneSize.width - 48) / width, (sceneSize.height - 132) / viewport.height),
+          Math.min(
+            (sceneSize.width - 48 - gaps) / totalWidth,
+            (sceneSize.height - 132) / viewport.height,
+          ),
         ),
       )
     : 1;
@@ -453,6 +464,7 @@ function Canvas({
     if (nextPreset.value === 'custom' && customWidth === null) {
       setCustomWidth(Math.max(minCustomWidth, Math.min(maxCustomWidth, width)));
     }
+    if (comparing) navigation.fit();
     setPreset(nextPreset);
     setWidthDraft(null);
     setWidthError(false);
@@ -527,6 +539,18 @@ function Canvas({
           onChange={(mode) => setMoveMode(mode === 'absolute' ? 'absolute' : 'auto')}
         />
         <IconButton
+          label="Compare viewports"
+          tooltip="Compare Desktop, Tablet and Mobile"
+          size="sm"
+          variant="ghost"
+          aria-pressed={comparing}
+          icon={<Icon icon={Columns3} size="sm" />}
+          onClick={() => {
+            navigation.fit();
+            setComparing(!comparing);
+          }}
+        />
+        <IconButton
           label="Rulers and guides"
           tooltip="Toggle rulers and guides"
           size="sm"
@@ -551,20 +575,29 @@ function Canvas({
         >
           <div
             className="canvas-stage"
+            data-comparing={comparing}
             style={
               sceneSize
                 ? ({
+                    gap: comparing ? boardGap : undefined,
                     '--canvas-gutter-x': `${sceneSize.width}px`,
                     '--canvas-gutter-y': `${sceneSize.height}px`,
                   } as CSSProperties)
                 : undefined
             }
           >
-            <div className="artboard-group" style={{ width: width * scale }}>
+            <div
+              className="artboard-group"
+              data-editing={comparing}
+              style={{
+                width: width * scale,
+                order: boards.find((board) => board.value === preset.value)?.order,
+              }}
+            >
               <div className="artboard-label">
-                <span>{snapshot.title}</span>
+                <span>{comparing ? preset.label : snapshot.title}</span>
                 <span className="viewport-size">
-                  {width} × {viewport.height}
+                  {comparing ? width : width + ' × ' + viewport.height}
                 </span>
               </div>
               <div className="artboard-frame" ref={artboard}>
@@ -612,6 +645,41 @@ function Canvas({
                 <div ref={setLabelHost} className="canvas-label-host" aria-hidden="true" />
               </div>
             </div>
+            {boards
+              .filter((board) => board.value !== preset.value)
+              .map((board) => (
+                <div
+                  key={board.value}
+                  className="artboard-group comparison-board"
+                  style={{ width: board.width * scale, order: board.order }}
+                >
+                  <div className="artboard-label" aria-hidden="true">
+                    <span>{board.label}</span>
+                    <span className="viewport-size">{board.width}</span>
+                  </div>
+                  <div className="artboard" style={{ height: viewport.height * scale }}>
+                    <iframe
+                      inert
+                      tabIndex={-1}
+                      aria-hidden="true"
+                      title={board.label + ' comparison'}
+                      src={mirrorUrl}
+                      style={{
+                        width: board.width,
+                        height: viewport.height,
+                        transform: 'scale(' + scale + ')',
+                      }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="comparison-select"
+                    aria-label={'Edit ' + board.label + ' artboard'}
+                    title={'Edit ' + board.label + ' · ' + board.width + ' px'}
+                    onClick={() => changePreset(board.value)}
+                  />
+                </div>
+              ))}
           </div>
         </div>
         {showRulers && (
