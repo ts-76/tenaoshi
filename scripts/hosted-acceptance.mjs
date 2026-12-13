@@ -43,7 +43,7 @@ document.body.append(<button className="inline-conflict" style={{ width: '140px'
 document.body.append(<button className="media-only" style={{ width: '160px' }}>Media-only base</button>);
 document.body.append(<button style={{ height: '44px', padding: '8px' }}>No class base</button>);
 document.body.append(<section>Image canvas</section>);
-const fallback=<img src="/second.png" alt="Picture fallback" width="32" height="32" />;
+const fallback=<img src="/@brand/logo@2x.png" alt="Picture fallback" width="32" height="32" />;
 document.body.append(<picture><source srcset="/cat%20one.png" />{fallback}</picture>);
 document.body.append(<textarea defaultValue="note"/>);
 globalThis.h = h;
@@ -84,8 +84,8 @@ fs.writeFileSync(
   path.join(project, 'tenaoshi.config.json'),
   JSON.stringify({ defaultViewport: { width: 800, height: 600 } }),
 );
-fs.mkdirSync(path.join(project, 'public'));
-for (const name of ['cat one.png', 'second.png']) {
+fs.mkdirSync(path.join(project, 'public', '@brand'), { recursive: true });
+for (const name of ['cat one.png', '@brand/logo@2x.png']) {
   fs.writeFileSync(
     path.join(project, 'public', name),
     Buffer.from(
@@ -771,7 +771,7 @@ try {
     await node.click();
     await node.and(workbenchFrame.locator('[data-tenaoshi-selected]')).waitFor({ timeout: 8000 });
     await assets.click();
-    await picker.getByRole('button', { name: 'second.png' }).click();
+    await picker.getByRole('button', { name: '@brand/logo@2x.png' }).click();
     await picker.getByText(hint).waitFor({ timeout: 5000 });
     assert.ok(await picker.getByRole('button', { name: action }).isDisabled());
     await picker.getByRole('button', { name: 'Close' }).click();
@@ -806,10 +806,13 @@ try {
     .and(workbenchFrame.locator('[data-tenaoshi-workbench-draggable]'))
     .waitFor({ timeout: 10000 });
   await assets.click();
-  await picker.getByRole('button', { name: 'second.png' }).click();
+  await picker.getByRole('button', { name: '@brand/logo@2x.png' }).click();
   await picker.getByRole('button', { name: 'Replace image' }).click();
-  await waitForSource((code) => code !== inserted && code.includes('/second.png'), 'image replace');
-  await placed.and(workbenchFrame.locator('[src="/second.png"]')).waitFor();
+  await waitForSource(
+    (code) => code !== inserted && code.includes('/@brand/logo@2x.png'),
+    'image replace',
+  );
+  await placed.and(workbenchFrame.locator('[src="/@brand/logo@2x.png"]')).waitFor();
   await undo.click();
   await waitForSource((code) => code === inserted, 'undo image replacement');
   await placed.and(workbenchFrame.locator('[src="/cat%20one.png"]')).waitFor();
