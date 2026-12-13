@@ -49,7 +49,11 @@ test('explicit open paths accept compact SVG numbers and reopen after serializat
     { x: 10, y: -5 },
     { x: 20, y: -10 },
   ]);
-  expect(openPath(' M.5.25 L+1.e-2,-2E+1 ')).toEqual([
+  expect(openPath('M1\f2L3 4')).toEqual([
+    { x: 1, y: 2 },
+    { x: 3, y: 4 },
+  ]);
+  expect(openPath(' M.5.25 L+1.0e-2,-2E+1 ')).toEqual([
     { x: 0.5, y: 0.25 },
     { x: 0.01, y: -20 },
   ]);
@@ -59,6 +63,9 @@ test('explicit open paths accept compact SVG numbers and reopen after serializat
   ];
   expect(openPath(svgGeometry({ tool: 'path', points }).d)).toEqual(points);
   for (const invalid of [
+    'M.5.25 L+1.e-2,-2E+1',
+    'M1. 2L3 4',
+    'M1 2L3 4.',
     'M1 2L34',
     'M1 2L3 4Z',
     'M1 2l3 4',
@@ -72,6 +79,8 @@ test('explicit open paths accept compact SVG numbers and reopen after serializat
 test('only complete decimal coordinate drafts can become geometry', () => {
   for (const invalid of ['', '-', '+', '.', '1e-', '0xff', ' ', '1,2'])
     expect(coordinate(invalid)).toBeNaN();
+  expect(coordinate('12.')).toBe(12);
+  expect(coordinate('-12.e-1')).toBe(-1.2);
   expect(coordinate('-5')).toBe(-5);
   expect(coordinate('-.5e-2')).toBe(-0.005);
 });

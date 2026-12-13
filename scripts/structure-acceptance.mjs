@@ -16,7 +16,7 @@ function h(tag, attributes, ...children) {
   const element = ['svg','rect','path'].includes(tag) ? document.createElementNS('http://www.w3.org/2000/svg',tag) : document.createElement(tag);
   for (const [name, value] of Object.entries(attributes || {})) {
     if (name === "style") Object.assign(element.style, value);
-    else element.setAttribute(name === 'className' ? 'class' : name, value);
+    else element.setAttribute(name === 'className' ? 'class' : name === 'fillOpacity' ? 'fill-opacity' : name, value);
   }
   element.append(...children);
   return element;
@@ -28,6 +28,10 @@ document.body.append(
     <aside><div><strong>Grouped child</strong></div></aside>
     <article style={{ minHeight: "200px", display: "flex" }} />
     <svg fill="none" viewBox="10 20 200 100" width="240" height="120" aria-label="Map"><rect x="25" y="35" width="50" height="30" fill="teal" aria-label="Park" /></svg>
+    <svg fill="none" style={{fill:"teal",color:"white"}} width="120" height="80" aria-label="Painted" />
+    <svg fill="none" style={{stroke:"teal",strokeOpacity:0}} width="60" height="60" aria-label="Hidden stroke" />
+    <svg fill="none" style={{stroke:"teal",strokeOpacity:0.5}} width="60" height="60" aria-label="Visible stroke" />
+    <svg style={{fill:"teal",fillOpacity:0,stroke:"transparent",color:"transparent"}} width="60" height="60" aria-label="Transparent" />
   </main>
 );
 `;
@@ -189,24 +193,49 @@ try {
   await geometry.getByRole('button', { name: 'Cancel' }).click();
   await undoOnce();
   await map.locator('path').waitFor({ state: 'detached' });
-  await map.click();
-  await draw.click({ timeout: 6000 });
-  const canvas = await area.boundingBox();
-  await page.mouse.move(canvas.x + canvas.width * 0.25, canvas.y + canvas.height * 0.35);
-  await page.mouse.down();
-  await page.mouse.move(canvas.x + canvas.width * 0.65, canvas.y + canvas.height * 0.6, {
-    steps: 5,
-  });
-  await page.mouse.up();
-  await save.click({ timeout: 4000 });
-  const added = map.locator('rect:not([aria-label])');
-  await added.waitFor({ state: 'attached', timeout: 6000 });
-  assert.notEqual(await added.evaluate((el) => getComputedStyle(el).fill), 'none');
-  await undoOnce();
-  await added.waitFor({ state: 'detached' });
+  for (const name of ['Map', 'Painted', 'Hidden stroke', 'Visible stroke', 'Transparent']) {
+    const rootSvg = frame.locator('svg[aria-label="' + name + '"]');
+    await rootSvg.click();
+    await draw.click({ timeout: 6000 });
+    const canvas = await area.boundingBox();
+    await page.mouse.move(canvas.x + canvas.width * 0.25, canvas.y + canvas.height * 0.35);
+    await page.mouse.down();
+    await page.mouse.move(canvas.x + canvas.width * 0.65, canvas.y + canvas.height * 0.6, {
+      steps: 5,
+    });
+    await page.mouse.up();
+    await save.click({ timeout: 4000 });
+    const added = rootSvg.locator('rect:not([aria-label])');
+    await added.waitFor({ state: 'attached', timeout: 6000 });
+    const { fill, fillOpacity, stroke, strokeOpacity } = await added.evaluate((el) => {
+      const { fill, fillOpacity, stroke, strokeOpacity } = getComputedStyle(el);
+      return { fill, fillOpacity, stroke, strokeOpacity };
+    });
+    if (name === 'Visible stroke') {
+      assert.equal(fill, 'none');
+      assert.equal(stroke, 'rgb(0, 128, 128)');
+      assert.equal(strokeOpacity, '0.5');
+      assert.equal(await added.getAttribute('fill'), null);
+    } else {
+      assert.notEqual(fill, 'none', name);
+      assert.equal(fillOpacity, '1', name);
+      if (name === 'Painted') {
+        assert.equal(fill, 'rgb(0, 128, 128)');
+        assert.equal(await added.getAttribute('fill'), null);
+      } else
+        assert.equal(
+          await added.getAttribute('fill'),
+          name === 'Transparent' ? 'black' : 'currentColor',
+          name,
+        );
+    }
+    await undoOnce();
+    await added.waitFor({ state: 'detached' });
+  }
   await park.click();
   await editShape.click({ timeout: 6000 });
-  await geometry.getByLabel('X', { exact: true }).first().fill('32');
+  await geometry.getByLabel('X', { exact: true }).first().fill('12.');
+  assert.ok(await save.isEnabled());
   await geometry.getByRole('button', { name: 'Cancel' }).click();
   assert.equal(await readFile(filename, 'utf8'), original);
   await editShape.click();

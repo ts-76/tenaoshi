@@ -2847,10 +2847,20 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           selectedEdit(target).expectedDigest !== before.expectedDigest
         )
           throw Error('Select one unchanged JSX layer outside staged mode.');
-        await mutate(target, { type: 'svg-shape', svg }, (remaps) => {
-          const source = mapping.remap(target.source, remaps);
-          selectAfterRender = { source, parent: false };
-        });
+        await mutate(
+          target,
+          {
+            type: 'svg-shape',
+            svg,
+            needsPaint: snapshot.selection.svg?.needsPaint,
+            resetFillOpacity: snapshot.selection.svg?.resetFillOpacity,
+            transparentColor: snapshot.selection.svg?.transparentColor,
+          },
+          (remaps) => {
+            const source = mapping.remap(target.source, remaps);
+            selectAfterRender = { source, parent: false };
+          },
+        );
       };
     },
     async writeImage(target: Selection, src: string, alt?: string) {

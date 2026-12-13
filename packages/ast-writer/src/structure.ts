@@ -454,6 +454,9 @@ export interface StructuralChange {
   action?: string;
   elementType?: string;
   svg?: SvgDraft;
+  needsPaint?: boolean;
+  resetFillOpacity?: boolean;
+  transparentColor?: boolean;
   src?: string;
   alt?: string;
   width?: number;
@@ -1149,7 +1152,22 @@ export function mutateStructure(
     if (insert) {
       if (draft.tool === 'line' || draft.tool === 'path')
         Object.assign(geometry, { fill: 'none', stroke: 'currentColor' });
-      else geometry.fill = 'currentColor';
+      else {
+        // Prefer the rendered cascade. Source-only callers can inspect literal presentation attributes.
+        const paint = (key: string) => {
+          const attr = attributes.find(
+            (a) => t.isJSXAttribute(a) && t.isJSXIdentifier(a.name, { name: key }),
+          );
+          return t.isJSXAttribute(attr) ? literalAttribute(attr)?.trim().toLowerCase() : undefined;
+        };
+        if (
+          change.needsPaint ??
+          (paint('fill') === 'none' && (paint('stroke') ?? 'none') === 'none')
+        ) {
+          geometry.fill = change.transparentColor ? 'black' : 'currentColor';
+          if (change.resetFillOpacity) geometry.fillOpacity = '1';
+        }
+      }
     }
     for (const [key, value] of Object.entries(geometry)) {
       if (!output.some((a) => t.isJSXAttribute(a) && t.isJSXIdentifier(a.name, { name: key })))

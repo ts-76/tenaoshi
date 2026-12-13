@@ -1,7 +1,8 @@
 import type { SvgPoint } from '@tenaoshi/core';
 
-const numberSyntax = /[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/;
-const complete = new RegExp('^' + numberSyntax.source + '$');
+const pathNumber = /[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?/;
+// A field is converted to a number before serialization, so "12." is safe here.
+const complete = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 export function coordinate(value: string | number) {
   return typeof value === 'number' ? value : complete.test(value) ? Number(value) : NaN;
 }
@@ -9,9 +10,9 @@ export function coordinate(value: string | number) {
 // Consume one number at a time. A sign or a second decimal point can
 // start the next coordinate without whitespace, but an exponent sign cannot.
 export function openPath(value: string): SvgPoint[] | undefined {
-  const number = new RegExp(numberSyntax.source, 'y');
-  const separator = /[ \t\r\n]*,?[ \t\r\n]*/y;
-  const spaces = /[ \t\r\n]*/y;
+  const number = new RegExp(pathNumber.source, 'y');
+  const separator = /[ \t\r\n\f]*,?[ \t\r\n\f]*/y;
+  const spaces = /[ \t\r\n\f]*/y;
   let offset = 0;
   function take(token: RegExp) {
     token.lastIndex = offset;
