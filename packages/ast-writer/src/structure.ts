@@ -169,6 +169,12 @@ function hasPossibleLabelSibling(form: NodePath<t.JSXElement>, unused: Set<t.Nod
 // Fragment may also receive children whose markup is outside this file.
 function opaqueChild(path: NodePath): boolean {
   if (!path.node || path.isLiteral() || path.isJSXElement() || path.isJSXFragment()) return false;
+  if (path.isIdentifier()) {
+    // Babel resolves stable local bindings and aliases. Leave dynamic and
+    // imported values opaque and let the document scan inspect JSX IDs.
+    const resolved = path.resolve();
+    return !resolved.isJSXElement() && !resolved.isJSXFragment() && !resolved.isLiteral();
+  }
   if (isValueWrapper(path.node)) return opaqueChild(path.get('expression') as NodePath);
   if (path.isArrayExpression())
     return path.get('elements').some((child) => !!child.node && opaqueChild(child as NodePath));
