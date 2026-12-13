@@ -1,3 +1,4 @@
+import { SvgEditor } from './svg-editor.js';
 import { GitReview } from './git-review.js';
 import { ImageAssets } from './image-assets.js';
 import { DesignTokens } from './design-tokens.js';
@@ -1200,6 +1201,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                     aria-labelledby="right-tab-properties"
                     hidden={rightTab !== 'properties'}
                   >
+                    <SvgEditor editor={editor} snapshot={snapshot} />
                     <ImageAssets config={config} editor={editor} snapshot={snapshot} />
                     <Inspector
                       editor={editor}

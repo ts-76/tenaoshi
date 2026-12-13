@@ -1,0 +1,274 @@
+import { coordinate, openPath } from './svg-coordinates.js';
+import { svgGeometry, svgTools, type SvgDraft, type SvgPoint, type SvgTool } from '@tenaoshi/core';
+import { useRef, useState, createElement } from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import { canInsert, type EditorSnapshot, type Selection } from './editor-model.js';
+import type { EditorSession } from './session.js';
+import './svg-editor.css';
+
+const labels = {
+  rect: 'Rectangle',
+  ellipse: 'Ellipse',
+  circle: 'Circle',
+  line: 'Line',
+  path: 'Pen',
+};
+function existing({ tag, svg }: Selection): SvgDraft | undefined {
+  if (!svg || !svgTools.includes(tag as SvgTool)) return;
+  const a = svg.attrs;
+  const n = (key: string) => Number(a[key] ?? 0);
+  const point = (x: number, y: number) => ({ x, y });
+  let points: SvgPoint[];
+  if (tag === 'path') {
+    const parsed = openPath(a.d ?? '');
+    if (!parsed) return;
+    points = parsed;
+  } else if (tag === 'rect')
+    points = [point(n('x'), n('y')), point(n('x') + n('width'), n('y') + n('height'))];
+  else if (tag === 'line') points = [point(n('x1'), n('y1')), point(n('x2'), n('y2'))];
+  else if (tag === 'circle') points = [point(n('cx'), n('cy')), point(n('cx') + n('r'), n('cy'))];
+  else
+    points = [
+      point(n('cx') - n('rx'), n('cy') - n('ry')),
+      point(n('cx') + n('rx'), n('cy') + n('ry')),
+    ];
+  const draft = { tool: tag as SvgTool, points };
+  try {
+    svgGeometry(draft);
+    return draft;
+  } catch {
+    return;
+  }
+}
+type InputPoint = Record<'x' | 'y', number | string>;
+export function SvgEditor({
+  editor,
+  snapshot,
+}: {
+  editor: EditorSession;
+  snapshot: EditorSnapshot;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const save = useRef<ReturnType<EditorSession['beginSvg']> | null>(null);
+  const drag = useRef<number | null>(null);
+  const [input, set] = useState<{ tool: SvgTool; points: InputPoint[] }>({
+    tool: 'rect',
+    points: [],
+  });
+  const [error, fail] = useState('');
+  const [zoom, scale] = useState(1);
+  const [busy, pending] = useState(false);
+  const target = snapshot.selection;
+  if (!target?.svg) return null;
+  const insert = target.tag === 'svg';
+  const initial = existing(target);
+  const { tool, points } = input;
+  const draft: SvgDraft = {
+    tool,
+    points: points.map((p) => ({ x: coordinate(p.x), y: coordinate(p.y) })),
+  };
+  const bounds = target.svg.bounds;
+  let attrs;
+  try {
+    attrs = svgGeometry(draft);
+  } catch {
+    /* Incomplete drawing. */
+  }
+  function position(e: React.PointerEvent<SVGSVGElement>) {
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(
+      e.currentTarget.getScreenCTM()!.inverse(),
+    );
+    return { x: Math.round(p.x * 1000) / 1000, y: Math.round(p.y * 1000) / 1000 };
+  }
+  function update(i: number, p: InputPoint) {
+    set((d) => ({ ...d, points: d.points.map((v, j) => (i === j ? p : v)) }));
+  }
+  return (
+    <div className="image-launch">
+      <Button
+        size="sm"
+        variant="secondary"
+        label={insert ? 'Draw SVG' : 'Edit SVG shape'}
+        isDisabled={
+          !canInsert(snapshot) ||
+          !snapshot.sourceReady ||
+          snapshot.selectionLocked ||
+          snapshot.stagedMode ||
+          target.sharedInstances !== 1 ||
+          snapshot.selectedIds.length !== 1 ||
+          (!insert && !initial)
+        }
+        onClick={() => {
+          save.current = editor.beginSvg(target);
+          fail('');
+          scale(1);
+          set(initial ?? { tool: 'rect', points: [] });
+          dialog.current?.showModal();
+        }}
+      />
+      <dialog
+        className="staged-dialog svg-editor"
+        aria-label="SVG geometry"
+        ref={dialog}
+        onCancel={(e) => {
+          if (busy) e.preventDefault();
+        }}
+      >
+        <div className="staged-dialog-body">
+          <header>
+            <strong>{insert ? 'Draw SVG' : 'Edit ' + labels[tool]}</strong>
+            <label>
+              Zoom{' '}
+              <select value={zoom} onChange={(e) => scale(Number(e.target.value))}>
+                {[1, 2, 4].map((v) => (
+                  <option key={v} value={v}>
+                    {v * 100}%
+                  </option>
+                ))}
+              </select>
+            </label>
+          </header>
+          {insert && (
+            <div className="svg-row">
+              {svgTools.map((t) => (
+                <button
+                  key={t}
+                  aria-pressed={tool === t}
+                  onClick={() => set({ tool: t, points: [] })}
+                >
+                  {labels[t]}
+                </button>
+              ))}
+            </div>
+          )}
+          <small>
+            {tool === 'path' ? 'Click to add points. ' : 'Drag to draw. '}
+            Drag handles to adjust. Only the current shape is shown.
+          </small>
+          <div className="svg-scroll">
+            <svg
+              aria-label="SVG drawing area"
+              viewBox={bounds.join(' ')}
+              style={{ width: zoom * 100 + '%', height: zoom * 100 + '%' }}
+              onPointerDown={(e) => {
+                if (e.button !== 0) return;
+                const p = position(e);
+                if (
+                  p.x < bounds[0] ||
+                  p.y < bounds[1] ||
+                  p.x > bounds[0] + bounds[2] ||
+                  p.y > bounds[1] + bounds[3]
+                )
+                  return;
+                const handle = (e.target as Element).getAttribute('data-point');
+                if (handle !== null) drag.current = Number(handle);
+                else if (tool === 'path') {
+                  if (points.length < 256) set({ tool, points: [...points, p] });
+                  return;
+                } else {
+                  drag.current = 1;
+                  set({ tool, points: [p, p] });
+                }
+                e.currentTarget.setPointerCapture(e.pointerId);
+              }}
+              onPointerMove={(e) => {
+                if (drag.current !== null && e.currentTarget.hasPointerCapture(e.pointerId))
+                  update(drag.current, position(e));
+              }}
+              onLostPointerCapture={() => {
+                drag.current = null;
+              }}
+            >
+              <rect
+                x={bounds[0]}
+                y={bounds[1]}
+                width={bounds[2]}
+                height={bounds[3]}
+                fill="white"
+                stroke="#ccd3db"
+                vectorEffect="non-scaling-stroke"
+              />
+              {attrs &&
+                createElement(tool, {
+                  ...attrs,
+                  stroke: '#2563eb',
+                  strokeWidth: 2,
+                  vectorEffect: 'non-scaling-stroke',
+                  fill: tool === 'path' || tool === 'line' ? 'none' : '#2563eb30',
+                })}
+              {draft.points.map(
+                (p, i) =>
+                  Number.isFinite(p.x) &&
+                  Number.isFinite(p.y) && (
+                    <circle
+                      key={i}
+                      data-point={i}
+                      cx={p.x}
+                      cy={p.y}
+                      r={Math.max(bounds[2], bounds[3]) / 85 / zoom}
+                      fill="white"
+                      stroke="#2563eb"
+                      strokeWidth="2"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  ),
+              )}
+            </svg>
+          </div>
+          <div className="svg-coordinates">
+            {points.map((p, i) => (
+              <div className="svg-row" key={i}>
+                <span>{i + 1}</span>
+                {(['x', 'y'] as const).map((k) => (
+                  <label key={k}>
+                    {k.toUpperCase()}{' '}
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      aria-invalid={
+                        !Number.isFinite(coordinate(p[k])) || Math.abs(coordinate(p[k])) > 1e7
+                      }
+                      value={p[k]}
+                      onChange={(e) => update(i, { ...p, [k]: e.target.value })}
+                    />
+                  </label>
+                ))}
+                {tool === 'path' && (
+                  <button onClick={() => set({ tool, points: points.filter((_, j) => j !== i) })}>
+                    Remove
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+          {error && <p role="alert">{error}</p>}
+          <footer>
+            <Button
+              variant="secondary"
+              size="sm"
+              label="Cancel"
+              isDisabled={busy}
+              onClick={() => dialog.current?.close()}
+            />
+            <Button
+              size="sm"
+              label="Save shape"
+              isDisabled={!attrs || busy}
+              onClick={async () => {
+                pending(true);
+                try {
+                  await save.current!(draft);
+                  dialog.current?.close();
+                } catch (e) {
+                  fail(String(e));
+                } finally {
+                  pending(false);
+                }
+              }}
+            />
+          </footer>
+        </div>
+      </dialog>
+    </div>
+  );
+}
