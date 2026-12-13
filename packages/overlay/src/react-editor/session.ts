@@ -1521,7 +1521,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       restoreFlow && context.sources
         ? { ...context, sources: { ...context.sources, stylex: [] } }
         : context;
-    let destination = resolveStyleDestination(routing, properties[0]);
+    const axis = styles.width != null ? 'width' : styles.height != null ? 'height' : undefined;
+    let destination = resolveStyleDestination(routing, axis ?? properties[0]);
     if (!destination) throw new Error(unresolvedDestination(context));
     if (
       snapshot.stagedMode &&
@@ -1829,7 +1830,27 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       target.inlineStyle !== undefined || Object.keys(styles).some(context.inlineHas)
         ? await inspectInline(ref, target.inlineStyle)
         : [];
-    const edits = await destinationEdits(ref, context, styles, inline, target);
+    const edits: StagedEdit[] = [];
+    const width = styles.width != null && resolveStyleDestination(context, 'width');
+    const height = styles.height != null && resolveStyleDestination(context, 'height');
+    if (
+      width &&
+      height &&
+      (width.kind === 'css' || height.kind === 'css') &&
+      (width.kind !== 'css' || height.kind !== 'css' || width.destination !== height.destination)
+    ) {
+      // Route each dimension as an individual Properties edit. Keep flex sizing
+      // with its main axis and submit both groups in one history transaction.
+      const { width: w, height: h, display, ...flex } = styles;
+      const vertical = target.sizing.mainAxis === 'height';
+      const horizontalStyles = { width: w, ...(display && { display }), ...(!vertical && flex) };
+      const verticalStyles = { height: h, ...(vertical && flex) };
+      for (const group of [horizontalStyles, verticalStyles]) {
+        edits.push(...(await destinationEdits(ref, context, group, inline, target)));
+      }
+    } else {
+      edits.push(...(await destinationEdits(ref, context, styles, inline, target)));
+    }
     if (JSON.stringify(selectedEdit(target)) !== JSON.stringify(ref))
       throw new Error('The selected source changed before saving. Try again.');
     await saveStyleEdits(edits);
