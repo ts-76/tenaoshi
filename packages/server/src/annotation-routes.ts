@@ -44,6 +44,13 @@ const action = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('edit'), id, text }),
   z.strictObject({ action: z.literal('delete'), id }),
   z.strictObject({ action: z.literal('submit'), ids: z.array(id).min(1).max(100) }),
+  z.strictObject({ action: z.literal('scan-tokens') }),
+  z.strictObject({
+    action: z.literal('edit-token'),
+    target: z.string().regex(/^[a-f0-9]{64}$/),
+    value: z.string().trim().min(1).max(50),
+    apply: z.boolean(),
+  }),
   z.strictObject({ action: z.literal('scan-inline') }),
   z.strictObject({
     action: z.literal('submit-inline'),
@@ -138,6 +145,12 @@ export function createAnnotationRoutes(options: {
             const submitted = store.submit(command.ids);
             return c.json({ annotations: store.list(), ...submitted });
           }
+          case 'scan-tokens':
+            return c.json(store.designTokens());
+          case 'edit-token':
+            return c.json({
+              files: await store.editToken(command.target, command.value, command.apply),
+            });
           case 'scan-inline':
             return c.json({ annotations: store.list(), scan: store.scanInlineStyles() });
           case 'submit-inline': {

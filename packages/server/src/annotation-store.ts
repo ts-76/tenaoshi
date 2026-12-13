@@ -1,3 +1,4 @@
+import { scanDesignTokens, tokenChange } from './design-tokens.js';
 import { sharedReplacement } from './annotation-edits.js';
 import {
   editableStylesheet,
@@ -194,6 +195,22 @@ export class AnnotationStore {
 
   list() {
     return this.load().annotations;
+  }
+
+  designTokens() {
+    return scanDesignTokens(this.paths).result;
+  }
+
+  async editToken(id: string, value: string, apply: boolean) {
+    const changes = [tokenChange(this.paths, id, value)];
+    if (!apply) {
+      const result = await this.mutations.previewReplacements(changes);
+      if (!result.success) throw new Error(result.error);
+      return result.files;
+    }
+    const result = await this.mutations.applyReplacements(randomUUID(), changes, []);
+    if (!result.success) throw new Error(result.error);
+    return [];
   }
 
   scanInlineStyles() {
