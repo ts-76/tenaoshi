@@ -18,6 +18,7 @@ export function ImageAssets({
   const dialog = useRef<HTMLDialogElement>(null);
   const [target, setTarget] = useState<Selection>();
   const [scan, setScan] = useState<{ images: string[]; limited: boolean }>();
+  const [failed, setFailed] = useState<string[]>([]);
   const [src, setSrc] = useState('');
   const [alt, setAlt] = useState('');
   const [decorative, setDecorative] = useState(false);
@@ -26,6 +27,7 @@ export function ImageAssets({
   const replace = target?.tag === 'img';
   async function open() {
     setTarget(snapshot.selection ?? undefined);
+    setFailed([]);
     setScan(undefined);
     setSrc('');
     setAlt('');
@@ -53,6 +55,10 @@ export function ImageAssets({
     setPending(true);
     setError('');
     try {
+      const preview = new Image();
+      preview.referrerPolicy = 'no-referrer';
+      preview.src = new URL(src.slice(1), editor.previewUrl).href;
+      await preview.decode();
       await editor.writeImage(target, src, replace ? undefined : decorative ? '' : alt.trim());
       dialog.current?.close();
     } catch (e) {
@@ -111,6 +117,7 @@ export function ImageAssets({
                 <button
                   key={url}
                   type="button"
+                  disabled={failed.includes(url)}
                   aria-pressed={src === url}
                   onClick={() => {
                     setSrc(url);
@@ -120,10 +127,12 @@ export function ImageAssets({
                   <img
                     alt=""
                     loading="lazy"
+                    onError={() => setFailed((current) => [...current, url])}
                     referrerPolicy="no-referrer"
                     src={new URL(url.slice(1), editor.previewUrl).href}
                   />
                   {decodeURIComponent(url.slice(1))}
+                  {failed.includes(url) && ' (unavailable)'}
                 </button>
               ))}
             </div>
@@ -166,7 +175,13 @@ export function ImageAssets({
             <Button
               size="sm"
               label={replace ? 'Replace image' : 'Insert image'}
-              isDisabled={!ready || pending || !src || (!replace && !decorative && !alt.trim())}
+              isDisabled={
+                !ready ||
+                pending ||
+                !src ||
+                failed.includes(src) ||
+                (!replace && !decorative && !alt.trim())
+              }
               onClick={save}
             />
           </footer>

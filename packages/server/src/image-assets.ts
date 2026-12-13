@@ -25,6 +25,8 @@ export function scanImages(paths: ProjectPaths) {
         }
         const name = entry.name;
         if (
+          // Vite decodes public paths with decodeURI, leaving encoded URL delimiters intact.
+          /[#%&+,;=@$]/.test(name) ||
           name.startsWith('.') ||
           name.toLowerCase() === 'node_modules' ||
           /[\\<>:"|?*]|[. ]$/.test(name)
