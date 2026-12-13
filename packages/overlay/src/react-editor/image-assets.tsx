@@ -61,7 +61,8 @@ export function ImageAssets({
       setPending(false);
     }
   }
-  const supported = target && (replace || canContainImage(target.tag));
+  const supported =
+    target && (replace ? snapshot.selection?.plainImage : canContainImage(target.tag));
   const ready =
     supported &&
     canInsert(snapshot) &&
@@ -130,7 +131,11 @@ export function ImageAssets({
           <footer>
             <div className="image-description">
               {target && !supported ? (
-                <span>Choose an HTML container that accepts images.</span>
+                <span>
+                  {replace
+                    ? 'Edit picture or srcSet sources in code.'
+                    : 'Choose an HTML container that accepts images.'}
+                </span>
               ) : !ready ? (
                 <span>Select a single editable JSX container or image first.</span>
               ) : replace ? (

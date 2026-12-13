@@ -75,6 +75,7 @@ export interface Layer {
 }
 
 export interface Selection {
+  plainImage?: boolean;
   instanceId: string;
   source: string;
   previewSource: string;

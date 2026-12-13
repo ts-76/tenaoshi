@@ -97,6 +97,7 @@ type AnnotationPoint = {
   label?: string;
 };
 type InspectorResponse = {
+  plainImage?: boolean;
   rules?: InspectorRule[];
   stylesheets?: string[];
   styles?: InspectorSource;
@@ -621,6 +622,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     }
     if (
       data.type === 'tenaoshi:inspector-rules-result' ||
+      data.type === 'tenaoshi:check-image-result' ||
       data.type === 'tenaoshi:annotation-point-result'
     ) {
       receiveInspector('preview', data);
@@ -882,6 +884,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           instanceId: data.instanceId,
           source,
           previewSource: data.source,
+          plainImage: data.plainImage === true,
           styles: data.computedStyles,
           owners: Array.isArray(data.owners)
             ? data.owners.slice(0, 6).flatMap((owner: ComponentOwner) =>
@@ -2815,6 +2818,18 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     writeTag,
     async writeImage(target: Selection, src: string, alt?: string) {
       const anchor = target.source;
+      if (alt === undefined) {
+        const before = selectedEdit(target);
+        const check = await readInspector('preview', {
+          type: 'tenaoshi:check-image',
+          instanceId: target.instanceId,
+        });
+        if (
+          check.plainImage !== true ||
+          selectedEdit(target).expectedDigest !== before.expectedDigest
+        )
+          throw new Error('Select a current image outside picture with no srcSet.');
+      }
       const ref = sourceRef(anchor);
       if (
         !canInsert(snapshot) ||
