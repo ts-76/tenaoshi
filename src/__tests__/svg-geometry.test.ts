@@ -79,6 +79,8 @@ test('explicit open paths accept compact SVG numbers and reopen after serializat
 test('only complete decimal coordinate drafts can become geometry', () => {
   for (const invalid of ['', '-', '+', '.', '1e-', '0xff', ' ', '1,2'])
     expect(coordinate(invalid)).toBeNaN();
+  expect(coordinate('12.')).toBe(12);
+  expect(coordinate('-12.e-1')).toBe(-1.2);
   expect(coordinate('-5')).toBe(-5);
   expect(coordinate('-.5e-2')).toBe(-0.005);
 });
