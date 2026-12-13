@@ -1,3 +1,4 @@
+import { annotationCss } from './annotation-css.js';
 import { transformJsx } from './jsx-tools.js';
 import { scanImages } from './image-assets.js';
 import { scanDesignTokens, tokenChange } from './design-tokens.js';
@@ -742,7 +743,11 @@ export class AnnotationStore {
               result.error +
               ' Request an updated proposal before applying this group.',
           };
-        return { id: key, files: result.files };
+        const group: AnnotationReviewGroup = { id: key, files: result.files };
+        if (changes.length === 1 && result.files.length === 1 && /\.css$/i.test(changes[0].file)) {
+          group.css = annotationCss(this.source(changes[0].file), changes[0]);
+        }
+        return group;
       }),
     );
   }
