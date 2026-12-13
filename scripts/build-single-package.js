@@ -305,8 +305,8 @@ async function runBuild() {
     target: 'node20',
     format: 'cjs',
     footer: { js: 'module.exports = module.exports.default;' },
-    external: externals,
-    alias: workspaceAlias,
+    external: externals.filter((name) => name !== 'magic-string'),
+    alias: { '@tenaoshi/core': path.join(projectRoot, 'packages/core/src/utils.ts') },
     plugins: [workspaceGuardPlugin],
   });
 
