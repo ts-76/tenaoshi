@@ -152,11 +152,26 @@ export class GitReview {
       try {
         await isolated('read-tree', head);
         await isolated('add', '--', ...paths);
-        const changed = (
-          await isolated('diff', '--cached', '--no-renames', '--name-only', '-z', head, '--')
-        )
-          .split('\0')
-          .filter(Boolean);
+        // With -z and no renames, each raw mode record has one literal path.
+        const records = (
+          await isolated(
+            'diff',
+            '--cached',
+            '--raw',
+            '--no-renames',
+            '--ignore-submodules=none',
+            '-z',
+            head,
+            '--',
+          )
+        ).split('\0');
+        const changed: string[] = [];
+        for (let i = 0; i < records.length - 1; i += 2) {
+          const [before, after] = records[i].slice(1).split(' ');
+          if (before === '160000' || after === '160000')
+            throw Error('Review submodules in your terminal.');
+          changed.push(records[i + 1]);
+        }
         if (changed.length !== paths.length || changed.some((path) => !paths.includes(path)))
           throw Error(stale);
         const tree = (await isolated('write-tree')).trim();
@@ -169,7 +184,7 @@ export class GitReview {
           head,
           '--',
         );
-        if (!diff || diff.includes('Binary files ') || diff.includes('Subproject commit '))
+        if (!diff || diff.includes('Binary files '))
           throw Error(
             'Select changed text files. Review binary files and submodules in your terminal.',
           );

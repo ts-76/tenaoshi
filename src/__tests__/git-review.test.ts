@@ -115,3 +115,32 @@ test('a restaging formatter requires fresh review before moving HEAD', async () 
     rmSync(root, { recursive: true, force: true });
   }
 });
+test('submodule log format cannot hide a gitlink update', async () => {
+  const { root, git, service } = fixture();
+  try {
+    git('clone', '-q', '.', 'module');
+    git('add', 'module');
+    git('commit', '-qm', 'gitlink');
+    git(
+      '-C',
+      'module',
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.com',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '--allow-empty',
+      '-qm',
+      'update',
+    );
+    git('config', 'diff.submodule', 'log');
+    const revision = git('rev-parse', 'HEAD') + ':main';
+    await expect(
+      service.execute({ action: 'git', operation: 'preview', revision, paths: ['module'] }),
+    ).rejects.toThrow(/submodule/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
