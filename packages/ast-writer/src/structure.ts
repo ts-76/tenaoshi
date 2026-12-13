@@ -13,7 +13,16 @@ function literalAttribute(attr: t.JSXAttribute) {
 }
 
 function callsImport(call: NodePath<t.CallExpression>, source: string, name: string) {
-  return isImportedValue(call.get('callee'), source, name);
+  let callee: NodePath = call.get('callee');
+  const seen = new Set<t.Node>();
+  while (!seen.has(callee.node)) {
+    seen.add(callee.node);
+    if (isImportedValue(callee, source, name)) return true;
+    if (isValueWrapper(callee.node)) callee = callee.get('expression') as NodePath;
+    else if (callee.isIdentifier()) callee = callee.resolve();
+    else break;
+  }
+  return false;
 }
 
 function isImportedValue(callee: NodePath, source: string, name: string) {
