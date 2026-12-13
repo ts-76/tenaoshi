@@ -966,3 +966,18 @@ body {
   overflow-x: auto;
   scrollbar-width: none;
 }
+
+.workbench-header > .revoke-direct {
+  position: fixed;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 120;
+  background: var(--editor-panel);
+  color: var(--color-text-primary);
+  border: 2px solid var(--color-accent);
+  border-radius: 8px;
+  padding: 8px 12px;
+  max-width: 90vw;
+  overflow-wrap: anywhere;
+}

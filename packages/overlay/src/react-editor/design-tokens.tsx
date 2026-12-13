@@ -170,12 +170,14 @@ export function DesignTokens({
             {token && (
               <>
                 <p>Current value · {token.value}</p>
-                {token.id && (
+                {token.id && target === token.id && (
                   <details>
                     <summary>MCP permission · proposals by default</summary>
                     <p>
-                      Allow one direct change to this definition and all its uses. Independent of
-                      preview sharing. External agents retain their own filesystem permissions.
+                      Allow one direct change to this definition and all its uses. Give the agent
+                      the exact label below for apply_permitted_token. The permission ends after one
+                      attempt, after 60 seconds or on disconnect. Independent of preview sharing.
+                      External agents retain their own filesystem permissions.
                     </p>
                     <button
                       disabled={disabled}

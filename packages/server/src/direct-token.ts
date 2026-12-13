@@ -12,10 +12,21 @@ export class DirectToken {
       grant.owner.send(JSON.stringify({ type: 'direct-token', grant: null }));
   }
   allow(owner: WebSocket, target: unknown, store: AnnotationStore) {
-    this.revoke();
+    if (owner.readyState !== 1) return;
     const token =
       typeof target === 'string' && store.designTokens().definitions.find((d) => d.id === target);
-    if (!token || !token.id || owner.readyState !== 1) return;
+    if (!token || !token.id) {
+      this.revoke(owner);
+      owner.send(
+        JSON.stringify({
+          type: 'direct-token',
+          grant: null,
+          error: 'Token changed. Reopen Design tokens to grant permission.',
+        }),
+      );
+      return;
+    }
+    this.revoke();
     const grant = {
       expires: Date.now() + 60000,
       label: token.name + ' · ' + token.file + ':' + token.line,
@@ -38,9 +49,14 @@ export class DirectToken {
         throw new Error('No active permission for this token.');
     };
     check();
-    await store.editToken(grant!.target, value, true, () => {
-      check();
-      this.revoke();
-    });
+    try {
+      await store.editToken(grant!.target, value, true, () => {
+        check();
+        this.revoke();
+      });
+    } catch (error) {
+      if (this.grant === grant) this.revoke();
+      throw error;
+    }
   }
 }

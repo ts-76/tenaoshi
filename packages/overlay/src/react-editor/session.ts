@@ -541,7 +541,11 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       });
       return;
     }
-    if (message.type === 'direct-token') return update({ direct: message.grant });
+    if (message.type === 'direct-token')
+      return update({
+        direct: message.grant,
+        ...(message.error ? { actionError: message.error } : {}),
+      });
     if (message.type === 'preview-read') return void sharing.answer(message, sendToPreview);
     if (message.type === 'authenticated') {
       update({ connection: 'ready', error: null });
