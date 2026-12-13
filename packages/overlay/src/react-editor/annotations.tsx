@@ -589,13 +589,17 @@ export function InlineStyleReview({
   }>((item) => {
     const source = location(item);
     if (!diagnostics) return [{ item, key: source, issue: undefined, description: item.preview }];
-    return item.issues.map(({ kind, property, value }, issue) => {
+    return item.issues.map((finding, issue) => {
+      const { kind, property } = finding;
+      const value = finding.kind === 'repeated' ? finding.values.join(' → ') : finding.value;
       const label =
-        kind === 'duplicate'
-          ? 'Duplicate declaration'
-          : kind === 'color'
-            ? 'Hardcoded color'
-            : 'Hardcoded spacing';
+        kind === 'repeated'
+          ? 'Repeated property (source order)'
+          : kind === 'duplicate'
+            ? 'Duplicate declaration'
+            : kind === 'color'
+              ? 'Hardcoded color'
+              : 'Hardcoded spacing';
       return {
         item,
         key: source + '#' + issue,

@@ -256,6 +256,40 @@ test('keeps different CSS priorities distinct when matching duplicate declaratio
   ]);
 });
 
+test('requests the whole repeated property in source order without unrelated styles', async () => {
+  const f = fixture();
+  const code = `const view = <>
+    <main style={{display:'block', color:'red', display:'flex'}} />
+    <p style="display: grid !important; display: block; display: grid !important" />
+  </>;`;
+  fs.writeFileSync(f.filename, code);
+  const [main, other] = f.store.scanInlineStyles().items;
+  expect(main.issues).toEqual([
+    { kind: 'color', property: 'color', value: 'red' },
+    { kind: 'repeated', property: 'display', values: ['block', 'flex'] },
+  ]);
+  expect(other.issues).toEqual([
+    {
+      kind: 'repeated',
+      property: 'display',
+      values: ['grid !important', 'block', 'grid !important'],
+    },
+  ]);
+  const { file, line, column, digest } = main;
+  const { batchId } = f.store.submitInlineStyles(
+    'feeab37a-d2f0-4a1a-a0ff-a4dcd3cf7ad0',
+    [{ file, line, column, digest, issue: 1 }],
+    { url: '/', viewportWidth: 390, viewportHeight: 844 },
+  );
+  const { annotations } = (await f.tool('get_annotation_batch', { batchId })).result
+    .structuredContent;
+  expect(annotations).toHaveLength(1);
+  expect(annotations[0].text).toContain('["block","flex"]');
+  expect(annotations[0].text).toMatch(/display.*effective value.*intentional fallbacks/);
+  expect(annotations[0].text).not.toMatch(/color|"red"|grid/);
+  expect(fs.readFileSync(f.filename, 'utf8')).toBe(code);
+});
+
 test('diagnoses static declarations read-only and scopes the MCP batch to selected issues', async () => {
   const f = fixture();
   const code = `export const View = () => <>
@@ -275,9 +309,9 @@ test('diagnoses static declarations read-only and scopes the MCP batch to select
     [
       { kind: 'spacing', property: 'padding-left', value: '12px' },
       { kind: 'spacing', property: 'padding-left', value: '8px' },
-      { kind: 'duplicate', property: 'padding-left', value: '8px' },
       { kind: 'color', property: 'color', value: '#f00' },
       { kind: 'duplicate', property: 'color', value: '#f00' },
+      { kind: 'repeated', property: 'padding-left', values: ['12px', '8px'] },
     ],
     [],
   ]);

@@ -54,7 +54,12 @@ export function diagnoseStyles(locations: Location[]) {
   return groups.map((group) => {
     const issues: InlineStyleFinding['issues'] = [];
     const reported = new Set<string>();
-    const seen = new Set<string>();
+    const values = new Map<string, string[]>();
+    for (const { property, value, important } of group) {
+      const entries = values.get(property) ?? [];
+      entries.push(important ? value + ' !important' : value);
+      values.set(property, entries);
+    }
     for (const declaration of group) {
       const key = JSON.stringify(declaration);
       if (reported.has(key)) continue;
@@ -68,9 +73,11 @@ export function diagnoseStyles(locations: Location[]) {
         value.split(/\s+/).some((part) => length.test(part) && parseFloat(part) !== 0)
       )
         issues.push({ kind: 'spacing', ...literal });
-      if (seen.has(property) || counts.get(key)! > 1)
+      if (values.get(property)!.length === 1 && counts.get(key)! > 1)
         issues.push({ kind: 'duplicate', ...literal });
-      seen.add(property);
+    }
+    for (const [property, entries] of values) {
+      if (entries.length > 1) issues.push({ kind: 'repeated', property, values: entries });
     }
     return issues;
   });
