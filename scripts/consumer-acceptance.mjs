@@ -1286,6 +1286,43 @@ document.body.append(<section className="legacy-layout-fixture">
   const edgeDraggable = edgeFixture.and(reactFrame.locator('[data-tenaoshi-workbench-draggable]'));
   await containerLayer.click();
   await edgeDraggable.waitFor({ timeout: 5000 });
+  const layerAction = (name) => layersPanel.getByRole('button', { name, exact: true });
+  const originalEdgeSource = fs.readFileSync(appFile, 'utf8');
+  const edgeName = 'Select behind the border';
+  await layerAction('Lock ' + edgeName).press('Space');
+  await edgeDraggable.waitFor({ state: 'detached' });
+  const lockNotice = page.getByText(/Selection includes a locked layer/);
+  await lockNotice.waitFor();
+  await page.keyboard.press('Delete');
+  await edgeLayer.click();
+  await layerAction('Second edge target').click({ modifiers: ['Shift'] });
+  await lockNotice.waitFor();
+  assert.equal(await page.getByRole('textbox', { name: 'Width', exact: true }).count(), 0);
+  await layerAction('Unlock ' + edgeName).press('Enter');
+  await lockNotice.waitFor({ state: 'detached' });
+  await layerAction('Lock edge-selection-fixture').click();
+  await edgeLayer.click();
+  await lockNotice.waitFor();
+  await layerAction('Unlock edge-selection-fixture').click();
+  const front = edgeFixture.locator('button').first();
+  const visibleEdgeWidth = await front.evaluate((el) => el.offsetWidth);
+  await layerAction('Hide edge-selection-fixture').press('Enter');
+  await front.waitFor({ state: 'hidden' });
+  assert.equal(await front.evaluate((el) => el.offsetWidth), visibleEdgeWidth);
+  assert.ok(await edgeLayer.isDisabled());
+  assert.ok(
+    await front.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const behind = document.elementFromPoint(box.left + 4, box.top + 4);
+      return !!behind && !el.parentElement.contains(behind);
+    }),
+  );
+  await layerAction('Show edge-selection-fixture').press('Space');
+  await front.waitFor();
+  assert.equal(fs.readFileSync(appFile, 'utf8'), originalEdgeSource);
+  await containerLayer.click();
+  await edgeDraggable.waitFor();
+  console.log('PASS: parent and child locks, batch guard, keyboard visibility and hit testing');
   // Replace the selected node as a framework remount would, without copying editor state.
   const oldInstance = await containerLayer.locator('..').getAttribute('data-layer-id');
   assert.ok(oldInstance);
@@ -1332,6 +1369,15 @@ document.body.append(<section className="legacy-layout-fixture">
   });
   const survivor = layersPanel.getByRole('button', { name: 'Surviving edge row', exact: true });
   await survivor.waitFor();
+  await layerAction('Hide Surviving edge row').click();
+  const repeatedRow = edgeFixture.getByText('Surviving edge row');
+  await repeatedRow.waitFor({ state: 'hidden' });
+  assert.ok(await edgeTarget.isVisible());
+  await repeatedRow.evaluate((node) => node.replaceWith(node.cloneNode(true)));
+  await repeatedRow.waitFor();
+  await layerAction('Hide Surviving edge row').waitFor();
+  assert.equal(fs.readFileSync(appFile, 'utf8'), edgeBefore);
+  console.log('PASS: hidden repeated row does not transfer visibility to a replacement');
   // Losing the primary row must preserve the other selected layer in both views.
   const stableLayer = layersPanel.getByRole('button', { name: 'Second edge target', exact: true });
   const stableNode = edgeFixture.getByRole('button', { name: 'Second edge target', exact: true });
