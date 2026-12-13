@@ -102,7 +102,14 @@ try {
     return (await rpc('tools/call', { name, arguments: args })).structuredContent;
   }
 
-  browser = await chromium.launch({ headless: true });
+  browser = await chromium.launch({
+    channel: 'chromium',
+    headless: true,
+    args: [
+      '--auto-select-tab-capture-source-by-title=Tenaoshi Editor',
+      '--auto-accept-this-tab-capture',
+    ],
+  });
   const page = await browser.newPage({ viewport: { width: 1400, height: 950 } });
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
   page.setDefaultTimeout(10000);
@@ -138,6 +145,42 @@ try {
   });
   assert.equal(hello.capabilities.events, undefined);
   assert.equal((await tool('list_annotation_batches', {})).batches.length, 0);
+  const sharing = page.getByRole('checkbox', { name: 'Share with MCP' });
+  const failure = async (name, args = {}) =>
+    (await rpc('tools/call', { name, arguments: args }, true)).content[0].text;
+  assert.equal((await fetch(origin + '/__tenaoshi/mcp', { method: 'POST' })).status, 401);
+  assert.match(await failure('get_selection'), /No shared preview/);
+  await sharing.check();
+  const selection = await tool('get_selection', {});
+  const { revision, instanceId } = selection;
+  assert.ok(instanceId);
+  assert.ok(selection.viewport.width > 0);
+  const tree = await tool('get_tree', {});
+  assert.ok(tree.nodes.some((node) => node.instanceId === instanceId));
+  assert.ok(!JSON.stringify(tree).includes('Fixture heading'));
+  const inspected = await tool('inspect_element', { revision, instanceId });
+  assert.match(inspected.source, /App\.tsx:/);
+  assert.equal(inspected.tag.toLowerCase(), 'h1');
+  assert.match(await failure('capture_screenshot', { revision }), /No current screenshot/);
+  await page.getByRole('button', { name: 'Capture board' }).click();
+  await page.getByRole('img', { name: 'Board to share' }).waitFor();
+  assert.match(await failure('capture_screenshot', { revision }), /No current screenshot/);
+  await page.getByRole('button', { name: 'Share image' }).click();
+  const shot = await rpc('tools/call', { name: 'capture_screenshot', arguments: { revision } });
+  assert.equal(shot.content[1].mimeType, 'image/jpeg');
+  assert.ok(shot.content[1].data.startsWith('/9j/'));
+  await page.getByRole('button', { name: 'First style', exact: true }).click();
+  await page
+    .locator('iframe[title="App preview"]')
+    .contentFrame()
+    .locator('p[data-tenaoshi-selected]')
+    .waitFor();
+  assert.match(await failure('inspect_element', { revision, instanceId }), /Stale/);
+  await sharing.uncheck();
+  assert.match(await failure('get_tree'), /No shared preview/);
+  console.log(
+    'PASS: MCP opt-in, selected layer, tree, approved region capture, stale selection and revocation',
+  );
   // One click records the selection as a batch and copies the prompt that names it.
   await page.getByRole('button', { name: 'Copy agent prompt (2)', exact: true }).click();
   await page.getByRole('button', { name: 'Annotation 2, Queued', exact: true }).waitFor();
