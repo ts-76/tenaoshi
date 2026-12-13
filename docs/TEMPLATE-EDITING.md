@@ -86,3 +86,9 @@ scan. A static file without a matching ID permits the move. Unrelated JSX in the
 block a valid move, and the writer cannot see labels supplied solely by an
 external page shell. The guard does not compute the browser's accessible name. See
 `src/__tests__/transaction-structures.test.ts`.
+
+A style object written directly as `h(Panel, {style: {color: "red"}})` is
+static data. Extracting it to `const style = {color: "red"}` and passing
+`h(Panel, {style})` can cause a valid move to be refused even when the
+rendered panel contains no label. A constant binding still permits property
+writes, so the guard cannot rely on the initializer alone.
