@@ -102,12 +102,33 @@ try {
     return (await rpc('tools/call', { name, arguments: args })).structuredContent;
   }
 
-  browser = await chromium.launch({ headless: true });
+  browser = await chromium.launch({
+    channel: 'chromium',
+    headless: true,
+    args: [
+      '--auto-select-tab-capture-source-by-title=Tenaoshi Editor',
+      '--auto-accept-this-tab-capture',
+    ],
+  });
   const page = await browser.newPage({ viewport: { width: 1400, height: 950 } });
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
   page.setDefaultTimeout(10000);
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
+  // Simulate the secure-context API missing on an allowed remote HTTP origin.
+  const insecure = await browser.newPage();
+  insecure.on('pageerror', (error) => pageErrors.push(error.message));
+  await insecure.addInitScript(() =>
+    Object.defineProperty(crypto, 'randomUUID', { value: undefined }),
+  );
+  await insecure.goto(origin);
+  await insecure.getByRole('tab', { name: 'Annotations', exact: true }).click();
+  await insecure
+    .getByRole('button', { name: 'Add pin', disabled: false })
+    .waitFor({ timeout: 10000 });
+  assert.ok(await insecure.getByRole('checkbox', { name: 'Share with MCP' }).isDisabled());
+  await insecure.close();
+  console.log('PASS: preview loads without secure UUIDs while sharing stays disabled');
   await page.goto(origin);
   const frame = page.frameLocator('iframe[title="App preview"]');
   const heading = frame.getByRole('heading', { name: 'Fixture heading' });
@@ -138,6 +159,107 @@ try {
   });
   assert.equal(hello.capabilities.events, undefined);
   assert.equal((await tool('list_annotation_batches', {})).batches.length, 0);
+  const sharing = page.getByRole('checkbox', { name: 'Share with MCP' });
+  const failure = async (name, args = {}) =>
+    (await rpc('tools/call', { name, arguments: args }, true)).content[0].text;
+  assert.equal((await fetch(origin + '/__tenaoshi/mcp', { method: 'POST' })).status, 401);
+  assert.match(await failure('get_selection'), /No shared preview/);
+  // Playwright scrolls the selected heading into view, sometimes leaving only
+  // the top strip of its iframe visible. Center the whole board for review.
+  await page
+    .locator('iframe[title="App preview"]')
+    .evaluate((frame) => frame.scrollIntoView({ block: 'center', inline: 'center' }));
+  await sharing.check();
+  const selection = await tool('get_selection', {});
+  const { revision, instanceId } = selection;
+  assert.ok(instanceId);
+  assert.ok(selection.viewport.width > 0);
+  const tree = await tool('get_tree', {});
+  assert.ok(tree.nodes.some((node) => node.instanceId === instanceId));
+  assert.ok(!JSON.stringify(tree).includes('Fixture heading'));
+  const inspected = await tool('inspect_element', { revision, instanceId });
+  assert.match(inspected.source, /App\.tsx:/);
+  assert.equal(inspected.tag.toLowerCase(), 'h1');
+  assert.match(await failure('capture_screenshot', { revision }), /No current screenshot/);
+  await page.getByRole('button', { name: 'Capture board' }).click();
+  const reviewedImage = page
+    .getByRole('dialog', { name: 'Review board image' })
+    .getByRole('img', { name: 'Board to share' });
+  await reviewedImage.waitFor();
+  const reviewed = await reviewedImage.evaluate(async (img) => {
+    await img.decode();
+    return {
+      actual: [img.clientWidth, img.clientHeight],
+      natural: [img.naturalWidth, img.naturalHeight],
+      data: img.src.split(',')[1],
+    };
+  });
+  assert.deepEqual(reviewed.actual, reviewed.natural);
+  assert.ok(reviewed.actual[1] > 140);
+  assert.match(await failure('capture_screenshot', { revision }), /No current screenshot/);
+  await page.getByRole('button', { name: 'Share image' }).click();
+  const shot = await rpc('tools/call', { name: 'capture_screenshot', arguments: { revision } });
+  assert.equal(shot.content[1].mimeType, 'image/jpeg');
+  assert.ok(shot.content[1].data.startsWith('/9j/'));
+  assert.ok(shot.content[1].data === reviewed.data, 'MCP must return the exact reviewed JPEG');
+  const activeFrame = await (
+    await page.locator('iframe[title="App preview"]').elementHandle()
+  ).contentFrame();
+  const appURL = activeFrame.url();
+  async function expectDisconnected() {
+    for (const [name, args] of [
+      ['get_selection', {}],
+      ['get_tree', {}],
+      ['inspect_element', { revision, instanceId }],
+      ['capture_screenshot', { revision }],
+    ])
+      assert.match(await failure(name, args), /disconnected/);
+  }
+  const slowURL = new URL('/without-bridge.html', appURL).href;
+  const assetURL = new URL('/pending-image.png', appURL).href;
+  let releaseAsset;
+  const waiting = new Promise((resolve) => {
+    releaseAsset = resolve;
+  });
+  await page.route(slowURL, (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<img src="/pending-image.png">' }),
+  );
+  await page.route(assetURL, async (route) => {
+    await waiting;
+    await route.abort();
+  });
+  await activeFrame.goto(slowURL, { waitUntil: 'domcontentloaded' });
+  try {
+    assert.equal(await activeFrame.evaluate(() => document.readyState), 'interactive');
+    await expectDisconnected();
+  } finally {
+    releaseAsset();
+  }
+  await activeFrame.waitForLoadState('load');
+  await expectDisconnected();
+  await activeFrame.goto('about:blank');
+  await expectDisconnected();
+  await activeFrame.goto(appURL);
+  await heading.waitFor();
+  await page.getByRole('button', { name: 'First style', exact: true }).click();
+  await page
+    .locator('iframe[title="App preview"]')
+    .contentFrame()
+    .locator('p[data-tenaoshi-selected]')
+    .waitFor();
+  assert.match(await failure('inspect_element', { revision, instanceId }), /Stale/);
+  const restored = await tool('get_selection', {});
+  assert.notEqual(restored.revision, revision);
+  assert.ok(restored.instanceId);
+  assert.match(
+    await failure('capture_screenshot', { revision: restored.revision }),
+    /No current screenshot/,
+  );
+  await sharing.uncheck();
+  assert.match(await failure('get_tree'), /No shared preview/);
+  console.log(
+    'PASS: MCP opt-in, selected layer, tree, approved region capture, stale selection and revocation',
+  );
   // One click records the selection as a batch and copies the prompt that names it.
   await page.getByRole('button', { name: 'Copy agent prompt (2)', exact: true }).click();
   await page.getByRole('button', { name: 'Annotation 2, Queued', exact: true }).waitFor();

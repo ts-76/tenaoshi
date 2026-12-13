@@ -413,3 +413,41 @@ label.annotation-approval-heading {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+.preview-access {
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--editor-muted);
+  overflow: auto;
+  max-height: 50%;
+}
+.preview-access label {
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+.staged-dialog.preview-review {
+  width: fit-content;
+  max-width: calc(100vw - 32px);
+}
+.preview-review-scroll {
+  overflow: auto;
+  min-width: 0;
+}
+.preview-review-scroll img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+}
+.preview-access button {
+  background: var(--editor-hover);
+  color: var(--color-text-primary);
+  border: 1px solid var(--editor-border);
+  border-radius: 6px;
+  font: inherit;
+  padding: 3px 8px;
+  margin: 4px 4px 0 0;
+  cursor: pointer;
+}

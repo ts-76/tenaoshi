@@ -108,6 +108,10 @@ test('advertises the annotation tools over authenticated MCP', async () => {
   }
   const tools = await f.rpc('tools/list');
   expect(tools.result.tools.map((tool: { name: string }) => tool.name)).toEqual([
+    'get_selection',
+    'get_tree',
+    'inspect_element',
+    'capture_screenshot',
     'list_annotation_batches',
     'get_annotation_batch',
     'begin_annotation_batch',

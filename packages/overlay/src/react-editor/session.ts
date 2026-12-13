@@ -1,3 +1,4 @@
+import { createPreviewSharing } from './preview-sharing.js';
 import { layerProtection, lockReason, type LayerToggle } from './layer-protection.js';
 import {
   baseStyleSelector as baseSelector,
@@ -187,6 +188,14 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   };
 
   function update(change: Partial<EditorSnapshot>) {
+    if (
+      change.previewReady === false ||
+      change.previewPath !== undefined ||
+      change.layers ||
+      (change.selectedIds &&
+        JSON.stringify(change.selectedIds) !== JSON.stringify(snapshot.selectedIds))
+    )
+      sharing.invalidate();
     const previousProtection = snapshot.protection;
     const wasMultiple = snapshot.selectedIds.length > 1;
     snapshot = { ...snapshot, ...change };
@@ -265,6 +274,11 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   const send = (message: object) => {
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
   };
+  const sharing = createPreviewSharing(
+    send,
+    () => snapshot,
+    () => frame,
+  );
   const sendToPreview = (message: object) =>
     frame?.contentWindow?.postMessage(message, preview.origin);
 
@@ -496,6 +510,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
 
   function receiveServer(event: MessageEvent) {
     const message = JSON.parse(event.data);
+    if (message.type === 'preview-read') return void sharing.answer(message, sendToPreview);
     if (message.type === 'authenticated') {
       update({ connection: 'ready', error: null });
       transport.connected();
@@ -633,7 +648,19 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       held.push(event);
       return;
     }
+    if (data.type === 'tenaoshi:document-departed') {
+      sharing.departed(data.documentId);
+      return;
+    }
+    if (data.type === 'tenaoshi:verified-document') {
+      sharing.verified(data.documentId, data.challenge);
+      return;
+    }
     if (data.type === 'tenaoshi:ready') {
+      if (data.documentId) {
+        sharing.ready(data.documentId);
+        sharing.verify(sendToPreview);
+      }
       replayStaged = true;
       const selected = snapshot.selection;
       // The bridge assigns new identities on a full iframe reload. Restore the same source occurrence,
@@ -662,6 +689,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       if (snapshot.interacting)
         sendToPreview({ type: 'tenaoshi:set-interaction-mode', enabled: true });
     } else if (data.type === 'tenaoshi:dom-tree' && Array.isArray(data.tree)) {
+      sharing.tree(data.documentId);
       if (data.rendered) {
         remapsWaitingForRender = [];
         restoredFiles.clear();
@@ -2826,6 +2854,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       };
     },
     getSnapshot: () => snapshot,
+    sharing,
     toggleLayer,
     setInteractionMode,
     addAutoLayout,
@@ -2908,6 +2937,9 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     },
     prepareLayerMove,
     reorderLayer,
+    verifyPreview() {
+      sharing.verify(sendToPreview);
+    },
     attachFrame(element: HTMLIFrameElement | null) {
       frame = element;
     },

@@ -1,0 +1,250 @@
+import type { EditorSnapshot, Layer } from './editor-model.js';
+
+export function createPreviewSharing(
+  send: (message: object) => void,
+  current: () => EditorSnapshot,
+  target: () => HTMLIFrameElement | null,
+) {
+  let enabled = false;
+  let readyDocument: string | undefined;
+  let treeDocument: string | undefined;
+  let verifiedDocument: string | undefined;
+  let challenge: string | undefined;
+  const probes = new Map<string, (id?: string) => void>();
+  // A departing page can disappear before its pagehide message is delivered.
+  // A fresh nonce also distinguishes concurrent reads on the same WindowProxy.
+  async function confirmDocument(post: (message: object) => void) {
+    const before = context();
+    const expected = verifiedDocument;
+    const nonce = crypto.randomUUID();
+    const live = await new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => finish(), 1000);
+      function finish(id?: string) {
+        clearTimeout(timer);
+        probes.delete(nonce);
+        resolve(!!id && id === expected);
+      }
+      probes.set(nonce, finish);
+      post({ type: 'tenaoshi:verify-document', challenge: nonce });
+    });
+    if (!live || context().revision !== before.revision) {
+      if (!live && revision === before.revision) invalidate();
+      throw new Error('Preview disconnected or changed. Retry with the current selection.');
+    }
+  }
+  let revision = '';
+  let last = '';
+  let image: { data: string; capturedAt: number } | undefined;
+  let expiry: ReturnType<typeof setTimeout> | undefined;
+  function clearImage() {
+    clearTimeout(expiry);
+    image = undefined;
+  }
+  function invalidate() {
+    revision = '';
+    clearImage();
+  }
+  function context() {
+    const s = current();
+    const frame = target();
+    if (
+      !verifiedDocument ||
+      verifiedDocument !== readyDocument ||
+      treeDocument !== readyDocument ||
+      !enabled ||
+      s.connection !== 'ready' ||
+      !s.previewReady ||
+      !frame?.isConnected
+    )
+      throw new Error('Preview is not shared or disconnected.');
+    const viewport = { width: frame.offsetWidth, height: frame.offsetHeight };
+    const key = JSON.stringify([
+      s.previewPath,
+      s.previewSuffix,
+      s.previewScroll,
+      viewport,
+      s.selectedIds,
+      s.selection?.source,
+      s.styleRulesRevision,
+    ]);
+    if (!revision || key !== last) {
+      invalidate();
+      revision = crypto.randomUUID();
+      last = key;
+    }
+    return { revision, viewport };
+  }
+  function read(kind: string, args: { revision?: string; instanceId?: string }) {
+    const info = context();
+    const s = current();
+    const selected = s.selection;
+    if (kind === 'tree') {
+      const nodes: { instanceId: string; parentId: string | null; tag: string }[] = [];
+      let truncated = false;
+      function visit(layers: Layer[], parentId: string | null) {
+        for (const layer of layers) {
+          if (nodes.length >= 300) {
+            truncated = true;
+            return;
+          }
+          nodes.push({ instanceId: layer.instanceId, parentId, tag: layer.name.slice(0, 80) });
+          visit(layer.children, layer.instanceId);
+        }
+      }
+      visit(s.layers, null);
+      return { ...info, nodes, truncated };
+    }
+    if (kind === 'selection')
+      return {
+        ...info,
+        selectedIds: s.selectedIds.slice(0, 300),
+        count: s.selectedIds.length,
+        instanceId:
+          selected && s.selectedIds.includes(selected.instanceId) ? selected.instanceId : null,
+      };
+    if (args.revision !== revision) throw new Error('Stale preview. Call get_selection again.');
+    if (kind === 'image') {
+      if (!image || Date.now() - image.capturedAt >= 60000)
+        throw new Error('No current screenshot. Share an image in Annotations.');
+      return { ...info, image: image.data, capturedAt: image.capturedAt };
+    }
+    if (
+      kind !== 'inspect' ||
+      !selected ||
+      selected.instanceId !== args.instanceId ||
+      !s.selectedIds.includes(selected.instanceId)
+    )
+      throw new Error('Stale or missing selection. Select a layer and call get_selection again.');
+    const { display, width, height, position, fontSize, fontWeight, color, backgroundColor } =
+      selected.styles;
+    return {
+      ...info,
+      instanceId: selected.instanceId,
+      tag: selected.tag,
+      source: selected.source.split(/[\\/]/).pop(),
+      rect: selected.rect,
+      styles: { display, width, height, position, fontSize, fontWeight, color, backgroundColor },
+    };
+  }
+  return {
+    invalidate,
+    // The iframe WindowProxy survives navigation. Challenge the live bridge
+    // on load as well as ready, since either event can arrive first.
+    verify(post: (message: object) => void) {
+      invalidate();
+      verifiedDocument = undefined;
+      // Remote HTTP can render the editor without secure-context UUIDs.
+      challenge = globalThis.crypto?.randomUUID?.();
+      if (!challenge) return;
+      post({ type: 'tenaoshi:verify-document', challenge });
+    },
+    departed(id: string) {
+      if (id !== readyDocument) return;
+      challenge = undefined;
+      verifiedDocument = undefined;
+      readyDocument = undefined;
+      treeDocument = undefined;
+      invalidate();
+    },
+    ready(id: string) {
+      readyDocument = id;
+      treeDocument = undefined;
+    },
+    tree(id: string) {
+      treeDocument = id;
+    },
+    verified(id: string, nonce: string) {
+      probes.get(nonce)?.(id);
+      if (challenge && nonce === challenge && typeof id === 'string') {
+        verifiedDocument = id;
+        challenge = undefined;
+      }
+    },
+    enable(value: boolean) {
+      enabled = value;
+      invalidate();
+      send({ type: 'preview-sharing', enabled });
+    },
+    async answer(
+      request: { requestId: string; kind: string; args: Record<string, string> },
+      post: (message: object) => void,
+    ) {
+      const reply = { type: 'preview-answer', requestId: request.requestId };
+      try {
+        await confirmDocument(post);
+        const value = read(request.kind, request.args);
+        if (new TextEncoder().encode(JSON.stringify(value)).length > 220000)
+          throw new Error('Preview response too large.');
+        send({ ...reply, value });
+      } catch (error) {
+        send({ ...reply, error: error instanceof Error ? error.message : 'Preview unavailable.' });
+      }
+    },
+    async capture() {
+      const before = context();
+      const frame = target()!;
+      const data = await captureBoard(frame);
+      const capturedAt = Date.now();
+      return {
+        data,
+        approve() {
+          if (context().revision !== before.revision || Date.now() - capturedAt >= 60000)
+            throw new Error('Preview changed or expired. Capture again.');
+          clearImage();
+          image = { data, capturedAt };
+          expiry = setTimeout(clearImage, 60000 - (Date.now() - capturedAt));
+        },
+      };
+    },
+    clearImage,
+  };
+}
+
+// Crop before attaching the stream to a video. Never fall back to a full tab.
+async function captureBoard(frame: HTMLIFrameElement) {
+  const crop = (window as Window & { CropTarget?: { fromElement(el: Element): Promise<unknown> } })
+    .CropTarget;
+  if (!crop || !navigator.mediaDevices?.getDisplayMedia)
+    throw new Error('Use Chromium with tab region capture.');
+  const stream = await navigator.mediaDevices.getDisplayMedia({
+    video: true,
+    audio: false,
+    preferCurrentTab: true,
+  } as DisplayMediaStreamOptions);
+  try {
+    const track = stream.getVideoTracks()[0] as MediaStreamTrack & {
+      cropTo: (target: unknown) => Promise<void>;
+    };
+    if (track.getSettings().displaySurface !== 'browser' || !track.cropTo)
+      throw new Error('Choose this editor tab.');
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timeout = setTimeout(() => reject(new Error('Capture timed out.')), 8000);
+    });
+    try {
+      await Promise.race([
+        crop.fromElement(frame).then((region) => track.cropTo(region)),
+        deadline,
+      ]);
+      const video = document.createElement('video');
+      video.muted = true;
+      video.srcObject = stream;
+      await Promise.race([video.play(), deadline]);
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d')!;
+      for (let limit = 1280; limit >= 320; limit /= 2) {
+        const scale = Math.min(1, limit / Math.max(video.videoWidth, video.videoHeight));
+        canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+        canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const data = canvas.toDataURL('image/jpeg', 0.82).split(',')[1];
+        if (data && data.length < 200000) return data;
+      }
+      throw new Error('Image too large.');
+    } finally {
+      clearTimeout(timeout);
+    }
+  } finally {
+    stream.getTracks().forEach((track) => track.stop());
+  }
+}
