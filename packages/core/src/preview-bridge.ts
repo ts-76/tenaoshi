@@ -88,8 +88,10 @@ export function tenaoshiBridge(
   // Only Hide belongs in the first layer, where important rules take precedence.
   var hideStyle = document.createElement('style');
   hideStyle.id = '__tenaoshi_hide__';
+  // An empty clip removes paint and hit testing even when inline important
+  // visibility and pointer-events win. Leave the app's style attributes intact.
   hideStyle.textContent =
-    '@layer { [data-tenaoshi-preview-hidden], [data-tenaoshi-preview-hidden] * { visibility: hidden !important; pointer-events: none !important; } }';
+    '@layer { [data-tenaoshi-preview-hidden], [data-tenaoshi-preview-hidden] * { visibility: hidden !important; pointer-events: none !important; clip-path: inset(50%) !important; } }';
   if (document.head.firstChild) document.head.insertBefore(hideStyle, document.head.firstChild);
   else document.head.appendChild(hideStyle);
   var interactionMode = false;
