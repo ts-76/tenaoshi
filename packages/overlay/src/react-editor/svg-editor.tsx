@@ -1,3 +1,4 @@
+import { coordinate, openPath } from './svg-coordinates.js';
 import { svgGeometry, svgTools, type SvgDraft, type SvgPoint, type SvgTool } from '@tenaoshi/core';
 import { useRef, useState, createElement } from 'react';
 import { Button } from '@astryxdesign/core/Button';
@@ -19,19 +20,9 @@ function existing({ tag, svg }: Selection): SvgDraft | undefined {
   const point = (x: number, y: number) => ({ x, y });
   let points: SvgPoint[];
   if (tag === 'path') {
-    const value = a.d?.trim();
-    if (!value || !/^M\s*-?[\d.]+[\s,]+-?[\d.]+(?:\s*L\s*-?[\d.]+[\s,]+-?[\d.]+)+$/.test(value))
-      return;
-    points = value
-      .slice(1)
-      .split('L')
-      .map((pair) => {
-        const [x, y] = pair
-          .trim()
-          .split(/[\s,]+/)
-          .map(Number);
-        return point(x, y);
-      });
+    const parsed = openPath(a.d ?? '');
+    if (!parsed) return;
+    points = parsed;
   } else if (tag === 'rect')
     points = [point(n('x'), n('y')), point(n('x') + n('width'), n('y') + n('height'))];
   else if (tag === 'line') points = [point(n('x1'), n('y1')), point(n('x2'), n('y2'))];
@@ -49,6 +40,7 @@ function existing({ tag, svg }: Selection): SvgDraft | undefined {
     return;
   }
 }
+type InputPoint = Record<'x' | 'y', number | string>;
 export function SvgEditor({
   editor,
   snapshot,
@@ -59,7 +51,10 @@ export function SvgEditor({
   const dialog = useRef<HTMLDialogElement>(null);
   const save = useRef<ReturnType<EditorSession['beginSvg']> | null>(null);
   const drag = useRef<number | null>(null);
-  const [draft, set] = useState<SvgDraft>({ tool: 'rect', points: [] });
+  const [input, set] = useState<{ tool: SvgTool; points: InputPoint[] }>({
+    tool: 'rect',
+    points: [],
+  });
   const [error, fail] = useState('');
   const [zoom, scale] = useState(1);
   const [busy, pending] = useState(false);
@@ -67,7 +62,11 @@ export function SvgEditor({
   if (!target?.svg) return null;
   const insert = target.tag === 'svg';
   const initial = existing(target);
-  const { tool, points } = draft;
+  const { tool, points } = input;
+  const draft: SvgDraft = {
+    tool,
+    points: points.map((p) => ({ x: coordinate(p.x), y: coordinate(p.y) })),
+  };
   const bounds = target.svg.bounds;
   let attrs;
   try {
@@ -81,7 +80,7 @@ export function SvgEditor({
     );
     return { x: Math.round(p.x * 1000) / 1000, y: Math.round(p.y * 1000) / 1000 };
   }
-  function update(i: number, p: SvgPoint) {
+  function update(i: number, p: InputPoint) {
     set((d) => ({ ...d, points: d.points.map((v, j) => (i === j ? p : v)) }));
   }
   return (
@@ -164,7 +163,7 @@ export function SvgEditor({
                 const handle = (e.target as Element).getAttribute('data-point');
                 if (handle !== null) drag.current = Number(handle);
                 else if (tool === 'path') {
-                  if (points.length < 256) set({ ...draft, points: [...points, p] });
+                  if (points.length < 256) set({ tool, points: [...points, p] });
                   return;
                 } else {
                   drag.current = 1;
@@ -197,19 +196,23 @@ export function SvgEditor({
                   vectorEffect: 'non-scaling-stroke',
                   fill: tool === 'path' || tool === 'line' ? 'none' : '#2563eb30',
                 })}
-              {points.map((p, i) => (
-                <circle
-                  key={i}
-                  data-point={i}
-                  cx={p.x}
-                  cy={p.y}
-                  r={Math.max(bounds[2], bounds[3]) / 85 / zoom}
-                  fill="white"
-                  stroke="#2563eb"
-                  strokeWidth="2"
-                  vectorEffect="non-scaling-stroke"
-                />
-              ))}
+              {draft.points.map(
+                (p, i) =>
+                  Number.isFinite(p.x) &&
+                  Number.isFinite(p.y) && (
+                    <circle
+                      key={i}
+                      data-point={i}
+                      cx={p.x}
+                      cy={p.y}
+                      r={Math.max(bounds[2], bounds[3]) / 85 / zoom}
+                      fill="white"
+                      stroke="#2563eb"
+                      strokeWidth="2"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  ),
+              )}
             </svg>
           </div>
           <div className="svg-coordinates">
@@ -220,13 +223,13 @@ export function SvgEditor({
                   <label key={k}>
                     {k.toUpperCase()}{' '}
                     <input
-                      type="number"
-                      step="any"
+                      type="text"
+                      inputMode="decimal"
+                      aria-invalid={
+                        !Number.isFinite(coordinate(p[k])) || Math.abs(coordinate(p[k])) > 1e7
+                      }
                       value={p[k]}
-                      onChange={(e) => {
-                        if (Number.isFinite(e.target.valueAsNumber))
-                          update(i, { ...p, [k]: e.target.valueAsNumber });
-                      }}
+                      onChange={(e) => update(i, { ...p, [k]: e.target.value })}
                     />
                   </label>
                 ))}
