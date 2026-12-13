@@ -26,7 +26,9 @@ export function scanImages(paths: ProjectPaths) {
         const name = entry.name;
         if (
           // Vite decodes public paths with decodeURI, leaving encoded URL delimiters intact.
-          /[#%&+,;=@$]/.test(name) ||
+          /[#%&+,;=$]/.test(name) ||
+          // Keep Vite's /@fs/ and /@id/ namespaces out of public URLs.
+          (parts.length === 0 && entry.isDirectory() && name.startsWith('@')) ||
           name.startsWith('.') ||
           name.toLowerCase() === 'node_modules' ||
           /[\\<>:"|?*]|[. ]$/.test(name)
@@ -39,7 +41,9 @@ export function scanImages(paths: ProjectPaths) {
         } else if (entry.isFile() && raster.test(name)) {
           const stat = fs.lstatSync(path.join(directory, name), { throwIfNoEntry: false });
           if (stat?.isFile() && stat.nlink === 1)
-            images.push('/' + next.map(encodeURIComponent).join('/'));
+            images.push(
+              '/' + next.map((part) => encodeURIComponent(part).replaceAll('%40', '@')).join('/'),
+            );
         }
       }
     } finally {
