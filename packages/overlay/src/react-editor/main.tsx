@@ -1,3 +1,4 @@
+import { useLanguage, setLanguage, translate } from './language.js';
 import { MotionEditor } from './motion-editor.js';
 import { SvgEditor } from './svg-editor.js';
 import { GitReview } from './git-review.js';
@@ -1168,6 +1169,10 @@ function HistoryPanel({ editor, snapshot }: { editor: EditorSession; snapshot: S
   );
 }
 function Editor({ editor, config }: { editor: EditorSession; config: EditorConfig }) {
+  const language = useLanguage();
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
   const snapshot = useSyncExternalStore(editor.subscribe, editor.getSnapshot);
   const compact = useSyncExternalStore(subscribeToLayout, isCompactLayout);
   const [compactPanel, setCompactPanel] = useState<Panel | null>(workspace.compact ?? null);
@@ -1413,6 +1418,18 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
               {snapshot.connection === 'disconnected' && (
                 <Button size="sm" label="Reload" onClick={() => location.reload()} />
               )}
+              <select
+                aria-label={translate('Editor language')}
+                value={language}
+                onChange={(e) => setLanguage(e.target.value === 'ja' ? 'ja' : 'en')}
+              >
+                <option value="en" lang="en">
+                  English
+                </option>
+                <option value="ja" lang="ja">
+                  日本語
+                </option>
+              </select>
               <select
                 aria-label="Editor appearance"
                 value={theme}
