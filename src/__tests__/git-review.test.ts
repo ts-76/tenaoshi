@@ -144,3 +144,33 @@ test('submodule log format cannot hide a gitlink update', async () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+async function reviewedFile(service: GitReview, root: string, revision: string) {
+  writeFileSync(join(root, 'file'), 'edited');
+  const input = { action: 'git' as const, revision, paths: ['file'] };
+  const result = await service.execute({ ...input, operation: 'preview' });
+  if (!('review' in result)) throw Error();
+  return () =>
+    service.execute({ ...input, operation: 'commit', text: 'edit', review: result.review });
+}
+
+test('a checkout at the same HEAD just before index locking aborts the commit', async () => {
+  const { root, git, service, revision, head } = fixture();
+  try {
+    git('branch', 'other');
+    const commit = await reviewedFile(service, root, revision);
+    const original = service['exec'].bind(service);
+    service['exec'] = async (program, args, index) => {
+      const result = await original(program, args, index);
+      if (args.join(' ') === 'rev-parse --git-path index') git('switch', '-q', 'other');
+      return result;
+    };
+    await expect(commit()).rejects.toThrow(/Refresh/);
+    expect(git('branch', '--show-current')).toBe('other');
+    expect(git('rev-parse', 'main')).toBe(head);
+    expect(git('diff', '--cached', '--name-only')).toBe('');
+    expect(git('diff', '--name-only')).toBe('file');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

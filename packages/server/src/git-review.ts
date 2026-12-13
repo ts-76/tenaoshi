@@ -1,15 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import {
-  mkdtemp,
-  rm,
-  realpath,
-  access,
-  writeFile,
-  copyFile,
-  rename,
-  constants,
-} from 'node:fs/promises';
+import { mkdtemp, rm, realpath, access, writeFile, copyFile, rename, open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -64,7 +55,7 @@ export class GitReview {
   private git(...args: string[]) {
     return this.exec('git', args);
   }
-  private async status() {
+  private async status(ownsIndexLock = false) {
     const top = (await this.git('rev-parse', '--show-toplevel').catch(() => '')).trimEnd();
     if (!top || (await realpath(top)) !== (await realpath(this.root)))
       throw Error('Open the Git repository root with Git installed.');
@@ -79,7 +70,7 @@ export class GitReview {
       'CHERRY_PICK_HEAD',
       'REVERT_HEAD',
       'sequencer',
-      'index.lock',
+      ...(ownsIndexLock ? [] : ['index.lock']),
     ]) {
       if (
         await access(join(dir, name)).then(
@@ -230,12 +221,6 @@ export class GitReview {
             message,
           )
         ).trim();
-        const latest = await this.status();
-        if (
-          latest.revision !== state.revision ||
-          latest.files.some((f) => paths.includes(f.path) && ![' ', '?'].includes(f.status[0]))
-        )
-          throw Error(stale);
         // Prepare the real index update under Git's lock. Preserve unrelated
         // staged entries and never overwrite a ref that moved during review.
         const realIndex = resolve(
@@ -243,8 +228,16 @@ export class GitReview {
           (await this.git('rev-parse', '--git-path', 'index')).trimEnd(),
         );
         const lock = realIndex + '.lock';
-        await copyFile(realIndex, lock, constants.COPYFILE_EXCL);
+        const reservation = await open(lock, 'wx');
         try {
+          await reservation.close();
+          const latest = await this.status(true);
+          if (
+            latest.revision !== state.revision ||
+            latest.files.some((f) => paths.includes(f.path) && ![' ', '?'].includes(f.status[0]))
+          )
+            throw Error(stale);
+          await copyFile(realIndex, lock);
           const locked = (...args: string[]) => this.exec('git', args, lock);
           await locked('diff', '--cached', '--quiet', head, '--', ...paths);
           await locked('reset', '-q', next, '--', ...paths);
