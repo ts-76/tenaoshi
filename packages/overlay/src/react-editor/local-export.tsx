@@ -123,6 +123,7 @@ export function LocalExport({
           <select
             value={format}
             onChange={(e) => {
+              if (e.target.value === format) return;
               ready('');
               fail('');
               setFormat(e.target.value);
