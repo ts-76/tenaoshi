@@ -41,7 +41,7 @@ import {
   stylexCondition,
   tailwindBreakpoint,
   tailwindScopeOptions,
-  defaultTailwindScope,
+  componentScope,
   type DestinationContext,
 } from './style-destinations.js';
 import { InlineMigration } from './inline-migration.js';
@@ -279,7 +279,7 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
     ]);
   const [found, setFound] = useState<ScopeResult>();
   const [choice, setChoice] = useState<{ layer: string; value: string }>();
-  const [scopeChoice, setScopeChoice] = useState<{ layer: string; value: string }>();
+
   const [stateChoice, setStateChoice] = useState<{ layer: string; value?: StyleState }>();
 
   useEffect(() => {
@@ -340,11 +340,14 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
   );
   const chooseTailwindScope = useCallback(
     (value: string) => {
-      if (layer) setScopeChoice({ layer, value });
+      if (layer && instance) {
+        setChoice({ layer, value: 'tailwind' });
+        editor.chooseComponentScope(instance, value);
+      }
     },
-    [layer],
+    [editor, instance, layer],
   );
-  const tailwindPreference = scopeChoice?.layer === layer ? scopeChoice?.value : undefined;
+  const tailwindPreference = snapshot.componentScopeChoice?.value;
   const pending = !!layer && !result;
   return useMemo(() => {
     const options: SourceOption[] = [{ value: 'auto', label: 'Auto' }];
@@ -387,14 +390,20 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
                   ?.label ?? 'New class in ' + stylesheetLabel(auto.file))
               : 'Choose a source');
     const componentOptions = tailwindScopeOptions(sources);
-    const tailwindScope = componentOptions.some(
-      (option) => option.value === tailwindPreference && !option.reason,
-    )
-      ? tailwindPreference
-      : defaultTailwindScope(componentOptions);
+    const resolvedScope = componentScope(componentOptions, tailwindPreference);
+    const tailwindScope =
+      resolvedScope.selected?.value ?? (componentOptions.length ? 'choose' : tailwindPreference);
     const breakpoint = tailwindBreakpoint(sources, width);
     const targetsTailwind =
       preferred === 'tailwind' || (preferred === 'auto' && sources?.tailwind.available);
+    const scopeIssue =
+      !targetsTailwind || pending
+        ? undefined
+        : componentOptions.length
+          ? resolvedScope.reason
+          : selection?.owners?.length || tailwindPreference
+            ? 'The component scope could not be verified. Select the layer again.'
+            : undefined;
     const stylex =
       preferred === 'auto'
         ? sources?.stylex
@@ -410,18 +419,22 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
         ? `${breakpoint.name} ≥ ${breakpoint.minWidth}px`
         : 'Base'
       : (media ?? destination?.rule.media ?? 'Base');
-    const canvasReady = !!active;
+
     const activeOption = options.find((option) => option.value === preferred && !option.disabled);
     return {
       ...context,
       destinations,
       options,
       componentOptions,
+      scopeIssue,
+      selectedScope: resolvedScope.selected,
       tailwindScope,
       chooseTailwindScope,
       target,
       chooseState,
-      canvasReady,
+      // Auto resolves each dimension on save. A Tailwind scope issue must not
+      // prevent a gesture targeting authored CSS or StyleX.
+      canvasReady: !!active && (preferred !== 'tailwind' || !scopeIssue),
       request,
       rules: destinations.map(({ rule }) => rule),
       stylesheets: result?.stylesheets ?? noStylesheets,
@@ -429,7 +442,12 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
       pending,
       destination,
       issue: result?.error ?? (!active && result ? unresolvedDestination(context) : undefined),
-      ready: !!layer && !pending && !!activeOption && !result?.error,
+      ready:
+        !!layer &&
+        !pending &&
+        !!activeOption &&
+        !result?.error &&
+        !(scopeIssue && preferred === 'tailwind'),
     };
   }, [
     width,
@@ -444,6 +462,7 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
     layer,
     request,
     tailwindPreference,
+    selection?.owners?.length,
     chooseTailwindScope,
   ]);
 }
@@ -553,6 +572,7 @@ export function useInspectorSource(
         reason(property) {
           const destination = resolve(property);
           return (
+            (destination?.kind === 'tailwind' ? scope.scopeIssue : undefined) ??
             stagedReason(property) ??
             (destination
               ? destinationReadOnly(destination, property, scope.state)
@@ -675,17 +695,52 @@ export function useInspectorSource(
                 width="100%"
                 size="sm"
                 value={scope.tailwindScope}
-                options={scope.componentOptions.map(({ value, label, reason }) => ({
-                  value,
-                  label: reason ? label + ' · ' + reason : label,
-                  disabled: !!reason,
-                }))}
+                options={[
+                  ...(!scope.selectedScope
+                    ? [{ value: 'choose', label: 'Choose scope…', disabled: true }]
+                    : []),
+                  ...scope.componentOptions.map(({ value, label, reason, usage, variant }) => ({
+                    value,
+                    label:
+                      (usage ? 'Usage' : variant ? 'Variant' : 'Definition') +
+                      ' · ' +
+                      label +
+                      (reason ? ' · ' + reason : ''),
+                    disabled: !!reason,
+                  })),
+                ]}
                 onChange={(next) => {
                   if (next) scope.chooseTailwindScope(next);
                 }}
                 isDisabled={disabled}
               />
             </div>
+          )}
+        {scope.scopeIssue && (
+          <p className="field-error" role="alert">
+            {scope.scopeIssue}
+          </p>
+        )}
+        {(scope.preferred === 'auto' || scope.preferred === 'tailwind') && scope.selectedScope && (
+          <div className="panel-message" role="status">
+            {scope.preferred === 'auto' && 'Tailwind only. '}
+            {scope.selectedScope.usage
+              ? `Edits the JSX call at ${scope.selectedScope.usage.file.split(/[\\/]/).at(-1)}:${scope.selectedScope.usage.line}:${scope.selectedScope.usage.column}, including repeated renders of that call.`
+              : scope.selectedScope.variant
+                ? `Changes every use of ${scope.selectedScope.variant.definition} with ${scope.selectedScope.variant.group}="${scope.selectedScope.variant.option}".`
+                : `Edits the shared definition at ${selection.source
+                    .split(/[\\/]/)
+                    .at(-1)
+                    ?.replace(/:[a-f0-9]{8,}$/i, '')}. All uses can change.`}
+          </div>
+        )}
+        {(scope.preferred === 'auto' || scope.preferred === 'tailwind') &&
+          scope.sources?.editScopes &&
+          !scope.sources.editScopes.variants.length &&
+          scope.sources.tailwind.classes.some((item) => item.origin === 'cva-variant') && (
+            <p className="panel-message">
+              Variant unavailable. No unique active CVA class string could be verified.
+            </p>
           )}
         <div className="inspector-row">
           <span>State</span>

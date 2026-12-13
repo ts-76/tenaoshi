@@ -416,6 +416,7 @@ function connect(
   owners: { source: string; name: string; props: object; root: boolean }[] = [],
   shared = false,
   inlineStyle?: string,
+  container = false,
 ) {
   const win = new EventTarget();
   const sent: Record<string, any>[] = [];
@@ -450,7 +451,14 @@ function connect(
     win.dispatchEvent(Object.assign(new Event('message'), { source: contentWindow, origin, data }));
   server({ type: 'authenticated' });
   preview({ type: 'tenaoshi:ready' });
-  const layer = { id: file + ':1:7', instanceId: 'a', name: 'div', children: [] };
+  const layer = {
+    id: file + ':1:7',
+    instanceId: 'a',
+    name: 'div',
+    children: container
+      ? [{ id: file + ':1:12', instanceId: 'child', name: 'span', children: [] }]
+      : [],
+  };
   preview({
     type: 'tenaoshi:dom-tree',
     tree: shared ? [layer, { ...layer, instanceId: 'b' }] : [layer],
@@ -692,6 +700,237 @@ test('a StyleX shorthand counts as authoring its longhand fields', async () => {
     'paddingTop',
   );
   expect(destination).toMatchObject({ kind: 'stylex', source: { key: 'base' } });
+});
+
+test('auto layout uses an explicit Definition after refusing a non-forwarding container', async () => {
+  const f = connect(
+    [{ name: 'Card', source: '/fixture/Page.tsx:2:1', props: {}, root: true }],
+    false,
+    undefined,
+    true,
+  );
+  try {
+    function add() {
+      const pending = f.editor.addAutoLayout();
+      f.server({
+        type: 'style-sources',
+        requestId: f.sent.at(-1)!.requestId,
+        success: true,
+        sources: {
+          ...sources,
+          editScopes: {
+            component: 'Card',
+            variants: [],
+            usages: [
+              {
+                name: 'Card',
+                file: '/fixture/Page.tsx',
+                line: 2,
+                column: 1,
+                expectedDigest: 'page',
+                reason: 'Cannot forward className.',
+              },
+            ],
+          },
+        },
+      });
+      f.preview({
+        type: 'tenaoshi:inspector-rules-result',
+        requestId: f.posted.at(-1)!.requestId,
+        rules: [],
+      });
+      return pending;
+    }
+    await add();
+    expect(f.editor.getSnapshot().actionError).toMatch(/Cannot forward className/);
+    expect(f.sent.some((msg) => msg.type === 'batch-edit')).toBe(false);
+    f.editor.chooseComponentScope('a', 'element');
+    const pending = add();
+    await vi.waitFor(() => expect(f.sent.at(-1)?.type).toBe('batch-edit'));
+    const batch = f.sent.at(-1)!;
+    expect(batch.edits).toMatchObject([
+      {
+        file,
+        line: 1,
+        column: 7,
+        change: {
+          authoringRepresentation: 'tailwind',
+          value: { display: 'flex', flexDirection: 'column' },
+        },
+      },
+    ]);
+    f.server({ type: 'status', success: true, transactionId: batch.batchId });
+    await pending;
+    expect(f.editor.getSnapshot().actionError).toBeNull();
+  } finally {
+    f.stop();
+  }
+});
+
+test('auto layout cancels a Definition write when Usage is chosen during inline inspection', async () => {
+  vi.stubGlobal('document', {
+    createElement: () => ({
+      style: {
+        getPropertyValue: () => 'red',
+        setProperty(property: string) {
+          Object.assign(this, [property], { length: 1 });
+        },
+      },
+    }),
+  });
+  const usage = {
+    name: 'Card',
+    file: '/fixture/Page.tsx',
+    line: 2,
+    column: 1,
+    expectedDigest: 'page',
+  };
+  const f = connect(
+    [{ name: 'Card', source: '/fixture/Page.tsx:2:1', props: {}, root: true }],
+    false,
+    'color: red',
+    true,
+  );
+  try {
+    const inspected = {
+      ...sources,
+      editScopes: { component: 'Card', variants: [], usages: [usage] },
+    };
+    f.editor.chooseComponentScope('a', 'element');
+    const pending = f.editor.addAutoLayout();
+    f.server({
+      type: 'style-sources',
+      requestId: f.sent.at(-1)!.requestId,
+      success: true,
+      sources: inspected,
+    });
+    f.preview({
+      type: 'tenaoshi:inspector-rules-result',
+      requestId: f.posted.at(-1)!.requestId,
+      rules: [],
+    });
+    await vi.waitFor(() => expect(f.sent.at(-1)?.type).toBe('inspect-inline-styles'));
+    const requestId = f.sent.at(-1)!.requestId;
+    f.editor.chooseComponentScope(
+      'a',
+      tailwindScopeOptions(inspected).find((option) => option.usage)!.value,
+    );
+    f.server({
+      type: 'inspector-style-source',
+      requestId,
+      styles: { digest: 'before', declarations: { color: 'red' } },
+    });
+    await pending;
+    expect(f.editor.getSnapshot().actionError).toMatch(/scope changed before saving/);
+    expect(f.sent.some((msg) => msg.type === 'batch-edit')).toBe(false);
+    expect(f.editor.staged.getSnapshot().count).toBe(0);
+  } finally {
+    f.stop();
+  }
+});
+
+test('Auto allows a CSS resize and rejects the entire mixed resize with an unresolved Tailwind usage', async () => {
+  const f = connect([{ name: 'Card', source: '/fixture/Page.tsx:2:1', props: {}, root: true }]);
+  try {
+    const pending = f.editor.readStyleSources(f.target);
+    f.server({
+      type: 'style-sources',
+      requestId: f.sent.at(-1)!.requestId,
+      success: true,
+      sources: {
+        ...sources,
+        editScopes: {
+          component: 'Card',
+          variants: [],
+          usages: [
+            {
+              name: 'Card',
+              file: '/fixture/Page.tsx',
+              line: 2,
+              column: 1,
+              expectedDigest: 'page',
+              reason: 'Cannot forward className.',
+            },
+          ],
+        },
+      },
+    });
+    const context = routing({ sources: await pending, tailwindScope: 'choose' });
+    const before = f.sent.length;
+    await expect(
+      f.editor.writeDestinationStyles(f.target, context, { width: '44px', height: '31px' }),
+    ).rejects.toThrow(/Choose an available component scope/);
+    expect(f.sent).toHaveLength(before);
+    const write = f.editor.writeDestinationStyles(f.target, context, { height: '31px' });
+    await vi.waitFor(() => expect(f.sent.at(-1)?.type).toBe('batch-edit'));
+    const batch = f.sent.at(-1)!;
+    expect(batch.edits).toMatchObject([
+      {
+        file: 'Card.scss',
+        change: { type: 'css-rule', value: { property: 'height', value: '31px' } },
+      },
+    ]);
+    f.server({ type: 'status', success: true, transactionId: batch.batchId });
+    await write;
+  } finally {
+    f.stop();
+  }
+});
+
+test('requires a deliberate definition edit if a JSX usage or variant cannot be verified', async () => {
+  const usage = {
+    name: 'Button',
+    file: '/fixture/Page.tsx',
+    line: 4,
+    column: 7,
+    expectedDigest: 'usage',
+  };
+  const f = connect(
+    [{ source: usage.file + ':4:7', name: usage.name, props: {}, root: true }],
+    true,
+  );
+  try {
+    const inspect = async (editScopes?: StyleSources['editScopes']) => {
+      const pending = f.editor.readStyleSources(f.target);
+      f.server({
+        type: 'style-sources',
+        requestId: f.sent.at(-1)!.requestId,
+        success: true,
+        sources: { ...sources, editScopes },
+      });
+      return routing({ preferred: 'tailwind', sources: await pending });
+    };
+    const scopes = {
+      component: 'Button',
+      usages: [usage],
+      variants: [{ definition: 'button', group: 'size', option: 'lg', shared: false }],
+    };
+    const before = tailwindScopeOptions({ ...sources, editScopes: scopes });
+    const moved = await inspect({ ...scopes, usages: [{ ...usage, column: 20 }], variants: [] });
+    const blocked = await inspect({
+      ...scopes,
+      usages: [{ ...usage, reason: 'Cannot forward className.' }],
+    });
+    const missing = await inspect();
+    const sentBefore = f.sent.length;
+    const write = (context: DestinationContext) =>
+      f.editor.writeDestinationStyles(f.target, context, { width: '32px' });
+    for (const previous of before.slice(1)) {
+      await expect(write({ ...moved, tailwindScope: previous.value })).rejects.toThrow(
+        /no longer available/,
+      );
+    }
+    await expect(write(blocked)).rejects.toThrow(/Cannot forward className/);
+    await expect(write(missing)).rejects.toThrow(/could not be verified/);
+    expect(f.sent).toHaveLength(sentBefore);
+    f.editor.staged.setMode('staged');
+    await write({ ...blocked, tailwindScope: 'element' });
+    expect(
+      f.editor.stagedTailwindValues(f.target, 'md', undefined, blocked.sources, 'element'),
+    ).toEqual({ width: '32px' });
+  } finally {
+    f.stop();
+  }
 });
 
 test('defaults to the outermost forwarding usage, routes an active variant, and blocks a disabled scope', async () => {

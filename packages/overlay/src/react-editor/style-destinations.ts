@@ -48,11 +48,12 @@ export function tailwindScopeOptions(sources?: StyleSources): ScopeOption[] {
   if (!scopes) return [];
   return [
     { value: 'element', label: `Every <${scopes.component}>` },
-    ...scopes.usages.map((usage, index) => ({
-      value: `usage:${index}:${usage.name}`,
+    ...scopes.usages.map((usage) => ({
+      value: JSON.stringify(['usage', usage.name, usage.file, usage.line, usage.column]),
       label: `This <${usage.name}> · ${usage.file.split(/[\\/]/).at(-1)}:${usage.line}`,
       usage,
-      reason: usage.reason,
+      reason:
+        usage.reason ?? (!usage.expectedDigest ? 'The usage revision is unavailable.' : undefined),
     })),
     ...scopes.variants.map((variant) => ({
       value: JSON.stringify(['variant', variant.definition, variant.group, variant.option]),
@@ -72,8 +73,16 @@ export interface ScopeOption {
   variant?: NonNullable<StyleSources['editScopes']>['variants'][number];
 }
 
-export function defaultTailwindScope(options: ScopeOption[]) {
-  return options.filter((option) => option.usage && !option.reason).at(-1)?.value ?? 'element';
+export function componentScope(options: ScopeOption[], choice?: string) {
+  const value = choice ?? options.filter((option) => option.usage && !option.reason).at(-1)?.value;
+  const selected = options.find((option) => option.value === value);
+  if (selected && !selected.reason) return { selected };
+  const reason =
+    selected?.reason ??
+    (choice !== undefined
+      ? 'The selected component scope is no longer available.'
+      : (options.find((option) => option.usage)?.reason ?? 'No editable usage was found.'));
+  return { reason: reason + ' Choose an available component scope before editing.' };
 }
 
 export const ruleKey = (rule: InspectorRule) =>
