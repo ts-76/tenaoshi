@@ -43,6 +43,14 @@ export interface Annotation {
 }
 
 export interface AnnotationReviewGroup {
+  css?: {
+    file: string;
+    selector: string;
+    property: string;
+    before: string;
+    after: string;
+    important: boolean;
+  };
   id: string;
   files: import('./staged-edits.js').SourcePreviewFile[];
   error?: string;

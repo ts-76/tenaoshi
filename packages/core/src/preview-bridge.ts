@@ -1192,11 +1192,146 @@ export function tenaoshiBridge(
     }
   });
 
+  var pendingComparison = null;
+  function scrollComparison(request, expires) {
+    // A manual page action supersedes any pending centering request.
+    pendingComparison = null;
+    const { direction, x, y, source } = request;
+    const paging = direction === 1 || direction === -1;
+    // Responsive reflow may have moved the pinned element. Prefer a unique
+    // source occurrence, falling back to the pin for repeated or large layers.
+    if (typeof source === 'string' && source) {
+      // Vite stamps absolute paths while stored annotations are project-relative.
+      const targets = Array.from(document.querySelectorAll('[__TENAOSHI_SOURCE_ATTR__]')).filter(
+        (node) => {
+          const stamp = node.getAttribute('__TENAOSHI_SOURCE_ATTR__').replaceAll('\\', '/');
+          return stamp === source || stamp.endsWith('/' + source);
+        },
+      );
+      // A script or app shell can trigger ready before the annotated
+      // component mounts. Keep the coordinate fallback until its stamp arrives.
+      if (!paging && !targets.length && Date.now() < expires) {
+        pendingComparison = { request, expires };
+      }
+      if (targets.length === 1) {
+        const target = targets[0];
+        // scrollIntoView can move the embedding approval dialog. Scroll
+        // each inner pane directly, then center within this window only.
+        for (
+          let pane = target.parentElement;
+          pane && pane !== document.scrollingElement;
+          pane = pane.parentElement
+        ) {
+          const style = getComputedStyle(pane);
+          const vertical =
+            /(auto|scroll|overlay)/.test(style.overflowY) && pane.scrollHeight > pane.clientHeight;
+          const horizontal =
+            /(auto|scroll|overlay)/.test(style.overflowX) && pane.scrollWidth > pane.clientWidth;
+          if (paging) {
+            if (!vertical) continue;
+            const previous = pane.scrollTop;
+            pane.scrollBy({ top: direction * pane.clientHeight * 0.8, behavior: 'instant' });
+            if (previous !== pane.scrollTop) return;
+            continue;
+          }
+          if (!vertical && !horizontal) continue;
+          const box = pane.getBoundingClientRect();
+          const rect = target.getBoundingClientRect();
+          pane.scrollBy({
+            left: horizontal
+              ? rect.left + rect.width / 2 - box.left - pane.clientLeft - pane.clientWidth / 2
+              : 0,
+            top: vertical
+              ? rect.top + rect.height / 2 - box.top - pane.clientTop - pane.clientHeight / 2
+              : 0,
+            behavior: 'instant',
+          });
+        }
+        const rect = target.getBoundingClientRect();
+        if (!paging && rect.height <= window.innerHeight && rect.height > 0) {
+          window.scrollBy({
+            left: rect.left + rect.width / 2 - window.innerWidth / 2,
+            top: rect.top + rect.height / 2 - window.innerHeight / 2,
+            behavior: 'instant',
+          });
+          return;
+        }
+      }
+    }
+    if (paging) {
+      window.scrollBy({ top: direction * window.innerHeight * 0.8, behavior: 'instant' });
+      return;
+    }
+    if (Number.isFinite(x) && Number.isFinite(y))
+      window.scrollTo({
+        left: x - window.innerWidth / 2,
+        top: y - window.innerHeight / 2,
+        behavior: 'instant',
+      });
+  }
+
   window.addEventListener('message', function (e) {
     // The editor may have another origin than this page. The referrer names it only until
     // the page navigates; ancestorOrigins names the embedding page for the whole session.
     if (!trustedWindowMessage(e, window.parent, getEditorUrl())) return;
     if (!e.data) return;
+    if (e.data.type === 'tenaoshi:compare-css') {
+      const { patch, after, path } = e.data;
+      let ok = false;
+      try {
+        const route = location.pathname.replace(/^\/__tenaoshi_proxy__(?=\/|$)/, '') || '/';
+        const sheets = Array.from(document.styleSheets).filter((sheet) => {
+          const vite = sheet.ownerNode?.getAttribute('data-vite-dev-id');
+          if (vite) return vite.replaceAll('\\', '/').endsWith('/' + patch.file);
+          if (!sheet.href) return false;
+          const url = new URL(sheet.href);
+          return (
+            url.origin === location.origin &&
+            decodeURIComponent(url.pathname)
+              .replace(/^\/__tenaoshi_proxy__\//, '/')
+              .slice(1) === patch.file
+          );
+        });
+        // The app shell can be ready before Vite executes its CSS imports.
+        // Only absence is transient. A loaded but mismatched rule must fail.
+        if (path === route && sheets.length === 0) {
+          window.parent.postMessage({ type: 'tenaoshi:css-pending' }, e.origin);
+          return;
+        }
+        if (path === route && sheets.length === 1 && !sheets[0].disabled) {
+          // Normalize whitespace and escapes using the same CSS parser as the live sheet.
+          const parsed = new CSSStyleSheet();
+          parsed.insertRule(patch.selector + ' {}');
+          const selector = parsed.cssRules[0].selectorText;
+          const rules = Array.from(sheets[0].cssRules).filter(
+            (rule) => selector && rule.selectorText === selector,
+          );
+          const prop = patch.property;
+          const expected = document.createElement('div').style;
+          expected.setProperty(prop, patch.before);
+          const old = expected.getPropertyValue(prop);
+          expected.removeProperty(prop);
+          expected.setProperty(prop, patch.after);
+          const value = expected.getPropertyValue(prop);
+          const priority = patch.important ? 'important' : '';
+          if (
+            rules.length === 1 &&
+            old &&
+            value &&
+            old !== value &&
+            rules[0].style.getPropertyValue(prop).trim() === old.trim() &&
+            rules[0].style.getPropertyPriority(prop) === priority
+          ) {
+            if (after) rules[0].style.setProperty(prop, value, priority);
+            ok = rules[0].style.getPropertyValue(prop).trim() === (after ? value : old).trim();
+          }
+        }
+      } catch {
+        // Inaccessible or transformed stylesheets cannot be compared reliably.
+      }
+      window.parent.postMessage({ type: 'tenaoshi:css-result', ok }, e.origin);
+      return;
+    }
     if (e.data.type === 'tenaoshi:verify-document' && readyStateSent) {
       window.parent.postMessage(
         {
@@ -1241,6 +1376,10 @@ export function tenaoshiBridge(
       var refreshed = elementInstances.find(e.data.instanceId);
       if (refreshed?.hasAttribute('__TENAOSHI_SELECTED_ATTR__'))
         sendMsg('tenaoshi:element-selected', refreshed, false, true);
+      return;
+    }
+    if (e.data.type === 'tenaoshi:comparison-scroll') {
+      scrollComparison(e.data, Date.now() + 10000);
       return;
     }
     if (e.data.type === 'tenaoshi:annotation-scroll') {
@@ -1878,6 +2017,11 @@ export function tenaoshiBridge(
         // The tree goes first: it tells the editor the page re-rendered, so the stamps that follow are current.
         if (treeDirty) {
           treeDirty = false;
+          if (stampsDirty && pendingComparison) {
+            const { request, expires } = pendingComparison;
+            pendingComparison = null;
+            if (Date.now() < expires) scrollComparison(request, expires);
+          }
           sendDOMTree(stampsDirty, stylesDirty);
           stylesDirty = false;
           stampsDirty = false;

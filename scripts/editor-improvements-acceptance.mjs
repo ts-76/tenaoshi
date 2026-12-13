@@ -233,11 +233,6 @@ try {
   console.log('PASS draft diff, copy and discard without source writes');
   console.log('PASS device orientation, selection and responsive CSS destinations');
   await board.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center' }));
-  await page
-    .locator('.wordmark')
-    .evaluate((el) =>
-      el.animate([{ opacity: 1 }, { opacity: 0.8 }], { duration: 500, iterations: 60 }),
-    );
   const outgoing = [];
   const inspect = (request) => {
     if (request.method() === 'POST' || request.url().includes('/__tenaoshi/mcp'))
@@ -245,10 +240,42 @@ try {
   };
   page.on('request', inspect);
   for (const target of ['board', 'selection']) {
-    await btn('Export ' + target).click();
+    // Headless Chromium can skip video frames when only the editor chrome
+    // repaints outside the crop. Keep pixels inside both crops changing
+    // until the real capture completes, without moving the selection.
+    const repaint = await child.evaluateHandle(async (el) => {
+      const animation = el.animate([{ backgroundColor: '#fff' }, { backgroundColor: '#ddd' }], {
+        duration: 500,
+        direction: 'alternate',
+        iterations: Infinity,
+      });
+      await animation.ready;
+      return animation;
+    });
     const dialog = page.getByRole('dialog', { name: 'Export image' });
-    await dialog.waitFor();
-    assert.equal(await dialog.getByRole('alert').count(), 0, await dialog.innerText());
+    try {
+      // Chromium occasionally stalls a tab capture in headless CI. Only
+      // retry that specific timeout, with a new stream and the real UI.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await btn('Export ' + target).click();
+        await dialog.waitFor();
+        const alert = dialog.getByRole('alert');
+        if (attempt || !(await alert.count())) break;
+        const message = await alert.innerText();
+        if (!message.startsWith('Capture timed out while ')) break;
+        console.warn(target + ' export — ' + message + ' Retrying once.');
+        await dialog.getByRole('button', { name: 'Close' }).click();
+        await dialog.waitFor({ state: 'hidden' });
+      }
+    } finally {
+      await repaint.evaluate((animation) => animation.cancel());
+      await repaint.dispose();
+    }
+    assert.equal(
+      await dialog.getByRole('alert').count(),
+      0,
+      target + ' export — ' + (await dialog.innerText()),
+    );
     for (const [format, signature] of Object.entries({
       PNG: '89504e47',
       JPEG: 'ffd8',

@@ -451,3 +451,30 @@ label.annotation-approval-heading {
   margin: 4px 4px 0 0;
   cursor: pointer;
 }
+.css-comparison {
+  margin-top: 10px;
+}
+.css-comparison :is(button, select) {
+  padding: 5px 8px;
+  background: var(--editor-panel);
+  color: inherit;
+  border: 1px solid var(--editor-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.css-comparison label {
+  margin-inline-start: 10px;
+}
+.css-pair {
+  display: flex;
+  gap: 12px;
+  overflow: auto;
+}
+.css-pair strong {
+  display: block;
+  margin: 8px 0;
+}
+.css-pair iframe {
+  max-width: none;
+  background: white;
+}

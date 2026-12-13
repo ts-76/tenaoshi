@@ -515,3 +515,61 @@ export const Card = () => <button className="card" />;`;
     { layers: [''], media: null, declarations: ['display:flex'] },
   ]);
 });
+
+test('CSS comparisons stay independent through partial approval and reject stale bases', async () => {
+  const f = fixture();
+  const file = 'colors.css';
+  const filename = path.join(path.dirname(f.filename), file);
+  const original = 'h1 { color: red; }\nh2 { width: 120px; }';
+  fs.writeFileSync(filename, original);
+  const ids = ['Title', 'Width'].map((t) => f.store.create(t, pin).id);
+  const { batchId } = f.store.submit(ids);
+  const source = f.store.readSource(batchId, file);
+  f.store.report(
+    batchId,
+    ids.map((id) => ({ id, status: 'done', message: 'Changed' })),
+    ids.map((annotationId, i) => ({
+      ...source,
+      annotationId,
+      content: i ? original.replace('120px', '240px') : original.replace('red', 'blue'),
+    })),
+  );
+  const groups = await f.store.reviewGroups(batchId);
+  expect(groups.map((g) => g.css?.after)).toEqual(['blue', '240px']);
+  expect(fs.readFileSync(filename, 'utf8')).toBe(original);
+  await f.store.apply(batchId, [ids[0]]);
+  expect(fs.readFileSync(filename, 'utf8')).toBe(original.replace('red', 'blue'));
+  const remaining = await f.store.reviewGroups(batchId);
+  expect(remaining).toHaveLength(1);
+  expect(remaining[0].css).toMatchObject({
+    selector: 'h2',
+    property: 'width',
+    before: '120px',
+    after: '240px',
+  });
+  fs.appendFileSync(filename, '/* outside */');
+  const [stale] = await f.store.reviewGroups(batchId);
+  expect(stale.css).toBeUndefined();
+  expect(stale.error).toContain('STALE_DIGEST');
+});
+
+test('unsupported CSS changes stay diff-only', async () => {
+  const { annotationCss } = await import('../../packages/server/src/annotation-css.js');
+  for (const [before, after] of [
+    ['h1{padding:4px;-webkit-padding-start:4px}', 'h1{padding:12px;-webkit-padding-start:4px}'],
+    ['h1{margin:4px;-webkit-margin-before:4px}', 'h1{margin:12px;-webkit-margin-before:4px}'],
+    ['h1{padding:4px;padding-left:4px}', 'h1{padding:12px;padding-left:4px}'],
+    ['h1{margin:0;MARGIN-INLINE:0}', 'h1{margin:12px;MARGIN-INLINE:0}'],
+    ['h1{gap:4px;column-gap:4px}', 'h1{gap:12px;column-gap:4px}'],
+    ['h1{border-color:red;border-left:red}', 'h1{border-color:blue;border-left:red}'],
+    ['h1{color:red}', 'h1{color:red;background:url(/external)}'],
+    ['h1{color:red;width:1px}', 'h1{color:blue;width:2px}'],
+    ['h1{color:red}h1{color:green}', 'h1{color:blue}h1{color:green}'],
+    ['h1{--image:none}', 'h1{--image:url(https://example.org/image)}'],
+    ['@media (width<600px){h1{color:red}}', '@media (width<600px){h1{color:blue}}'],
+    ['h1{color:red}', 'h1{color:blue!important}'],
+  ]) {
+    const source = { file: 'app.css', expectedDigest: contentDigest(before), content: before };
+    expect(annotationCss(source, { ...source, content: after })).toBeUndefined();
+  }
+});

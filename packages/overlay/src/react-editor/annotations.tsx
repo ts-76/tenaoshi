@@ -1,3 +1,4 @@
+import { CssComparison } from './css-comparison.js';
 import {
   startTransition,
   useActionState,
@@ -259,6 +260,11 @@ export function useAnnotations(config: EditorConfig, visible: boolean) {
     composer,
     setComposer,
     review,
+    async verifyGroup(batchId: string, group: AnnotationReviewGroup, signal: AbortSignal) {
+      const result = await request({ action: 'review', batchId }, signal);
+      const fresh = result.groups?.find((item) => item.id === group.id);
+      return !!fresh?.css && JSON.stringify(fresh) === JSON.stringify(group);
+    },
     toggleGroup(id: string) {
       setReview(
         (current) =>
@@ -778,7 +784,19 @@ function ApprovalLabel({
   );
 }
 
-export function AnnotationReview({ notes, isStaged }: { notes: Annotations; isStaged: boolean }) {
+export function AnnotationReview({
+  notes,
+  isStaged,
+  revision,
+  previewUrl,
+  path,
+}: {
+  notes: Annotations;
+  isStaged: boolean;
+  revision: number;
+  previewUrl: string;
+  path: string;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { review, pending } = notes;
   useEffect(() => {
@@ -836,6 +854,27 @@ export function AnnotationReview({ notes, isStaged }: { notes: Annotations; isSt
                       <p>These files are linked and must be applied together.</p>
                     )}
                     <SourceDiff files={group.files} />
+                    {group.css &&
+                      !pending &&
+                      !notes.error &&
+                      review.selected.includes(group.id) && (
+                        <CssComparison
+                          patch={group.css}
+                          revision={revision}
+                          path={path}
+                          anchor={
+                            notes.annotations.find(
+                              (n) =>
+                                n.id === group.id ||
+                                (group.id === review.batchId &&
+                                  n.batchId === review.batchId &&
+                                  n.hasProposal),
+                            )?.anchor
+                          }
+                          previewUrl={previewUrl}
+                          verify={(signal) => notes.verifyGroup(review.batchId, group, signal)}
+                        />
+                      )}
                   </>
                 )}
               </section>

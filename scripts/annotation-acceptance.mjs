@@ -747,6 +747,146 @@ try {
   );
   assert.match(lookup.content[0].text, /STALE_DIGEST.*tenaoshiSourceStamping.*needs_review/);
   console.log('PASS: a stale preview pin cannot read replacement CSS at the same coordinates');
+  // The source pin moves below the fold at different offsets on each device.
+  const comparisonCss =
+    'body>h1,h2 { color: #123456; margin-top: 1400px; } body::after {content:"";display:block;height:1600px} @media(min-width:700px){html{overflow:hidden} body{margin:0;height:100vh;overflow:auto} body>h1{margin-top:2400px}}';
+  await writeFile(tokensFile, comparisonCss);
+  const cssSource = await tool('read_annotation_source', {
+    batchId: stale.batchId,
+    file: 'tokens.css',
+  });
+  await tool('begin_annotation_batch', { batchId: stale.batchId });
+  await tool('report_annotation_results', {
+    batchId: stale.batchId,
+    changes: [{ ...cssSource, content: comparisonCss.replace('#123456', '#abcdef') }],
+    results: [{ id: stalePin.id, status: 'done', message: 'Compare the accent' }],
+  });
+  const cssReview = page
+    .getByRole('article')
+    .filter({ hasText: 'Compare the accent' })
+    .getByRole('button', { name: 'Review changes' });
+  await cssReview.click({ timeout: 8000 });
+  const compareCss = review.getByRole('button', { name: 'Compare CSS' });
+  // Simulate a delayed app mount deterministically. The heading is absent
+  // during the first centering request and appears on the next frame.
+  await page.addInitScript(() => {
+    function delayHeading(event) {
+      if (event.source !== parent || event.data?.type !== 'tenaoshi:comparison-scroll') return;
+      window.removeEventListener('message', delayHeading, true);
+      const heading = document.querySelector('h1');
+      window.__delayedPin = true;
+      if (!heading) return; // The app itself has not mounted yet.
+      const placeholder = document.createComment('loading heading');
+      heading.replaceWith(placeholder);
+      requestAnimationFrame(() => {
+        placeholder.replaceWith(heading);
+      });
+    }
+    window.addEventListener('message', delayHeading, true);
+  });
+  await compareCss.click({ timeout: 5000 });
+  const cssView = (label) => page.frameLocator('iframe[title="' + label + ' CSS"]').locator('h1');
+  const paint = (el) => [el.ownerDocument.defaultView.innerWidth, getComputedStyle(el).color];
+  async function expectVisibleControls() {
+    // Inspect before Playwright can scroll a clipped button back into view.
+    const controls = review.locator(
+      '.css-comparison select, .css-comparison [role="group"] button',
+    );
+    const visible = await controls.evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const panel = node.closest('.staged-review').getBoundingClientRect();
+        const box = node.getBoundingClientRect();
+        return box.top >= panel.top && box.bottom <= panel.bottom;
+      }),
+    );
+    assert.deepEqual(visible, [true, true, true, true]);
+  }
+  for (const w of [390, 768, 1280]) {
+    await review.getByLabel('Preview width').selectOption(String(w));
+    await review.locator('.css-pair').waitFor({ timeout: 6000 });
+    assert.deepEqual(await cssView('Before').evaluate(paint), [w, 'rgb(18, 52, 86)']);
+    assert.deepEqual(await cssView('After').evaluate(paint), [w, 'rgb(171, 205, 239)']);
+    for (const label of ['Before', 'After']) {
+      assert.equal(
+        await pollPreview(
+          () =>
+            cssView(label).evaluate((el) => {
+              const r = el.getBoundingClientRect();
+              return window.__delayedPin === true && r.top >= 0 && r.bottom <= innerHeight;
+            }),
+          Boolean,
+        ),
+        true,
+      );
+    }
+    await expectVisibleControls();
+    if (w >= 768)
+      assert.ok(await cssView('After').evaluate((el) => el.ownerDocument.body.scrollTop > 0));
+    await review.getByRole('button', { name: 'Page down', exact: true }).click();
+    for (const label of ['Before', 'After']) {
+      assert.equal(
+        await pollPreview(
+          () => cssView(label).evaluate((el) => el.getBoundingClientRect().bottom < 0),
+          Boolean,
+        ),
+        true,
+      );
+    }
+    await review.getByRole('button', { name: 'Show annotation' }).click();
+    assert.equal(
+      await pollPreview(
+        () => cssView('After').evaluate((el) => el.getBoundingClientRect().top > 0),
+        Boolean,
+      ),
+      true,
+    );
+    await expectVisibleControls();
+    assert.equal(await readFile(tokensFile, 'utf8'), comparisonCss);
+  }
+  await review.getByRole('button', { name: 'Close comparison' }).click();
+  assert.equal(await review.locator('iframe').count(), 0);
+  // Start with a bare shell. Hold the Vite entry until the bridge has
+  // actually requested comparison, without depending on machine speed.
+  await page.route(appURL, async (route) => {
+    const response = await route.fetch();
+    const html = await response.text();
+    await route.fulfill({ response, body: html.replace(/<link[^>]+tokens\.css[^>]*>/, '') });
+  });
+  await page.route('**/delayed-entry.js', (route) =>
+    route.fulfill({
+      contentType: 'text/javascript',
+      body: "import '/tokens.css';",
+    }),
+  );
+  await page.addInitScript(() => {
+    function loadEntry(event) {
+      if (event.source !== parent || event.data?.type !== 'tenaoshi:compare-css') return;
+      window.removeEventListener('message', loadEntry);
+      const entry = document.createElement('script');
+      entry.type = 'module';
+      entry.src = '/delayed-entry.js';
+      document.head.append(entry);
+    }
+    window.addEventListener('message', loadEntry);
+  });
+  await compareCss.click();
+  await review.locator('.css-pair').waitFor({ timeout: 8000 });
+  assert.deepEqual(await cssView('Before').evaluate(paint), [390, 'rgb(18, 52, 86)']);
+  assert.deepEqual(await cssView('After').evaluate(paint), [390, 'rgb(171, 205, 239)']);
+  assert.equal(await readFile(tokensFile, 'utf8'), comparisonCss);
+  await review.getByRole('button', { name: 'Close comparison' }).click();
+  console.log('PASS: delayed Vite stylesheet changes only the After frame');
+  await writeFile(tokensFile, comparisonCss + ' /* external */');
+  await compareCss.click();
+  await review.getByText(/Cannot verify this route/).waitFor({ timeout: 5000 });
+  assert.equal(await review.locator('iframe').count(), 0);
+  await review.getByRole('button', { name: 'Apply changes' }).click();
+  await review
+    .getByText(/STALE_DIGEST/)
+    .first()
+    .waitFor({ timeout: 5000 });
+  assert.equal(await readFile(tokensFile, 'utf8'), comparisonCss + ' /* external */');
+  console.log('PASS: isolated multi-width CSS review, discard and stale rejection');
   assert.deepEqual(pageErrors, []);
   console.log(
     'PASS: annotations, explicit MCP batch, independent outcomes, diff review, apply, and source undo',
