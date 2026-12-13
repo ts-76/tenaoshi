@@ -214,6 +214,12 @@ try {
   assert.equal(await readFile(tokensFile, 'utf8'), tokenCss);
   await page.locator('.session-history summary').click();
   console.log('PASS: one-shot MCP write, saved diff and history jump');
+  await heading.evaluate((el) => {
+    const extra = document.createElement('aside');
+    extra.style.cssText = '--accent: #ff0000; color: var(--accent)';
+    extra.id = 'override';
+    el.after(extra);
+  });
   for (const index of [0, 1]) {
     await page.getByRole('button', { name: 'Design tokens', exact: true }).click();
     await tokens.getByRole('button', { name: /--accent/ }).click();
@@ -221,6 +227,8 @@ try {
     await tokens.getByLabel('New value').fill('#abcdef');
     await tokens.getByRole('button', { name: 'Review change' }).click();
     await tokens.getByLabel('Diff for tokens.css').waitFor();
+    await tokens.getByText(/Preview impact unverified/).waitFor();
+    await tokens.getByText(/Source candidates at scan time · 1 name/).waitFor();
     assert.equal(await readFile(tokensFile, 'utf8'), tokenCss);
     await tokens.getByRole('button', { name: 'Apply change' }).click();
     await tokens.waitFor({ state: 'hidden' });
@@ -234,12 +242,17 @@ try {
     await activeApp.waitForFunction(
       () => getComputedStyle(document.querySelector('h1')).color === 'rgb(171, 205, 239)',
     );
+    assert.equal(
+      await frame.locator('#override').evaluate((el) => getComputedStyle(el).color),
+      'rgb(255, 0, 0)',
+    );
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await activeApp.waitForFunction(
       () => getComputedStyle(document.querySelector('h1')).color === 'rgb(18, 52, 86)',
     );
     assert.equal(await readFile(tokensFile, 'utf8'), tokenCss);
   }
+  await frame.locator('#override').evaluate((el) => el.remove());
   console.log('PASS: shared and local token diff, live CSS and Undo');
   const renderedModule = (await vite.transformRequest('/App.tsx')).code;
   await page.getByRole('tab', { name: 'Annotations', exact: true }).click();
