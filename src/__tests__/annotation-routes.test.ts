@@ -310,6 +310,29 @@ test('requests the whole repeated property in source order without unrelated sty
   expect(fs.readFileSync(f.filename, 'utf8')).toBe(code);
 });
 
+test('keeps a final JSX reset in the request and skips incomplete long groups', () => {
+  const f = fixture();
+  fs.writeFileSync(
+    f.filename,
+    `const view = <>
+    <main style={{display:'block', display:'flex', display:''}} />
+    <p style={{display:'', background:'red', background:'blue', background:'${'x'.repeat(161)}'}} />
+  </>;`,
+  );
+  const [main, other] = f.store.scanInlineStyles().items;
+  expect(main.issues).toEqual([
+    { kind: 'repeated', property: 'display', values: ['block', 'flex', ''] },
+  ]);
+  expect(other.issues).toEqual([]);
+  const { file, line, column, digest } = main;
+  f.store.submitInlineStyles(
+    'feeab37a-d2f0-4a1a-a0ff-a4dcd3cf7ad0',
+    [{ file, line, column, digest, issue: 0 }],
+    { url: '/', viewportWidth: 390, viewportHeight: 844 },
+  );
+  expect(f.store.list()[0].text).toContain('["block","flex",""]');
+});
+
 test('diagnoses static declarations read-only and scopes the MCP batch to selected issues', async () => {
   const f = fixture();
   const code = `export const View = () => <>

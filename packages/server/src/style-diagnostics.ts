@@ -41,8 +41,16 @@ const length = /^[+-]?(?:\d*\.)?\d+(?:px|r?em|%|v[wh]|vmin|vmax|ch|pt)?$/i;
 export function diagnoseStyles(locations: Location[]) {
   const counts = new Map<string, number>();
   const groups = locations.map((location) => {
-    const group = literals(location).filter(
-      ({ property, value }) => property.length <= 100 && value.length > 0 && value.length <= 160,
+    const declarations = literals(location);
+    // Never present part of a repeated property as the complete static sequence.
+    const oversized = new Set(
+      declarations.filter((d) => d.value.length > 160).map((d) => d.property),
+    );
+    const group = declarations.filter(
+      ({ property, value }) =>
+        property.length <= 100 &&
+        !oversized.has(property) &&
+        (value.length > 0 || typeof location.declarations !== 'string'),
     );
     const values = new Map<string, string[]>();
     for (const { property, value, important } of group) {
@@ -52,7 +60,7 @@ export function diagnoseStyles(locations: Location[]) {
     }
     const eligible = new Set<string>();
     for (const declaration of group) {
-      if (values.get(declaration.property)!.length !== 1) continue;
+      if (!declaration.value || values.get(declaration.property)!.length !== 1) continue;
       const key = JSON.stringify(declaration);
       eligible.add(key);
       counts.set(key, (counts.get(key) ?? 0) + 1);
