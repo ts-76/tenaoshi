@@ -114,13 +114,13 @@ try {
       '--auto-accept-this-tab-capture',
     ],
   });
-  const page = await browser.newPage({ viewport: { width: 1400, height: 950 } });
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1400, height: 950 } });
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
   page.setDefaultTimeout(10000);
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
   // Simulate the secure-context API missing on an allowed remote HTTP origin.
-  const insecure = await browser.newPage();
+  const insecure = await browser.newPage({ locale: 'en-US' });
   insecure.on('pageerror', (error) => pageErrors.push(error.message));
   await insecure.addInitScript(() =>
     Object.defineProperty(crypto, 'randomUUID', { value: undefined }),
@@ -261,7 +261,16 @@ try {
     .getByRole('button', { name: 'Place annotation on canvas', exact: true })
     .click({ position: { x: 90, y: 120 } });
   await page.getByRole('textbox', { name: /^Annotation/ }).fill('Could this section animate in?');
-  await page.getByRole('button', { name: 'Add annotation', exact: true }).click();
+  const language = page.getByRole('combobox', { name: 'Editor language', exact: true });
+  const japanese = page.getByRole('combobox', { name: '表示言語', exact: true });
+  await language.selectOption('ja');
+  assert.equal(
+    await page.getByRole('textbox', { name: /^注釈/ }).inputValue(),
+    'Could this section animate in?',
+  );
+  await page.getByRole('button', { name: '注釈を追加', exact: true }).click();
+  await page.getByRole('button', { name: '依頼文をコピー（1件）' }).waitFor();
+  await japanese.selectOption('en');
   await page.getByRole('button', { name: 'Annotation 1, Draft', exact: true }).waitFor();
 
   // The switch preserves properties and lets an existing element selection anchor the next draft.
@@ -512,6 +521,12 @@ try {
     'Could this section animate in?',
   );
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await language.selectOption('ja');
+  await page.getByRole('button', { name: '変更を確認', exact: true }).click();
+  const jaReview = page.getByRole('dialog', { name: '注釈への変更案' });
+  await jaReview.getByRole('button', { name: '変更を適用' }).waitFor();
+  await jaReview.getByRole('button', { name: '閉じる' }).click();
+  await japanese.selectOption('en');
   await page.getByRole('button', { name: 'Review changes', exact: true }).click();
   const review = page.getByRole('dialog', { name: 'Annotation changes' });
   await review.getByText(/Updated heading/).waitFor();

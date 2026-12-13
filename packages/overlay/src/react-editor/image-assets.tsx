@@ -1,3 +1,4 @@
+import { useMessages } from './language.js';
 import { createPortal } from 'react-dom';
 import { canContainImage } from '@tenaoshi/core';
 import { useEffect, useRef, useState } from 'react';
@@ -16,6 +17,8 @@ export function ImageAssets({
   editor: EditorSession;
   snapshot: EditorSnapshot;
 }) {
+  const t = useMessages();
+
   const launch = useRef<HTMLDivElement>(null);
   const [host, setHost] = useState<Element | null>(null);
   useEffect(() => setHost(launch.current?.closest('.workbench') ?? document.body), []);
@@ -136,7 +139,7 @@ export function ImageAssets({
         <Button
           size="sm"
           variant="secondary"
-          label="Image assets"
+          label={t('Image assets')}
           onClick={() => void open()}
           isDisabled={pending}
         />
@@ -145,7 +148,7 @@ export function ImageAssets({
         createPortal(
           <dialog
             className="staged-dialog"
-            aria-label="Image assets"
+            aria-label={t('Image assets')}
             ref={dialog}
             onClose={() => setLocal(undefined)}
             onDragOver={(event) => {
@@ -162,11 +165,11 @@ export function ImageAssets({
           >
             <div className="staged-dialog-body">
               <header>
-                <h2>Image assets</h2>
+                <h2>{t('Image assets')}</h2>
                 <Button
                   size="sm"
                   variant="ghost"
-                  label="Close"
+                  label={t('Close')}
                   onClick={() => dialog.current?.close()}
                   isDisabled={pending}
                 />
@@ -248,7 +251,7 @@ export function ImageAssets({
                   ) : (
                     <>
                       <label>
-                        Alternative text{' '}
+                        {t('Alternative text')}{' '}
                         <input
                           maxLength={1000}
                           disabled={decorative}
@@ -262,7 +265,7 @@ export function ImageAssets({
                           checked={decorative}
                           onChange={(e) => setDecorative(e.target.checked)}
                         />{' '}
-                        Decorative image
+                        {t('Decorative image')}{' '}
                       </label>
                     </>
                   )}
@@ -270,7 +273,7 @@ export function ImageAssets({
                 </div>
                 <Button
                   size="sm"
-                  label={replace ? 'Replace image' : 'Insert image'}
+                  label={replace ? t('Replace image') : t('Insert image')}
                   isDisabled={
                     !ready ||
                     pending ||

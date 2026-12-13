@@ -23,7 +23,7 @@ try {
   });
   await vite.listen();
   browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 1500, height: 900 } });
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1500, height: 900 } });
   page.setDefaultTimeout(10000);
   const frame = page.frameLocator('iframe[title="App preview"]');
   const errors = [];

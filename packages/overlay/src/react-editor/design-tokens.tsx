@@ -1,3 +1,4 @@
+import { useMessages } from './language.js';
 import { useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
@@ -27,6 +28,8 @@ export function DesignTokens({
   config: EditorConfig;
   disabled: boolean;
 }) {
+  const t = useMessages();
+
   const dialog = useRef<HTMLDialogElement>(null);
   const [scan, setScan] = useState<Scan>();
   const [query, setQuery] = useState('');
@@ -81,8 +84,8 @@ export function DesignTokens({
     <>
       <IconButton
         className="token-trigger"
-        label="Design tokens"
-        tooltip="Design tokens"
+        label={t('Design tokens')}
+        tooltip={t('Design tokens')}
         size="sm"
         variant="ghost"
         icon={<Icon icon={SwatchBook} size="sm" />}
@@ -99,7 +102,7 @@ export function DesignTokens({
       <dialog
         className="staged-dialog token-dialog"
         ref={dialog}
-        aria-label="Design tokens"
+        aria-label={t('Design tokens')}
         onCancel={(e) => {
           if (pending) e.preventDefault();
         }}
@@ -107,13 +110,13 @@ export function DesignTokens({
         <div className="staged-dialog-body">
           <header>
             <div>
-              <h2>{token?.name ?? 'Design tokens'}</h2>
+              <h2>{token?.name ?? t('Design tokens')}</h2>
               <p>{token ? location(token) : 'CSS variables and Tailwind theme values'}</p>
             </div>
             <Button
               size="sm"
               variant="ghost"
-              label="Close"
+              label={t('Close')}
               isDisabled={pending}
               onClick={() => dialog.current?.close()}
             />
@@ -279,7 +282,7 @@ export function DesignTokens({
                 />
                 <Button
                   size="sm"
-                  label={files ? 'Apply change' : 'Review change'}
+                  label={files ? t('Apply change') : t('Review change')}
                   isDisabled={pending || disabled || !target || !value.trim()}
                   onClick={() => void request(files ? 'apply' : 'preview')}
                 />

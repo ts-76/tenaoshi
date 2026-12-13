@@ -1,3 +1,4 @@
+import { useMessages } from './language.js';
 import { SharedImpact } from './shared-impact.js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
@@ -96,6 +97,8 @@ function PropertyDetails({
   inline?: CSSStyleDeclaration;
   access: NonNullable<FieldContext['styleAccess']>;
 }) {
+  const t = useMessages();
+
   const [property, setProperty] = useState<StyleProperty>('width');
   const origin = previewOrigin(
     context.matchedRules ?? [],
@@ -171,11 +174,11 @@ function PropertyDetails({
   const note = explain();
   return (
     <details className="property-details">
-      <summary>Property details</summary>
+      <summary>{t('Property details')}</summary>
       <div className="inspector-row">
-        <span>Property</span>
+        <span>{t('Property')}</span>
         <Selector
-          label="Inspect property"
+          label={t('Inspect property')}
           isLabelHidden
           size="sm"
           width="100%"
@@ -187,48 +190,48 @@ function PropertyDetails({
         />
       </div>
       {pending ? (
-        <p className="panel-message">Reading styles…</p>
+        <p className="panel-message">{t('Reading styles…')}</p>
       ) : (
         <dl>
-          <dt>Computed</dt>
+          <dt>{t('Computed')}</dt>
           <dd>{selection.styles[property] || 'Unavailable'}</dd>
-          <dt>Source</dt>
+          <dt>{t('Source')}</dt>
           <dd>
             {origin === 'inline'
-              ? 'Inline style'
+              ? t('Inline style')
               : origin === 'mixed'
-                ? 'Mixed sources'
+                ? t('Mixed sources')
                 : origin
                   ? formatRule(origin)
-                  : 'Computed · source unknown'}
+                  : t('Computed · source unknown')}
           </dd>
           {css && (
             <>
-              <dt>Base rule</dt>
-              <dd>{(base && editor.cssValues(base)[key]) ?? 'Not set'}</dd>
+              <dt>{t('Base rule')}</dt>
+              <dd>{(base && editor.cssValues(base)[key]) ?? t('Not set')}</dd>
               {css.rule.media && (
                 <>
-                  <dt>Override</dt>
-                  <dd>{value ?? 'Not set'}</dd>
+                  <dt>{t('Override')}</dt>
+                  <dd>{value ?? t('Not set')}</dd>
                 </>
               )}
             </>
           )}
-          <dt>Save to</dt>
+          <dt>{t('Save to')}</dt>
           <dd>{editLabel(destination)}</dd>
         </dl>
       )}
       {!pending && impactRule && <SharedImpact editor={editor} rule={impactRule} />}
       {!pending && shared && (
         <p className="panel-message">
-          Shared rule for {shared}. Removal affects all matching widths.
+          {t('Shared rule for {0}. Removal affects all matching widths.', shared)}
         </p>
       )}
       {!pending && canRemove && (
         <Button
           size="sm"
           variant="secondary"
-          label={shared ? 'Remove shared ' + key + ' override…' : 'Remove ' + key + ' override'}
+          label={t(shared ? 'Remove shared {0} override…' : 'Remove {0} override', key)}
           isDisabled={disabled || saving}
           onClick={() => void removeOverride()}
         />
@@ -238,7 +241,7 @@ function PropertyDetails({
           {error}
         </p>
       )}
-      {!pending && note && <p className="panel-message">{note}</p>}
+      {!pending && note && <p className="panel-message">{t(note)}</p>}
     </details>
   );
 }
@@ -487,6 +490,8 @@ export function useInspectorSource(
   stagedMode: boolean,
   scope: StyleScope,
 ) {
+  const t = useMessages();
+
   const [inline, setInline] = useState<{
     key: string;
     declarations: Record<string, string>;
@@ -677,13 +682,13 @@ export function useInspectorSource(
 
   const sourceControl =
     ready && selection ? (
-      <section className="inspector-section" aria-label="Style source">
+      <section className="inspector-section" aria-label={t('Style source')}>
         <div className="inspector-row inspector-source-row">
           <span>
-            Edit in <small title={scope.target}>{scope.target}</small>
+            {t('Edit in')} <small title={scope.target}>{scope.target}</small>
           </span>
           <Selector
-            label="Edit styles in"
+            label={t('Edit styles in')}
             isLabelHidden
             width="100%"
             size="sm"
@@ -699,7 +704,7 @@ export function useInspectorSource(
         {(scope.preferred === 'tailwind' || scope.preferred === 'auto') &&
           scope.componentOptions.length > 0 && (
             <div className="inspector-row">
-              <span>Scope</span>
+              <span>{t('Scope')}</span>
               <Selector
                 label="Tailwind edit scope"
                 isLabelHidden
@@ -754,9 +759,9 @@ export function useInspectorSource(
             </p>
           )}
         <div className="inspector-row">
-          <span>State</span>
+          <span>{t('State')}</span>
           <Selector
-            label="Style state"
+            label={t('Style state')}
             isLabelHidden
             width="100%"
             size="sm"
@@ -785,8 +790,10 @@ export function useInspectorSource(
         )}
         {scope.destination && (
           <p className="panel-message">
-            CSS rule edits affect every matching element. Check impact by property in Details.
-            {stagedMode && ' The canvas updates after Apply.'}
+            {t(
+              'CSS rule edits affect every matching element. Check impact by property in Details.',
+            )}
+            {stagedMode && t(' The canvas updates after Apply.')}
           </p>
         )}
         {(selection.inlineStyle || Object.keys(inlineSource?.declarations ?? {}).length > 0) &&

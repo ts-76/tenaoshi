@@ -73,7 +73,7 @@ try {
   const port = await start('next/dist/bin/next', ['dev', '--webpack', '-H', '127.0.0.1']);
   const editor = await start('tenaoshi/dist/cli.js', [String(port), '--no-skills']);
   browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1600, height: 1000 } });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => {

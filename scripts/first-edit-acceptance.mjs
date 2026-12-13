@@ -114,7 +114,7 @@ try {
   await server.listen();
   const url = `http://127.0.0.1:${server.httpServer.address().port}/__tenaoshi/`;
   browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1600, height: 1000 } });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const button = page

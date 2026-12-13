@@ -1,3 +1,4 @@
+import { useMessages } from './language.js';
 import { useEffect, useState } from 'react';
 import type { EditorSession } from './session.js';
 import './shared-impact.css';
@@ -16,6 +17,8 @@ export function SharedImpact({ editor, rule }: { editor: EditorSession; rule: Ru
 }
 
 function Impact({ editor, rule }: { editor: EditorSession; rule: Rule }) {
+  const t = useMessages();
+
   const [open, setOpen] = useState(false);
   const [result, setResult] = useState<Result>();
   const name =
@@ -93,8 +96,9 @@ function Impact({ editor, rule }: { editor: EditorSession; rule: Rule }) {
             </ul>
           )}
           <p>
-            Matches may be hidden or overridden. Other routes, states, dynamic classes and non-JSX
-            sources are unverified. Reopen to refresh.
+            {t(
+              'Matches may be hidden or overridden. Other routes, states, dynamic classes and non-JSX sources are unverified. Reopen to refresh.',
+            )}{' '}
           </p>
         </>
       )}

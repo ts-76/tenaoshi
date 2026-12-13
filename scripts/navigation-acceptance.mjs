@@ -56,7 +56,7 @@ document.body.append(<main style="min-height:2400px">
   await tenaoshi.start();
 
   browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage({ viewport: { width: 1400, height: 950 } });
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1400, height: 950 } });
   page.setDefaultTimeout(10000);
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));

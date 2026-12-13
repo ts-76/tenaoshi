@@ -58,7 +58,7 @@ try {
   await tenaoshi.start();
 
   browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage({ viewport: { width: 1400, height: 950 } });
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1400, height: 950 } });
   page.setDefaultTimeout(10000);
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
@@ -72,6 +72,18 @@ try {
   await lock.click();
   assert.equal(await lock.getAttribute('aria-pressed'), 'true');
   const width = page.getByRole('textbox', { name: 'Width', exact: true });
+  const originalCss = await readFile(stylesheet, 'utf8');
+  await page.getByLabel('Editor language', { exact: true }).selectOption('ja');
+  const jaWidth = page.getByRole('textbox', { name: '幅', exact: true });
+  await jaWidth.fill('50%');
+  await jaWidth.press('Enter');
+  await page
+    .getByRole('alert')
+    .filter({ hasText: '縦横比を固定するには、0以上のピクセル値を入力してください。' })
+    .waitFor();
+  assert.equal(await readFile(filename, 'utf8'), original);
+  assert.equal(await readFile(stylesheet, 'utf8'), originalCss);
+  await page.getByLabel('表示言語', { exact: true }).selectOption('en');
   await width.fill('240');
   await width.press('Enter');
   await heading

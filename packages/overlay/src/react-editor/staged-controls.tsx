@@ -1,3 +1,4 @@
+import { useMessages, notice } from './language.js';
 import { SharedImpact } from './shared-impact.js';
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from '@astryxdesign/core/Button';
@@ -6,6 +7,8 @@ import type { StagedChanges } from './staged.js';
 import './staged-controls.css';
 
 export function SourceDiff({ files }: { files: SourcePreviewFile[] }) {
+  const t = useMessages();
+
   const [error, setError] = useState('');
   async function copy(file: SourcePreviewFile) {
     try {
@@ -34,10 +37,10 @@ export function SourceDiff({ files }: { files: SourcePreviewFile[] }) {
     <section className="source-diff-file" key={file} aria-label={file}>
       <h3>{file}</h3>
       <button type="button" onClick={() => void copy({ file, hunks })}>
-        Copy diff
+        {t('Copy diff')}{' '}
       </button>
-      {error === file && <p role="alert">Select the diff and copy manually.</p>}
-      <pre tabIndex={0} aria-label={`Diff for ${file}`}>
+      {error === file && <p role="alert">{t('Select the diff and copy manually.')}</p>}
+      <pre tabIndex={0} aria-label={t('Diff for {0}', file)}>
         <code>
           {hunks.map(({ beforeStart, afterStart, lines }) => (
             <span className="source-diff-hunk" key={`${beforeStart}-${afterStart}`}>
@@ -69,6 +72,8 @@ export function StagedControls({
   controller: StagedChanges;
   disabled?: boolean;
 }) {
+  const t = useMessages();
+
   const { mode, count, review, applying } = useSyncExternalStore(
     controller.subscribe,
     controller.getSnapshot,
@@ -93,7 +98,7 @@ export function StagedControls({
   return (
     <div className="staged-controls">
       <select
-        aria-label="Writeback mode"
+        aria-label={t('Writeback mode')}
         ref={modes}
         value={mode}
         disabled={disabled || count > 0 || applying}
@@ -101,12 +106,12 @@ export function StagedControls({
           controller.setMode(event.target.value === 'staged' ? 'staged' : 'instant')
         }
       >
-        <option value="instant">Instant</option>
-        <option value="staged">Staged</option>
+        <option value="instant">{t('Instant')}</option>
+        <option value="staged">{t('Staged')}</option>
       </select>
       {count > 0 && (
         <Button
-          label="Review changes"
+          label={t('Review changes')}
           size="sm"
           variant="secondary"
           aria-haspopup="dialog"
@@ -133,13 +138,11 @@ export function StagedControls({
         <div className="staged-dialog-body">
           <header>
             <div>
-              <h2 id={titleId}>Source changes</h2>
-              <p>
-                {count} staged {count === 1 ? 'edit' : 'edits'}
-              </p>
+              <h2 id={titleId}>{t('Source changes')}</h2>
+              <p>{t(count === 1 ? '{0} staged edit' : '{0} staged edits', count)}</p>
             </div>
             <Button
-              label="Close"
+              label={t('Close')}
               size="sm"
               variant="ghost"
               isDisabled={applying}
@@ -147,17 +150,17 @@ export function StagedControls({
             />
           </header>
           <div className="staged-review" aria-busy={review.status === 'loading'}>
-            {review.status === 'loading' && <p role="status">Preparing source diff…</p>}
+            {review.status === 'loading' && <p role="status">{t('Preparing source diff…')}</p>}
             {review.status === 'idle' && (
               <p role="status">
                 {disabled
-                  ? 'Connect to Tenaoshi to review the draft.'
-                  : 'Review the current draft.'}
+                  ? t('Connect to Tenaoshi to review the draft.')
+                  : t('Review the current draft.')}
               </p>
             )}
             {review.status === 'error' && (
               <p className="staged-error" role="alert">
-                {review.error}
+                {notice(review.error)}
               </p>
             )}
             {review.status === 'ready' &&
@@ -169,12 +172,12 @@ export function StagedControls({
                   <SourceDiff files={review.files} />
                 </>
               ) : (
-                <p>No source changes.</p>
+                <p>{t('No source changes.')}</p>
               ))}
           </div>
           <footer>
             <Button
-              label="Discard changes"
+              label={t('Discard changes')}
               size="sm"
               variant="ghost"
               isDisabled={applying}
@@ -182,7 +185,7 @@ export function StagedControls({
             />
             {review.status === 'ready' ? (
               <Button
-                label="Apply changes"
+                label={t('Apply changes')}
                 size="sm"
                 variant="primary"
                 isLoading={applying}
@@ -191,7 +194,7 @@ export function StagedControls({
               />
             ) : (
               <Button
-                label="Review diff"
+                label={t('Review diff')}
                 size="sm"
                 variant="primary"
                 isDisabled={disabled || review.status === 'loading'}
