@@ -28,13 +28,15 @@ function inspectConfig(source: string, astro: boolean) {
     }
   }
   const plugin = imported('tenaoshi/vite-plugin', 'tenaoshiSourceStamping');
-  const define = imported(astro ? 'astro/config' : 'vite', 'defineConfig');
+  const definitions = (astro ? ['astro/config'] : ['vite', 'vite-plus']).map((name) =>
+    imported(name, 'defineConfig'),
+  );
   const exp = body.find((node) => node.type === 'ExportDefaultDeclaration');
   let config = exp?.declaration;
   if (
     config?.type === 'CallExpression' &&
     config.callee.type === 'Identifier' &&
-    config.callee.name === define
+    definitions.includes(config.callee.name)
   ) {
     const arg = config.arguments[0];
     if (arg?.type !== 'ObjectExpression') return 'review';
@@ -132,13 +134,29 @@ export function diagnose(directory: string) {
     );
   }
   const base = astro ? 'astro.config.' : 'vite.config.';
-  const configs = ['js', 'ts', 'mjs', 'mts', 'cjs', 'cts']
+  if (
+    typeof pkg.scripts?.dev === 'string' &&
+    /(?:^|\s)(?:--config|-c)(?:\s|=|$)/.test(pkg.scripts.dev)
+  )
+    return result(
+      'review',
+      'The dev script selects a custom config. Check tenaoshiSourceStamping() in that file.',
+    );
+  // Only inspect the current Astro config formats. Older CommonJS configs
+  // need manual inspection if there is no standard config alongside them.
+  const extensions = astro ? ['mjs', 'js', 'ts', 'mts'] : ['js', 'ts', 'mjs', 'mts', 'cjs', 'cts'];
+  const configs = extensions
     .map((ext) => base + ext)
     .filter((file) => existsSync(join(root, file)));
   const hint =
     'Import { tenaoshiSourceStamping } from "tenaoshi/vite-plugin" and add tenaoshiSourceStamping() to ' +
     (astro ? 'vite.plugins' : 'plugins') +
     '.';
+  if (astro && !configs.length && ['cjs', 'cts'].some((ext) => existsSync(join(root, base + ext))))
+    return result(
+      'review',
+      'Check your Astro version. For Astro 6 or later, migrate the CommonJS config to astro.config.mjs and check vite.plugins.',
+    );
   if (!configs.length) return result('missing', 'No ' + base + '* found. ' + hint);
   if (configs.length > 1)
     return result('review', 'Multiple configs found. Check the active file. ' + hint);
