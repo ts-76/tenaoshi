@@ -99,6 +99,8 @@ Open **Design tokens** in the editor header, search by name, value or file and s
 
 **Edit styles in** shows available destinations for the selection. Tenaoshi can update supported Tailwind utilities, StyleX declarations, CSS Modules, Sass (SCSS), and plain CSS rules. Indented `.sass` is read-only. Depending on the destination, an edit can target a breakpoint such as a CSS `@media` rule, a state such as `:hover`, or both.
 
+In **Instant** mode, select a single, unshared grid container and click **Grid** on the canvas. The diagram shows rendered track proportions and gaps for up to 24 tracks per axis with pixel measurements. Choose a property and check the selector and media condition before **Save grid**. This edits one existing static CSS declaration for all matching elements. Supported values include `120px 1fr`, `repeat(3, minmax(0, 1fr))` and `gap: 8px 12px`. Dynamic values and implicit tracks are read-only. Containers with inline grid settings are excluded.
+
 For React components with Tailwind, **Scope** shows where a class edit will land. **Usage** edits one JSX call that forwards `className`, including every render of that call in a loop. **Definition** changes the shared component source. **Variant** changes every use of a verified active CVA option. Choosing a scope switches **Edit styles in** to Tailwind. If a usage cannot forward classes or a chosen target disappears, review the reason and explicitly choose an available scope before saving.
 
 ![The Edit styles in menu showing CSS Module rules for the selected Common Ground Market header](.github/assets/screenshots/style-destination.png)

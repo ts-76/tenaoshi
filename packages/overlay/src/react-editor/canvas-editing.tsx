@@ -32,6 +32,7 @@ import { chooseCanvasLanding, layerMoveTargets } from './layer-reorder.js';
 import { sizeStyles } from './sizing.js';
 import { ContextMenu } from './context-menu.js';
 import type { StyleScope } from './inspector-source.js';
+import { CanvasGrid } from './canvas-grid.js';
 import './canvas-editing.css';
 
 const handles = [
@@ -748,6 +749,20 @@ export function CanvasEditing({
             {...gestureHandlers(movement)}
           />
         )}
+        {hasHandles &&
+          selection.styles.display?.includes('grid') &&
+          !snapshot.stagedMode &&
+          !/(?:^|;)\s*(?:grid(?:-[\w-]+)?|(?:row-|column-)?gap|all)\s*:/i.test(
+            selection.inlineStyle ?? '',
+          ) && (
+            <CanvasGrid
+              key={JSON.stringify([selection.instanceId, styleScope.request, styleScope.preferred])}
+              editor={editor}
+              selection={selection}
+              scope={styleScope}
+              enabled={canEdit}
+            />
+          )}
         {hasHandles &&
           handles.map((direction) => (
             <button

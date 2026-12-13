@@ -99,6 +99,8 @@ JSX のコンテナを1つ選び、**Properties → Image assets** を開きま�
 
 **Edit styles in** には、選んだ要素の保存先候補が表示されます。対応する Tailwind のクラス、StyleX の宣言、CSS Modules、Sass（SCSS）、通常の CSS ルールを更新できます。インデント記法の `.sass` は読み取り専用です。保存先に応じて、CSS の `@media` のような画面幅の条件や、`:hover` などの状態を指定できます。両方を組み合わせることもできます。
 
+**Instant** モードでソースを共有していない Grid コンテナを1つ選び、キャンバスの **Grid** を押します。ピクセル寸法を取得できる場合は、列と行をそれぞれ最大24本まで、間隔と合わせて図に表示します。プロパティを選び、セレクターとメディア条件を確認して **Save grid** を押すと、一致する全要素に適用される既存の CSS 宣言を1つ変更します。列幅は `120px 1fr` や `repeat(3, minmax(0, 1fr))`、間隔は `8px 12px` などを指定できます。動的な値や暗黙の行・列は読み取り専用です。インラインで Grid を指定したコンテナは対象外です。
+
 React コンポーネントの Tailwind クラスを編集するときは **Scope** で変更範囲を確認できます。**Usage** は `className` を転送できる JSX の呼び出し箇所を変更します。ループ内の同じ呼び出しから生成される要素にはすべて反映されます。**Definition** は共有定義、**Variant** は静的に特定できた CVA の選択肢を使う全箇所が対象です。範囲を選ぶと **Edit styles in** が Tailwind に切り替わります。クラスを転送できない場合や選択した対象が見つからない場合は、表示された理由を確認し、保存先を明示的に選んでください。
 
 ![Common Ground Market のヘッダーを選び、Edit styles in メニューに CSS Modules のルールを表示した画面](.github/assets/screenshots/style-destination.png)

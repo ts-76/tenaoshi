@@ -7,7 +7,10 @@ import { MutationService, contentDigest } from '../../packages/server/src/mutati
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { inspectorRules } from '../../packages/core/src/inspector-rules.js';
 import type { StyleSources } from '../../packages/core/src/style-sources.js';
-import { previewOrigin } from '../../packages/overlay/src/react-editor/style-cascade.js';
+import {
+  assertMigrationCascade,
+  previewOrigin,
+} from '../../packages/overlay/src/react-editor/style-cascade.js';
 import { createEditorSession } from '../../packages/overlay/src/react-editor/session.js';
 import type { CssDestination } from '../../packages/overlay/src/react-editor/editor-model.js';
 import {
@@ -96,6 +99,29 @@ function routing(overrides: Partial<DestinationContext> = {}): DestinationContex
     ...overrides,
   };
 }
+
+test('inline migration checks each occurrence even when a later rule only sets color', () => {
+  vi.stubGlobal('document', {
+    createElement: () => ({ style: { setProperty() {}, getPropertyValue: () => '' } }),
+  });
+  const competitor = {
+    ...css.rule,
+    selector: 'main .theme .card',
+    cascade: { properties: ['width'], important: [] },
+  };
+  const last = {
+    ...competitor,
+    cascadeOnly: true as const,
+    cascade: { properties: ['color'], important: [] },
+  };
+  const move = (matchedRules: DestinationContext['matchedRules']) =>
+    assertMigrationCascade(routing({ matchedRules }), { kind: 'css', destination: css }, ['width']);
+  expect(() => move([competitor, last])).toThrow(/more specific rule/);
+  expect(() => move([last])).not.toThrow();
+  expect(() =>
+    move([css.rule, { ...css.rule, cascadeOnly: true, cascade: competitor.cascade }]),
+  ).toThrow(/equally specific rule/);
+});
 
 test('keeps preview precedence independent of the proposed save target', () => {
   const cascade = { properties: ['width'], important: [] };

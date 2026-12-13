@@ -1,0 +1,51 @@
+.canvas-grid-toggle {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  pointer-events: auto;
+  background: var(--editor-panel);
+  color: var(--color-text-primary);
+  border: 1px solid var(--canvas-selection);
+  border-radius: 5px;
+  font: 600 11px/1.5 system-ui;
+  cursor: pointer;
+}
+.canvas-grid-dialog {
+  pointer-events: auto;
+  width: min(440px, calc(100% - 24px));
+  overflow-wrap: anywhere;
+}
+.grid-diagram,
+.grid-fields {
+  padding: 14px 16px;
+}
+.grid-diagram svg {
+  display: block;
+  width: 100%;
+  height: 106px;
+  background: var(--editor-hover);
+  margin-bottom: 10px;
+}
+.grid-diagram rect {
+  fill: color-mix(in srgb, var(--canvas-selection) 18%, transparent);
+  stroke: var(--canvas-selection);
+  vector-effect: non-scaling-stroke;
+}
+.grid-fields {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  padding-top: 0;
+}
+.grid-fields :is(select, input) {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--editor-border);
+  border-radius: 6px;
+  background: var(--editor-panel);
+  color: inherit;
+  font-size: 12px;
+}
+.canvas-grid-dialog footer button {
+  flex: none;
+}

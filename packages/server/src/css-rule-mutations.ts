@@ -333,6 +333,31 @@ export function inspectCssRule(source: string, target: CssRuleTarget, file = 'st
     if (reason) readOnly[property] = reason;
     if (node.important) important.add(property);
   }
+  // CSSOM expands shorthands. Check the original declaration order here,
+  // before duplicate properties are omitted from the inspector payload.
+  for (const field of [
+    'grid-template-columns',
+    'grid-template-rows',
+    'row-gap',
+    'column-gap',
+    'gap',
+  ]) {
+    if (!declarations.has(field)) continue;
+    const related = field.startsWith('grid-template-')
+      ? ['grid', 'grid-template', 'all', field]
+      : ['all', 'gap', 'grid-gap', field, 'grid-' + field];
+    let winner: Declaration | undefined;
+    for (const node of rule.nodes ?? []) {
+      if (
+        node.type === 'decl' &&
+        related.includes(node.prop.toLowerCase()) &&
+        (!winner?.important || node.important)
+      )
+        winner = node;
+    }
+    if (winner && winner.prop.toLowerCase() !== field)
+      readOnly[field] ??= `${winner.prop} overrides ${field} in this rule.`;
+  }
   return {
     ruleOffset: rule.source?.start?.offset,
     declarations: Object.fromEntries(

@@ -406,6 +406,108 @@ try {
   await expectFile(css, 'app.css');
   assert.deepEqual(errors, []);
   console.log('PASS scroll entry, reverse, reduced motion, reopen, cancel and Undo');
+  let gridCss =
+    css +
+    ' .destination { display:grid; grid-template-columns: 140px 1fr; grid-template-rows: 60px 40px; gap: 12px } @media (max-width:480px) { .destination { grid-template-columns: 80px 1fr; grid-template-rows: 50px 30px; gap: 6px } }';
+  await writeFile(join(root, 'app.css'), gridCss);
+  await page.reload();
+  await child.waitFor();
+  await viewport('iPhone 14');
+  const grid = frame.locator('.destination');
+  const gridEditor = page.getByRole('dialog', { name: 'Edit grid' });
+  const editGrid = async (property, before, after, label) => {
+    await select('Receiver');
+    await btn('Edit grid').click();
+    await gridEditor.locator('svg rect').first().waitFor();
+    await gridEditor.getByLabel('Grid property').selectOption(property);
+    if (label) await gridEditor.locator('footer').getByText(label, { exact: true }).waitFor();
+    const value = gridEditor.getByLabel('Grid value');
+    assert.equal(await value.inputValue(), before);
+    await value.fill('var(--unknown)');
+    assert.ok(await btn('Save grid').isDisabled());
+    await value.fill(after);
+    await btn('Save grid').click();
+    await gridEditor.waitFor({ state: 'hidden' });
+    await expectFile(gridCss.replace(before, after), 'app.css');
+    await page.reload();
+    await grid.waitFor();
+    await viewport('iPhone 14');
+    assert.deepEqual(await dimensions(), [390, 844]);
+    const firstSize = after.split(' ')[0];
+    assert.equal(
+      await pollPreview(
+        () => grid.evaluate((el, key) => getComputedStyle(el)[key].split(' ')[0], property),
+        (value) => value === firstSize,
+      ),
+      firstSize,
+    );
+    await btn('Undo').click();
+    await expectFile(gridCss, 'app.css');
+  };
+  await editGrid('gridTemplateColumns', '80px 1fr', '96px 1fr');
+  await editGrid('gridTemplateRows', '50px 30px', '56px 30px');
+  await editGrid('gap', '6px', '8px');
+  async function loadGrid(rules) {
+    gridCss = css + ' ' + rules;
+    await writeFile(join(root, 'app.css'), gridCss);
+    await page.reload();
+    await grid.waitFor();
+    await viewport('iPhone 14');
+  }
+  const baseGrid =
+    '.destination { display:grid; grid-template-columns: 80px 1fr; grid-template-rows: 50px; gap: 12px }';
+  await loadGrid(baseGrid + ' @media (max-width:480px) { .destination { gap: 6px } }');
+  await editGrid('gridTemplateColumns', '80px 1fr', '96px 1fr', '.destination · Base · app.css');
+  await loadGrid('main .destination { grid-template-columns: 48px 1fr } ' + baseGrid);
+  await editGrid(
+    'gridTemplateColumns',
+    '48px 1fr',
+    '72px 1fr',
+    'main .destination · Base · app.css',
+  );
+  for (const rules of [
+    baseGrid.replace('gap: 12px', 'grid-template: 50px / 48px 1fr; gap: 12px'),
+    baseGrid + ' @supports (display: grid) { .destination { grid-template-columns: 48px 1fr } }',
+    '[class="destination"] { grid-template-columns: 60px 1fr } ' +
+      baseGrid +
+      ' [class="destination"] { grid-template-columns: 48px 1fr }',
+  ]) {
+    await loadGrid(rules);
+    assert.equal(
+      await grid.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ')[0]),
+      '48px',
+    );
+    await select('Receiver');
+    await btn('Edit grid').click();
+    assert.ok(await gridEditor.locator('option[value=gridTemplateColumns]').isDisabled(), rules);
+    await gridEditor.getByRole('button', { name: 'Close' }).click();
+    await expectFile(gridCss, 'app.css');
+  }
+  await loadGrid(baseGrid.replace('gap: 12px', 'gap: 12px; grid-gap: 8px; row-gap: 20px'));
+  await editGrid('rowGap', '20px', '24px', '.destination · Base · app.css');
+  await loadGrid(
+    baseGrid +
+      ' @supports (display: not-a-display) { .destination { grid-template-columns: 48px 1fr } }',
+  );
+  await editGrid('gridTemplateColumns', '80px 1fr', '96px 1fr', '.destination · Base · app.css');
+  const cosmetic = '[class="destination"] { color: teal }';
+  for (const count of [58, 59]) {
+    await loadGrid(
+      baseGrid + cosmetic.repeat(count) + 'main .destination { grid-template-columns: 48px 1fr }',
+    );
+    await select('Receiver');
+    await btn('Edit grid').click();
+    if (count === 58)
+      assert.equal(await gridEditor.getByLabel('Grid value').inputValue(), '48px 1fr');
+    else {
+      await gridEditor.getByText(/Too many matching CSS rules/).waitFor();
+      assert.ok(await btn('Save grid').isDisabled());
+    }
+    await gridEditor.getByRole('button', { name: 'Close' }).click();
+    await expectFile(gridCss, 'app.css');
+  }
+  assert.deepEqual(errors, []);
+  console.log('PASS grid tracks and gap, mobile override, reload and exact Undo');
 } finally {
   await browser?.close();
   await editor?.stop();

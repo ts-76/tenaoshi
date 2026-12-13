@@ -34,6 +34,7 @@ export interface DestinationContext {
   rules: readonly CssDestination[];
   stylesheets?: readonly string[];
   matchedRules?: readonly InspectorRule[];
+  cascadeIncomplete?: boolean;
   inlineHas(property: string): boolean;
   inlineImportant?(property: string): boolean;
   cssHas(destination: CssDestination, property: string): boolean;
@@ -732,6 +733,10 @@ export function authoredCssRules(
   const result: Candidate[] = [];
   for (const rule of previewRules) {
     if (rule.generated || isGeneratedStylesheet(rule.file)) continue;
+    if (rule.cascadeOnly) {
+      result.push({ rule, cascadeOnly: true });
+      continue;
+    }
     if (!isModule(rule.file)) {
       result.push({ rule });
       continue;

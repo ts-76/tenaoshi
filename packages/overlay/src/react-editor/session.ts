@@ -122,6 +122,7 @@ type InspectorResponse = {
   keyframes?: Record<string, number>;
   plainImage?: boolean;
   rules?: InspectorRule[];
+  cascadeIncomplete?: boolean;
   stylesheets?: string[];
   styles?: InspectorSource & { motion?: MotionSource };
   point?: AnnotationPoint;
@@ -1270,13 +1271,14 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   }
 
   async function styleRules(instanceId: string, signal?: AbortSignal) {
-    const { rules, stylesheets } = await readInspector(
+    const { rules, stylesheets, cascadeIncomplete } = await readInspector(
       'preview',
       { type: 'tenaoshi:inspector-rules', instanceId },
       signal,
     );
     return {
       rules: Array.isArray(rules) ? rules.slice(0, 60) : [],
+      cascadeIncomplete: cascadeIncomplete === true || (Array.isArray(rules) && rules.length > 60),
       stylesheets: Array.isArray(stylesheets)
         ? stylesheets.slice(0, 60).filter((file) => typeof file === 'string' && file.length <= 2048)
         : [],
@@ -1306,6 +1308,9 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     const readOnly = { ...styles.readOnly };
     for (const [property, reason] of Object.entries(styles.readOnly)) {
       for (const longhand of declarationProperties(property, 'var(--tenaoshi-source-value)')) {
+        // The server ranks explicit gap longhands independently, including
+        // overrides from gap, grid-gap and all in the same rule.
+        if (property === 'gap' && Object.hasOwn(styles.declarations, longhand)) continue;
         readOnly[longhand] ??= reason;
       }
     }
@@ -1465,6 +1470,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       rules,
       stylesheets: preview.stylesheets,
       matchedRules: entries.map((entry) => entry.rule),
+      cascadeIncomplete: preview.cascadeIncomplete,
       inlineHas: () => false,
       cssHas,
     } satisfies DestinationContext;
