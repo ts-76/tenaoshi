@@ -458,6 +458,18 @@ try {
       await gridEditor.locator('.shared-impact summary').click();
       await gridEditor.getByText(/390px · 1 class match /).waitFor();
       await gridEditor.getByText('App.tsx:5').waitFor();
+      await gridEditor.getByRole('button', { name: 'Close' }).click();
+      await gridEditor.locator('.shared-impact').waitFor({ state: 'detached' });
+      await grid.evaluate((el) => {
+        const peer = document.createElement('aside');
+        peer.className = 'destination';
+        peer.id = 'peer';
+        el.after(peer);
+      });
+      await btn('Edit grid').click();
+      await gridEditor.locator('.shared-impact summary').click();
+      await gridEditor.getByText(/390px · 2 class matches/).waitFor();
+      await frame.locator('#peer').evaluate((el) => el.remove());
       await gridEditor.locator('.shared-impact summary').click();
     }
     if (label) await gridEditor.locator('footer').getByText(label, { exact: true }).waitFor();
