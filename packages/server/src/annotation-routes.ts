@@ -44,6 +44,7 @@ const action = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('edit'), id, text }),
   z.strictObject({ action: z.literal('delete'), id }),
   z.strictObject({ action: z.literal('submit'), ids: z.array(id).min(1).max(100) }),
+  z.strictObject({ action: z.literal('scan-images') }),
   z.strictObject({ action: z.literal('scan-tokens') }),
   z.strictObject({
     action: z.literal('edit-token'),
@@ -145,6 +146,8 @@ export function createAnnotationRoutes(options: {
             const submitted = store.submit(command.ids);
             return c.json({ annotations: store.list(), ...submitted });
           }
+          case 'scan-images':
+            return c.json(store.imageAssets());
           case 'scan-tokens':
             return c.json(store.designTokens());
           case 'edit-token':

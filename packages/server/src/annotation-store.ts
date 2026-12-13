@@ -1,3 +1,4 @@
+import { scanImages } from './image-assets.js';
 import { scanDesignTokens, tokenChange } from './design-tokens.js';
 import { sharedReplacement } from './annotation-edits.js';
 import {
@@ -197,6 +198,9 @@ export class AnnotationStore {
     return this.load().annotations;
   }
 
+  imageAssets() {
+    return scanImages(this.paths);
+  }
   designTokens() {
     return scanDesignTokens(this.paths).result;
   }
