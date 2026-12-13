@@ -1,6 +1,6 @@
 import type { SvgPoint } from '@tenaoshi/core';
 
-const numberSyntax = /[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/;
+const numberSyntax = /[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?/;
 const complete = new RegExp('^' + numberSyntax.source + '$');
 export function coordinate(value: string | number) {
   return typeof value === 'number' ? value : complete.test(value) ? Number(value) : NaN;
@@ -10,8 +10,8 @@ export function coordinate(value: string | number) {
 // start the next coordinate without whitespace, but an exponent sign cannot.
 export function openPath(value: string): SvgPoint[] | undefined {
   const number = new RegExp(numberSyntax.source, 'y');
-  const separator = /[ \t\r\n]*,?[ \t\r\n]*/y;
-  const spaces = /[ \t\r\n]*/y;
+  const separator = /[ \t\r\n\f]*,?[ \t\r\n\f]*/y;
+  const spaces = /[ \t\r\n\f]*/y;
   let offset = 0;
   function take(token: RegExp) {
     token.lastIndex = offset;
