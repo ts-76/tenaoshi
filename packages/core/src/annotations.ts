@@ -14,6 +14,7 @@ export interface InlineStyleReference {
   line: number;
   column: number;
   digest: string;
+  issue?: number;
 }
 
 export interface InlineStyleFinding extends InlineStyleReference {

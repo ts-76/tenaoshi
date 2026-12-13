@@ -260,7 +260,9 @@ export class AnnotationStore {
     if (
       !locations.length ||
       locations.length > 100 ||
-      new Set(locations).size !== locations.length
+      new Set(targets.map(({ issue }, index) => JSON.stringify([locations[index], issue]))).size !==
+        locations.length ||
+      targets.some(({ issue }) => (issue === undefined) !== (targets[0].issue === undefined))
     ) {
       throw new Error('Select 1–100 distinct inline styles per request.');
     }
@@ -274,7 +276,7 @@ export class AnnotationStore {
       }
       const files = new Map<string, NonNullable<ReturnType<typeof readInlineStyleFile>>>();
       let remaining = maxScanBytes;
-      const notes = targets.map(({ file, line, column, digest }, index): Annotation => {
+      const notes = targets.map(({ file, line, column, digest, issue }, index): Annotation => {
         let source = files.get(file);
         if (!source) {
           source = readInlineStyleFile(this.paths, file, remaining);
@@ -287,6 +289,9 @@ export class AnnotationStore {
           source.items.find((item) => item.line === line && item.column === column);
         if (!style)
           throw new Error('An inline style changed after the scan. Rescan before sending.');
+        const finding = issue === undefined ? undefined : style.issues[issue];
+        if (issue !== undefined && !finding)
+          throw new Error('Unknown diagnostic. Rescan before sending.');
         return {
           id: randomUUID(),
           batchId,
@@ -300,7 +305,9 @@ export class AnnotationStore {
             source: locations[index],
             label: `<${style.element}>`,
           }),
-          text: `Review the inline style at ${locations[index]}. Move it into a suitable CSS rule where safe, preserving responsive behavior. Keep values that must stay dynamic and explain why. Return proposed changes for review.\n\n${style.preview}`,
+          text: finding
+            ? `Review only the selected ${finding.kind === 'duplicate' ? 'duplicate declaration' : 'hardcoded ' + finding.kind} at ${locations[index]}: ${JSON.stringify([finding.property, finding.value])}. ${finding.kind === 'duplicate' ? 'Consolidate where safe, preserving intentional fallbacks.' : 'Reuse a matching project token where possible.'} Preserve responsive behavior and unselected declarations. Return proposed changes for review.`
+            : `Review the inline style at ${locations[index]}. Move it into a suitable CSS rule where safe, preserving responsive behavior. Keep values that must stay dynamic and explain why. Return proposed changes for review.\n\n${style.preview}`,
         };
       });
       state.annotations.push(...notes);

@@ -27,6 +27,7 @@ const anchor = viewport.extend({
   kind: z.literal('source').optional(),
 });
 const inlineStyle = z.strictObject({
+  issue: z.number().int().nonnegative().optional(),
   file,
   line: z.number().int().positive(),
   column: z.number().int().positive(),
