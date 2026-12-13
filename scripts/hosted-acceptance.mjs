@@ -256,6 +256,9 @@ try {
   await page.getByRole('button', { name: 'Dynamic anchor', exact: true }).press('Enter');
   await page.getByRole('button', { name: 'Offset peer', exact: true }).press('Shift+Enter');
   const alignLeft = arrangePanel.getByRole('button', { name: 'Align left', exact: true });
+  for (const name of ['Duplicate 2', 'Delete 2']) {
+    await arrangePanel.getByRole('button', { name, disabled: true }).waitFor();
+  }
   await anchor.evaluate((el) => (el.style.visibility = 'hidden'));
   await alignLeft.click();
   await arrangePanel.getByRole('alert').filter({ hasText: 'visible block siblings' }).waitFor();

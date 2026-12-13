@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
+import { buildComponentTree } from '../../packages/core/src/tree.js';
 import { stampJSX } from '../../packages/vite-plugin/src/stamp-jsx.js';
 import { editorShortcut } from '../../packages/core/src/window-messages.js';
 import { createEditorSession } from '../../packages/overlay/src/react-editor/session.js';
@@ -127,7 +128,13 @@ test('groups adjacent siblings via a single transaction, then selects the wrappe
   try {
     f.select(a);
     f.select(b, true);
-    f.server({ type: 'tree', file, requestedFile: file, digest: 'before' });
+    f.server({
+      type: 'tree',
+      file,
+      requestedFile: file,
+      digest: 'before',
+      directParents: { '1:7': 0, '1:20': 0 },
+    });
     expect(f.editor.canRunStructureAction('duplicate')).toBe(true);
     const saving = f.editor.runStructureAction('group');
     const batch = f.sent.at(-1);
@@ -642,17 +649,23 @@ test.each(['locked', 'repeated', 'different parents'])(
   },
 );
 
-test('allows sibling actions for top-level layers with no listed parent', () => {
-  const a = layer('a', 7),
-    b = layer('b', 20);
+test.each([
+  ['<><span/><b/></>', true],
+  ['const a=<><span/></>; const b=<><b/></>;', false],
+  ['<><span/>{flag && <b/>}</>', false],
+] as const)('checks direct JSX parents independently of the preview root: %s', (code, allowed) => {
+  const directParents: Record<string, number> = {};
+  const tree = buildComponentTree(code, file, directParents);
+  const a = layer('a', code.indexOf('<span') + 1),
+    b = layer('b', code.indexOf('<b') + 1);
   const f = connect([a, b]);
   try {
     f.select(a);
     f.select(b, true);
-    f.server({ type: 'tree', file, requestedFile: file, digest: 'before' });
+    f.server({ type: 'tree', file, requestedFile: file, digest: 'before', tree, directParents });
     expect(f.editor.batchReason(['a', 'b'])).toBeUndefined();
-    expect(f.editor.canRunStructureAction('duplicate')).toBe(true);
-    expect(f.editor.canRunStructureAction('delete')).toBe(true);
+    expect(f.editor.canRunStructureAction('duplicate')).toBe(allowed);
+    expect(f.editor.canRunStructureAction('delete')).toBe(allowed);
   } finally {
     f.stop();
   }
