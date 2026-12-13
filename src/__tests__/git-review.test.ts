@@ -329,7 +329,12 @@ test('binary marker text in a hunk stays reviewable while binary patches are ref
     const preview = () => service.execute({ ...input, operation: 'preview' });
     writeFileSync(join(root, 'file'), 'binary\0data');
     await expect(preview()).rejects.toThrow(/binary files/);
-    const line = 'Binary files need a separate viewer.';
+    const line = [
+      'Binary files need a separate viewer.',
+      ...['\r', '\u2028', '\u2029'].map(
+        (separator) => separator + 'Binary files are mentioned here.',
+      ),
+    ].join('');
     writeFileSync(join(root, 'file'), line);
     const result = await preview();
     if (!('review' in result)) throw Error();

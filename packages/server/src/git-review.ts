@@ -254,7 +254,8 @@ export class GitReview {
           head,
           '--',
         );
-        if (!diff || /^Binary files /m.test(diff))
+        // Git separates patch lines with LF. CR and Unicode separators can be hunk text.
+        if (!diff || /(?:^|\n)Binary files /.test(diff))
           throw Error(
             'Select changed text files. Review binary files and submodules in your terminal.',
           );
