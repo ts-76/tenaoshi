@@ -32,6 +32,7 @@ document.body.append(
     <svg fill="none" style={{stroke:"teal",strokeOpacity:0}} width="60" height="60" aria-label="Hidden stroke" />
     <svg fill="none" style={{stroke:"teal",strokeOpacity:0.5}} width="60" height="60" aria-label="Visible stroke" />
     <svg style={{fill:"teal",fillOpacity:0,stroke:"transparent",color:"transparent"}} width="60" height="60" aria-label="Transparent" />
+    <svg style={{fill:"oklch(0.6 0.18 220 / none)"}} width="60" height="60" aria-label="Missing alpha" />
   </main>
 );
 `;
@@ -193,7 +194,14 @@ try {
   await geometry.getByRole('button', { name: 'Cancel' }).click();
   await undoOnce();
   await map.locator('path').waitFor({ state: 'detached' });
-  for (const name of ['Map', 'Painted', 'Hidden stroke', 'Visible stroke', 'Transparent']) {
+  for (const name of [
+    'Map',
+    'Painted',
+    'Hidden stroke',
+    'Visible stroke',
+    'Transparent',
+    'Missing alpha',
+  ]) {
     const rootSvg = frame.locator('svg[aria-label="' + name + '"]');
     await rootSvg.click();
     await draw.click({ timeout: 6000 });

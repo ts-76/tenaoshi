@@ -755,11 +755,12 @@ export function tenaoshiBridge(
     ]) {
       if (el.hasAttribute(key)) attrs[key] = el.getAttribute(key);
     }
-    // Computed colors serialize alpha as rgba(..., 0) or color(... / 0).
+    // Computed colors serialize alpha as rgba(..., 0) or color(... / 0). Missing alpha also paints as zero.
     // Leave paint servers alone: their fallback color may be transparent.
     function transparent(color) {
       return (
-        color === 'transparent' || /^(?:rgba\([^)]*,\s*0|[a-z0-9-]+\([^)]*\/\s*0%?)\)$/i.test(color)
+        color === 'transparent' ||
+        /^(?:rgba\([^)]*,\s*0|[a-z0-9-]+\([^)]*\/\s*(?:0%?|none))\)$/i.test(color)
       );
     }
     var noFill =
