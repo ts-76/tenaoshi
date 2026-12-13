@@ -160,8 +160,8 @@ test('a checkout at the same HEAD just before index locking aborts the commit', 
     git('branch', 'other');
     const commit = await reviewedFile(service, root, revision);
     const original = service['exec'].bind(service);
-    service['exec'] = async (program, args, index) => {
-      const result = await original(program, args, index);
+    service['exec'] = async (program, args, ...rest) => {
+      const result = await original(program, args, ...rest);
       if (args.join(' ') === 'rev-parse --git-path index') git('switch', '-q', 'other');
       return result;
     };
@@ -194,6 +194,22 @@ test('commit hooks receive the noninteractive editor marker', async () => {
       'commit-msg',
       'post-commit',
     ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+test('commit-msg cannot leave a blank subject and its replacement is cleaned', async () => {
+  const { root, git, service, revision, head } = fixture();
+  try {
+    const commit = await reviewedFile(service, root, revision);
+    const hook = join(root, '.git/hooks/commit-msg');
+    writeFileSync(hook, '#!/bin/sh\nprintf "  \\n\\t\\n" > "$1"\n', { mode: 0o755 });
+    await expect(commit()).rejects.toThrow(/empty/i);
+    expect(git('rev-parse', 'HEAD')).toBe(head);
+    expect(git('diff', '--cached', '--name-only')).toBe('');
+    writeFileSync(hook, '#!/bin/sh\nprintf "\\n\\nRevised   \\n\\n\\nbody\\n" > "$1"\n');
+    await commit();
+    expect(git('log', '-1', '--format=%B')).toBe('Revised\n\nbody');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

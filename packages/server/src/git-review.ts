@@ -1,6 +1,16 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, rm, realpath, access, writeFile, copyFile, rename, open } from 'node:fs/promises';
+import {
+  mkdtemp,
+  rm,
+  realpath,
+  access,
+  readFile,
+  writeFile,
+  copyFile,
+  rename,
+  open,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -33,7 +43,7 @@ export class GitReview {
   private busy = false;
   private branch?: Branch;
   constructor(private root: string) {}
-  private async exec(program: string, args: string[], index?: string) {
+  private async exec(program: string, args: string[], index?: string, input?: string) {
     const env = {
       ...process.env,
       GIT_TERMINAL_PROMPT: '0',
@@ -44,14 +54,21 @@ export class GitReview {
       ...(program === 'git' && args[0] === 'hook' ? { GIT_EDITOR: ':' } : {}),
       ...(index ? { GIT_INDEX_FILE: index } : {}),
     };
-    const { stdout } = await run(program, args, {
+    const processResult = run(program, args, {
       cwd: this.root,
       env,
       timeout: 30000,
       maxBuffer: 1024 * 1024,
       encoding: 'utf8',
     });
-    return stdout;
+    if (input !== undefined) {
+      const stdin = processResult.child.stdin!;
+      stdin.on('error', () => {
+        /* Process failures are reported by execFile. */
+      });
+      stdin.end(input);
+    }
+    return (await processResult).stdout;
   }
   private git(...args: string[]) {
     return this.exec('git', args);
@@ -210,16 +227,32 @@ export class GitReview {
           throw Error(
             'A Git hook changed the selected files. Refresh and review the formatted changes before committing again.',
           );
+        // git commit -m defaults to whitespace cleanup after commit-msg.
+        // Feed the validated bytes to commit-tree, never reread the hook file.
+        const raw = await readFile(message, 'utf8');
+        const cleanup = (
+          await this.git('config', '--get', 'commit.cleanup').catch(() => '')
+        ).trim();
+        const cleaned =
+          cleanup === 'verbatim'
+            ? raw
+            : await this.exec(
+                'git',
+                ['stripspace', ...(cleanup === 'strip' ? ['--strip-comments'] : [])],
+                index,
+                raw,
+              );
+        if (!cleaned.trim() || cleaned.includes('\0'))
+          throw Error(
+            'The commit message is empty or invalid after Git hooks. Check commit-msg and retry.',
+          );
         const sign = await this.git('config', '--bool', '--get', 'commit.gpgsign').catch(() => '');
         const next = (
-          await isolated(
-            'commit-tree',
-            tree,
-            '-p',
-            head,
-            ...(sign.trim() === 'true' ? ['-S'] : []),
-            '-F',
-            message,
+          await this.exec(
+            'git',
+            ['commit-tree', tree, '-p', head, ...(sign.trim() === 'true' ? ['-S'] : [])],
+            index,
+            cleaned,
           )
         ).trim();
         // Prepare the real index update under Git's lock. Preserve unrelated
@@ -245,7 +278,7 @@ export class GitReview {
           await this.git(
             'update-ref',
             '-m',
-            'commit: ' + text.split('\n')[0],
+            'commit: ' + cleaned.split('\n')[0],
             'refs/heads/' + branch,
             next,
             head,
