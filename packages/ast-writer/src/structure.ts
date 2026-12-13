@@ -1330,6 +1330,31 @@ export function mutateStructure(
   }
   const { parent, child } = slotOf(target);
   const index = parent.children.indexOf(child);
+  if ((change.type === 'delete' || change.type === 'duplicate') && change.sources) {
+    const nodes = change.sources.map(resolve);
+    if (
+      nodes.length < 2 ||
+      !nodes.includes(target) ||
+      new Set(nodes).size !== nodes.length ||
+      nodes.some((node) => !parent.children.includes(node))
+    ) {
+      throw new Error(
+        'INVALID_TARGET: Select distinct direct JSX siblings including the primary layer.',
+      );
+    }
+    // Resolve before editing and work backwards so gaps and unselected siblings stay in place.
+    const indices = nodes.map((node) => parent.children.indexOf(node)).sort((a, b) => b - a);
+    for (const position of indices) {
+      if (change.type === 'delete') parent.children.splice(position, 1);
+      else
+        parent.children.splice(
+          position + 1,
+          0,
+          cloneStatic(parent.children[position] as t.JSXElement),
+        );
+    }
+    return;
+  }
   if (change.type === 'delete') {
     parent.children.splice(index, 1);
     return;

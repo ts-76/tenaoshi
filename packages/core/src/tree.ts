@@ -17,6 +17,7 @@ export type { ComponentTreeNode } from './types.js';
 export function buildComponentTree(
   code: string,
   filepath?: string,
+  directParents?: Record<string, number>,
 ): import('./types.js').ComponentTreeNode[] {
   const isHTML = filepath?.endsWith('.html');
   const isVue = filepath?.endsWith('.vue');
@@ -129,6 +130,17 @@ export function buildComponentTree(
 
   traverse(ast, {
     JSXElement(path: any) {
+      // Preserve lexical sibling identity before the display tree resolves components.
+      const parent = path.parent;
+      const start = path.node.loc?.start;
+      if (
+        directParents &&
+        start &&
+        path.listKey === 'children' &&
+        (parent.type === 'JSXElement' || parent.type === 'JSXFragment')
+      ) {
+        directParents[start.line + ':' + (start.column + 1)] = parent.start;
+      }
       processNode(path);
     },
     JSXFragment(path: any) {

@@ -1258,6 +1258,50 @@ export function tenaoshiBridge(
       );
       return;
     }
+    if (e.data.type === 'tenaoshi:measure-layers') {
+      var nodes = e.data.ids.map(function (id) {
+        return elementInstances.find(id);
+      });
+      var boxes = [];
+      var common = nodes[0] && nodes[0].parentElement;
+      var supported = !!common;
+      for (var ancestor = common; ancestor; ancestor = ancestor.parentElement) {
+        var parentStyle = window.getComputedStyle(ancestor);
+        if (
+          parentStyle.transform !== 'none' ||
+          parentStyle.scale !== 'none' ||
+          parentStyle.rotate !== 'none' ||
+          Number(parentStyle.zoom || 1) !== 1
+        )
+          supported = false;
+      }
+      nodes.forEach(function (node, index) {
+        if (!supported || !node || node.parentElement !== common || !(node instanceof HTMLElement))
+          return;
+        var css = window.getComputedStyle(node);
+        if (
+          css.visibility !== 'visible' ||
+          css.display === 'inline' ||
+          css.display === 'contents' ||
+          Number(css.zoom || 1) !== 1
+        )
+          return;
+        var rect = node.getBoundingClientRect();
+        boxes.push({
+          id: e.data.ids[index],
+          x: rect.left,
+          y: rect.top,
+          width: rect.width,
+          height: rect.height,
+          translate: css.translate,
+        });
+      });
+      window.parent.postMessage(
+        { type: 'tenaoshi:measure-layers-result', requestId: e.data.requestId, boxes },
+        e.origin,
+      );
+      return;
+    }
     if (e.data.type === 'tenaoshi:check-image') {
       window.parent.postMessage(
         {

@@ -624,11 +624,13 @@ export class TenaoshiServer {
 
                 // Proactively update component tree if valid
                 try {
-                  const tree = buildComponentTree(code, filePath);
+                  const directParents: Record<string, number> = {};
+                  const tree = buildComponentTree(code, filePath, directParents);
                   this.broadcast({
                     type: 'tree',
                     file: filePath,
                     tree,
+                    directParents,
                     workspaceObjects: this.mutations.workspaceObjects(code, filePath),
                     digest: contentDigest(code),
                     generation: this.fileGenerations.get(normPath) || 0,
@@ -786,7 +788,8 @@ export class TenaoshiServer {
                 } catch {}
                 if (file) {
                   const code = fs.readFileSync(file, 'utf-8');
-                  const tree = buildComponentTree(code, file);
+                  const directParents: Record<string, number> = {};
+                  const tree = buildComponentTree(code, file, directParents);
                   const normPath = normalizePathKey(file);
                   ws.send(
                     JSON.stringify({
@@ -794,6 +797,7 @@ export class TenaoshiServer {
                       file,
                       requestedFile,
                       tree,
+                      directParents,
                       workspaceObjects: /\.[jt]sx?$/.test(file)
                         ? this.mutations.workspaceObjects(code, file)
                         : [],

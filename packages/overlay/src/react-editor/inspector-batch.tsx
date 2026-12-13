@@ -1,8 +1,31 @@
-import { Frame } from 'lucide-react';
+import { useState } from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import {
+  Frame,
+  AlignStartVertical,
+  AlignCenterVertical,
+  AlignEndVertical,
+  AlignStartHorizontal,
+  AlignCenterHorizontal,
+  AlignEndHorizontal,
+  AlignHorizontalSpaceBetween,
+  AlignVerticalSpaceBetween,
+} from 'lucide-react';
 import { Icon } from '@astryxdesign/core/Icon';
 import type { EditorSession } from './session.js';
 import type { Selection } from './editor-model.js';
 import { ValueRow, type FieldContext } from './inspector-fields.js';
+
+const actions = [
+  ['x', 'start', 'Align left', AlignStartVertical],
+  ['x', 'center', 'Align horizontal centers', AlignCenterVertical],
+  ['x', 'end', 'Align right', AlignEndVertical],
+  ['x', 'space', 'Distribute horizontal gaps', AlignHorizontalSpaceBetween],
+  ['y', 'start', 'Align top', AlignStartHorizontal],
+  ['y', 'center', 'Align vertical centers', AlignCenterHorizontal],
+  ['y', 'end', 'Align bottom', AlignEndHorizontal],
+  ['y', 'space', 'Distribute vertical gaps', AlignVerticalSpaceBetween],
+] as const;
 
 export function BatchInspector({
   editor,
@@ -15,6 +38,11 @@ export function BatchInspector({
   ids: string[];
   disabled: boolean;
 }) {
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState('');
+  const reason = editor.batchReason(ids);
+  const instant = editor.getSnapshot().stagedMode;
+  const unavailable = reason || (instant ? 'Switch to Instant mode to arrange layers.' : '');
   const sharedGap = ids.every((id) => {
     const display = editor.batchStyle(id, 'display');
     return display?.includes('flex') || display?.includes('grid');
@@ -41,6 +69,65 @@ export function BatchInspector({
           <Icon icon={Frame} size="sm" />
           <strong>{ids.length} layers selected</strong>
         </div>
+      </section>
+      <section className="inspector-section" aria-label="Arrange selected layers">
+        <h3>Arrange</h3>
+        <div className="batch-arrange">
+          {actions.map(([axis, mode, label, Glyph]) => {
+            const hint =
+              unavailable ||
+              (mode === 'space' && ids.length < 3
+                ? 'Select three or more layers for equal gaps.'
+                : '');
+            return (
+              <button
+                key={label}
+                type="button"
+                className="inspector-layout-button"
+                title={hint || label}
+                aria-label={label}
+                disabled={disabled || working || !!hint}
+                onClick={async () => {
+                  setWorking(true);
+                  setError('');
+                  try {
+                    await editor.arrangeSelected(ids, axis, mode);
+                  } catch (cause) {
+                    setError(cause instanceof Error ? cause.message : String(cause));
+                  } finally {
+                    setWorking(false);
+                  }
+                }}
+              >
+                <Glyph size={15} aria-hidden="true" />
+              </button>
+            );
+          })}
+        </div>
+        {unavailable && <p className="panel-message">{unavailable}</p>}
+        {error && (
+          <p role="alert" className="field-error">
+            {error}
+          </p>
+        )}
+        <div className="inspector-segments">
+          {(['duplicate', 'delete'] as const).map((action) => (
+            <Button
+              key={action}
+              size="sm"
+              variant="secondary"
+              label={(action === 'duplicate' ? 'Duplicate ' : 'Delete ') + ids.length}
+              isDisabled={working || disabled || !editor.canRunStructureAction(action)}
+              onClick={() => void editor.runStructureAction(action)}
+            />
+          ))}
+        </div>
+        {!reason && (
+          <p className="panel-message">
+            Duplicate and delete require direct children of the same JSX element or fragment.{' '}
+            {ids.length < 3 && 'Select at least three layers for equal gaps.'}
+          </p>
+        )}
       </section>
       <section className="inspector-section" aria-label="Shared appearance">
         <h3>Appearance</h3>

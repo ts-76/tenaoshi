@@ -146,3 +146,15 @@
   inline-size: 9px;
   block-size: 3px;
 }
+
+.batch-arrange {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+.batch-arrange > button {
+  width: 100%;
+}
+.batch-arrange > button:disabled {
+  opacity: 0.45;
+}

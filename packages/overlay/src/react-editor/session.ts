@@ -17,6 +17,7 @@ import {
   type StyleSources,
   type StyleState,
 } from '@tenaoshi/core';
+import { arrangement, type Arrangement, type LayerBox } from './arrange.js';
 import { viewportPresets } from './responsive-boards.js';
 import { createMutationTransport } from '../mutation-transport.js';
 import { createSourceMapping, type SelectionRemap } from '../source-mapping.js';
@@ -110,6 +111,7 @@ type MotionTarget = {
 type MotionSettings = { name: string; duration: number; loop: boolean; easing: string };
 type MotionSource = { current?: MotionSettings; available: string[]; authored: string[] };
 type InspectorResponse = {
+  boxes?: LayerBox[];
   motion?: MotionTarget[];
   keyframes?: Record<string, number>;
   plainImage?: boolean;
@@ -130,6 +132,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   socketUrl.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const mapping = createSourceMapping();
   const digests = new Map<string, string>();
+  const jsxParents = new Map<string, { digest: string; positions: Record<string, number> }>();
   const aliases = new Map<string, string>();
   const requested = new Set<string>();
   const sourceReads = new Map<string, (digest?: string) => void>();
@@ -489,7 +492,13 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       selection.sharedInstances === 1 &&
       layerPath(snapshot.layers, selection.instanceId)?.at(-1)?.autoLayout === true;
     if (snapshot.removableAutoLayout !== removableAutoLayout) update({ removableAutoLayout });
-    if (source && !digest && !restoredFiles.has(source.file)) requestSource(source.file);
+    if (
+      source &&
+      !restoredFiles.has(source.file) &&
+      (!digest ||
+        (snapshot.selectedIds.length > 1 && jsxParents.get(source.file)?.digest !== digest))
+    )
+      requestSource(source.file);
   }
 
   function finish(error?: string) {
@@ -549,6 +558,11 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       if (typeof message.file === 'string' && typeof message.digest === 'string') {
         if (requestedFile) aliases.set(normalize(requestedFile), normalize(message.file));
         digests.set(canonical(message.file), message.digest);
+        jsxParents.set(canonical(message.file), {
+          digest: message.digest,
+          positions: message.directParents ?? {},
+        });
+        if (snapshot.selectedIds.length > 1) update({});
         releaseRestoredFile(canonical(message.file), message.tree);
         if (complete) complete(message.digest);
         refreshMapping();
@@ -638,6 +652,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     }
     if (
       data.type === 'tenaoshi:inspector-rules-result' ||
+      data.type === 'tenaoshi:measure-layers-result' ||
       data.type === 'tenaoshi:check-image-result' ||
       data.type === 'tenaoshi:annotation-point-result'
     ) {
@@ -2078,9 +2093,42 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     );
   }
 
+  function batchReason(ids: string[]) {
+    if (ids.some((id) => snapshot.protection.blocked.has(id)))
+      return 'Unlock the selected layers first.';
+    if (ids.some((id) => snapshot.protection.invisible.has(id))) return 'Show hidden layers first.';
+    const paths = ids.map((id) => layerPath(snapshot.layers, id));
+    if (
+      paths.some(
+        (path) =>
+          !path || findLayers(snapshot.layers, liveSource(path.at(-1)!.id), true).length !== 1,
+      )
+    )
+      return 'Repeated or unstamped layers need separate editable sources.';
+    const parent = paths[0]?.at(-2);
+    // Top-level layers share the preview root. The bridge and JSX writer
+    // verify the actual DOM and source parents before applying edits.
+    if (paths.some((path) => path?.at(-2) !== parent))
+      return 'Select layers under the same parent.';
+    if (ids.length > MAX_STAGED_OPERATIONS) return 'Select fewer layers.';
+  }
+
+  async function arrangeSelected(ids: string[], axis: 'x' | 'y', mode: Arrangement) {
+    const reason = batchReason(ids);
+    if (reason) throw new Error(reason);
+    if (!canInsert(snapshot) || snapshot.stagedMode)
+      throw new Error('Use Instant mode and finish pending edits first.');
+    const { boxes } = await readInspector('preview', { type: 'tenaoshi:measure-layers', ids });
+    if (!boxes || boxes.length !== ids.length || boxes.some((box, i) => box.id !== ids[i]))
+      throw new Error('Select visible block siblings without a scaled or transformed parent.');
+    const offsets = arrangement(boxes, axis, mode);
+    if (offsets.size) await writeSelectedStyles(ids, {}, offsets);
+  }
+
   async function writeSelectedStyles(
     ids: string[],
     styles: Partial<Record<StyleProperty, string>>,
+    offsets?: Map<string, string>,
   ) {
     requireUnlocked(ids);
     validateStyles(styles);
@@ -2115,6 +2163,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         if (!expectedDigest)
           throw new Error('The selected source changed before saving. Try again.');
         const source = { ...ref, expectedDigest };
+        // Keep fixed anchors in the revision checks without requiring writable styles.
+        if (offsets && !offsets.has(layer.instanceId)) return { layer, ref: source };
         const inlineStyle = snapshot.selectedStyles[layer.instanceId]?.inlineStyle;
         try {
           const [context, inline] = await Promise.all([
@@ -2132,7 +2182,19 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     const edits: StagedEdit[] = [];
     for (const { layer, ref, context, inline } of changes) {
       try {
-        edits.push(...(await destinationEdits(ref, context, styles, inline, undefined, created)));
+        const translate = offsets?.get(layer.instanceId);
+        if (!context) continue;
+        edits.push(
+          ...(await destinationEdits(
+            ref,
+            context,
+            translate ? { translate } : styles,
+            inline,
+            undefined,
+            created,
+            !!offsets,
+          )),
+        );
       } catch (error) {
         throw new Error(
           `Cannot edit ${layer.name}. ${error instanceof Error ? error.message : String(error)}`,
@@ -2161,6 +2223,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       throw new Error('The selection changed before Tenaoshi could save. Try again.');
     }
     requireUnlocked(ids);
+    if (offsets && (batchReason(ids) || !canInsert(snapshot) || snapshot.stagedMode))
+      throw new Error('The selection changed. Try again.');
     await saveStyleEdits(edits, () => {
       const selectedStyles = { ...snapshot.selectedStyles };
       for (const id of ids) selectedStyles[id] = { ...selectedStyles[id], ...styles };
@@ -2636,7 +2700,9 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       (contextMenu?.instanceId && !selectedIds.includes(contextMenu.instanceId))
     )
       return;
-    if (action === 'group' ? selectedIds.length < 2 : selectedIds.length !== 1) return;
+    const multiple = selectedIds.length > 1 && (action === 'duplicate' || action === 'delete');
+    if (multiple && batchReason(selectedIds)) return;
+    if (action === 'group' ? selectedIds.length < 2 : !multiple && selectedIds.length !== 1) return;
     const paths = selectedIds.map((id) => layerPath(layers, id));
     const path = paths.find((path) => path?.at(-1)?.instanceId === selection.instanceId);
     if (!path) return;
@@ -2659,6 +2725,19 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     )
       return;
 
+    if (multiple) {
+      const index = jsxParents.get(ref.file);
+      if (!/\.[jt]sx?$/i.test(ref.file) || !index || index.digest !== digests.get(ref.file)) return;
+      const owner = index.positions[ref.line + ':' + ref.column];
+      if (
+        owner == null ||
+        sources.some((source) => {
+          const node = sourceRef(source);
+          return !node || index.positions[node.line + ':' + node.column] !== owner;
+        })
+      )
+        return;
+    }
     if (action === 'group') {
       if (!parent || paths.some((path) => path?.at(-2) !== parent)) return;
       const indices = selectedIds.map((id) =>
@@ -2733,7 +2812,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     update({ actionError: null, contextMenu: null });
     if (action === 'copy') return;
     const change =
-      action === 'group'
+      action === 'group' || sources.length > 1
         ? { type: action, sources }
         : { type: action, source: action === 'paste' ? clipboard : source };
     try {
@@ -3203,6 +3282,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     previewInlineMigration,
     applyInlineMigration,
     writeSelectedStyles,
+    batchReason,
+    arrangeSelected,
     batchStyle,
     sourceDigest(file: string) {
       return digests.get(canonical(file));
