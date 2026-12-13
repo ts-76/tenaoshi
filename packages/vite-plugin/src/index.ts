@@ -233,7 +233,15 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
             ? stampPage(html, normalizePath(ctx.filename, rootDir))
             : html;
         // A replacer function inserts the script literally; a replacement string would expand `$'` and `$&`.
-        return page.replace(/<head(\s[^>]*)?>/, (tag) => `${tag}<script>${bridgeScript}</script>`);
+        const head = /<head(\s[^>]*)?>/i;
+        if (stampPages && !head.test(page)) {
+          // A fragment can omit head. Keep the doctype before any injected script.
+          return page.replace(
+            /^\s*(?:<!doctype\s+html>\s*)?(?:<html(?:\s[^>]*)?>)?/i,
+            (prefix) => prefix + '<script>' + bridgeScript + '</script>',
+          );
+        }
+        return page.replace(head, (tag) => `${tag}<script>${bridgeScript}</script>`);
       },
     },
 
