@@ -1197,6 +1197,53 @@ export function tenaoshiBridge(
     // the page navigates; ancestorOrigins names the embedding page for the whole session.
     if (!trustedWindowMessage(e, window.parent, getEditorUrl())) return;
     if (!e.data) return;
+    if (e.data.type === 'tenaoshi:compare-css') {
+      const { patch, after, path } = e.data;
+      let ok = false;
+      try {
+        const route = location.pathname.replace(/^\/__tenaoshi_proxy__(?=\/|$)/, '') || '/';
+        const sheets = Array.from(document.styleSheets).filter((sheet) => {
+          const vite = sheet.ownerNode?.getAttribute('data-vite-dev-id');
+          if (vite) return vite.replaceAll('\\', '/').endsWith('/' + patch.file);
+          if (!sheet.href) return false;
+          const url = new URL(sheet.href);
+          return (
+            url.origin === location.origin &&
+            decodeURIComponent(url.pathname)
+              .replace(/^\/__tenaoshi_proxy__\//, '/')
+              .slice(1) === patch.file
+          );
+        });
+        if (path === route && sheets.length === 1 && !sheets[0].disabled) {
+          const rules = Array.from(sheets[0].cssRules).filter(
+            (rule) => rule.selectorText === patch.selector,
+          );
+          const prop = patch.property;
+          const expected = document.createElement('div').style;
+          expected.setProperty(prop, patch.before);
+          const old = expected.getPropertyValue(prop);
+          expected.removeProperty(prop);
+          expected.setProperty(prop, patch.after);
+          const value = expected.getPropertyValue(prop);
+          const priority = patch.important ? 'important' : '';
+          if (
+            rules.length === 1 &&
+            old &&
+            value &&
+            old !== value &&
+            rules[0].style.getPropertyValue(prop).trim() === old.trim() &&
+            rules[0].style.getPropertyPriority(prop) === priority
+          ) {
+            if (after) rules[0].style.setProperty(prop, value, priority);
+            ok = rules[0].style.getPropertyValue(prop).trim() === (after ? value : old).trim();
+          }
+        }
+      } catch {
+        // Inaccessible or transformed stylesheets cannot be compared reliably.
+      }
+      window.parent.postMessage({ type: 'tenaoshi:css-result', ok }, e.origin);
+      return;
+    }
     if (e.data.type === 'tenaoshi:verify-document' && readyStateSent) {
       window.parent.postMessage(
         {
