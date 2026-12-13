@@ -181,13 +181,33 @@ function opaqueChild(path: NodePath): boolean {
   if (path.isConditionalExpression())
     return opaqueChild(path.get('consequent')) || opaqueChild(path.get('alternate'));
   if (path.isLogicalExpression({ operator: '&&' })) return opaqueChild(path.get('right'));
-  if (path.isCallExpression() && callsImport(path, 'react', 'createElement'))
-    return opaqueFactoryChildren(path);
+  if (path.isCallExpression() && callsImport(path, 'react', 'createElement')) {
+    const args = factoryArguments(path);
+    return !args || opaqueFactoryChildren(args);
+  }
   return true;
 }
 
-function opaqueFactoryChildren(call: NodePath<t.CallExpression>): boolean {
-  const args = call.get('arguments');
+// Expand only literal argument spreads. Unknown lengths make even the
+// boundary between props and children uncertain.
+function factoryArguments(call: NodePath<t.CallExpression>): NodePath[] | undefined {
+  const args: NodePath[] = [];
+  function append(arg: NodePath): boolean {
+    if (!arg.isSpreadElement()) {
+      args.push(arg);
+      return true;
+    }
+    let value: NodePath = arg.get('argument');
+    while (isValueWrapper(value.node)) value = value.get('expression') as NodePath;
+    return (
+      value.isArrayExpression() &&
+      value.get('elements').every((entry) => !!entry.node && append(entry as NodePath))
+    );
+  }
+  return call.get('arguments').every(append) ? args : undefined;
+}
+
+function opaqueFactoryChildren(args: NodePath[]): boolean {
   // Positional children replace props.children, even for a single null.
   if (args.length > 2) return args.slice(2).some(opaqueChild);
   let props: NodePath | undefined = args[1];
@@ -207,17 +227,16 @@ function opaqueFactoryChildren(call: NodePath<t.CallExpression>): boolean {
 
 function factoryMayProvideId(call: NodePath<t.CallExpression>, ids: Set<string>) {
   if (!callsImport(call, 'react', 'createElement')) return false;
-  // A spread can supply several arguments, including children that would
-  // otherwise be mistaken for the type or props slot.
-  if (call.node.arguments.slice(0, 2).some((arg) => t.isSpreadElement(arg))) return true;
+  const args = factoryArguments(call);
+  if (!args) return true;
   // A component from another module may render an ID without receiving
   // it as a prop. Follow local aliases and namespace member accesses.
-  let type: NodePath | undefined = call.get('arguments')[0];
+  let type: NodePath | undefined = args[0];
   const seen = new Set<t.Node>();
   while (type && !seen.has(type.node)) {
     seen.add(type.node);
     // Fragments have no host element. The visitor still checks their children.
-    if (isImportedValue(type, 'react', 'Fragment')) return opaqueFactoryChildren(call);
+    if (isImportedValue(type, 'react', 'Fragment')) return opaqueFactoryChildren(args);
     if (isValueWrapper(type.node)) {
       type = type.get('expression') as NodePath;
     } else if (type.isMemberExpression()) {
@@ -231,7 +250,7 @@ function factoryMayProvideId(call: NodePath<t.CallExpression>, ids: Set<string>)
       type = init;
     } else break;
   }
-  let props: t.Node | undefined = call.node.arguments[1];
+  let props: t.Node | undefined = args[1]?.node;
   if (!props) return false;
   while (isValueWrapper(props)) props = props.expression;
   if (t.isNullLiteral(props)) return false;
