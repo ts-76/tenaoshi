@@ -1452,6 +1452,31 @@ export function tenaoshiBridge(
       );
       return;
     }
+    if (e.data.type === 'tenaoshi:class-impact') {
+      const name = e.data.name;
+      if (typeof name !== 'string' || !/^[a-zA-Z_-][\w-]{0,255}$/.test(name)) return;
+      const nodes = document.getElementsByClassName(name);
+      const examples = [];
+      for (let i = 0; i < Math.min(5, nodes.length); i++) {
+        const node = nodes[i];
+        examples.push(node.localName + (node.id ? '#' + node.id.slice(0, 64) : ''));
+      }
+      window.parent.postMessage(
+        {
+          type: 'tenaoshi:class-impact-result',
+          requestId: e.data.requestId,
+          impact: {
+            count: nodes.length,
+            examples,
+            path: location.pathname,
+            width: window.innerWidth,
+            active: !e.data.media || window.matchMedia(e.data.media).matches,
+          },
+        },
+        e.origin,
+      );
+      return;
+    }
     if (e.data.type === 'tenaoshi:inspector-rules') {
       var inspected = elementInstances.find(e.data.instanceId);
       var stylesheets = [];

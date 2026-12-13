@@ -29,7 +29,7 @@ const kindOf = (value: string): Kind | undefined =>
   color.test(value) ? 'color' : length.test(value) ? 'length' : undefined;
 
 // Only exact source spans from a fresh scan can be replaced. Never evaluate a config.
-export function scanDesignTokens(paths: ProjectPaths) {
+export function scanDesignTokens(paths: ProjectPaths, className?: string) {
   const definitions: Definition[] = [];
   const references = new Map<string, Location[]>();
   const targets = new Map<string, Target>();
@@ -68,6 +68,23 @@ export function scanDesignTokens(paths: ProjectPaths) {
       const list = references.get(name) ?? [];
       list.push(loc);
       references.set(name, list);
+    }
+    if (className) {
+      const tree = parse(code, { sourceType: 'unambiguous', plugins: ['jsx', 'typescript'] });
+      traverseFast(tree, (node) => {
+        if (node.type !== 'JSXAttribute' || node.name.name !== 'className') return;
+        const value =
+          node.value?.type === 'JSXExpressionContainer' ? node.value.expression : node.value;
+        if (value?.type !== 'StringLiteral' || !value.value.split(/\s+/).includes(className))
+          return;
+        if (findings >= 2000) {
+          limited = true;
+          return;
+        }
+        use(className, { file, line: node.loc?.start.line ?? 1, label: className, id: null });
+        findings++;
+      });
+      return;
     }
     if (file.endsWith('.css')) {
       parseStylesheet(code, file).walkDecls((decl) => {
@@ -250,6 +267,7 @@ export function scanDesignTokens(paths: ProjectPaths) {
         }
         if (
           !entry.isFile() ||
+          (className && !/\.[jt]sx$/.test(file)) ||
           !(/\.(css|tsx|jsx)$/.test(file) || /^tailwind\.config\.(js|ts)$/.test(file)) ||
           isGeneratedStylesheet(file)
         )
@@ -263,6 +281,10 @@ export function scanDesignTokens(paths: ProjectPaths) {
           }
           remaining -= size;
           const code = fs.readFileSync(absolute, 'utf8');
+          if (className) {
+            if (code.includes('className')) scan(file, code);
+            continue;
+          }
           if (file.startsWith('tailwind.config.') || (file.endsWith('.css') && code.includes('--')))
             scan(file, code);
           if (

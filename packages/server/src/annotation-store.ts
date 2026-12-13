@@ -241,6 +241,10 @@ export class AnnotationStore {
   imageAssets() {
     return scanImages(this.paths);
   }
+  classImpact(name: string) {
+    const { uses, limited, skipped } = scanDesignTokens(this.paths, name).result;
+    return { sites: Object.hasOwn(uses, name) ? uses[name] : [], limited, skipped };
+  }
   designTokens() {
     return scanDesignTokens(this.paths).result;
   }
