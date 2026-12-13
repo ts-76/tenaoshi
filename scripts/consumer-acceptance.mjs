@@ -597,6 +597,10 @@ document.body.append(<section className="legacy-layout-fixture">
   assert.ok(huggedWidth > 0 && huggedWidth < 100);
   assert.equal(await resizeTarget.evaluate((el) => el.offsetHeight), 140);
   await chooseSize('Width', 'Fixed');
+  await page
+    .getByRole('combobox', { name: 'Width mode', exact: true })
+    .filter({ hasText: 'Fixed' })
+    .waitFor();
   const fixedWidth = page.getByRole('textbox', { name: 'Width', exact: true });
   await fixedWidth.fill('120');
   await fixedWidth.press('Enter');
@@ -1979,10 +1983,11 @@ document.body.append(<section className="inspector-test-grid">
     await details.getByRole('combobox', { name: 'Inspect property' }).click();
     await page.getByRole('option', { name, exact: true }).click();
   };
+  const detailValue = (label) => details.locator(`dt:text-is("${label}") + dd`);
   const checkOrigin = async (property, from, to) => {
     await inspectProperty(property);
-    await details.locator('dd').nth(1).filter({ hasText: from }).waitFor({ timeout: 5000 });
-    await details.locator('dd').nth(2).filter({ hasText: to }).waitFor({ timeout: 5000 });
+    await detailValue('Source').filter({ hasText: from }).waitFor({ timeout: 5000 });
+    await detailValue('Save to').filter({ hasText: to }).waitFor({ timeout: 5000 });
   };
   const baseRule = '.inspector-test-grid · Base';
   const mobileRule = '.inspector-test-grid · (max-width: 600px)';
@@ -1990,7 +1995,7 @@ document.body.append(<section className="inspector-test-grid">
     await chooseViewport(preset);
     const activeRule = preset === 'Mobile' ? mobileRule : baseRule;
     await checkOrigin('width', baseRule, activeRule);
-    assert.equal(await details.locator('dd').first().textContent(), '300px');
+    assert.equal(await detailValue('Computed').textContent(), '300px');
     await reactWidth.and(page.locator('input[value="300px"]')).waitFor({ timeout: 5000 });
     await page
       .getByRole('combobox', { name: 'Height mode' })
@@ -1998,7 +2003,7 @@ document.body.append(<section className="inspector-test-grid">
       .waitFor({ timeout: 5000 });
     await checkOrigin('grid-template-columns', activeRule, activeRule);
     const tracks = await inspectorGrid.evaluate((el) => getComputedStyle(el).gridTemplateColumns);
-    assert.equal(await details.locator('dd').first().textContent(), tracks);
+    assert.equal(await detailValue('Computed').textContent(), tracks);
     // The preceding staged edits changed the selected mobile rule to 50px 1fr.
     assert.equal(tracks, preset === 'Mobile' ? '50px 240px' : '145px 145px');
     if (preset === 'Mobile') {
@@ -2042,7 +2047,7 @@ document.body.append(<section className="inspector-test-grid">
   }
   await checkOrigin('border-width', 'Mixed sources', 'New ·');
   await details.getByText(/Move inline styles/).waitFor({ timeout: 5000 });
-  const predicted = (await details.locator('dd').nth(2).innerText()).split(' · ')[1];
+  const predicted = (await detailValue('Save to').innerText()).split(' · ')[1];
   const borderInput = page.getByRole('textbox', { name: 'Border width', exact: true });
   await borderInput.fill('7');
   await borderInput.press('Enter');
