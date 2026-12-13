@@ -124,6 +124,7 @@ export interface EditorSnapshot {
   removableAutoLayout: boolean;
   recent?: import('@tenaoshi/core').SourcePreviewFile[] | null;
   history?: { stack: import('@tenaoshi/core').HistoryEntry[]; currentIndex: number };
+  direct?: { expires: number; label: string } | null;
   canUndo: boolean;
   canRedo: boolean;
   saving: boolean;

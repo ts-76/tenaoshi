@@ -1,3 +1,4 @@
+import { DirectToken } from './direct-token.js';
 import { GitReview } from './git-review.js';
 import { PreviewReads } from './preview-reads.js';
 import { getRequestListener } from '@hono/node-server';
@@ -455,13 +456,21 @@ export class TenaoshiServer {
           contentDigest(this.projectPaths.root).slice(0, 24),
         );
         const previewReads = new PreviewReads();
+        const direct = new DirectToken();
+        let annotationStore: AnnotationStore | undefined;
         let annotationListener: ReturnType<typeof getRequestListener> | undefined;
         try {
           fs.mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
+          annotationStore = new AnnotationStore(
+            this.projectPaths.root,
+            this.mutations,
+            stateDirectory,
+          );
           const routes = createAnnotationRoutes({
+            direct,
             git: this.isolated() ? new GitReview(this.projectPaths.root) : undefined,
             previewReads,
-            store: new AnnotationStore(this.projectPaths.root, this.mutations, stateDirectory),
+            store: annotationStore,
             editorToken: this.sessionToken,
             mcpToken,
           });
@@ -710,6 +719,7 @@ export class TenaoshiServer {
           ws.on('close', () => {
             clearTimeout(timer);
             previewReads.disconnect(ws);
+            direct.revoke(ws);
           });
 
           ws.on('message', async (data: string) => {
@@ -748,6 +758,11 @@ export class TenaoshiServer {
                 return;
               }
 
+              if (message.type === 'direct-token' && annotationStore) {
+                if (message.target) direct.allow(ws, message.target, annotationStore);
+                else direct.revoke(ws);
+                return;
+              }
               if (previewReads.receive(ws, message)) return;
               if (
                 [

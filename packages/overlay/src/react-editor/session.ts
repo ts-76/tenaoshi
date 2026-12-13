@@ -524,6 +524,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
 
   function receiveServer(event: MessageEvent) {
     const message = JSON.parse(event.data);
+    if (message.type === 'direct-token') return update({ direct: message.grant });
     if (message.type === 'preview-read') return void sharing.answer(message, sendToPreview);
     if (message.type === 'authenticated') {
       update({ connection: 'ready', error: null });
@@ -2929,6 +2930,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   }
 
   return {
+    allowToken: (target?: string) => send({ type: 'direct-token', target }),
     previewUrl: preview.href,
     livePreviewBase: config.livePreviewOrigin ? config.livePreviewOrigin + '/' : preview.href,
     writeTag,
@@ -3152,7 +3154,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         inspectorReads.forEach((request) => request.finish());
         containerQueries.forEach((complete) => complete());
         setInsertTool(null);
-        update({ connection: 'disconnected' });
+        update({ connection: 'disconnected', direct: null });
         finish(
           'Tenaoshi disconnected before confirming the save. Reload the editor to check the current source.',
         );

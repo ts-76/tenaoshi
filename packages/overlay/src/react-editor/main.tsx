@@ -1117,9 +1117,16 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
               )}
               {config.annotationsUrl && (
                 <DesignTokens
+                  allow={editor.allowToken}
                   config={config}
                   disabled={snapshot.connection !== 'ready' || snapshot.saving || snapshot.hasDraft}
                 />
+              )}
+              {snapshot.direct && (
+                <button onClick={() => editor.allowToken()}>
+                  Revoke MCP · {snapshot.direct.label} · until{' '}
+                  {new Date(snapshot.direct.expires).toLocaleTimeString()}
+                </button>
               )}
               <HistoryPanel editor={editor} snapshot={snapshot} />{' '}
               <StagedControls

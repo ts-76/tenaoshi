@@ -18,7 +18,15 @@ type Scan = {
 };
 const location = (site: Site) => site.file + ':' + site.line + ' · ' + site.label;
 
-export function DesignTokens({ config, disabled }: { config: EditorConfig; disabled: boolean }) {
+export function DesignTokens({
+  config,
+  disabled,
+  allow,
+}: {
+  allow: (id: string) => void;
+  config: EditorConfig;
+  disabled: boolean;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [scan, setScan] = useState<Scan>();
   const [query, setQuery] = useState('');
@@ -162,6 +170,24 @@ export function DesignTokens({ config, disabled }: { config: EditorConfig; disab
             {token && (
               <>
                 <p>Current value · {token.value}</p>
+                {token.id && (
+                  <details>
+                    <summary>MCP permission · proposals by default</summary>
+                    <p>
+                      Allow one direct change to this definition and all its uses. Independent of
+                      preview sharing. External agents retain their own filesystem permissions.
+                    </p>
+                    <button
+                      disabled={disabled}
+                      onClick={() => {
+                        allow(token.id!);
+                        dialog.current?.close();
+                      }}
+                    >
+                      Allow for 60 seconds · {token.name} · {token.file}:{token.line}
+                    </button>
+                  </details>
+                )}
                 {!token.id && (
                   <p>
                     This definition is read-only. Dynamic or scoped definitions must be edited in
