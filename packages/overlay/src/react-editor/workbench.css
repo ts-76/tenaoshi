@@ -420,6 +420,8 @@ body {
   background: var(--editor-artboard);
 }
 .artboard iframe {
+  /* Let embedded pages follow the OS independently of the editor theme. */
+  color-scheme: light dark;
   display: block;
   border: 0;
   transform-origin: top left;

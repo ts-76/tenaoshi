@@ -18,7 +18,7 @@ function App(){return <main><div className="origin"><span className="chip" style
 createRoot(document.querySelector('#app')).render(<App/>)
 `;
 const css =
-  '.chip { display:block; background:#fff; width:180px; height:50px } .card { margin-top:1100px; margin-bottom:1400px } @media (max-width:480px) { .chip { width:130px } }';
+  '@media (prefers-color-scheme: dark) { body .chip { background:#111 } } .chip { display:block; background:#fff; width:180px; height:50px } .card { margin-top:1100px; margin-bottom:1400px } @media (max-width:480px) { .chip { width:130px } }';
 const read = (name = 'App.tsx') => readFile(join(root, name), 'utf8');
 let vite, editor, browser;
 try {
@@ -45,7 +45,10 @@ try {
       '--auto-accept-this-tab-capture',
     ],
   });
-  const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
+  const page = await browser.newPage({
+    colorScheme: null,
+    viewport: { width: 1500, height: 1000 },
+  });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.setDefaultTimeout(10000);
@@ -116,12 +119,34 @@ try {
   await select('Static child');
   const color = () => child.evaluate((el) => getComputedStyle(el).color);
   const originalColor = await color();
+  const compare = btn('Compare viewports');
+  await compare.click();
+  const mirror = page.frameLocator('.comparison-board iframe').first().locator('.chip');
+  // Media emulation overrides the iframe's inherited preference and masks regressions.
+  const colorScheme = await page.evaluate(() =>
+    matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
+  );
+  const expected = colorScheme === 'dark' ? 'rgb(17, 17, 17)' : 'rgb(255, 255, 255)';
   for (const theme of ['dark', 'light', 'system']) {
     await page.getByLabel('Editor appearance').selectOption(theme);
+    const appearance = theme === 'system' ? colorScheme : theme;
+    await page.locator('.workbench[data-appearance="' + appearance + '"]').waitFor();
+    for (const preview of [child, mirror]) {
+      assert.equal(
+        await pollPreview(
+          () => preview.evaluate((el) => getComputedStyle(el).backgroundColor),
+          (value) => value === expected,
+          { timeout: 1500 },
+        ),
+        expected,
+      );
+    }
     assert.equal(await color(), originalColor);
     assert.equal(await read(), source);
     assert.equal(await read('app.css'), css);
   }
+  await compare.click();
+  console.log('PASS live and comparison previews follow the OS color scheme');
   const viewport = async (name) => {
     await page.getByRole('combobox', { name: 'Viewport', exact: true }).click();
     await page.getByRole('option', { name, exact: true }).click();
