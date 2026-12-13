@@ -33,7 +33,7 @@ function project() {
     ]);
     return { result, code: fs.readFileSync(file, 'utf8') };
   }
-  return { root, dir, image, edit };
+  return { root, dir, image, edit, service };
 }
 test('only existing public raster paths are accepted, without following links', async () => {
   const { root, dir, edit } = project();
@@ -141,4 +141,35 @@ test('preserves @ in Vite image URLs without exposing special routes', async () 
   ]) {
     expect((await edit(source, url)).code).toBe(source);
   }
+});
+
+const png = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  'base64',
+);
+test('rejects invalid image names, signatures and sizes', () => {
+  const { service } = project();
+  for (const name of ['../a.png', 'a.svg', 'a.jpg', 'a#b.png', 'a\\b.png', 'a.png.js'])
+    expect(() => service.stageImage(name, png)).toThrow();
+  expect(() => service.stageImage('a.png', Buffer.alloc(80))).toThrow();
+  expect(() => service.stageImage('a.png', Buffer.alloc(5242881))).toThrow();
+});
+test('failed placement rolls back only its new image and preserves collisions', async () => {
+  const { service, edit, dir } = project();
+  const file = path.join(dir, 'assets', 'new.png');
+  const bad = await edit('const App = <textarea />', service.stageImage('new.png', png), 'New');
+  expect(bad.result.success).toBe(false);
+  expect(fs.existsSync(file)).toBe(false);
+  fs.writeFileSync(file, 'existing');
+  const collision = await edit('const App = <main />', service.stageImage('new.png', png), 'New');
+  expect(collision.result.error).toMatch(/already exists/);
+  expect(fs.readFileSync(file, 'utf8')).toBe('existing');
+  expect(collision.code).toBe('const App = <main />');
+});
+test('imports refuse a symlink even to an in-project directory', async () => {
+  const { service, edit, dir, root } = project();
+  fs.symlinkSync(root, path.join(dir, 'assets'), 'dir');
+  const result = await edit('const App = <main />', service.stageImage('new.png', png), 'New');
+  expect(result.result.success).toBe(false);
+  expect(fs.existsSync(path.join(root, 'new.png'))).toBe(false);
 });

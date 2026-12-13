@@ -1078,6 +1078,44 @@ try {
     .filter({ hasText: 'Image canvas' })
     .waitFor();
   console.log('PASS: image preview, insert, replacement, alt retention and two undos');
+  await container.click();
+  await container.and(workbenchFrame.locator('[data-tenaoshi-workbench-draggable]')).waitFor();
+  const png = fs.readFileSync(path.join(project, 'public', 'cat one.png'));
+  const imported = path.join(project, 'public', 'assets', 'new cat.png');
+  await assets.click();
+  await picker
+    .locator('input[type=file]:enabled')
+    .setInputFiles({ name: 'new cat.png', mimeType: 'image/png', buffer: png });
+  await picker.getByAltText('Local preview').waitFor();
+  await picker.getByRole('button', { name: 'Close' }).click();
+  assert.equal(read(), originalImages);
+  assert.ok(!fs.existsSync(imported));
+  await container.evaluate(
+    (el, bytes) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([new Uint8Array(bytes)], 'new cat.png', { type: 'image/png' }));
+      el.dispatchEvent(
+        new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }),
+      );
+    },
+    [...png],
+  );
+  await picker.getByAltText('Local preview').waitFor({ timeout: 5000 });
+  const insertImage = picker.getByRole('button', { name: 'Insert image' });
+  assert.ok(await insertImage.isDisabled());
+  await picker.getByLabel('Alternative text').fill('New cat');
+  await insertImage.click();
+  await waitForSource((code) => code.includes('/assets/new%20cat.png'), 'import PNG');
+  assert.deepEqual(fs.readFileSync(imported), png);
+  await workbenchFrame.getByAltText('New cat').evaluate((image) => image.decode());
+  await undo.click();
+  await waitForSource((code) => code === originalImages, 'undo import');
+  assert.deepEqual(fs.readFileSync(imported), png);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await waitForSource((code) => code.includes('/assets/new%20cat.png'), 'redo import');
+  await undo.click();
+  await waitForSource((code) => code === originalImages, 'undo again');
+  console.log('PASS: file picker cancel, canvas image drop, alt, Undo and Redo');
   const configureBoards = page.getByRole('button', { name: 'Page boards', exact: true });
   await configureBoards.click();
   const settings = page.getByRole('dialog', { name: 'Page boards' });
