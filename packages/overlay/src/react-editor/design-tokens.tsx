@@ -238,9 +238,20 @@ export function DesignTokens({
                     }}
                   />
                 </label>
+                <p>
+                  Preview impact unverified · Inheritance and overrides may change which definition
+                  applies. Other routes and dynamic uses may be missing.
+                </p>
+                {scan && (scan.limited || scan.skipped > 0) && (
+                  <p>
+                    Partial scan · {scan.skipped} skipped{' '}
+                    {scan.limited ? '· scan limit reached' : ''}
+                  </p>
+                )}
                 {files && <SourceDiff files={files} />}
                 <p>
-                  Matching references ({uses(token).length}) · based on names, not runtime cascade
+                  Source candidates at scan time · {uses(token).length} name matches across all
+                  definitions
                 </p>
                 {uses(token).map((site, index) => (
                   <p key={index}>{location(site)}</p>
