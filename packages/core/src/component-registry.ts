@@ -716,6 +716,7 @@ export function buildRegistry(opts: RegistryOptions): ComponentRegistry {
 export function watchRegistry(
   projectRoot: string,
   onUpdate: (registry: ComponentRegistry) => void,
+  signal?: AbortSignal,
 ): any /* FSWatcher */ {
   // chokidar is a CJS package, so it is loaded with require.
   const chokidar = require('chokidar');
@@ -723,7 +724,15 @@ export function watchRegistry(
   const WATCH_EXTS = /\.(jsx|tsx|js|ts|vue|svelte|astro|html)$/i;
 
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  signal?.addEventListener(
+    'abort',
+    () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+    },
+    { once: true },
+  );
   function scheduleRebuild() {
+    if (signal?.aborted) return;
     if (debounceTimer) clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => {
       try {
