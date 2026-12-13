@@ -767,6 +767,54 @@ test('auto layout uses an explicit Definition after refusing a non-forwarding co
   }
 });
 
+test('Auto allows a CSS resize and rejects the entire mixed resize with an unresolved Tailwind usage', async () => {
+  const f = connect([{ name: 'Card', source: '/fixture/Page.tsx:2:1', props: {}, root: true }]);
+  try {
+    const pending = f.editor.readStyleSources(f.target);
+    f.server({
+      type: 'style-sources',
+      requestId: f.sent.at(-1)!.requestId,
+      success: true,
+      sources: {
+        ...sources,
+        editScopes: {
+          component: 'Card',
+          variants: [],
+          usages: [
+            {
+              name: 'Card',
+              file: '/fixture/Page.tsx',
+              line: 2,
+              column: 1,
+              expectedDigest: 'page',
+              reason: 'Cannot forward className.',
+            },
+          ],
+        },
+      },
+    });
+    const context = routing({ sources: await pending, tailwindScope: 'choose' });
+    const before = f.sent.length;
+    await expect(
+      f.editor.writeDestinationStyles(f.target, context, { width: '44px', height: '31px' }),
+    ).rejects.toThrow(/Choose an available component scope/);
+    expect(f.sent).toHaveLength(before);
+    const write = f.editor.writeDestinationStyles(f.target, context, { height: '31px' });
+    await vi.waitFor(() => expect(f.sent.at(-1)?.type).toBe('batch-edit'));
+    const batch = f.sent.at(-1)!;
+    expect(batch.edits).toMatchObject([
+      {
+        file: 'Card.scss',
+        change: { type: 'css-rule', value: { property: 'height', value: '31px' } },
+      },
+    ]);
+    f.server({ type: 'status', success: true, transactionId: batch.batchId });
+    await write;
+  } finally {
+    f.stop();
+  }
+});
+
 test('requires a deliberate definition edit if a JSX usage or variant cannot be verified', async () => {
   const usage = {
     name: 'Button',

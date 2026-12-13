@@ -419,7 +419,7 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
         ? `${breakpoint.name} ≥ ${breakpoint.minWidth}px`
         : 'Base'
       : (media ?? destination?.rule.media ?? 'Base');
-    const canvasReady = !!active;
+
     const activeOption = options.find((option) => option.value === preferred && !option.disabled);
     return {
       ...context,
@@ -432,7 +432,9 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
       chooseTailwindScope,
       target,
       chooseState,
-      canvasReady: canvasReady && !scopeIssue,
+      // Auto resolves each dimension on save. A Tailwind scope issue must not
+      // prevent a gesture targeting authored CSS or StyleX.
+      canvasReady: !!active && (preferred !== 'tailwind' || !scopeIssue),
       request,
       rules: destinations.map(({ rule }) => rule),
       stylesheets: result?.stylesheets ?? noStylesheets,
