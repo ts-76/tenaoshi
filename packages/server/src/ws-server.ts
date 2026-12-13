@@ -1,3 +1,4 @@
+import { PreviewReads } from './preview-reads.js';
 import { getRequestListener } from '@hono/node-server';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
@@ -450,10 +451,12 @@ export class TenaoshiServer {
           storageBase,
           contentDigest(this.projectPaths.root).slice(0, 24),
         );
+        const previewReads = new PreviewReads();
         let annotationListener: ReturnType<typeof getRequestListener> | undefined;
         try {
           fs.mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
           const routes = createAnnotationRoutes({
+            previewReads,
             store: new AnnotationStore(this.projectPaths.root, this.mutations, stateDirectory),
             editorToken: this.sessionToken,
             mcpToken,
@@ -699,7 +702,10 @@ export class TenaoshiServer {
             if (!this.authenticated.has(ws)) ws.close(1008, 'Session handshake required.');
           }, 5000);
           timer.unref();
-          ws.on('close', () => clearTimeout(timer));
+          ws.on('close', () => {
+            clearTimeout(timer);
+            previewReads.disconnect(ws);
+          });
 
           ws.on('message', async (data: string) => {
             try {
@@ -737,6 +743,7 @@ export class TenaoshiServer {
                 return;
               }
 
+              if (previewReads.receive(ws, message)) return;
               if (
                 [
                   'edit',
