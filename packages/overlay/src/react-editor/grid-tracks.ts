@@ -1,9 +1,7 @@
 import { camelToKebab } from '@tenaoshi/core';
-import {
-  destinationReadOnly,
-  resolveStyleDestination,
-  type DestinationContext,
-} from './style-destinations.js';
+import { destinationReadOnly, ruleKey, type DestinationContext } from './style-destinations.js';
+
+import { previewOrigin } from './style-cascade.js';
 
 export const gridFields = {
   gridTemplateColumns: 'Columns',
@@ -29,9 +27,18 @@ export function staticGridValue(field: GridField, value: string) {
 }
 
 export function gridSource(context: DestinationContext, field: GridField) {
-  const target = resolveStyleDestination(context, field);
-  if (target?.kind !== 'css' || destinationReadOnly(target, field, context.state)) return;
-  const { rule, source } = target.destination;
+  // Grid edits an existing declaration. Never redirect a base track into
+  // an unrelated media override, or skip an uneditable cascade winner.
+  const rules = context.matchedRules ?? [];
+  const winner = previewOrigin(rules, undefined, field === 'gap' ? 'rowGap' : field);
+  if (!winner || typeof winner === 'string') return;
+  if (field === 'gap' && previewOrigin(rules, undefined, 'columnGap') !== winner) return;
+  const key = ruleKey(winner);
+  if (context.preferred !== 'auto' && context.preferred !== key) return;
+  const destination = context.rules.find((entry) => ruleKey(entry.rule) === key);
+  if (!destination || destinationReadOnly({ kind: 'css', destination }, field, context.state))
+    return;
+  const { rule, source } = destination;
   if (rule.media && !rule.matchesViewport && !rule.matchesMedia) return;
   const value = source.declarations[camelToKebab(field)];
   if (!value || !staticGridValue(field, value)) return;
