@@ -83,7 +83,7 @@ Add a pin to the canvas or annotate a selected layer. **Copy agent prompt** queu
 
 ## Review Git changes
 
-Start the local editor at a trusted Git repository root with an initial commit. Open **Git changes** in the header to see the branch, short commit ID and changed files. Save or discard pending canvas drafts first.
+Start the local editor at a trusted Git repository root with an initial commit. Open **Git changes** in the header (inside Layers on narrow screens) to see the branch, short commit ID and changed files. Save or discard pending canvas drafts first.
 
 1. For a PR, start on the intended base branch at the same commit as `origin`, then choose **Create branch**. This checks out the new branch and keeps your working changes.
 2. Select whole files and choose **Review diff**. Inspect every line, including changes made outside the editor. Files with staged changes stay unselected. Select both paths of a rename. Use the terminal for partial files, binary data or large diffs.
