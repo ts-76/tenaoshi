@@ -10,7 +10,7 @@ import { pollPreview } from './acceptance-poll.mjs';
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tenaoshi-astro-')));
 const file = path.join(root, 'src/pages/index.astro');
 const original =
-  '<main><section style="padding: 32px"><p>Keep</p></section><aside><p>Second</p></aside></main>';
+  '<main><section id="edit-target" style="padding: 32px"><p>Keep</p></section><aside><p>Second</p></aside></main>';
 const read = () => fs.readFileSync(file, 'utf8');
 let server, browser;
 try {
@@ -44,13 +44,13 @@ export default await dev({root: new URL(".", import.meta.url),server:{host:"127.
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('http://127.0.0.1:' + server.address.port + '/__tenaoshi/');
   await page.locator('.connection-label[data-state="ready"]').waitFor();
-  const parent = frame.locator('section');
+  const parent = frame.locator('main > section#edit-target');
   await parent.click({ position: { x: 10, y: 10 } });
   await parent.and(frame.locator('[data-tenaoshi-selected]')).waitFor();
   await page.getByRole('button', { name: 'Text', exact: true }).click();
   await page.getByRole('button', { name: 'Insert <span> inside <section>' }).click();
   const inserted = original.replace('</section>', '<span>New text</span></section>');
-  const child = frame.getByText('New text', { exact: true });
+  const child = parent.getByText('New text', { exact: true });
   await child.waitFor();
   assert.equal(read(), inserted);
   const undo = page.getByRole('button', { name: 'Undo', exact: true });
