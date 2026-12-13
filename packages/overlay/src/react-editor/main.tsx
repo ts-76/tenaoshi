@@ -27,6 +27,10 @@ import {
   File,
   Frame,
   GripVertical,
+  Eye,
+  EyeOff,
+  Lock,
+  LockOpen,
   Hand,
   Heading,
   Image,
@@ -186,7 +190,12 @@ function Layers({
           const open = query || !closed.has(layer.instanceId);
           const selected = snapshot.selectedIds.includes(layer.instanceId);
           const hovered = snapshot.hovered === layer.instanceId;
-          const movable = canReorder ? targets.get(layer.instanceId) : undefined;
+          const { locked, hidden, blocked, invisible } = snapshot.protection;
+          const id = layer.instanceId;
+          const movable =
+            canReorder && !blocked.has(id) && !invisible.has(id)
+              ? targets.get(layer.instanceId)
+              : undefined;
           const peers = movable && movable.peers.length > 1 ? movable.peers : undefined;
           const label = layer.autoLayout
             ? 'Auto layout'
@@ -198,6 +207,7 @@ function Layers({
                 data-selected={selected}
                 data-hovered={hovered}
                 data-layer-id={layer.instanceId}
+                data-concealed={invisible.has(id)}
                 data-dragged={reorder.dragged === layer.instanceId}
                 data-drop={
                   reorder.drop?.id === layer.instanceId ? reorder.drop.position : undefined
@@ -206,10 +216,11 @@ function Layers({
                 data-graphic={graphicTag.test(layer.name)}
                 onContextMenu={(event) => {
                   event.preventDefault();
-                  editor.openContextMenu({ x: event.clientX, y: event.clientY }, layer);
+                  if (!invisible.has(id))
+                    editor.openContextMenu({ x: event.clientX, y: event.clientY }, layer);
                 }}
                 onPointerEnter={() => {
-                  if (!reorder.dragged) editor.hover(layer);
+                  if (!reorder.dragged && !invisible.has(id)) editor.hover(layer);
                 }}
                 onPointerLeave={() => {
                   if (!reorder.dragged) editor.hover();
@@ -232,6 +243,7 @@ function Layers({
                 <button
                   type="button"
                   className="layer-select"
+                  disabled={invisible.has(id)}
                   aria-pressed={selected}
                   data-primary={selectedId === layer.instanceId}
                   aria-keyshortcuts={peers ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
@@ -249,6 +261,32 @@ function Layers({
                   />
                   <span className="layer-label">{label}</span>
                 </button>
+                {(['locked', 'hidden'] as const).map((key) => {
+                  const lock = key === 'locked';
+                  const active = (lock ? locked : hidden).has(id);
+                  const affected = (lock ? blocked : invisible).has(id);
+                  const action = lock ? (active ? 'Unlock' : 'Lock') : active ? 'Show' : 'Hide';
+                  const hint = lock ? 'Editing lock' : 'Preview only · keeps layout';
+                  return (
+                    <button
+                      type="button"
+                      key={key}
+                      className="layer-toggle"
+                      aria-label={action + ' ' + label}
+                      aria-pressed={active}
+                      data-affected={affected}
+                      title={action + ' ' + label + ' · ' + hint}
+                      disabled={snapshot.saving}
+                      onClick={() => editor.toggleLayer(id, key)}
+                    >
+                      <Icon
+                        icon={lock ? (active ? Lock : LockOpen) : active ? EyeOff : Eye}
+                        size="xsm"
+                        aria-hidden="true"
+                      />
+                    </button>
+                  );
+                })}
                 {movable && (
                   <span
                     className="layer-grip"
@@ -293,6 +331,18 @@ function Layers({
         />
       </div>
       <div className="layer-scroll" ref={scroll} aria-label="Canvas layers">
+        {[...snapshot.protection.deepLocks].map(([id, label]) => (
+          <button
+            type="button"
+            key={id}
+            className="nested-unlock"
+            disabled={snapshot.saving}
+            onClick={() => editor.toggleLayer(id, 'locked')}
+          >
+            <Icon icon={Lock} size="xsm" aria-hidden="true" />
+            <span>Unlock nested layer {label}</span>
+          </button>
+        ))}
         {results.length ? (
           render(results)
         ) : (

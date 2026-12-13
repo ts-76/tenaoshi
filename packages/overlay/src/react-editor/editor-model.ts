@@ -71,6 +71,7 @@ export interface Layer {
   className?: string;
   autoLayout?: boolean;
   children: Layer[];
+  canvasDescendants?: (Pick<Layer, 'id' | 'instanceId'> & { parentId: string; label?: string })[];
 }
 
 export interface Selection {
@@ -90,6 +91,8 @@ export interface Selection {
 }
 
 export interface EditorSnapshot {
+  protection: ReturnType<typeof import('./layer-protection.js').layerProtection>;
+  selectionLocked: boolean;
   insertTool: InsertTool | null;
   frameTag: string;
   canvasParent?: string;
@@ -178,6 +181,7 @@ export function canEditCanvasSelection(
 ): target is Selection {
   return (
     !!target &&
+    !snapshot.selectionLocked &&
     snapshot.previewReady &&
     snapshot.connection === 'ready' &&
     snapshot.sourceReady &&

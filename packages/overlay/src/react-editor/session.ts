@@ -1,3 +1,4 @@
+import { layerProtection, lockReason, type LayerToggle } from './layer-protection.js';
 import {
   baseStyleSelector as baseSelector,
   camelToKebab,
@@ -160,6 +161,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     frameTag: 'div',
     contextMenu: null,
     connection: 'connecting',
+    protection: layerProtection([]),
+    selectionLocked: false,
     layers: [],
     selection: null,
     selectedIds: [],
@@ -184,13 +187,43 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   };
 
   function update(change: Partial<EditorSnapshot>) {
+    const previousProtection = snapshot.protection;
     const wasMultiple = snapshot.selectedIds.length > 1;
     snapshot = { ...snapshot, ...change };
+    if (change.layers && !change.protection) {
+      const { locked, hidden } = snapshot.protection;
+      if (locked.size || hidden.size)
+        snapshot.protection = layerProtection(change.layers, locked, hidden);
+    }
+    if (change.protection || change.layers || change.selectedIds) {
+      const { blocked, invisible, hidden } = snapshot.protection;
+      snapshot.selectionLocked = snapshot.selectedIds.some((id) => blocked.has(id));
+      if (snapshot.protection !== previousProtection)
+        sendToPreview({
+          type: 'tenaoshi:layer-protection',
+          hidden: [...hidden],
+          blocked: [...blocked],
+        });
+      if (snapshot.selectedIds.some((id) => invisible.has(id))) {
+        layerSelection = undefined;
+        menuAfterSelect = undefined;
+        snapshot = {
+          ...snapshot,
+          selection: null,
+          selectedIds: [],
+          selectedStyles: {},
+          sourceReady: false,
+          contextMenu: null,
+          selectionLocked: false,
+        };
+        sendToPreview({ type: 'tenaoshi:clear-selection' });
+      }
+    }
     if (change.selectedIds) {
       snapshot = {
         ...snapshot,
         selectedStyles: Object.fromEntries(
-          change.selectedIds.flatMap((id) => {
+          snapshot.selectedIds.flatMap((id) => {
             const styles = snapshot.selectedStyles[id];
             return styles ? [[id, styles]] : [];
           }),
@@ -199,6 +232,27 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     }
     if (wasMultiple !== snapshot.selectedIds.length > 1) syncOverlayMode();
     listeners.forEach((listener) => listener());
+  }
+
+  function toggleLayer(id: string, key: LayerToggle) {
+    const deepUnlock = key === 'locked' && snapshot.protection.deepLocks.has(id);
+    if (snapshot.saving || (!deepUnlock && !layerPath(snapshot.layers, id))) return;
+    if (key === 'locked' && snapshot.hasDraft) {
+      reportActionError('Apply or discard staged edits before changing locks.');
+      return;
+    }
+    const next = { ...snapshot.protection };
+    next[key] = new Set(next[key]);
+    if (!next[key].delete(id)) next[key].add(id);
+    update({
+      protection: layerProtection(snapshot.layers, next.locked, next.hidden),
+      actionError: null,
+      contextMenu: null,
+    });
+  }
+
+  function requireUnlocked(ids: string[]) {
+    if (ids.some((id) => snapshot.protection.blocked.has(id))) throw new Error(lockReason);
   }
 
   function syncOverlayMode() {
@@ -978,6 +1032,12 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   }
 
   function selectedEdit(target: Selection) {
+    requireUnlocked([target.instanceId, ...snapshot.selectedIds]);
+    return selectedSource(target);
+  }
+
+  // Inspection must keep working while locked. Properties caches these reads across unlock.
+  function selectedSource(target: Selection) {
     const ref =
       snapshot.selection?.instanceId === target.instanceId && sourceRef(snapshot.selection.source);
     const digest = ref && digests.get(ref.file);
@@ -1035,7 +1095,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   }
 
   async function readInlineStyles(target: Selection) {
-    const ref = selectedEdit(target);
+    const ref = selectedSource(target);
     const { styles } = await readInspector('server', { type: 'inspect-inline-styles', ...ref });
     if (!styles) throw new Error('Tenaoshi could not read the element’s inline styles.');
     return styles;
@@ -1086,14 +1146,14 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   }
 
   async function readStyleSources(target: Selection, signal?: AbortSignal) {
-    const { file, line, column, expectedDigest, hash } = selectedEdit(target);
+    const { file, line, column, expectedDigest, hash } = selectedSource(target);
     const revision = snapshot.styleRulesRevision;
     const sources = await inspectStyleSources(
       { file, line, column, expectedDigest, hash },
       target.owners,
       signal,
     );
-    const current = selectedEdit(target);
+    const current = selectedSource(target);
     if (
       (sources.editScopes &&
         (revision !== snapshot.styleRulesRevision ||
@@ -1813,6 +1873,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     ids: string[],
     styles: Partial<Record<StyleProperty, string>>,
   ) {
+    requireUnlocked(ids);
     validateStyles(styles);
     if (ids.length < 2 || ids.length > MAX_STAGED_OPERATIONS) {
       throw new Error(`Select 2–${MAX_STAGED_OPERATIONS} editable layers.`);
@@ -1890,6 +1951,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     ) {
       throw new Error('The selection changed before Tenaoshi could save. Try again.');
     }
+    requireUnlocked(ids);
     await saveStyleEdits(edits, () => {
       const selectedStyles = { ...snapshot.selectedStyles };
       for (const id of ids) selectedStyles[id] = { ...selectedStyles[id], ...styles };
@@ -2165,6 +2227,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   }
 
   function prepareLayerMove(id: string): LayerMove | null {
+    if (snapshot.protection.blocked.has(id) || snapshot.protection.invisible.has(id)) return null;
     if (
       snapshot.connection !== 'ready' ||
       snapshot.saving ||
@@ -2298,6 +2361,9 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         expectedDigest,
         change: { ...change, ...(styleEdits.length ? {} : { flow }) },
       };
+      // A sibling drop can insert into a different parent without targeting it directly.
+      if (parent && parent !== from.at(-2)) requireUnlocked([parent.instanceId]);
+      requireUnlocked([move.id, targetId]);
       await submit({ type: 'batch-edit', edits: [...styleEdits, structuralEdit] }, (remaps) => {
         restoreIndex = undefined;
         selectAfterRender = { source: mapping.remap(move.source, remaps), parent: false };
@@ -2344,6 +2410,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   }
 
   function structureTargets(action: StructureAction) {
+    if (snapshot.selectionLocked) return;
     const { selection, selectedIds, layers, contextMenu } = snapshot;
     if (
       !canInsert(snapshot) ||
@@ -2664,6 +2731,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
             parentY: Math.round(hit.own.y + Math.min(0, dy)),
           }),
       };
+      requireUnlocked([parent.instanceId]);
       await submit({ type: 'edit', ...ref, expectedDigest, change }, (remaps) => {
         const anchor = mapping.remap(source, remaps);
         selectStructureResult((layers) => {
@@ -2756,6 +2824,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       };
     },
     getSnapshot: () => snapshot,
+    toggleLayer,
     setInteractionMode,
     addAutoLayout,
     openContextMenu,
@@ -2876,6 +2945,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       };
     },
     select(layer: Layer, isShift = false) {
+      if (snapshot.protection.invisible.has(layer.instanceId)) return;
       if (snapshot.interacting) setInteractionMode(false);
       const source = liveSource(layer.id);
       layerSelection =

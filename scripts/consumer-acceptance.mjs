@@ -279,7 +279,12 @@ function h(tag, attrs, ...children) {
   const reactLayer = page.getByRole('button', { name: 'Consumer button', exact: true });
   await reactButton.hover();
   await reactLayer.locator('..').and(page.locator('[data-hovered="true"]')).waitFor();
+  await page.getByRole('button', { name: 'Lock Consumer button', exact: true }).click();
   await reactButton.click();
+  await page.getByText(/Selection includes a locked layer/).waitFor();
+  await page.getByRole('button', { name: 'Unlock Consumer button', exact: true }).click();
+  // The following Width and padding edits must work without reselecting.
+
   await page.getByRole('button', { name: 'Consumer button', exact: true, pressed: true }).waitFor();
   const reactWidth = page.getByRole('textbox', { name: 'Width', exact: true });
   async function waitForStyles(locator, expected) {
@@ -1286,6 +1291,171 @@ document.body.append(<section className="legacy-layout-fixture">
   const edgeDraggable = edgeFixture.and(reactFrame.locator('[data-tenaoshi-workbench-draggable]'));
   await containerLayer.click();
   await edgeDraggable.waitFor({ timeout: 5000 });
+  const layerAction = (name) => layersPanel.getByRole('button', { name, exact: true });
+  const originalEdgeSource = fs.readFileSync(appFile, 'utf8');
+  const edgeName = 'Select behind the border';
+  await layerAction('Lock ' + edgeName).press('Space');
+  await edgeDraggable.waitFor({ state: 'detached' });
+  const lockNotice = page.getByText(/Selection includes a locked layer/);
+  await lockNotice.waitFor();
+  await page.keyboard.press('Delete');
+  await edgeLayer.click();
+  await layerAction('Second edge target').click({ modifiers: ['Shift'] });
+  await lockNotice.waitFor();
+  assert.equal(await page.getByRole('textbox', { name: 'Width', exact: true }).count(), 0);
+  await layerAction('Unlock ' + edgeName).press('Enter');
+  await lockNotice.waitFor({ state: 'detached' });
+  await layerAction('Lock edge-selection-fixture').click();
+  await edgeLayer.click();
+  await lockNotice.waitFor();
+  await layerAction('Unlock edge-selection-fixture').click();
+  const front = edgeFixture.locator('button').first();
+  await front.evaluate((node) => {
+    node.id = 'front';
+    const style = document.createElement('style');
+    style.id = 'hide-regression';
+    style.textContent = `
+      #front { visibility: visible !important; pointer-events: auto !important; }
+      body .animated { animation: example 1s infinite !important; transition: opacity 1s !important; }
+    `;
+    document.head.firstElementChild.after(style);
+    node.classList.add('animated');
+  });
+  await waitForStyles(front, { 'animation-name': 'none', 'transition-property': 'none' });
+  const inlineFront = edgeFixture.locator('button').nth(1);
+  const authoredInline = await inlineFront.evaluate((node) => {
+    node.style.setProperty('visibility', 'visible', 'important');
+    node.style.setProperty('pointer-events', 'auto', 'important');
+    return node.getAttribute('style');
+  });
+  const visibleEdgeWidth = await front.evaluate((el) => el.offsetWidth);
+  await layerAction('Hide edge-selection-fixture').press('Enter');
+  await front.waitFor({ state: 'hidden' });
+  assert.equal(await front.evaluate((el) => el.offsetWidth), visibleEdgeWidth);
+  assert.ok(await edgeLayer.isDisabled());
+  assert.ok(
+    await front.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const behind = document.elementFromPoint(box.left + 4, box.top + 4);
+      return !!behind && !el.parentElement.contains(behind);
+    }),
+  );
+  // Inline important declarations still win the cascade. The empty clip must
+  // suppress painting and hit testing without modifying those declarations.
+  await waitForStyles(inlineFront, { 'clip-path': 'inset(50%)' });
+  assert.equal(await inlineFront.getAttribute('style'), authoredInline);
+  const hitsInline = () =>
+    inlineFront.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      return document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === node;
+    });
+  assert.equal(await hitsInline(), false);
+  // Place focus stops around the hidden subtree to exercise real tab navigation.
+  await edgeFixture.evaluate((section) => {
+    const before = document.createElement('button');
+    before.id = 'focus-before';
+    before.style.position = 'fixed';
+    const after = before.cloneNode();
+    after.id = 'focus-after';
+    section.before(before);
+    section.after(after);
+  });
+  await inlineFront.evaluate((node) => {
+    node.setAttribute('tabindex', '0');
+    node.onclick = () => {
+      node.dataset.activated = 'yes';
+    };
+  });
+  for (const mode of ['Select', 'Preview']) {
+    await tools.getByRole('button', { name: mode, exact: true }).click();
+    await reactFrame
+      .locator(
+        mode === 'Select'
+          ? 'html[data-tenaoshi-design-mode]'
+          : 'html:not([data-tenaoshi-design-mode])',
+      )
+      .waitFor({ state: 'attached' });
+    await reactFrame.locator('#focus-before').focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Space');
+    assert.equal(await inlineFront.getAttribute('data-activated'), null);
+    assert.equal(await edgeFixture.evaluate(() => document.activeElement.id), 'focus-after');
+    await inlineFront.evaluate((node) => node.focus());
+    assert.equal(await edgeFixture.evaluate(() => document.activeElement.id), 'focus-after');
+  }
+  await tools.getByRole('button', { name: 'Select', exact: true }).click();
+  await layerAction('Show edge-selection-fixture').press('Space');
+  await waitForStyles(inlineFront, {
+    'clip-path': 'none',
+    visibility: 'visible',
+    'pointer-events': 'auto',
+  });
+  assert.equal(await inlineFront.getAttribute('style'), authoredInline);
+  assert.equal(await hitsInline(), true);
+  assert.equal(await inlineFront.getAttribute('tabindex'), '0');
+  await front.focus();
+  await page.keyboard.press('Tab');
+  assert.ok(await inlineFront.evaluate((node) => node === document.activeElement));
+  await inlineFront.evaluate((node) => {
+    node.onclick = null;
+    node.removeAttribute('tabindex');
+    document.getElementById('focus-before').remove();
+    document.getElementById('focus-after').remove();
+    node.style.removeProperty('visibility');
+    node.style.removeProperty('pointer-events');
+  });
+  await front.waitFor();
+  await waitForStyles(front, { visibility: 'visible', 'pointer-events': 'auto' });
+  await front.evaluate((node) => {
+    document.getElementById('hide-regression').remove();
+    node.classList.remove('animated');
+    node.removeAttribute('id');
+  });
+  await layerAction('Lock edge-selection-fixture').click();
+  const moveBelowTree = async () => {
+    await front.evaluate((node) => {
+      const root = document.createElement('div');
+      root.id = 'deep-wrapper';
+      node.before(root);
+      let parent = root;
+      for (let i = 0; i < 15; i++) parent = parent.appendChild(document.createElement('div'));
+      parent.append(node);
+    });
+    await edgeLayer.waitFor({ state: 'detached' });
+  };
+  const returnToTree = async () => {
+    await edgeTarget.evaluate((node) => document.getElementById('deep-wrapper').replaceWith(node));
+    await edgeLayer.waitFor();
+  };
+  await moveBelowTree();
+  await edgeTarget.dblclick();
+  await lockNotice.waitFor();
+  assert.equal(await edgeTarget.evaluate((node) => node.isContentEditable), false);
+  await returnToTree();
+  await layerAction('Unlock edge-selection-fixture').click();
+  await layerAction('Lock ' + edgeName).click();
+  await layerAction('Hide ' + edgeName).click();
+  await front.waitFor({ state: 'hidden' });
+  await moveBelowTree();
+  await edgeTarget.waitFor();
+  const deepUnlock = layersPanel.getByRole('button', { name: /^Unlock nested layer/ });
+  await deepUnlock.waitFor();
+  await edgeTarget.dblclick();
+  await lockNotice.waitFor();
+  assert.equal(await edgeTarget.evaluate((node) => node.isContentEditable), false);
+  await returnToTree();
+  await layerAction('Unlock ' + edgeName).waitFor();
+  await layerAction('Hide ' + edgeName).waitFor();
+  await moveBelowTree();
+  await deepUnlock.press('Enter');
+  await deepUnlock.waitFor({ state: 'detached' });
+  await returnToTree();
+  await layerAction('Lock ' + edgeName).waitFor();
+  console.log('PASS: mounted locks survive a depth change, Hide clears and nested unlock works');
+  assert.equal(fs.readFileSync(appFile, 'utf8'), originalEdgeSource);
+  await containerLayer.click();
+  await edgeDraggable.waitFor();
+  console.log('PASS: parent and child locks, batch guard, keyboard visibility and hit testing');
   // Replace the selected node as a framework remount would, without copying editor state.
   const oldInstance = await containerLayer.locator('..').getAttribute('data-layer-id');
   assert.ok(oldInstance);
@@ -1332,6 +1502,97 @@ document.body.append(<section className="legacy-layout-fixture">
   });
   const survivor = layersPanel.getByRole('button', { name: 'Surviving edge row', exact: true });
   await survivor.waitFor();
+  await layerAction('Lock ' + edgeName).click();
+  await layerAction('Lock Surviving edge row').click();
+  await moveBelowTree();
+  await edgeTarget.evaluate((node) => {
+    const wrapper = document.getElementById('deep-wrapper');
+    node.after(wrapper.nextElementSibling);
+  });
+  const originalUnlock = layersPanel.getByRole('button', {
+    name: /^Unlock nested layer #\d+ · Select behind the border$/,
+  });
+  const siblingUnlock = layersPanel.getByRole('button', {
+    name: /^Unlock nested layer #\d+ · Surviving edge row$/,
+  });
+  await originalUnlock.waitFor();
+  await siblingUnlock.waitFor();
+  assert.match(await originalUnlock.innerText(), /Select behind the border/);
+  assert.match(await siblingUnlock.innerText(), /Surviving edge row/);
+  const nestedRows = reactFrame.locator('#deep-wrapper button');
+  await nestedRows.evaluateAll((rows) => {
+    rows.forEach((node, index) => {
+      node.textContent = '';
+      node.className = (index === 0 ? 'primary-card' : 'secondary-card') + ' card';
+    });
+  });
+  for (const name of ['primary-card', 'secondary-card']) {
+    const button = layersPanel.getByRole('button', {
+      name: new RegExp('^Unlock nested layer #[0-9]+ · ' + name + '$'),
+    });
+    assert.ok((await button.innerText()).includes(name));
+  }
+  await nestedRows.evaluateAll(
+    (rows, names) => {
+      rows.forEach((node, index) => {
+        node.removeAttribute('class');
+        node.textContent = names[index];
+      });
+    },
+    [edgeName, 'Surviving edge row'],
+  );
+  await siblingUnlock.press('Enter');
+  await siblingUnlock.waitFor({ state: 'detached' });
+  await originalUnlock.waitFor();
+  await edgeTarget.evaluate((node) =>
+    document.getElementById('deep-wrapper').replaceWith(node, node.nextElementSibling),
+  );
+  await layerAction('Lock Surviving edge row').waitFor();
+  await layerAction('Unlock ' + edgeName).click();
+  console.log('PASS: keyboard unlock targets the named repeated instance below the Layers cutoff');
+  await layerAction('Hide Surviving edge row').click();
+  const repeatedRow = edgeFixture.getByText('Surviving edge row');
+  await repeatedRow.waitFor({ state: 'hidden' });
+  assert.ok(await edgeTarget.isVisible());
+  // Canvas-only clones have no Show button. They must start visible even
+  // while the original row is hidden, and retain authored inert attributes.
+  await repeatedRow.evaluate((node) => {
+    const root = document.body.appendChild(document.createElement('div'));
+    root.id = 'deep-copies';
+    let parent = root;
+    for (let i = 0; i < 15; i++) parent = parent.appendChild(document.createElement('div'));
+    const copy = node.cloneNode(true);
+    // Simulate the HTML fallback in browsers that support CSS interactivity.
+    copy.setAttribute('inert', '');
+    copy.setAttribute('data-tenaoshi-preview-hidden', 'added-inert');
+    const alreadyInert = node.cloneNode(true);
+    alreadyInert.setAttribute('inert', 'authored');
+    alreadyInert.setAttribute('data-tenaoshi-preview-hidden', '');
+    parent.append(copy, alreadyInert);
+  });
+  const copies = reactFrame.locator('#deep-copies button');
+  await copies.first().waitFor();
+  await copies.last().waitFor();
+  assert.equal(await repeatedRow.isVisible(), false);
+  await layerAction('Show Surviving edge row').click();
+  await repeatedRow.waitFor();
+  assert.deepEqual(
+    await copies.evaluateAll((nodes) =>
+      nodes.map((node) => [getComputedStyle(node).visibility, node.getAttribute('inert')]),
+    ),
+    [
+      ['visible', null],
+      ['visible', 'authored'],
+    ],
+  );
+  await reactFrame.locator('#deep-copies').evaluate((node) => node.remove());
+  await layerAction('Hide Surviving edge row').click();
+  await repeatedRow.waitFor({ state: 'hidden' });
+  await repeatedRow.evaluate((node) => node.replaceWith(node.cloneNode(true)));
+  await repeatedRow.waitFor();
+  await layerAction('Hide Surviving edge row').waitFor();
+  assert.equal(fs.readFileSync(appFile, 'utf8'), edgeBefore);
+  console.log('PASS: hidden repeated row does not transfer visibility to a replacement');
   // Losing the primary row must preserve the other selected layer in both views.
   const stableLayer = layersPanel.getByRole('button', { name: 'Second edge target', exact: true });
   const stableNode = edgeFixture.getByRole('button', { name: 'Second edge target', exact: true });

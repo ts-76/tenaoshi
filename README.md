@@ -16,6 +16,13 @@ You can also run `pnpm exec tenaoshi` with the app already running. It looks for
 
 Select elements on the canvas or in Layers. Drag or resize a layer and use viewport presets or custom sizes to check responsive layouts. Rulers and guides help with alignment.
 
+In **Layers**, hover a row or press Tab to reach its lock and eye buttons. Click or press Space or Enter to toggle them.
+
+- **Lock** blocks direct edits to the layer, its descendants, ancestors and instances sharing their source. A selection containing a protected layer blocks the entire batch. Apply or discard staged edits before changing locks. Shared CSS and external edits can still affect appearance.
+- **Hide** keeps the layout space and lets you select what is behind the layer. Use **Show** in the same row to restore it. This changes only the preview.
+
+If a layer moves deeper than the Layers panel can display, **Hide** clears so you can see it again. **Lock** stays with the same DOM element. Use **Unlock nested layer** above the tree to release it. Reloading or replacing the element clears both settings, even when a new row has the same source.
+
 | Source                                  | Authored classes and literal text | Insert frames, reorder and reparent |
 | --------------------------------------- | --------------------------------- | ----------------------------------- |
 | React JSX/TSX                           | Yes                               | Yes                                 |

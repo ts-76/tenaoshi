@@ -71,6 +71,8 @@ export function tenaoshiBridge(
   var workbenchDrag = createWorkbenchDrag(window);
 
   // Inject highlight styles
+  var hiddenLayers = new Set();
+  var blockedLayers = new Set();
   var style = document.createElement('style');
   style.id = '__tenaoshi_styles__';
   style.textContent = [
@@ -81,7 +83,25 @@ export function tenaoshiBridge(
     'html[data-tenaoshi-design-mode] [contenteditable]:not([contenteditable="false"]) { caret-color: auto; }',
     'html[data-tenaoshi-design-mode] :is([data-tenaoshi-workbench-draggable], [data-tenaoshi-workbench-draggable] *):not([contenteditable], [contenteditable] *){cursor:grab!important;} html[data-tenaoshi-design-mode] [data-tenaoshi-workbench-draggable]{touch-action:none;} html[data-tenaoshi-workbench-dragging] :is([data-tenaoshi-workbench-draggable], [data-tenaoshi-workbench-draggable] *){cursor:grabbing!important;}',
   ].join(' ');
+  // Keep design-mode rules after authored styles for equal-specificity ties.
   document.head.appendChild(style);
+  // Only Hide belongs in the first layer, where important rules take precedence.
+  var hideStyle = document.createElement('style');
+  hideStyle.id = '__tenaoshi_hide__';
+  // An empty clip removes paint and hit testing even when inline important
+  // visibility and pointer-events win. Leave the app's style attributes intact.
+  hideStyle.textContent =
+    '@layer { [data-tenaoshi-preview-hidden], [data-tenaoshi-preview-hidden] * { visibility: hidden !important; pointer-events: none !important; clip-path: inset(50%) !important; interactivity: inert !important; } }';
+  if (document.head.firstChild) document.head.insertBefore(hideStyle, document.head.firstChild);
+  else document.head.appendChild(hideStyle);
+  // Older engines need the HTML fallback. Mark only attributes we added so
+  // Show and clone cleanup both preserve the application's own inert state.
+  var cssInert = window.CSS?.supports?.('interactivity', 'inert');
+  function revealLayer(node) {
+    if (node.getAttribute('data-tenaoshi-preview-hidden') === 'added-inert')
+      node.removeAttribute('inert');
+    node.removeAttribute('data-tenaoshi-preview-hidden');
+  }
   var interactionMode = false;
   var editorShortcuts = false;
   if (document.documentElement) {
@@ -266,22 +286,32 @@ export function tenaoshiBridge(
   // Skips script/style/noscript/template and Tenaoshi-injected nodes.
   var SKIP_TAGS = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEMPLATE: 1, META: 1, LINK: 1, TITLE: 1 };
   var MAX_DEPTH = 12;
+  function clearCopiedHide(el) {
+    // cloneNode copies attributes but cannot carry a session toggle to a new identity.
+    if (el.hasAttribute('data-tenaoshi-preview-hidden') && !hiddenLayers.has(el)) revealLayer(el);
+  }
+  function directLayerText(el) {
+    var text = '';
+    el.childNodes.forEach(function (n) {
+      if (n.nodeType === 3) text += n.textContent;
+    });
+    return text.trim().replace(/\s+/g, ' ');
+  }
+  function layerClassName(el) {
+    return (
+      typeof el.className === 'string' ? el.className : el.getAttribute('class') || ''
+    ).trim();
+  }
   function serializeDOMNode(el, depth) {
     if (!el || el.nodeType !== 1) return null;
+    clearCopiedHide(el);
     if (SKIP_TAGS[el.tagName]) return null;
     if (el.hasAttribute('data-tenaoshi-bridge')) return null;
     if (el.id === '__tenaoshi_styles__') return null;
     var id = getElId(el);
     var tag = el.tagName.toLowerCase();
-    var cls = (
-      typeof el.className === 'string' ? el.className : el.getAttribute('class') || ''
-    ).trim();
-    // Gather direct text content
-    var text = '';
-    el.childNodes.forEach(function (n) {
-      if (n.nodeType === 3) text += n.textContent;
-    });
-    text = text.trim().replace(/\s+/g, ' ');
+    var cls = layerClassName(el);
+    var text = directLayerText(el);
     if (!text && (!el.children || el.children.length === 0)) {
       text = (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ');
     }
@@ -307,6 +337,26 @@ export function tenaoshiBridge(
       imageLabel = alt || imgName || 'Image';
     }
 
+    // Keep the visual tree bounded, but retain identities for canvas-only targets.
+    var canvasDescendants;
+    if (depth === MAX_DEPTH && el.children.length) {
+      canvasDescendants = Array.from(el.querySelectorAll('*'), function (node) {
+        clearCopiedHide(node);
+        return {
+          instanceId: elementInstances.identify(node),
+          parentId: elementInstances.identify(node.parentElement),
+          label: (
+            directLayerText(node) ||
+            layerClassName(node).split(' ')[0] ||
+            node.getAttribute('aria-label') ||
+            node.getAttribute('alt') ||
+            node.id ||
+            node.localName
+          ).slice(0, 60),
+          id: node.getAttribute('__TENAOSHI_SOURCE_ATTR__') || '',
+        };
+      });
+    }
     var children = [];
     if (depth < MAX_DEPTH && el.children) {
       for (var i = 0; i < el.children.length; i++) {
@@ -331,6 +381,7 @@ export function tenaoshiBridge(
           '__TENAOSHI_SELECTED_ATTR__',
         ) || undefined,
       children: children,
+      canvasDescendants: canvasDescendants,
     };
   }
 
@@ -871,6 +922,7 @@ export function tenaoshiBridge(
         el.setAttribute('__TENAOSHI_SELECTED_ATTR__', '');
         sendMsg('tenaoshi:element-selected', el, false);
 
+        if (blockedLayers.has(elementInstances.identify(el))) return;
         var textVal = getElementTextContent(el);
         // Rich text/container edits need a source-aware operation; contentEditable
         // would flatten their nested markup before a source write can validate it.
@@ -1010,6 +1062,27 @@ export function tenaoshiBridge(
     // the page navigates; ancestorOrigins names the embedding page for the whole session.
     if (!trustedWindowMessage(e, window.parent, getEditorUrl())) return;
     if (!e.data) return;
+    if (e.data.type === 'tenaoshi:layer-protection') {
+      var nextHidden = new Set(
+        e.data.hidden
+          .map(function (id) {
+            return elementInstances.find(id);
+          })
+          .filter(Boolean),
+      );
+      hiddenLayers.forEach(function (node) {
+        if (!nextHidden.has(node)) revealLayer(node);
+      });
+      nextHidden.forEach(function (node) {
+        if (hiddenLayers.has(node)) return;
+        var addInert = !cssInert && !node.hasAttribute('inert');
+        if (addInert) node.setAttribute('inert', '');
+        node.setAttribute('data-tenaoshi-preview-hidden', addInert ? 'added-inert' : '');
+      });
+      hiddenLayers = nextHidden;
+      blockedLayers = new Set(e.data.blocked);
+      return;
+    }
     if (e.data.type === 'tenaoshi:enable-editor-shortcuts') editorShortcuts = true;
     if (e.data.type === 'tenaoshi:workbench-select-point') {
       if (!interactionMode && Number.isFinite(e.data.x) && Number.isFinite(e.data.y)) {

@@ -264,7 +264,8 @@ export function CanvasEditing({
     styleScope.width === viewportWidth &&
     canEditCanvasSelection(snapshot, selection);
   const rect = selection?.rect;
-  const hasHandles = snapshot.sourceReady && selection?.sharedInstances === 1;
+  const hasHandles =
+    !snapshot.selectionLocked && snapshot.sourceReady && selection?.sharedInstances === 1;
   const translate = parseTranslate(selection?.styles.translate);
   const movement =
     hasHandles &&
