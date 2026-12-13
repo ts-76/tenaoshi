@@ -1294,6 +1294,34 @@ export function tenaoshiBridge(
         sendMsg('tenaoshi:element-selected', refreshed, false, true);
       return;
     }
+    if (e.data.type === 'tenaoshi:comparison-scroll') {
+      const { direction, x, y, source } = e.data;
+      if (direction === 1 || direction === -1) {
+        window.scrollBy({ top: direction * window.innerHeight * 0.8, behavior: 'instant' });
+        return;
+      }
+      // Responsive reflow may have moved the pinned element. Prefer a unique
+      // source occurrence, falling back to the pin for repeated or large layers.
+      if (typeof source === 'string' && source) {
+        const targets = document.querySelectorAll(
+          '[__TENAOSHI_SOURCE_ATTR__="' + CSS.escape(source) + '"]',
+        );
+        if (
+          targets.length === 1 &&
+          targets[0].getBoundingClientRect().height <= window.innerHeight
+        ) {
+          targets[0].scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+          return;
+        }
+      }
+      if (Number.isFinite(x) && Number.isFinite(y))
+        window.scrollTo({
+          left: x - window.innerWidth / 2,
+          top: y - window.innerHeight / 2,
+          behavior: 'instant',
+        });
+      return;
+    }
     if (e.data.type === 'tenaoshi:annotation-scroll') {
       if (Number.isFinite(e.data.x) && Number.isFinite(e.data.y)) {
         window.scrollTo(e.data.x - window.innerWidth / 2, e.data.y - window.innerHeight / 2);

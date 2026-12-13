@@ -861,14 +861,15 @@ export function AnnotationReview({
                         <CssComparison
                           patch={group.css}
                           revision={revision}
-                          path={
+                          path={path}
+                          anchor={
                             notes.annotations.find(
                               (n) =>
                                 n.id === group.id ||
                                 (group.id === review.batchId &&
                                   n.batchId === review.batchId &&
                                   n.hasProposal),
-                            )?.anchor.url ?? path
+                            )?.anchor
                           }
                           previewUrl={previewUrl}
                           verify={(signal) => notes.verifyGroup(review.batchId, group, signal)}

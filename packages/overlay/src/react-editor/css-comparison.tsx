@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { trustedWindowMessage, type AnnotationReviewGroup } from '@tenaoshi/core';
+import {
+  trustedWindowMessage,
+  type AnnotationAnchor,
+  type AnnotationReviewGroup,
+} from '@tenaoshi/core';
 import { comparisonUrl, validPagePath } from './responsive-boards.js';
 
 type Patch = NonNullable<AnnotationReviewGroup['css']>;
@@ -8,12 +12,14 @@ type Props = {
   revision: number;
   previewUrl: string;
   path: string;
+  anchor?: AnnotationAnchor;
   verify: (signal: AbortSignal) => Promise<boolean>;
 };
 
 export function CssComparison(props: Props) {
   const [width, setWidth] = useState(0);
-  if (!validPagePath(props.path)) return null;
+  const path = props.anchor?.url ?? props.path;
+  if (!validPagePath(path)) return null;
   return (
     <div className="css-comparison">
       <button type="button" aria-expanded={!!width} onClick={() => setWidth(width ? 0 : 390)}>
@@ -29,10 +35,18 @@ export function CssComparison(props: Props) {
               <option value={1280}>Desktop · 1280 px</option>
             </select>
           </label>
-          <p>{props.path} · This change only. Each view loads the app separately.</p>
+          <p>{path} · This change only. Each view loads the app separately.</p>
           <Comparison
-            key={JSON.stringify([width, props.path, props.revision])}
+            key={JSON.stringify([
+              width,
+              path,
+              props.revision,
+              props.anchor?.source,
+              props.anchor?.x,
+              props.anchor?.y,
+            ])}
             {...props}
+            path={path}
             width={width}
           />
         </>
@@ -41,12 +55,27 @@ export function CssComparison(props: Props) {
   );
 }
 
-function Comparison({ patch, previewUrl, path, width, verify }: Props & { width: number }) {
+function Comparison({ anchor, patch, previewUrl, path, width, verify }: Props & { width: number }) {
   const [status, setStatus] = useState<'checking' | 'loading' | 'ready' | 'error'>('checking');
   const before = useRef<HTMLIFrameElement>(null);
   const after = useRef<HTMLIFrameElement>(null);
   const url = comparisonUrl(previewUrl, path);
   const check = useRef(verify);
+  const origin = new URL(url).origin;
+  function move(direction: number) {
+    for (const frame of [before.current, after.current]) {
+      frame?.contentWindow?.postMessage(
+        {
+          type: 'tenaoshi:comparison-scroll',
+          direction,
+          x: anchor?.x,
+          y: anchor?.y,
+          source: anchor?.source,
+        },
+        origin,
+      );
+    }
+  }
   useEffect(() => {
     const controller = new AbortController();
     const completed = new Set<Window>();
@@ -81,6 +110,7 @@ function Comparison({ patch, previewUrl, path, width, verify }: Props & { width:
         completed.add(target);
         if (completed.size === 2) {
           clearTimeout(timer);
+          move(0);
           setStatus('ready');
         }
       }
@@ -109,6 +139,19 @@ function Comparison({ patch, previewUrl, path, width, verify }: Props & { width:
   const scale = Math.min(1, 336 / width);
   return (
     <>
+      {status === 'ready' && (
+        <div role="group" aria-label="Scroll both previews">
+          <button type="button" onClick={() => move(-1)}>
+            Page up
+          </button>
+          <button type="button" onClick={() => move(0)}>
+            Show annotation
+          </button>
+          <button type="button" onClick={() => move(1)}>
+            Page down
+          </button>
+        </div>
+      )}
       {status !== 'ready' && <p role="status">Checking preview…</p>}
       {status !== 'checking' && (
         <div className="css-pair" style={{ visibility: status === 'ready' ? 'visible' : 'hidden' }}>
