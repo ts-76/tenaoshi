@@ -406,6 +406,48 @@ try {
   await expectFile(css, 'app.css');
   assert.deepEqual(errors, []);
   console.log('PASS scroll entry, reverse, reduced motion, reopen, cancel and Undo');
+  const gridCss =
+    css +
+    ' .destination { display:grid; grid-template-columns: 140px 1fr; grid-template-rows: 60px 40px; gap: 12px } @media (max-width:480px) { .destination { grid-template-columns: 80px 1fr; grid-template-rows: 50px 30px; gap: 6px } }';
+  await writeFile(join(root, 'app.css'), gridCss);
+  await page.reload();
+  await child.waitFor();
+  await viewport('iPhone 14');
+  const grid = frame.locator('.destination');
+  const gridEditor = page.getByRole('dialog', { name: 'Edit grid' });
+  const editGrid = async (property, before, after) => {
+    await select('Receiver');
+    await btn('Edit grid').click();
+    await gridEditor.locator('svg rect').first().waitFor();
+    await gridEditor.getByLabel('Grid property').selectOption(property);
+    const value = gridEditor.getByLabel('Grid value');
+    assert.equal(await value.inputValue(), before);
+    await value.fill('var(--unknown)');
+    assert.ok(await btn('Save grid').isDisabled());
+    await value.fill(after);
+    await btn('Save grid').click();
+    await gridEditor.waitFor({ state: 'hidden' });
+    await expectFile(gridCss.replace(before, after), 'app.css');
+    await page.reload();
+    await grid.waitFor();
+    await viewport('iPhone 14');
+    assert.deepEqual(await dimensions(), [390, 844]);
+    const firstSize = after.split(' ')[0];
+    assert.equal(
+      await pollPreview(
+        () => grid.evaluate((el, key) => getComputedStyle(el)[key].split(' ')[0], property),
+        (value) => value === firstSize,
+      ),
+      firstSize,
+    );
+    await btn('Undo').click();
+    await expectFile(gridCss, 'app.css');
+  };
+  await editGrid('gridTemplateColumns', '80px 1fr', '96px 1fr');
+  await editGrid('gridTemplateRows', '50px 30px', '56px 30px');
+  await editGrid('gap', '6px', '8px');
+  assert.deepEqual(errors, []);
+  console.log('PASS grid tracks and gap, mobile override, reload and exact Undo');
 } finally {
   await browser?.close();
   await editor?.stop();
