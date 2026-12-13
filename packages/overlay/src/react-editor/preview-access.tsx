@@ -8,6 +8,7 @@ export function PreviewAccess({
   sharing: EditorSession['sharing'];
   onChange: (enabled: boolean) => void;
 }) {
+  const supported = typeof globalThis.crypto?.randomUUID === 'function';
   const [enabled, setEnabled] = useState(false);
   const [pending, setPending] = useState(false);
   const [preview, setPreview] = useState<Awaited<ReturnType<typeof sharing.capture>>>();
@@ -42,6 +43,7 @@ export function PreviewAccess({
       <label>
         <input
           type="checkbox"
+          disabled={!supported}
           checked={enabled}
           onChange={(e) => {
             sharing.enable(e.target.checked);
@@ -53,6 +55,7 @@ export function PreviewAccess({
         />{' '}
         Share with MCP
       </label>
+      {!supported && <div>Use localhost or HTTPS to share a preview.</div>}
       {enabled && (
         <>
           <div>

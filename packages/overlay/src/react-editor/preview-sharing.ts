@@ -111,7 +111,9 @@ export function createPreviewSharing(
     verify(post: (message: object) => void) {
       invalidate();
       verifiedDocument = undefined;
-      challenge = crypto.randomUUID();
+      // Remote HTTP can render the editor without secure-context UUIDs.
+      challenge = globalThis.crypto?.randomUUID?.();
+      if (!challenge) return;
       post({ type: 'tenaoshi:verify-document', challenge });
     },
     ready(id: string) {
