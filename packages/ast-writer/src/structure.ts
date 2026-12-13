@@ -201,6 +201,9 @@ function opaqueFactoryChildren(call: NodePath<t.CallExpression>): boolean {
 
 function factoryMayProvideId(call: NodePath<t.CallExpression>, ids: Set<string>) {
   if (!callsImport(call, 'react', 'createElement')) return false;
+  // A spread can supply several arguments, including children that would
+  // otherwise be mistaken for the type or props slot.
+  if (call.node.arguments.slice(0, 2).some((arg) => t.isSpreadElement(arg))) return true;
   // A component from another module may render an ID without receiving
   // it as a prop. Follow local aliases and namespace member accesses.
   let type: NodePath | undefined = call.get('arguments')[0];
