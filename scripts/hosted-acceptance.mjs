@@ -49,6 +49,8 @@ const fallback=<img src="/@brand/logo@2x.png" alt="Picture fallback" width="32" 
 document.body.append(<picture><source srcset="/cat%20one.png" />{fallback}</picture>);
 document.body.append(<textarea defaultValue="note"/>);
 document.body.append(<div className="arrange-demo"><button className="alpha">Align A</button><button className="beta">Align B</button><button className="gamma">Align C</button></div>);
+document.body.append(<button className="anchor" style={{opacity: Number('1')}}>Dynamic anchor</button>);
+document.body.append(<button className="offset-peer">Offset peer</button>);
 globalThis.h = h;
 import('./Panel.tsx');
 `,
@@ -56,6 +58,8 @@ import('./Panel.tsx');
 fs.writeFileSync(
   path.join(project, 'responsive.css'),
   `
+.anchor { display: block; }
+.offset-peer { display: block; margin-left: 30px; }
 .arrange-demo { display: flex; align-items: start; }
 .alpha { width: 80px; }
 .beta { width: 80px; margin-top: 20px; }
@@ -247,6 +251,37 @@ try {
     originalSheet = read('responsive.css');
   const demo = workbenchFrame.locator('.arrange-demo');
   const arrangeUndo = page.getByRole('button', { name: 'Undo', exact: true });
+  const anchor = workbenchFrame.locator('.anchor');
+  const peer = workbenchFrame.locator('.offset-peer');
+  await page.getByRole('button', { name: 'Dynamic anchor', exact: true }).press('Enter');
+  await page.getByRole('button', { name: 'Offset peer', exact: true }).press('Shift+Enter');
+  const alignLeft = arrangePanel.getByRole('button', { name: 'Align left', exact: true });
+  await anchor.evaluate((el) => (el.style.visibility = 'hidden'));
+  await alignLeft.click();
+  await arrangePanel.getByRole('alert').filter({ hasText: 'visible block siblings' }).waitFor();
+  assert.equal(read('responsive.css'), originalSheet);
+  await anchor.evaluate((el) => el.style.removeProperty('visibility'));
+  await alignLeft.click();
+  await waitForSource(
+    (css) => css.includes('translate: -30px 0px'),
+    'align against dynamic root anchor',
+    'responsive.css',
+  );
+  assert.equal(read(), originalLayout);
+  const left = (el) => el.getBoundingClientRect().left;
+  const anchorLeft = await anchor.evaluate(left);
+  assert.equal(
+    await pollPreview(
+      () => peer.evaluate(left),
+      (v) => v === anchorLeft,
+    ),
+    anchorLeft,
+  );
+  await arrangeUndo.click();
+  await waitForSource((css) => css === originalSheet, 'undo root alignment', 'responsive.css');
+  console.log(
+    'PASS: hidden anchors are refused and stationary dynamic root siblings need no style edit',
+  );
   async function selectDemo() {
     for (const [index, name] of ['Align A', 'Align B', 'Align C'].entries()) {
       const layer = page.getByRole('button', { name, exact: true });

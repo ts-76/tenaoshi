@@ -641,3 +641,19 @@ test.each(['locked', 'repeated', 'different parents'])(
     }
   },
 );
+
+test('allows sibling actions for top-level layers with no listed parent', () => {
+  const a = layer('a', 7),
+    b = layer('b', 20);
+  const f = connect([a, b]);
+  try {
+    f.select(a);
+    f.select(b, true);
+    f.server({ type: 'tree', file, requestedFile: file, digest: 'before' });
+    expect(f.editor.batchReason(['a', 'b'])).toBeUndefined();
+    expect(f.editor.canRunStructureAction('duplicate')).toBe(true);
+    expect(f.editor.canRunStructureAction('delete')).toBe(true);
+  } finally {
+    f.stop();
+  }
+});
