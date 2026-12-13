@@ -1306,6 +1306,9 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     const readOnly = { ...styles.readOnly };
     for (const [property, reason] of Object.entries(styles.readOnly)) {
       for (const longhand of declarationProperties(property, 'var(--tenaoshi-source-value)')) {
+        // The server ranks explicit gap longhands independently, including
+        // overrides from gap, grid-gap and all in the same rule.
+        if (property === 'gap' && Object.hasOwn(styles.declarations, longhand)) continue;
         readOnly[longhand] ??= reason;
       }
     }
