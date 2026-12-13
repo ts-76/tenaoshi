@@ -7,6 +7,439 @@ import {
   type StructureStyleTarget,
 } from '@tenaoshi/core';
 
+function literalAttribute(attr: t.JSXAttribute) {
+  const value = t.isJSXExpressionContainer(attr.value) ? attr.value.expression : attr.value;
+  return t.isStringLiteral(value) ? value.value : undefined;
+}
+
+function callsImport(call: NodePath<t.CallExpression>, source: string, name: string) {
+  let callee: NodePath = call.get('callee');
+  const seen = new Set<t.Node>();
+  while (!seen.has(callee.node)) {
+    seen.add(callee.node);
+    if (isImportedValue(callee, source, name)) return true;
+    if (isValueWrapper(callee.node)) callee = callee.get('expression') as NodePath;
+    else if (callee.isIdentifier()) callee = callee.resolve();
+    else break;
+  }
+  return false;
+}
+
+function isImportedValue(callee: NodePath, source: string, name: string) {
+  return (
+    callee.referencesImport(source, name) ||
+    (callee.isMemberExpression() &&
+      !callee.node.computed &&
+      t.isIdentifier(callee.node.property, { name }) &&
+      callee.get('object').referencesImport(source, 'default'))
+  );
+}
+
+function isReactRootRender(call: NodePath<t.CallExpression>) {
+  const callee = call.get('callee');
+  if (
+    !callee.isMemberExpression() ||
+    callee.node.computed ||
+    !t.isIdentifier(callee.node.property, { name: 'render' })
+  )
+    return false;
+  let root: NodePath = callee.get('object');
+  if (root.isIdentifier()) {
+    const binding = root.scope.getBinding(root.node.name);
+    if (
+      !binding?.constant ||
+      !binding.path.isVariableDeclarator() ||
+      !t.isIdentifier(binding.path.node.id)
+    )
+      return false;
+    const init = binding.path.get('init');
+    if (!init.isCallExpression()) return false;
+    root = init;
+  }
+  return (
+    root.isCallExpression() &&
+    (callsImport(root, 'react-dom/client', 'createRoot') ||
+      callsImport(root, 'react-dom/client', 'hydrateRoot'))
+  );
+}
+
+// The file-wide scan below already checks JSX siblings. Other expressions
+// can supply elements without leaving a JSX id attribute in this file.
+function maySupplyLabel(node: t.Node | null): boolean {
+  if (!node || t.isLiteral(node) || t.isJSXElement(node) || t.isJSXFragment(node)) return false;
+  if (isValueWrapper(node)) return maySupplyLabel(node.expression);
+  if (t.isArrayExpression(node)) return node.elements.some(maySupplyLabel);
+  if (t.isLogicalExpression(node, { operator: '&&' })) return maySupplyLabel(node.right);
+  if (t.isConditionalExpression(node))
+    return maySupplyLabel(node.consequent) || maySupplyLabel(node.alternate);
+  return true;
+}
+
+function isValueWrapper(node: t.Node) {
+  return (
+    t.isTSAsExpression(node) ||
+    t.isTSSatisfiesExpression(node) ||
+    t.isTSNonNullExpression(node) ||
+    t.isTSTypeAssertion(node) ||
+    t.isParenthesizedExpression(node)
+  );
+}
+
+function outerValue(path: NodePath) {
+  while (path.parentPath && path.key === 'expression' && isValueWrapper(path.parentPath.node))
+    path = path.parentPath;
+  return path;
+}
+
+// A list of alternatives is not rendered together when every use selects
+// just this entry. The normal walk still checks siblings of the selected value.
+function selectsOnlyEntry(array: NodePath<t.ArrayExpression>, entry: t.Node) {
+  const index = array.node.elements.findIndex((node) => node === entry);
+  if (index < 0 || array.node.elements.slice(0, index).some((node) => t.isSpreadElement(node)))
+    return false;
+  function selectsEntry(ref: NodePath) {
+    const value = outerValue(ref);
+    const access = value.parentPath;
+    if (!access?.isMemberExpression() || access.node.object !== value.node || !access.node.computed)
+      return false;
+    let key: t.Node = access.node.property;
+    while (isValueWrapper(key)) key = key.expression;
+    return t.isNumericLiteral(key, { value: index });
+  }
+  const value = outerValue(array);
+  const declaration = value.parentPath;
+  if (!declaration?.isVariableDeclarator()) return selectsEntry(value);
+  if (declaration.node.init !== value.node || !t.isIdentifier(declaration.node.id)) return false;
+  const binding = declaration.scope.getBinding(declaration.node.id.name);
+  return (
+    binding?.constant &&
+    binding.referencePaths.length > 0 &&
+    binding.referencePaths.every(selectsEntry)
+  );
+}
+
+// Follow stable local JSX values to every use, including aliases. A single
+// use alongside a factory-produced heading is enough to reject the move.
+function hasPossibleLabelSibling(form: NodePath<t.JSXElement>, unused: Set<t.Node>) {
+  const pending: NodePath[] = [form];
+  const visited = new Set<t.Node>();
+  while (pending.length) {
+    for (let child = pending.pop()!; child.parentPath; child = child.parentPath) {
+      if (visited.has(child.node)) break;
+      visited.add(child.node);
+      const path = child.parentPath;
+      // Both a JSX value and a component that returns it can reach a
+      // factory through a local binding. Resolve declarations in their outer scope.
+      const id = child.isFunctionDeclaration()
+        ? child.node.id
+        : path.isVariableDeclarator() && path.node.init === child.node
+          ? path.node.id
+          : null;
+      if (id) {
+        if (!t.isIdentifier(id)) return true;
+        const binding = path.scope.getBinding(id.name);
+        if (!binding?.constant) return true;
+        for (const ref of binding.referencePaths) pending.push(ref);
+        break;
+      }
+      if (path.isArrayExpression()) {
+        const indexed = selectsOnlyEntry(path, child.node);
+        for (const sibling of path.node.elements) {
+          if (!sibling || sibling === child.node) continue;
+          if (indexed) unused.add(sibling);
+          else if (maySupplyLabel(sibling)) return true;
+        }
+      }
+      if (path.isOptionalCallExpression()) return true;
+      if (!path.isCallExpression()) continue;
+      const [first, second] = path.node.arguments;
+      if (first === child.node && isReactRootRender(path)) break;
+      if (second === child.node && callsImport(path, 'react-dom/client', 'hydrateRoot')) break;
+      // Wrapping or instantiating a component without props or children
+      // adds no label. Keep checking the resulting element's render context.
+      if (first === child.node && (child.isFunction() || child.isIdentifier())) {
+        if (callsImport(path, 'react', 'memo')) continue;
+        if (
+          path.node.arguments.length <= 2 &&
+          (!second ||
+            t.isNullLiteral(second) ||
+            (t.isObjectExpression(second) && !second.properties.length)) &&
+          callsImport(path, 'react', 'createElement')
+        )
+          continue;
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+// The document scan visits explicit JSX and factory IDs separately. A
+// Fragment may also receive children whose markup is outside this file.
+function opaqueChild(path: NodePath): boolean {
+  if (!path.node || path.isLiteral() || path.isJSXElement() || path.isJSXFragment()) return false;
+  if (path.isIdentifier()) {
+    // Babel resolves stable local bindings and aliases. Leave dynamic and
+    // imported values opaque and let the document scan inspect JSX IDs.
+    let resolved: NodePath = path.resolve();
+    const visited = new Set<t.Node>();
+    while (isValueWrapper(resolved.node)) {
+      if (visited.has(resolved.node)) return true;
+      visited.add(resolved.node);
+      resolved = (resolved.get('expression') as NodePath).resolve();
+    }
+    return !resolved.isJSXElement() && !resolved.isJSXFragment() && !resolved.isLiteral();
+  }
+  if (isValueWrapper(path.node)) return opaqueChild(path.get('expression') as NodePath);
+  if (path.isArrayExpression())
+    return path.get('elements').some((child) => !!child.node && opaqueChild(child as NodePath));
+  if (path.isConditionalExpression())
+    return opaqueChild(path.get('consequent')) || opaqueChild(path.get('alternate'));
+  if (path.isLogicalExpression({ operator: '&&' })) return opaqueChild(path.get('right'));
+  // Nested factories get their own visit in the document scan.
+  if (path.isCallExpression() && callsImport(path, 'react', 'createElement')) return false;
+  return true;
+}
+
+// Expand only literal argument spreads. Unknown lengths make even the
+// boundary between props and children uncertain.
+function factoryArguments(call: NodePath<t.CallExpression>): NodePath[] | undefined {
+  const args: NodePath[] = [];
+  function append(arg: NodePath): boolean {
+    if (!arg.isSpreadElement()) {
+      args.push(arg);
+      return true;
+    }
+    let value: NodePath = arg.get('argument');
+    while (isValueWrapper(value.node)) value = value.get('expression') as NodePath;
+    return (
+      value.isArrayExpression() &&
+      value.get('elements').every((entry) => !!entry.node && append(entry as NodePath))
+    );
+  }
+  return call.get('arguments').every(append) ? args : undefined;
+}
+
+// Undefined means absent, null means unknown. Later keys take precedence
+// across inline spreads, just as they do on the surrounding object.
+function inlineProp(
+  props: NodePath | undefined,
+  name: string,
+  authored?: Set<t.Node>,
+): NodePath | null | undefined {
+  if (!props) return undefined;
+  while (isValueWrapper(props.node)) props = props.get('expression') as NodePath;
+  if (props.isNullLiteral()) return undefined;
+  if (!props.isObjectExpression()) return null;
+  let value: NodePath | null | undefined;
+  for (const prop of props.get('properties')) {
+    if (prop.isSpreadElement()) {
+      const spread = inlineProp(prop.get('argument'), name, authored);
+      if (spread === undefined) continue;
+      value = spread;
+      continue;
+    }
+    const node = prop.node;
+    if (t.isSpreadElement(node)) return null;
+    const { key, computed } = node;
+    if (computed && !t.isStringLiteral(key)) {
+      value = null;
+      continue;
+    }
+    if (!t.isIdentifier(key, { name }) && !t.isStringLiteral(key, { value: name })) continue;
+    value = prop.isObjectProperty() ? prop.get('value') : null;
+    if (value) authored?.add(value.node);
+  }
+  return value;
+}
+
+// Only plain data is transparent here. Getters, calls and unresolved
+// spreads can supply elements even when nested inside another prop.
+function isStaticData(node: t.Node): boolean {
+  if (isValueWrapper(node)) return isStaticData(node.expression);
+  if (t.isUnaryExpression(node) && (node.operator === '-' || node.operator === '+'))
+    return t.isNumericLiteral(node.argument);
+  if (t.isArrayExpression(node)) return node.elements.every((item) => !item || isStaticData(item));
+  if (t.isObjectExpression(node))
+    return node.properties.every((prop) => {
+      if (t.isSpreadElement(prop)) return isStaticData(prop.argument);
+      return (
+        t.isObjectProperty(prop) &&
+        (!prop.computed || isStaticData(prop.key)) &&
+        isStaticData(prop.value)
+      );
+    });
+  return (
+    t.isStringLiteral(node) ||
+    t.isNumericLiteral(node) ||
+    t.isBooleanLiteral(node) ||
+    t.isNullLiteral(node) ||
+    (t.isTemplateLiteral(node) && node.expressions.length === 0)
+  );
+}
+
+// Local components may render any prop, not just children. Inspect only
+// effective values, so a later explicit property can replace a spread.
+function opaqueComponentProps(props: NodePath | undefined): boolean {
+  const names = new Set<string>();
+  function collect(path: NodePath): boolean {
+    while (isValueWrapper(path.node)) path = path.get('expression') as NodePath;
+    if (path.isNullLiteral()) return true;
+    if (!path.isObjectExpression()) return false;
+    for (const prop of path.get('properties')) {
+      if (prop.isSpreadElement()) {
+        if (!collect(prop.get('argument'))) return false;
+      } else if (prop.isObjectProperty()) {
+        const { key, computed } = prop.node;
+        if (t.isStringLiteral(key)) names.add(key.value);
+        else if (!computed && t.isIdentifier(key)) names.add(key.name);
+        else return false;
+      } else return false;
+    }
+    return true;
+  }
+  if (!props) return false;
+  if (!collect(props)) return true;
+  names.delete('children');
+  names.delete('key');
+  for (const name of names) {
+    const value = inlineProp(props, name);
+    // A const binding does not freeze its properties. Only exempt data
+    // written directly in the prop, never an object's earlier initializer.
+    if (!value || (opaqueChild(value) && !isStaticData(value.node))) return true;
+  }
+  return false;
+}
+
+function factoryMayProvideId(
+  call: NodePath<t.CallExpression>,
+  ids: Set<string>,
+  unused: Set<t.Node>,
+) {
+  if (!callsImport(call, 'react', 'createElement')) return false;
+  const args = factoryArguments(call);
+  if (!args) return true;
+  // A spread may obscure the effective prop, but positional children
+  // replace every authored children value, including those before the spread.
+  const authored = new Set<t.Node>();
+  const children = inlineProp(args[1], 'children', authored);
+  if (args.length > 2) {
+    if (args.slice(2).some(opaqueChild)) return true;
+  } else {
+    if (children === null || (children && opaqueChild(children))) return true;
+    if (children) authored.delete(children.node);
+  }
+  for (const value of authored) unused.add(value);
+  // A component from another module may render an ID without receiving
+  // it as a prop. Follow local aliases and namespace member accesses.
+  let type: NodePath | undefined = args[0];
+  const seen = new Set<t.Node>();
+  while (type && !seen.has(type.node)) {
+    seen.add(type.node);
+    // Fragments have no host element. The visitor still checks their children.
+    if (isImportedValue(type, 'react', 'Fragment')) return false;
+    if (isValueWrapper(type.node)) {
+      type = type.get('expression') as NodePath;
+    } else if (type.isMemberExpression()) {
+      type = type.get('object');
+    } else if (type.isIdentifier()) {
+      const binding = type.scope.getBinding(type.node.name);
+      if (binding?.kind === 'module') return true;
+      if (!binding?.constant || !binding.path.isVariableDeclarator()) break;
+      const init: NodePath<t.Expression | null | undefined> = binding.path.get('init');
+      if (!init.isExpression()) break;
+      type = init;
+    } else break;
+  }
+  if (!type?.isStringLiteral() && opaqueComponentProps(args[1])) return true;
+  const html = inlineProp(args[1], 'dangerouslySetInnerHTML');
+  if (html === null) return true;
+  if (html && !html.isNullLiteral()) {
+    const content = inlineProp(html, '__html');
+    if (!content || !(content.isNullLiteral() || content.isStringLiteral({ value: '' })))
+      return true;
+  }
+  const idProp = inlineProp(args[1], 'id');
+  if (idProp === null) return true;
+  let id = idProp?.node;
+  if (!id) return false;
+  while (isValueWrapper(id)) id = id.expression;
+  return !t.isStringLiteral(id) || ids.has(id.value);
+}
+
+function hasFormName(form: NodePath<t.JSXElement>) {
+  return form.node.openingElement.attributes.some((attr) => {
+    if (
+      !t.isJSXAttribute(attr) ||
+      !t.isJSXIdentifier(attr.name) ||
+      !['aria-label', 'aria-labelledby', 'title'].includes(attr.name.name)
+    )
+      return false;
+    const value = literalAttribute(attr)?.trim();
+    if (value === undefined) return true;
+    if (!value || attr.name.name !== 'aria-labelledby') return !!value;
+
+    const unused = new Set<t.Node>();
+    if (hasPossibleLabelSibling(form, unused)) return true;
+
+    // IDs are document-wide. Only treat a reference as missing when the
+    // source is static enough to rule out a label in another JSX subtree.
+    const ids = new Set(value.split(/\s+/));
+    let possible = false;
+    form.scope.getProgramParent().path.traverse({
+      enter(path: NodePath) {
+        const node = path.node;
+        // A discarded element still evaluates its props and children. Pass
+        // the unused flag through element construction, but never through
+        // arbitrary calls: their arguments may mount an independent root.
+        if (unused.has(node)) {
+          if (t.isJSXElement(node)) unused.add(node.openingElement);
+          if (t.isJSXElement(node) || t.isJSXFragment(node))
+            for (const child of node.children) unused.add(child);
+          if (t.isJSXOpeningElement(node)) for (const attr of node.attributes) unused.add(attr);
+          if (t.isJSXSpreadAttribute(node) || t.isSpreadElement(node)) unused.add(node.argument);
+          if (t.isJSXAttribute(node) && node.value) unused.add(node.value);
+          if (t.isJSXExpressionContainer(node) || isValueWrapper(node)) unused.add(node.expression);
+          if (path.isCallExpression() && callsImport(path, 'react', 'createElement'))
+            for (const arg of path.node.arguments) unused.add(arg);
+          if (t.isObjectExpression(node))
+            for (const prop of node.properties)
+              if (t.isObjectProperty(prop)) unused.add(prop.value);
+              else if (t.isSpreadElement(prop)) unused.add(prop.argument);
+          if (t.isArrayExpression(node))
+            for (const entry of node.elements) if (entry) unused.add(entry);
+          if (t.isConditionalExpression(node)) {
+            unused.add(node.consequent);
+            unused.add(node.alternate);
+          }
+          if (t.isLogicalExpression(node)) unused.add(node.right);
+          return;
+        }
+        if (path.isCallExpression()) possible = factoryMayProvideId(path, ids, unused);
+        else if (t.isJSXAttribute(node) && t.isJSXIdentifier(node.name, { name: 'id' })) {
+          const id = literalAttribute(node);
+          possible = id === undefined || ids.has(id);
+        } else if (t.isJSXOpeningElement(node)) {
+          possible = !t.isJSXIdentifier(node.name) || !/^[a-z]/.test(node.name.name);
+        } else if (t.isJSXElement(node) || t.isJSXFragment(node)) {
+          possible = node.children.some(
+            (child) =>
+              t.isJSXExpressionContainer(child) &&
+              !t.isJSXEmptyExpression(child.expression) &&
+              !t.isLiteral(child.expression),
+          );
+        } else if (t.isJSXAttribute(node) && t.isJSXIdentifier(node.name)) {
+          possible = ['children', 'dangerouslySetInnerHTML'].includes(node.name.name);
+        } else {
+          possible = t.isJSXSpreadAttribute(node) || t.isJSXSpreadChild(node);
+        }
+        if (possible) path.stop();
+      },
+    });
+    return possible;
+  });
+}
+
 export interface StructuralChange {
   type: string;
   source?: string;
@@ -504,21 +937,21 @@ export function mutateStructure(
     const descendants = new Set([tag]);
     if (typeof child !== 'string') {
       function collect(node: t.Node): void | typeof t.traverseFast.skip {
-        if (t.isJSXOpeningElement(node)) {
-          if (t.isJSXIdentifier(node.name) && /^[a-z]/.test(node.name.name)) {
-            for (const attr of node.attributes) {
-              if (
-                t.isJSXAttribute(attr) &&
-                t.isJSXIdentifier(attr.name, { name: 'children' }) &&
-                attr.value
-              )
-                t.traverseFast(attr.value, collect);
-            }
-          }
-          return t.traverseFast.skip;
+        if (t.isJSXOpeningElement(node)) return t.traverseFast.skip;
+        if (!t.isJSXElement(node)) return;
+        const { name, attributes } = node.openingElement;
+        if (!t.isJSXIdentifier(name)) return;
+        descendants.add(name.name);
+        // Babel drops formatting whitespace and JSX comments before overriding props.
+        if (!/^[a-z]/.test(name.name) || t.react.buildChildren(node).length) return;
+        for (const attr of attributes) {
+          if (
+            t.isJSXAttribute(attr) &&
+            t.isJSXIdentifier(attr.name, { name: 'children' }) &&
+            attr.value
+          )
+            t.traverseFast(attr.value, collect);
         }
-        if (t.isJSXElement(node) && t.isJSXIdentifier(node.openingElement.name))
-          descendants.add(node.openingElement.name.name);
       }
       t.traverseFast(child, collect);
     }
@@ -530,15 +963,7 @@ export function mutateStructure(
           if (!current.isJSXElement()) continue;
           const outer = current.node.openingElement.name;
           if (!t.isJSXIdentifier(outer) || /^[A-Z]/.test(outer.name)) break;
-          const namedForm =
-            outer.name === 'form' &&
-            current.node.openingElement.attributes.some(
-              (attr) =>
-                t.isJSXAttribute(attr) &&
-                t.isJSXIdentifier(attr.name) &&
-                ['aria-label', 'aria-labelledby', 'title'].includes(attr.name.name) &&
-                !(t.isStringLiteral(attr.value) && !attr.value.value.trim()),
-            );
+          const namedForm = outer.name === 'form' && hasFormName(current);
           const forbidden = [...descendants].find((inner) =>
             forbiddenFrameAncestor(inner, outer.name, namedForm),
           );

@@ -1,0 +1,88 @@
+# Template editing and review candidates
+
+## What the fixtures verify
+
+The transaction tests target a native button by source line and column. In all
+four formats the inspector reads a literal class and inline declarations.
+The writer saves literal text, class and style changes, and can move a static
+inline declaration to a single authored class. Undo restores the original
+source. The project-wide JSX inline scanner skips these template files.
+
+| Source | Tested mapping                                | Boundary                                                                                             |
+| ------ | --------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Vue    | Native element inside the SFC template        | Component tags get no stamp. Refuse dynamic style bindings and structural changes in v-if and v-for. |
+| Svelte | Native element in markup                      | Leave namespaced tags alone. Refuse dynamic style bindings and structural changes in each blocks.    |
+| Astro  | Native element at the stamped source position | Refuse dynamic style bindings and structural changes inside a map expression.                        |
+| HTML   | Static page in a project without a framework  | A framework mount page gets no stamps. Browser repairs can change parentage.                         |
+
+Run `vp test src/__tests__/template-scope.test.ts` and the four
+`src/__tests__/<format>-transactions.test.ts` suites for the fixture evidence.
+These are source transactions. They do not establish a one-to-one mapping
+between a live repeated row and a template node.
+
+Sibling reordering remains disabled for all four formats. An unsupported
+structural change in a batch leaves even an earlier valid edit in another
+file unwritten and creates no undo entry. The HTML experiment in the scope
+test swaps two explicitly closed, plain-text paragraphs under one section
+through a digest-checked replacement. It checks preview, surrounding bytes,
+reparsed order and Undo. It does not cover optional end tags, repaired trees,
+component boundaries, conditional rendering or loops.
+
+## Read-only quality experiment
+
+From the repository root, pass explicit standalone files:
+
+```sh
+node scripts/check-template-quality.mjs path/to/card.css path/to/index.html
+```
+
+Each JSON line contains a file and its findings. Each finding gives a kind,
+one-based line and column, and a reason. This developer script does not edit
+files or send findings to MCP.
+
+- **Duplicate declaration.** Compare property, parsed value and importance
+  within one rule. Different fallback values and separate rules in media or
+  scope blocks stay separate. Embedded SFC styles are unsupported. Even an
+  exact repeat may restore an earlier value after an intervening declaration,
+  so review the cascade before deleting anything.
+- **Paragraph repair.** Flag a div that implicitly closes a paragraph when a
+  stray paragraph end tag follows the div. An omitted end tag alone can be
+  valid. Comments and script text are ignored. This heuristic covers one
+  parser repair and cannot validate arbitrary HTML.
+
+Run `vp test src/__tests__/template-quality.test.ts` for examples.
+
+## React placement checks
+
+On intrinsic JSX elements, explicit children override the children prop.
+Formatting-only lines and JSX comments do not override it. An explicit null
+expression does. The placement guard still checks a header supplied only
+through the prop when moving its container into a footer.
+
+For a main element, the guard treats blank literal form labels and titles as
+empty. For a literal aria-labelledby list, the writer searches the source
+file for matching IDs, including headings extracted into JSX variables or
+sibling components. The scan also considers IDs in props passed to React's
+imported `createElement` across roots in that file. Imported components, unknown props
+and spreads can supply an ID. Discarded inline spreads do not contribute
+labels, but calls within them can still mount a separate root. A computed ID, component, spread or dynamic child can
+supply a target, so the guard refuses the move in those cases too. An enclosing
+call can add siblings, including when a callback produces the JSX. The
+guard checks imports and argument positions for React's memo component
+callback, hydrateRoot children and root.render children. These wrappers
+alone do not block a move. Named, namespace and default imports work,
+including a stable variable holding the root.
+
+The guard follows local JSX values and component functions through stable
+bindings and aliases, including a component passed to React.createElement. It checks nested sibling arrays and both result branches of
+conditional expressions. For `&&`, only the right operand can yield an
+element. When every use selects the same entry by a fixed numeric index,
+other entries are alternatives. TypeScript wrappers such as `as const`
+and `satisfies` preserve this decision. An assertion like `i as 0` still
+uses a variable at runtime, so it does not establish a fixed index. The guard still checks siblings around the
+selected value. Factory calls, variables and spreads among the
+siblings may provide labels. Plain JSX siblings go through the usual ID
+scan. A static file without a matching ID permits the move. Unrelated JSX in the same file can therefore
+block a valid move, and the writer cannot see labels supplied solely by an
+external page shell. The guard does not compute the browser's accessible name. See
+`src/__tests__/transaction-structures.test.ts`.

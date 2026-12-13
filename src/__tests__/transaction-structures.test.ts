@@ -548,15 +548,22 @@ test.each([
   expect(f.read()).toBe(code);
 });
 
-test('checks the rendered children prop on intrinsic elements', async () => {
-  const code =
-    'const App = () => <main><section><div children={<header />} /></section><footer /></main>';
+test.each([
+  ['<div children={<header />} />', false],
+  ['<div children={<header />}>{/* comment */}</div>', false],
+  ['<div children={<header />}><span>Text</span></div>', true],
+  ['<div children={<header />}>{null}</div>', true],
+] as const)('checks rendered children of %s', async (content, allowed) => {
+  const code = `const App = () => <main><section>${content}</section><footer /></main>`;
   const f = fixture(code);
   const result = await f.service.execute('move', [
     f.op('<section', { type: 'reparent', parentId: f.ref('<footer') }),
   ]);
-  expect(result.error).toContain('<header> cannot go inside <footer>');
-  expect(f.read()).toBe(code);
+  expect(result.success, result.error).toBe(allowed);
+  if (!allowed) {
+    expect(result.error).toContain('<header> cannot go inside <footer>');
+    expect(f.read()).toBe(code);
+  }
 });
 
 test('empty expressions after a figure caption do not change the insertion point', async () => {
@@ -580,14 +587,451 @@ test.each([
   ['form', true],
   ['form aria-label="Settings"', false],
   ['form aria-labelledby="title"', false],
+  ['form aria-labelledby="missing title"', false],
+  ['form aria-labelledby="missing"', true],
+  ['form aria-labelledby="missing" onSubmit={submit}', true],
+  ['form aria-label={""}', true],
+  ['form title={" "}', true],
+  ['form aria-label={name}', false],
+  ['form aria-labelledby={refId}', false],
   ['form title="Settings"', false],
   ['search', false],
 ] as const)('checks main placement inside <%s>', async (outer, allowed) => {
-  const code = `const App = () => <div><main /><${outer} /></div>`;
+  const code = `const App = () => <div><span id="title">Settings</span><main /><${outer} /></div>`;
   const f = fixture(code);
   const result = await f.service.execute('move', [
     f.op('<main', { type: 'reparent', parentId: f.ref('<' + outer) }),
   ]);
   expect(result.success, result.error).toBe(allowed);
   if (!allowed) expect(f.read()).toBe(code);
+});
+
+test('resolves label targets outside a conditional form', async () => {
+  const code =
+    'const App = () => <><span id={"title"}>Settings</span><main />{ok && <form aria-labelledby="title" />}</>';
+  const f = fixture(code);
+  const result = await f.service.execute('move', [
+    f.op('<main', { type: 'reparent', parentId: f.ref('<form') }),
+  ]);
+  expect(result.error).toContain('<main> cannot go inside <form>');
+  expect(f.read()).toBe(code);
+});
+
+test.each([
+  ['const Heading = () => <h2 id="settings-title">Settings</h2>;', '<Heading />'],
+  ['const heading = <h2 id="settings-title">Settings</h2>;', '{heading}'],
+  ['import Heading from "./Heading";', '<Heading />'],
+  ['', '{props.heading}'],
+  ['', '<h2 {...attrs}>Settings</h2>'],
+  ['const AppShell = () => <><h2 id="settings-title">Settings</h2><App /></>;', ''],
+])('preserves a possible external form label in %s %s', async (setup, sibling) => {
+  const code = `${setup} const App = () => <div>${sibling}<main /><form aria-labelledby="settings-title" /></div>`;
+  const f = fixture(code);
+  const result = await f.service.execute('move', [
+    f.op('<main', { type: 'reparent', parentId: f.ref('<form') }),
+  ]);
+  expect(result.error).toContain('<main> cannot go inside <form>');
+  expect(f.read()).toBe(code);
+  expect(f.history.getState().stack).toHaveLength(0);
+});
+
+test.each(['createElement', 'React.createElement', 'h'])(
+  'preserves a form label supplied by a surrounding %s call',
+  async (factory) => {
+    const code = `const App = () => ${factory}("div", null, ${factory}("h2", { id: "settings-title" }, "Settings"), <div><main /><form aria-labelledby="settings-title" /></div>)`;
+    const f = fixture(code);
+    const result = await f.service.execute('move', [
+      f.op('<main', { type: 'reparent', parentId: f.ref('<form') }),
+    ]);
+    expect(result.error).toContain('<main> cannot go inside <form>');
+    expect(f.read()).toBe(code);
+    expect(f.history.getState().stack).toHaveLength(0);
+  },
+);
+
+test.each([
+  [
+    'import { hydrateRoot } from "react-dom/client"; hydrateRoot(container, [createElement("h2", {id:"title"}, "Settings"), TREE])',
+    false,
+  ],
+  [
+    'import { memo } from "react"; const App = memo(() => [TREE, React.createElement("h2", {id:"title"})])',
+    false,
+  ],
+  [
+    'import { createRoot } from "react-dom/client"; createRoot(container).render([[h("h2", {id:"title"})], TREE])',
+    false,
+  ],
+  ['const heading = h("h2", {id:"title"}); const App = () => [heading, TREE]', false],
+  ['const App = () => [visible ? <h2 id="other">Settings</h2> : null, TREE]', true],
+  ['const App = () => [visible ? null : [<h2 id="other" />], TREE]', true],
+  ['const App = () => [visible ? null : <h2 id="title" />, TREE]', false],
+  ['const App = () => [visible ? h("h2", {id:"title"}) : null, TREE]', false],
+  ['const App = () => { const layout = TREE; return [h("h2", {id:"title"}), layout] }', false],
+  ['const layout = TREE; const alias = layout; const App = () => [alias, [heading]]', false],
+  ['const layout = TREE; const App = () => ok ? [layout, null] : [heading, layout]', false],
+  ['const layout = TREE; const App = () => [<h2 id="other" />, layout]', true],
+  [
+    'const layout = TREE; const App = () => [layout, null]; const Other = (layout) => [heading, layout]',
+    true,
+  ],
+  ['const layout = TREE; const App = () => [visible && <h2 id="other"/>, layout]', true],
+  ['const App = () => [visible && <h2 id="title"/>, TREE]', false],
+  ['const App = () => [visible && h("h2", {id:"title"}), TREE]', false],
+  [
+    'const layout = TREE; const choices = [layout, h("h2", {id:"title"})]; const App = () => choices[0]',
+    true,
+  ],
+  ['const App = () => [heading, TREE][1]', true],
+  [
+    'const layout = TREE; const choices = [layout, h("h2", {id:"title"})] as const; const App = () => choices[0]',
+    true,
+  ],
+  ['const App = () => ([heading, TREE] as const)[1]', true],
+  [
+    'const choices = [TREE, heading] as const satisfies readonly unknown[]; const App = () => choices![0 as const]',
+    true,
+  ],
+  [
+    'const choices = [TREE, heading] as const; const App = () => visible ? choices[0] : choices',
+    false,
+  ],
+  [
+    'const choices = [TREE, heading] as const; const App = () => [choices[0], [<h2 id="other" />] as const]',
+    true,
+  ],
+  ['const App = () => [TREE, ([<h2 id="other" />] as const) satisfies readonly unknown[]]', true],
+  ['const App = () => [TREE, [<h2 id="title" />] as const]', false],
+  ['const App = () => [TREE, [h("h2", {id:"title"})] as const]', false],
+  ['const choices = [TREE, heading] as const; const App = () => choices[i as 0]', false],
+  ['const choices = [TREE, heading] as const; const App = () => [choices[0], otherHeading]', false],
+  ['const choices = [TREE, heading]; const App = () => [choices[0], choices[1]]', false],
+  ['const choices = [TREE, heading]; const App = () => visible ? choices[0] : choices', false],
+  ['const choices = [TREE, heading]; const App = () => [choices[0], otherHeading]', false],
+  ['const choices = [TREE, heading]; const App = () => choices[i]', false],
+  [
+    'import {createElement as h} from "react"; const Layout = () => TREE; const App = () => h("div", null, h("h2", {id:"title"}), h(Layout))',
+    false,
+  ],
+  [
+    'import React from "react"; function Layout() { return TREE } const App = () => React.createElement("div", null, React.createElement("h2", {id:"title"}), React.createElement(Layout))',
+    false,
+  ],
+  [
+    'const Layout = function() { return TREE }; const Alias = Layout; const App = () => [heading, h(Alias)]',
+    false,
+  ],
+  ['import {memo} from "react"; const Layout = () => TREE; const App = memo(Layout)', true],
+  ['function Layout() { return TREE } const App = (Layout) => [heading, h(Layout)]', true],
+  [
+    'import {createElement as h} from "react"; import {createRoot} from "react-dom/client"; const Layout = () => TREE; createRoot(container).render(h(Layout))',
+    true,
+  ],
+  [
+    'import React from "react"; import {createRoot} from "react-dom/client"; function Layout() { return TREE } createRoot(container).render(React.createElement(Layout, null))',
+    true,
+  ],
+  [
+    'import {createElement as h} from "react"; import {createRoot} from "react-dom/client"; const Layout = () => TREE; createRoot(container).render([h("h2", {id:"title"}), h(Layout)])',
+    false,
+  ],
+  [
+    'import {createElement as h} from "react"; const Layout = () => TREE; const App = () => h(Layout, null, h("h2", {id:"title"}))',
+    false,
+  ],
+  [
+    'import {createElement as h} from "other"; const Layout = () => TREE; const App = () => h(Layout)',
+    false,
+  ],
+  ['const App = () => [TREE, ...headings]', false],
+  ['const App = () => [TREE, [<h2 id="other">Settings</h2>, null, "text"]]', true],
+  ['const App = () => [<h2 id="title">Settings</h2>, TREE]', false],
+  ['import { memo } from "react"; const App = memo(() => TREE)', true],
+  ['import React from "react"; const App = React.memo(function App() { return TREE })', true],
+  [
+    'import { memo as wrap } from "react"; const App = wrap(() => <><h2 id="title"/>TREE</>)',
+    false,
+  ],
+  ['import { memo } from "other"; const App = memo(() => TREE)', false],
+  ['import { memo } from "react"; const App = memo(Other, () => TREE)', false],
+  ['import ReactDOM from "react-dom/client"; ReactDOM.createRoot(container).render(TREE)', true],
+  ['import { hydrateRoot } from "react-dom/client"; hydrateRoot(container, TREE)', true],
+  ['import Client from "react-dom/client"; Client.hydrateRoot(container, TREE)', true],
+  [
+    'import { hydrateRoot } from "react-dom/client"; hydrateRoot(container, <><h2 id="title"/>TREE</>)',
+    false,
+  ],
+  ['import { hydrateRoot } from "other"; hydrateRoot(container, TREE)', false],
+  ['import { createRoot } from "react-dom/client"; createRoot(container).render(TREE)', true],
+  [
+    'import { createRoot as mount } from "react-dom/client"; const root = mount(container); root.render(TREE)',
+    true,
+  ],
+  ['import * as Client from "react-dom/client"; Client.createRoot(container).render(TREE)', true],
+  [
+    'import { createRoot } from "react-dom/client"; createRoot(container).render(<><h2 id="title">Settings</h2>TREE</>)',
+    false,
+  ],
+  ['import { createRoot } from "other"; createRoot(container).render(TREE)', false],
+  [
+    'const App = () => h("div", null, h("h2", { id: "title" }, "Settings"), rows.map(row => TREE))',
+    false,
+  ],
+  [
+    'const App = () => React.createElement("div", null, React.createElement("h2", { id: "title" }), rows.map(function () { return TREE }))',
+    false,
+  ],
+] as const)('checks possible label siblings around %s', async (wrapper, allowed) => {
+  const code = wrapper.replace('TREE', '<div><main /><form aria-labelledby="title" /></div>');
+  const f = fixture(code);
+  const result = await f.service.execute('move', [
+    f.op('<main', { type: 'reparent', parentId: f.ref('<form') }),
+  ]);
+  expect(result.success, result.error).toBe(allowed);
+  if (!allowed) {
+    expect(result.error).toContain('<main> cannot go inside <form>');
+    expect(f.read()).toBe(code);
+    expect(f.history.getState().stack).toHaveLength(0);
+  }
+});
+
+test.each([
+  ['h("h2", {id: "title"}, "Settings")', false],
+  ['React.createElement("h2", {"id": "title"})', false],
+  ['h("h2", {["id"]: "title"} as const)', false],
+  ['h("h2", {id: dynamicId})', false],
+  ['h("h2", {...props})', false],
+  ['h("h2", {id: "other"})', true],
+  ['h("h2", null, "Settings")', true],
+  ['otherFactory("h2", {id: "title"})', true],
+  ['((h) => h("h2", {id: "title"}))(otherFactory)', true],
+] as const)('checks form label IDs across React roots with %s', async (heading, allowed) => {
+  const code = `import React, { createElement as h } from "react"; import { createRoot } from "react-dom/client"; const Layout = () => <div><main /><form aria-labelledby="title" /></div>; createRoot(a).render(h(Layout)); createRoot(b).render(${heading})`;
+  const f = fixture(code);
+  const result = await f.service.execute('move', [
+    f.op('<main', { type: 'reparent', parentId: f.ref('<form') }),
+  ]);
+  expect(result.success, result.error).toBe(allowed);
+  if (!allowed) {
+    expect(result.error).toContain('<main> cannot go inside <form>');
+    expect(f.read()).toBe(code);
+    expect(f.history.getState().stack).toHaveLength(0);
+  }
+});
+
+test.each([
+  ['const App = () => [layout, <div {...{children: <h2 id="title" />}} />][0]', true],
+  ['const App = () => [layout, h("div", null, ...[HEADING])][0]', true],
+  ['const App = () => [layout, h("div", {...{children: HEADING}})][0]', true],
+  ['const App = () => [layout, <div {...{children: createRoot(b).render(HEADING)}} />][0]', false],
+  ['const App = () => [layout, h("div", null, ...[createRoot(b).render(HEADING)])][0]', false],
+  [
+    'import Heading from "./Heading"; createRoot(a).render(layout); createRoot(b).render(h(Heading))',
+    false,
+  ],
+  [
+    'import {Heading as Title} from "./Heading"; const Alias = Title; createRoot(a).render(layout); createRoot(b).render(h(Alias))',
+    false,
+  ],
+  [
+    'import * as UI from "./Heading"; createRoot(a).render(layout); createRoot(b).render(h(UI.Heading))',
+    false,
+  ],
+  ['import Heading from "./Heading"; const App = () => [layout, h(Heading)][0]', true],
+  [
+    'import Heading from "./Heading"; createRoot(b).render(h(Heading!)); createRoot(a).render(layout)',
+    false,
+  ],
+  [
+    'import Heading from "./Heading"; const Alias = Heading as React.ComponentType; createRoot(b).render(h(Alias)); createRoot(a).render(layout)',
+    false,
+  ],
+  [
+    'import {Fragment} from "react"; createRoot(b).render(h(Fragment, null, h("p", null, "Other"))); createRoot(a).render(layout)',
+    true,
+  ],
+  [
+    'import React from "react"; createRoot(b).render(h(React.Fragment, null, h("p", null, "Other"))); createRoot(a).render(layout)',
+    true,
+  ],
+  [
+    'import * as React from "react"; const F = React.Fragment!; createRoot(b).render(h(F, null, h("p"))); createRoot(a).render(layout)',
+    true,
+  ],
+  [
+    'import {Fragment as F} from "react"; createRoot(b).render(h(F, null, HEADING)); createRoot(a).render(layout)',
+    false,
+  ],
+  [
+    'import {Fragment} from "./other"; createRoot(b).render(h(Fragment)); createRoot(a).render(layout)',
+    false,
+  ],
+  [
+    'import {Fragment} from "react"; import {headingProps} from "./heading"; createRoot(b).render(h(...[Fragment, null, headingProps.children], null)); createRoot(a).render(layout)',
+    false,
+  ],
+  [
+    'import {Fragment} from "react"; const matching = <p id="title">Settings</p>; createRoot(b).render(h(Fragment, null, matching)); createRoot(a).render(layout)',
+    false,
+  ],
+  ['const choices = [layout, HEADING]; const App = () => choices[0]', true],
+  ['const choices = [HEADING, layout] as const; const App = () => choices[1]', true],
+  ['const App = () => [layout, <h2 id="title" />][0]', true],
+  ['const App = () => [layout, [visible ? HEADING : null] as const][0]', true],
+  [
+    'const root = createRoot(b); const App = () => [layout, h("div", null, root.render(HEADING))][0]',
+    false,
+  ],
+  ['const App = () => [layout, <div data-value={createRoot(b).render(HEADING)} />][0]', false],
+  [
+    'const App = () => [layout, <><div>{createRoot(b).render(<h2 id="title" />)}</div></>][0]',
+    false,
+  ],
+  ['const App = () => [layout, h("div", {value: createRoot(b).render(HEADING)})][0]', false],
+  ['const App = () => [layout, h("div", null, HEADING)][0]', true],
+  ['const App = () => [layout, <div data-value={HEADING}><h2 id="title" /></div>][0]', true],
+  ['const App = () => [layout, <div>{createRoot(b).render(<h2 id="other" />)}</div>][0]', true],
+  ['const App = () => [layout, createRoot(b).render(HEADING)][0]', false],
+  [
+    'const choices = [layout, HEADING]; const App = () => choices[0]; const Other = () => choices[1]',
+    false,
+  ],
+  ['const choices = [layout, HEADING]; const App = () => choices[i]', false],
+  [
+    'const choices = [layout, HEADING]; const App = () => choices[0]; createRoot(b).render(HEADING)',
+    false,
+  ],
+] as const)('checks which heading alternatives can render in %s', async (wrapper, allowed) => {
+  const code = `import {createElement as h} from "react"; import {createRoot} from "react-dom/client"; const layout = <div><main /><form aria-labelledby="title" /></div>; ${wrapper.replaceAll('HEADING', 'h("h2", {id:"title"}, "Settings")')}`;
+  const f = fixture(code);
+  const result = await f.service.execute('move', [
+    f.op('<main', { type: 'reparent', parentId: f.ref('<form') }),
+  ]);
+  expect(result.success, result.error).toBe(allowed);
+  if (!allowed) {
+    expect(result.error).toContain('<main> cannot go inside <form>');
+    expect(f.read()).toBe(code);
+    expect(f.history.getState().stack).toHaveLength(0);
+  }
+});
+
+test.each([
+  ['...[null, headingProps.children], null', false],
+  ['null, extra', true],
+  ['{children: alias}', true],
+  ['null, mutable', false],
+  ['headingProps', false],
+  ['null, headingProps.children', false],
+  ['{children: headingProps.children}', false],
+  ['null, ["Text", headingProps.children]', false],
+  ['null, h("div", null, headingProps.children)', false],
+  ['headingProps, h("p", null, "Other")', true],
+  ['{children: headingProps.children}, null', true],
+  ['{children: <h2 id="other" />}', true],
+  ['null, h("p"), <span>Text</span>', true],
+] as const)('checks effective Fragment children for %s', async (args, allowed) => {
+  const code = `import {createElement as h, Fragment} from "react"; import {createRoot} from "react-dom/client"; import {headingProps} from "./heading"; const extra = <p id="other">Other</p>; const alias = extra; let mutable = extra; mutable = headingProps.children; const layout = <div><main /><form aria-labelledby="title" /></div>; createRoot(a).render(layout); createRoot(b).render(h(Fragment, ${args}))`;
+  const f = fixture(code);
+  const result = await f.service.execute('move', [
+    f.op('<main', { type: 'reparent', parentId: f.ref('<form') }),
+  ]);
+  expect(result.success, result.error).toBe(allowed);
+  if (!allowed) {
+    expect(result.error).toContain('<main> cannot go inside <form>');
+    expect(f.read()).toBe(code);
+    expect(f.history.getState().stack).toHaveLength(0);
+  }
+});
+
+test.each([
+  ['h(Heading, {...{heading: headingProps.children}})', false],
+  ['h(Heading, {heading: headingProps.children})', false],
+  ['h(Heading, {...{heading: <p id="other" />}})', true],
+  ['h(Fragment, {children: <h2 id="title" />, ...headingProps}, null)', true],
+  ['h(Fragment, {...{children: <h2 id="title" />}, ...headingProps}, null)', true],
+  ['h(Fragment, {children: <h2 id="title" />, ...headingProps})', false],
+  [
+    'h(Fragment, {children: createRoot(c).render(<h2 id="title" />), ...headingProps}, null)',
+    false,
+  ],
+  ['h("div", {dangerouslySetInnerHTML: null}, "Other")', true],
+  ['h("div", {dangerouslySetInnerHTML: {__html: ""}})', true],
+  ['h("div", {dangerouslySetInnerHTML: {__html: headingProps.html}})', false],
+  ['localFactory("h2", {id:"title"}, "Settings")', false],
+  ['typedFactory("h2", {id:"title"})', false],
+  ['localFactory("h2", {id:"other"})', true],
+  ['h(Fragment, {...{children: h("div", null, headingProps.children)}}, null)', true],
+  ['h("div", {...{children: <h2 id="title" />}}, "Other")', true],
+  ['h(Fragment, {...{children: headingProps.children}})', false],
+  ['h(Fragment, {...{children: createRoot(c).render(<h2 id="title"/>) }}, null)', false],
+  ['h("div", {...{id:"title"}})', false],
+  ['h("div", {dangerouslySetInnerHTML: headingProps.html})', false],
+  ['h("div", {["dangerouslySetInnerHTML"]: {__html: "<h2 id=title>Settings</h2>"}})', false],
+  ['h(Fragment, {children: h("div", null, headingProps.children)}, null)', true],
+  ['h("div", {["children"]: <h2 id="title" />} as const, "Other")', true],
+  ['h(Fragment, {children: h("div", null, headingProps.children)})', false],
+  ['h(Fragment, {children: createRoot(c).render(<h2 id="title" />)}, null)', false],
+  ['h("div", {children: null}, <h2 id="title" />)', false],
+  ['h("div", null, headingProps.children)', false],
+  ['h("div", {children: headingProps.children})', false],
+  ['h("div", {children: headingProps.children}, null)', true],
+  ['h(Fragment, ...[null, <p id="other" />], null)', true],
+  ['h(Fragment, ...[null, <p id="title" />], null)', false],
+  ['h(...[Fragment, ...[null, extra]] as const)', true],
+  ['h("div", ...[{id:"title"}, extra])', false],
+  ['h(Fragment, ...unknownArgs)', false],
+  ['h(Fragment, null, typed)', true],
+  ['h(Fragment, null, typedImport)', false],
+] as const)('checks labels in factory input %s', async (element, allowed) => {
+  const code = `import {createElement as h, Fragment} from "react"; import {createRoot} from "react-dom/client"; import {headingProps, unknownArgs} from "./heading"; const extra = <p id="other" />; const typed = extra!; const typedImport = headingProps.children as React.ReactNode; const Heading = ({heading}) => heading; const localFactory = h; const typedFactory = localFactory!; const layout = <div><main /><form aria-labelledby="title" /></div>; createRoot(a).render(layout); createRoot(b).render(${element})`;
+  const f = fixture(code);
+  const result = await f.service.execute('move', [
+    f.op('<main', { type: 'reparent', parentId: f.ref('<form') }),
+  ]);
+  expect(result.success, result.error).toBe(allowed);
+  if (!allowed) {
+    expect(result.error).toContain('<main> cannot go inside <form>');
+    expect(f.read()).toBe(code);
+    expect(f.history.getState().stack).toHaveLength(0);
+  }
+});
+
+test.each([
+  ['{color: "red"}', true],
+  ['{opacity: 0.5, marginTop: -2, "--unit": "4px"} as const', true],
+  ['{...{color: "red"}, padding: 4}', true],
+  ['{theme: {palette: ["red", "blue"], enabled: true}}', true],
+  ['{theme: {heading: headingProps.children}}', false],
+  ['{theme: {...headingProps}}', false],
+  ['{get heading() { return headingProps.children }}', false],
+] as const)('checks local factory component data %s', async (data, allowed) => {
+  const code = `import {createElement as h} from "react"; import {createRoot} from "react-dom/client"; import {headingProps} from "./heading"; const Panel = ({style}) => <p style={style}>Other</p>; const layout = <div><main /><form aria-labelledby="title" /></div>; createRoot(a).render(layout); createRoot(b).render(h(Panel, {style: ${data}}))`;
+  const f = fixture(code);
+  const result = await f.service.execute('move', [
+    f.op('<main', { type: 'reparent', parentId: f.ref('<form') }),
+  ]);
+  expect(result.success, result.error).toBe(allowed);
+  if (!allowed) {
+    expect(result.error).toContain('<main> cannot go inside <form>');
+    expect(f.read()).toBe(code);
+    expect(f.history.getState().stack).toHaveLength(0);
+  }
+});
+
+test.each([
+  ['const data = {heading: null}; data.heading = headingProps.children;', 'data.heading'],
+  [
+    'const data = {heading: null}; const alias = data; alias.heading = headingProps.children;',
+    'data.heading',
+  ],
+  ['const data = []; data.push(headingProps.children);', 'data[0]'],
+])('guards a label added after prop initialization: %s', async (setup, rendered) => {
+  const code = `import {createElement as h} from "react"; import {createRoot} from "react-dom/client"; import {headingProps} from "./heading"; ${setup} const Heading = ({data}) => ${rendered}; const layout = <div><main /><form aria-labelledby="title" /></div>; createRoot(a).render(layout); createRoot(b).render(h(Heading, {data}))`;
+  const f = fixture(code);
+  const result = await f.service.execute('move', [
+    f.op('<main', { type: 'reparent', parentId: f.ref('<form') }),
+  ]);
+  expect(result.error).toContain('<main> cannot go inside <form>');
+  expect(f.read()).toBe(code);
+  expect(f.history.getState().stack).toHaveLength(0);
 });
