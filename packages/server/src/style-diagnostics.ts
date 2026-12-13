@@ -1,7 +1,7 @@
 import { camelToKebab, type InlineStyleFinding } from '@tenaoshi/core';
 import postcss from 'postcss';
 
-type Declaration = { property: string; value: string };
+type Declaration = { property: string; value: string; important?: boolean };
 type Location = { declarations: string | Declaration[] };
 
 function literals({ declarations }: Location): Declaration[] {
@@ -20,6 +20,7 @@ function literals({ declarations }: Location): Declaration[] {
               {
                 property: node.prop.startsWith('--') ? node.prop : node.prop.toLowerCase(),
                 value: node.value,
+                important: node.important || undefined,
               },
             ]
           : [],
@@ -59,15 +60,16 @@ export function diagnoseStyles(locations: Location[]) {
       if (reported.has(key)) continue;
       reported.add(key);
       const { property, value } = declaration;
+      const literal = { property, value: declaration.important ? value + ' !important' : value };
       if (/^(?:background|fill|stroke|color|.+-color)$/.test(property) && color.test(value))
-        issues.push({ kind: 'color', ...declaration });
+        issues.push({ kind: 'color', ...literal });
       if (
         spacing.test(property) &&
         value.split(/\s+/).some((part) => length.test(part) && parseFloat(part) !== 0)
       )
-        issues.push({ kind: 'spacing', ...declaration });
+        issues.push({ kind: 'spacing', ...literal });
       if (seen.has(property) || counts.get(key)! > 1)
-        issues.push({ kind: 'duplicate', ...declaration });
+        issues.push({ kind: 'duplicate', ...literal });
       seen.add(property);
     }
     return issues;

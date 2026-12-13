@@ -241,6 +241,21 @@ test('scans explicit JSX style attributes and queues only the selected source re
   expect(fs.readFileSync(f.filename, 'utf8')).toBe(code);
 });
 
+test('keeps different CSS priorities distinct when matching duplicate declarations', () => {
+  const f = fixture();
+  fs.writeFileSync(
+    f.filename,
+    `const view = <>
+    <p style="color: red !important" />
+    <p style="color: red" />
+  </>;`,
+  );
+  expect(f.store.scanInlineStyles().items.map((item) => item.issues)).toEqual([
+    [{ kind: 'color', property: 'color', value: 'red !important' }],
+    [{ kind: 'color', property: 'color', value: 'red' }],
+  ]);
+});
+
 test('diagnoses static declarations read-only and scopes the MCP batch to selected issues', async () => {
   const f = fixture();
   const code = `export const View = () => <>
