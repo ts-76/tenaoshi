@@ -1,3 +1,4 @@
+import { jsxAction } from './jsx-tools.js';
 import { gitCommand, type GitReview } from './git-review.js';
 import { PreviewReads } from './preview-reads.js';
 import { createHash, timingSafeEqual } from 'node:crypto';
@@ -32,6 +33,7 @@ const inlineStyle = z.strictObject({
   digest: z.string().regex(/^[0-9a-f]{64}$/),
 });
 const action = z.discriminatedUnion('action', [
+  jsxAction,
   gitCommand,
   z.strictObject({
     action: z.literal('create'),
@@ -136,6 +138,8 @@ export function createAnnotationRoutes(options: {
       try {
         const command = input.data;
         switch (command.action) {
+          case 'jsx':
+            return c.json(await store.jsx(command));
           case 'git':
             if (!options.git)
               return c.json({ error: 'Git is only available in local sessions.' }, 403);

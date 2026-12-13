@@ -18,6 +18,7 @@ import {
 } from 'react';
 import { workspace, loadWorkspace, remember, resetWorkspace } from './workspace.js';
 import { captureBoard } from './preview-sharing.js';
+import { JsxTools } from './jsx-tools.js';
 import { createRoot } from 'react-dom/client';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
@@ -1220,6 +1221,11 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                   {new Date(snapshot.direct.expires).toLocaleTimeString()}
                 </button>
               )}
+              {config.annotationsUrl &&
+                snapshot.selection &&
+                /\.[jt]sx:/i.test(snapshot.selection.source) && (
+                  <JsxTools editor={editor} config={config} />
+                )}
               <HistoryPanel editor={editor} snapshot={snapshot} />{' '}
               <StagedControls
                 controller={editor.staged}
