@@ -104,3 +104,7 @@ Enable **Annotations → Share with MCP** in one editor tab. Sharing starts off 
 5. In **Review changes**, uncheck any independent groups to leave for later. A conflict blocks the affected group. Create a follow-up for a fresh proposal if the source changed.
 
 **Find inline styles…** in **Annotations** scans JSX source files and can queue selected findings for a coding agent. **Move inline styles…** in the properties panel handles eligible declarations on the selected layer in the editor itself.
+
+## Switching to npm
+
+Use the local archive above until the registry package and its default version have been verified and a fresh installation passes the first edit and reload. Update both language guides together following the [release checklist](RELEASE.md).
