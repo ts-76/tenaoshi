@@ -214,3 +214,25 @@ test('commit-msg cannot leave a blank subject and its replacement is cleaned', a
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('a checkout finishing after the index check cannot publish to the old branch', async () => {
+  const { root, git, service, revision, head } = fixture();
+  try {
+    git('branch', 'other');
+    const commit = await reviewedFile(service, root, revision);
+    const original = service['exec'].bind(service);
+    service['exec'] = async (program, args, ...rest) => {
+      const result = await original(program, args, ...rest);
+      if (args[0] === 'reset') git('symbolic-ref', 'HEAD', 'refs/heads/other');
+      return result;
+    };
+    await expect(commit()).rejects.toThrow(/Refresh/);
+    expect(git('branch', '--show-current')).toBe('other');
+    expect(git('rev-parse', 'main')).toBe(head);
+    expect(git('rev-parse', 'other')).toBe(head);
+    expect(git('diff', '--cached', '--name-only')).toBe('');
+    expect(git('diff', '--name-only')).toBe('file');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

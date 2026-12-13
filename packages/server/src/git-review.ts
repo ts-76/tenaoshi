@@ -1,3 +1,4 @@
+import { createInterface } from 'node:readline';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import {
@@ -72,6 +73,39 @@ export class GitReview {
   }
   private git(...args: string[]) {
     return this.exec('git', args);
+  }
+  private async publishHead(branch: string, head: string, next: string, subject: string) {
+    // prepare locks HEAD and its referent. A checkout that has already released
+    // index.lock may still be about to change HEAD, even at the same object ID.
+    const transaction = run('git', ['update-ref', '--stdin', '-m', 'commit: ' + subject], {
+      cwd: this.root,
+      timeout: 30000,
+      env: { ...process.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' },
+    });
+    const completed = transaction.then(
+      () => true,
+      () => false,
+    );
+    const { stdin, stdout } = transaction.child;
+    const lines = createInterface({ input: stdout! })[Symbol.asyncIterator]();
+    stdin!.on('error', () => {
+      /* The transaction result reports a failed pipe. */
+    });
+    try {
+      stdin!.write(`start\nupdate HEAD ${next} ${head}\nprepare\n`);
+      if (
+        (await lines.next()).value !== 'start: ok' ||
+        (await lines.next()).value !== 'prepare: ok'
+      )
+        throw Error(stale);
+      const ref = await this.git('symbolic-ref', '-q', 'HEAD').catch(() => '');
+      if (ref.trim() !== 'refs/heads/' + branch) throw Error(stale);
+      stdin!.end('commit\n');
+      if ((await lines.next()).value !== 'commit: ok' || !(await completed)) throw Error(stale);
+    } finally {
+      if (!stdin!.writableEnded) stdin!.end('abort\n');
+      await completed;
+    }
   }
   private async status(ownsIndexLock = false) {
     const top = (await this.git('rev-parse', '--show-toplevel').catch(() => '')).trimEnd();
@@ -275,14 +309,7 @@ export class GitReview {
           const locked = (...args: string[]) => this.exec('git', args, lock);
           await locked('diff', '--cached', '--quiet', head, '--', ...paths);
           await locked('reset', '-q', next, '--', ...paths);
-          await this.git(
-            'update-ref',
-            '-m',
-            'commit: ' + cleaned.split('\n')[0],
-            'refs/heads/' + branch,
-            next,
-            head,
-          );
+          await this.publishHead(branch, head, next, cleaned.split('\n')[0]);
           await rename(lock, realIndex);
         } catch (error) {
           await rm(lock, { force: true });
