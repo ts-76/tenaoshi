@@ -658,7 +658,9 @@ function Canvas({
                     <span className="viewport-size">{board.width}</span>
                   </div>
                   <div className="artboard" style={{ height: viewport.height * scale }}>
+                    {/* A mounted iframe's src change would add a shared history entry. */}
                     <iframe
+                      key={mirrorUrl}
                       inert
                       tabIndex={-1}
                       aria-hidden="true"
