@@ -1017,3 +1017,21 @@ test.each([
     expect(f.history.getState().stack).toHaveLength(0);
   }
 });
+
+test.each([
+  ['const data = {heading: null}; data.heading = headingProps.children;', 'data.heading'],
+  [
+    'const data = {heading: null}; const alias = data; alias.heading = headingProps.children;',
+    'data.heading',
+  ],
+  ['const data = []; data.push(headingProps.children);', 'data[0]'],
+])('guards a label added after prop initialization: %s', async (setup, rendered) => {
+  const code = `import {createElement as h} from "react"; import {createRoot} from "react-dom/client"; import {headingProps} from "./heading"; ${setup} const Heading = ({data}) => ${rendered}; const layout = <div><main /><form aria-labelledby="title" /></div>; createRoot(a).render(layout); createRoot(b).render(h(Heading, {data}))`;
+  const f = fixture(code);
+  const result = await f.service.execute('move', [
+    f.op('<main', { type: 'reparent', parentId: f.ref('<form') }),
+  ]);
+  expect(result.error).toContain('<main> cannot go inside <form>');
+  expect(f.read()).toBe(code);
+  expect(f.history.getState().stack).toHaveLength(0);
+});
