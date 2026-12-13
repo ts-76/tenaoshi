@@ -416,6 +416,22 @@ export function tenaoshiBridge(
     },
     { passive: true },
   );
+  // SPA routers can change the URL without touching the DOM or firing popstate.
+  if (window.navigation && 'oncurrententrychange' in window.navigation) {
+    window.navigation.addEventListener('currententrychange', function () {
+      sendAnnotationViewport(false);
+    });
+  } else if (window.history) {
+    ['pushState', 'replaceState'].forEach(function (method) {
+      var original = window.history[method];
+      if (typeof original !== 'function') return;
+      window.history[method] = function () {
+        var result = original.apply(this, arguments);
+        sendAnnotationViewport(false);
+        return result;
+      };
+    });
+  }
   window.addEventListener('hashchange', function () {
     sendAnnotationViewport(true);
   });
