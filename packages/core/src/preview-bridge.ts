@@ -1278,28 +1278,64 @@ export function tenaoshiBridge(
         // without toggling that mode or starting animations on the page.
         var keyframes = Object.create(null);
         var animations = [];
-        function collectMotion(list, condition) {
+        var scannedSheets = new Set();
+        function scanMotionSheet(sheet) {
+          if (!sheet || sheet.ownerNode === style || scannedSheets.has(sheet)) return;
+          scannedSheets.add(sheet);
+          var list;
+          try {
+            list = sheet.cssRules;
+          } catch (_e) {
+            // An inaccessible import must not hide later rules in the importing sheet.
+            return;
+          }
+          collectMotion(list, null, null);
+        }
+        function motionSelector(text, parent) {
+          if (!parent) return text;
+          // CSSOM makes implicit nesting explicit. Group the parent selector
+          // list and leave escaped ampersands and attribute values untouched.
+          var scope = ':is(' + parent + ')';
+          var nested = false;
+          var resolved = text.replace(
+            /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\.|&/g,
+            function (token) {
+              if (token !== '&') return token;
+              nested = true;
+              return scope;
+            },
+          );
+          return nested ? resolved : scope + ' ' + text;
+        }
+        function collectMotion(list, condition, parent) {
           for (var entry of list) {
-            if (entry.type === 7) keyframes[entry.name] = (keyframes[entry.name] || 0) + 1;
-            else if (
-              entry.type === 1 &&
+            if (entry.type === 3) {
+              scanMotionSheet(entry.styleSheet);
+              continue;
+            }
+            if (entry.type === 7) {
+              keyframes[entry.name] = (keyframes[entry.name] || 0) + 1;
+              continue;
+            }
+            var selector = entry.type === 1 ? motionSelector(entry.selectorText, parent) : parent;
+            // CSSNestedDeclarations inside a grouping rule inherit their enclosing selector.
+            if (
+              selector &&
+              entry.style &&
               Array.from(entry.style).some(function (key) {
                 return /^animation(-|$)/.test(key);
               })
             )
-              animations.push({ selector: entry.selectorText, condition: condition });
-            if (entry.cssRules && entry.type !== 7)
-              collectMotion(entry.cssRules, entry.conditionText);
+              animations.push({ selector: selector, condition: condition });
+            if (entry.cssRules)
+              collectMotion(
+                entry.cssRules,
+                entry.type === 4 ? entry.conditionText : condition,
+                selector,
+              );
           }
         }
-        for (var sheet of document.styleSheets) {
-          if (sheet.ownerNode === style) continue;
-          try {
-            collectMotion(sheet.cssRules, null);
-          } catch (_e) {
-            /* Cross-origin sheet. */
-          }
-        }
+        for (var sheet of document.styleSheets) scanMotionSheet(sheet);
         motion = [];
         for (var rule of rules) {
           if (
