@@ -16,6 +16,10 @@ You can also run `pnpm exec tenaoshi` with the app already running. It looks for
 
 Select elements on the canvas or in Layers. Drag or resize a layer and use viewport presets or custom sizes to check responsive layouts. Rulers and guides help with alignment.
 
+**Compare viewports** shows the same page at Desktop, Tablet (768 px), and Mobile (390 px) widths. A custom width appears alongside them while active. Click another board or focus it and press Enter to edit at that width. Only the board outlined in blue is editable. Choose **Compare viewports** again to return to one board.
+
+Each comparison loads the app separately and may repeat startup requests. Saved changes appear through the app’s normal hot reload. Scroll position, temporary app state, and unsaved edits are not synchronized.
+
 In **Layers**, hover a row or press Tab to reach its lock and eye buttons. Click or press Space or Enter to toggle them.
 
 - **Lock** blocks direct edits to the layer, its descendants, ancestors and instances sharing their source. A selection containing a protected layer blocks the entire batch. Apply or discard staged edits before changing locks. Shared CSS and external edits can still affect appearance.
