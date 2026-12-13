@@ -42,6 +42,7 @@ document.body.append(<div className="size-parent"><button className="size-modes"
 document.body.append(<button className="inline-conflict" style={{ width: '140px', height: '30px', margin: '4px' }}>Inline priority</button>);
 document.body.append(<button className="media-only" style={{ width: '160px' }}>Media-only base</button>);
 document.body.append(<button style={{ height: '44px', padding: '8px' }}>No class base</button>);
+document.body.append(<section>Image canvas</section>);
 globalThis.h = h;
 import('./Panel.tsx');
 `,
@@ -80,6 +81,16 @@ fs.writeFileSync(
   path.join(project, 'tenaoshi.config.json'),
   JSON.stringify({ defaultViewport: { width: 800, height: 600 } }),
 );
+fs.mkdirSync(path.join(project, 'public'));
+for (const name of ['cat one.png', 'second.png']) {
+  fs.writeFileSync(
+    path.join(project, 'public', name),
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    ),
+  );
+}
 const read = (file = 'App.tsx') => fs.readFileSync(path.join(project, file), 'utf8');
 async function waitForSource(predicate, what, file) {
   const deadline = Date.now() + 10000;
@@ -737,6 +748,50 @@ try {
   console.log(
     'PASS: create base rules with a media-only class or a dedicated JSX class, cancel, and undo',
   );
+  const originalImages = read();
+  await page.reload();
+  await page.locator('.connection-label[data-state="ready"]').waitFor();
+  const container = workbenchFrame.getByText('Image canvas', { exact: true });
+  await container.click();
+  await container
+    .and(workbenchFrame.locator('[data-tenaoshi-workbench-draggable]'))
+    .waitFor({ timeout: 8000 });
+  const assets = page.getByRole('button', { name: 'Image assets', exact: true });
+  const picker = page.getByRole('dialog', { name: 'Image assets' });
+  await assets.click();
+  const thumbnail = picker.getByRole('button', { name: 'cat one.png' });
+  await thumbnail.click();
+  assert.equal(
+    await thumbnail.locator('img').evaluate(async (image) => {
+      await image.decode();
+      return image.naturalWidth;
+    }),
+    1,
+  );
+  const alt = 'A "cat" & <dog>';
+  await picker.getByLabel('Alternative text').fill(alt);
+  await picker.getByRole('button', { name: 'Insert image' }).click();
+  await waitForSource((code) => code.includes('/cat%20one.png'), 'image insert');
+  const inserted = read();
+  const placed = workbenchFrame.getByAltText(alt, { exact: true });
+  await placed
+    .and(workbenchFrame.locator('[data-tenaoshi-workbench-draggable]'))
+    .waitFor({ timeout: 10000 });
+  await assets.click();
+  await picker.getByRole('button', { name: 'second.png' }).click();
+  await picker.getByRole('button', { name: 'Replace image' }).click();
+  await waitForSource((code) => code.includes('/second.png'), 'image replace');
+  await placed.and(workbenchFrame.locator('[src="/second.png"]')).waitFor();
+  await undo.click();
+  await waitForSource((code) => code === inserted, 'undo image replacement');
+  await placed.and(workbenchFrame.locator('[src="/cat%20one.png"]')).waitFor();
+  await undo.click();
+  await waitForSource((code) => code === originalImages, 'undo image insertion');
+  await workbenchFrame
+    .locator('section:not(:has(img))')
+    .filter({ hasText: 'Image canvas' })
+    .waitFor();
+  console.log('PASS: image preview, insert, replacement, alt retention and two undos');
   assert.deepEqual(errors, [], 'no browser errors');
   console.log('PASS: no browser errors');
 } finally {
