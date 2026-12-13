@@ -144,3 +144,102 @@ test('an explicit HTML sibling swap preserves surrounding bytes and survives rep
   expect((await f.service.restoreHistory('restore', f.history, 'undo')).success).toBe(true);
   expect(f.read()).toBe(source);
 });
+
+test.each(['vue', 'svelte', 'astro', 'html'])(
+  '%s verifies exact static edits, remaps and history',
+  async (ext) => {
+    const file = 'Page.' + ext;
+    const group = '<section><p>Same</p></section>';
+    const markup = '<main>\n  ' + group + '\n  <div><p>Same</p></div>\n</main>';
+    const source = ext === 'vue' ? '<template>\n' + markup + '\n</template>' : markup;
+    const f = project(file, source);
+    const ref = (marker: string, code = source, start = 0) => {
+      const parts = code.slice(0, code.indexOf(marker, start)).split('\n');
+      return file + ':' + parts.length + ':' + (parts.at(-1)!.length + 1);
+    };
+    const cases: [string, MutationOperation['change'], string][] = [
+      [
+        '<section',
+        { type: 'insert', elementType: 'frame', tag: 'article' },
+        source.replace('</section>', '<article></article></section>'),
+      ],
+      [
+        '<div',
+        { type: 'insert', elementType: 'text' },
+        source.replace('</div>', '<span>New text</span></div>'),
+      ],
+      ['<section', { type: 'delete' }, source.replace(group, '')],
+      [
+        '<section',
+        { type: 'reparent', parentId: ref('<div') },
+        source.replace(group, '').replace('</div>', group + '</div>'),
+      ],
+      [
+        '<div',
+        { type: 'reorder-sibling', siblingId: ref('<section'), position: 'before' },
+        source
+          .replace(group, '<div><p>Same</p></div>')
+          .replace('<div><p>Same</p></div>\n</main>', group + '\n</main>'),
+      ],
+    ];
+    for (const [index, [marker, change, after]] of cases.entries()) {
+      const saved = await f.service.execute('edit' + index, [f.op(file, marker, change)]);
+      expect(saved.success, saved.error).toBe(true);
+      expect(f.read()).toBe(after);
+      expect(f.history.getState().stack[0].diffs).toMatchObject([{ before: source, after }]);
+      if (change.type === 'delete')
+        expect(saved.deletedSourceIds).toEqual(
+          expect.arrayContaining([ref('<section'), ref('<p>')]),
+        );
+      else {
+        const target = ref('<p>', after, after.indexOf('<section>'));
+        const remap = saved.selectionRemaps.find((move) => move.oldSourceId === ref('<p>'))!;
+        expect(file + ':' + remap.newCoordinates.line + ':' + remap.newCoordinates.column).toBe(
+          target,
+        );
+      }
+      expect((await f.service.restoreHistory('undo' + index, f.history, 'undo')).success).toBe(
+        true,
+      );
+      expect(f.read()).toBe(source);
+    }
+  },
+);
+test.each(['vue', 'svelte', 'astro', 'html'])(
+  '%s rejects ambiguous structural edits without persistence',
+  async (ext) => {
+    const file = 'Card.' + ext;
+    for (const body of [
+      '<Widget></Widget>',
+      '<span>{title}</span>',
+      '<p v-if="ok">A</p>',
+      '<p>Before<div></div></p>',
+      '<p>Missing close',
+      '<span {...props}></span>',
+      '<div><p>Static</p></div>',
+    ]) {
+      const markup = '<section>' + body + '</section>';
+      const source = ext === 'vue' ? '<template>' + markup + '</template>' : markup;
+      const f = project(file, source);
+      const op = f.op(file, '<section', { type: 'insert', elementType: 'text' });
+      if (body.startsWith('<div>')) op.expectedDigest = contentDigest('stale');
+      expect((await f.service.execute('reject', [op])).success).toBe(false);
+      expect(f.read()).toBe(source);
+      expect(f.history.getState().stack).toEqual([]);
+    }
+  },
+);
+
+test('HTML keeps the document shell and refuses edits outside body', async () => {
+  const file = 'index.html';
+  const source =
+    '<!doctype html>\n<html lang="ja"><head><meta charset="utf-8"><title>Title</title></head>\n<body><main><p>Title</p></main></body></html>';
+  const f = project(file, source);
+  const change = { type: 'insert', elementType: 'frame', tag: 'nav' };
+  expect((await f.service.execute('bad', [f.op(file, '<head>', change)])).success).toBe(false);
+  expect(f.read()).toBe(source);
+  expect((await f.service.execute('ok', [f.op(file, '<main>', change)])).success).toBe(true);
+  expect(f.read()).toBe(source.replace('</main>', '<nav></nav></main>'));
+  expect((await f.service.restoreHistory('undo', f.history, 'undo')).success).toBe(true);
+  expect(f.read()).toBe(source);
+});
