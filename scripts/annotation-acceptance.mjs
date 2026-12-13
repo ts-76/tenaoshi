@@ -115,6 +115,20 @@ try {
   page.setDefaultTimeout(10000);
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
+  // Simulate the secure-context API missing on an allowed remote HTTP origin.
+  const insecure = await browser.newPage();
+  insecure.on('pageerror', (error) => pageErrors.push(error.message));
+  await insecure.addInitScript(() =>
+    Object.defineProperty(crypto, 'randomUUID', { value: undefined }),
+  );
+  await insecure.goto(origin);
+  await insecure.getByRole('tab', { name: 'Annotations', exact: true }).click();
+  await insecure
+    .getByRole('button', { name: 'Add pin', disabled: false })
+    .waitFor({ timeout: 10000 });
+  assert.ok(await insecure.getByRole('checkbox', { name: 'Share with MCP' }).isDisabled());
+  await insecure.close();
+  console.log('PASS: preview loads without secure UUIDs while sharing stays disabled');
   await page.goto(origin);
   const frame = page.frameLocator('iframe[title="App preview"]');
   const heading = frame.getByRole('heading', { name: 'Fixture heading' });
@@ -192,14 +206,39 @@ try {
     await page.locator('iframe[title="App preview"]').elementHandle()
   ).contentFrame();
   const appURL = activeFrame.url();
+  async function expectDisconnected() {
+    for (const [name, args] of [
+      ['get_selection', {}],
+      ['get_tree', {}],
+      ['inspect_element', { revision, instanceId }],
+      ['capture_screenshot', { revision }],
+    ])
+      assert.match(await failure(name, args), /disconnected/);
+  }
+  const slowURL = new URL('/without-bridge.html', appURL).href;
+  const assetURL = new URL('/pending-image.png', appURL).href;
+  let releaseAsset;
+  const waiting = new Promise((resolve) => {
+    releaseAsset = resolve;
+  });
+  await page.route(slowURL, (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<img src="/pending-image.png">' }),
+  );
+  await page.route(assetURL, async (route) => {
+    await waiting;
+    await route.abort();
+  });
+  await activeFrame.goto(slowURL, { waitUntil: 'domcontentloaded' });
+  try {
+    assert.equal(await activeFrame.evaluate(() => document.readyState), 'interactive');
+    await expectDisconnected();
+  } finally {
+    releaseAsset();
+  }
+  await activeFrame.waitForLoadState('load');
+  await expectDisconnected();
   await activeFrame.goto('about:blank');
-  for (const [name, args] of [
-    ['get_selection', {}],
-    ['get_tree', {}],
-    ['inspect_element', { revision, instanceId }],
-    ['capture_screenshot', { revision }],
-  ])
-    assert.match(await failure(name, args), /disconnected/);
+  await expectDisconnected();
   await activeFrame.goto(appURL);
   await heading.waitFor();
   await page.getByRole('button', { name: 'First style', exact: true }).click();
