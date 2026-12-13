@@ -527,6 +527,11 @@ function Canvas({
         { type: 'tenaoshi:export-mask', active },
         new URL(editor.previewUrl).origin,
       );
+    let reloaded = false;
+    const markReload = () => {
+      reloaded = true;
+    };
+    el.addEventListener('load', markReload);
     mask(true);
     try {
       const box = el.getBoundingClientRect(),
@@ -539,9 +544,20 @@ function Canvas({
       )
         throw new Error('Fit the board in the canvas first.');
       const url = await captureBoard(el, { width, height, rect: rect ?? undefined });
+      const current = editor.getSnapshot();
+      const bounds = el.getBoundingClientRect();
       if (
+        reloaded ||
+        !current.previewReady ||
+        current.previewPath !== snapshot.previewPath ||
+        current.previewSuffix !== snapshot.previewSuffix ||
         el !== frame.current ||
-        editor.getSnapshot().selection !== snapshot.selection ||
+        bounds.width !== box.width ||
+        bounds.height !== box.height ||
+        (selected &&
+          (current.selectedIds.length !== 1 ||
+            current.selection?.instanceId !== snapshot.selection?.instanceId ||
+            JSON.stringify(current.selection?.rect) !== JSON.stringify(rect))) ||
         el.clientWidth !== width ||
         el.clientHeight !== height
       )
@@ -550,6 +566,7 @@ function Canvas({
     } catch (e) {
       setExportError(e instanceof Error ? e.message : String(e));
     } finally {
+      el.removeEventListener('load', markReload);
       mask(false);
       setExporting(false);
       exportDialog.current?.showModal();
