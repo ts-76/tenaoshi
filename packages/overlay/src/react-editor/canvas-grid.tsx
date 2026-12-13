@@ -141,7 +141,9 @@ export function CanvasGrid({
           </div>
           <footer>
             <div>
-              {target ? (
+              {scope.cascadeIncomplete ? (
+                <p>Too many matching CSS rules to verify the grid source. Edit the grid in code.</p>
+              ) : target ? (
                 <>
                   <p>
                     {target.rule.selector} · {target.rule.media ?? 'Base'} ·{' '}

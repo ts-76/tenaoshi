@@ -247,6 +247,7 @@ type ScopeResult = {
   rules: CssDestination[];
   options: SourceOption[];
   matchedRules: InspectorRule[];
+  cascadeIncomplete?: boolean;
   stylesheets: string[];
   error?: string;
 };
@@ -306,6 +307,7 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
         request,
         sources,
         rules: reads.flatMap((read) => (read.destination ? [read.destination] : [])),
+        cascadeIncomplete: preview?.cascadeIncomplete,
         matchedRules: reads.map(({ rule }) => rule),
         options: reads
           .filter((read) => !read.cascadeOnly)
@@ -368,6 +370,7 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
       sources,
       rules: destinations,
       matchedRules: result?.matchedRules,
+      cascadeIncomplete: result?.cascadeIncomplete,
       stylesheets: result?.stylesheets,
       inlineHas: () => false,
       cssHas: () => false,
@@ -528,6 +531,7 @@ export function useInspectorSource(
     sources: scope.sources,
     rules: scope.destinations,
     matchedRules: scope.matchedRules,
+    cascadeIncomplete: scope.cascadeIncomplete,
     stylesheets: scope.stylesheets,
     inlineHas(property) {
       if (Object.hasOwn(authored, property)) return authored[property] != null;

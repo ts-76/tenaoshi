@@ -34,6 +34,7 @@ export interface DestinationContext {
   rules: readonly CssDestination[];
   stylesheets?: readonly string[];
   matchedRules?: readonly InspectorRule[];
+  cascadeIncomplete?: boolean;
   inlineHas(property: string): boolean;
   inlineImportant?(property: string): boolean;
   cssHas(destination: CssDestination, property: string): boolean;

@@ -490,6 +490,22 @@ try {
       ' @supports (display: not-a-display) { .destination { grid-template-columns: 48px 1fr } }',
   );
   await editGrid('gridTemplateColumns', '80px 1fr', '96px 1fr', '.destination · Base · app.css');
+  const cosmetic = '[class="destination"] { color: teal }';
+  for (const count of [58, 59]) {
+    await loadGrid(
+      baseGrid + cosmetic.repeat(count) + 'main .destination { grid-template-columns: 48px 1fr }',
+    );
+    await select('Receiver');
+    await btn('Edit grid').click();
+    if (count === 58)
+      assert.equal(await gridEditor.getByLabel('Grid value').inputValue(), '48px 1fr');
+    else {
+      await gridEditor.getByText(/Too many matching CSS rules/).waitFor();
+      assert.ok(await btn('Save grid').isDisabled());
+    }
+    await gridEditor.getByRole('button', { name: 'Close' }).click();
+    await expectFile(gridCss, 'app.css');
+  }
   assert.deepEqual(errors, []);
   console.log('PASS grid tracks and gap, mobile override, reload and exact Undo');
 } finally {

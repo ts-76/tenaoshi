@@ -19,6 +19,7 @@ export function inspectorRules(
   win: Window,
   element: Element,
   stylesheets?: string[],
+  limit = 60,
 ): InspectorRule[] {
   const result: InspectorRule[] = [];
   const seen = new Set<string>();
@@ -101,7 +102,7 @@ export function inspectorRules(
     cascadeOnly = false,
   ) {
     for (const rule of Array.from(rules)) {
-      if (result.length >= 60) return;
+      if (result.length >= limit) return;
       if (rule.type === 12) {
         const feature = rule as CSSSupportsRule;
         if (CSS.supports(feature.conditionText))

@@ -319,6 +319,8 @@ export function assertMigrationCascade(
   properties: string[],
   options?: { file?: string; offset?: number; baseScope?: boolean; replaceImportant?: boolean },
 ) {
+  if (context.cascadeIncomplete)
+    throw new Error('Too many matching CSS rules to safely move inline styles.');
   const existing = destination.kind === 'css' ? destination.destination : undefined;
   const state =
     destination.kind === 'tailwind'

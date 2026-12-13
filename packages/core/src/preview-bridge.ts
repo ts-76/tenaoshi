@@ -1455,7 +1455,8 @@ export function tenaoshiBridge(
     if (e.data.type === 'tenaoshi:inspector-rules') {
       var inspected = elementInstances.find(e.data.instanceId);
       var stylesheets = [];
-      var rules = inspected ? inspectorRules(window, inspected, stylesheets) : [];
+      // Look one match ahead so exactly 60 matches remain editable.
+      var rules = inspected ? inspectorRules(window, inspected, stylesheets, 61) : [];
       var motion;
       if (inspected && e.data.motion) {
         // Design mode suppresses computed animation-name. Read authored rules
@@ -1643,7 +1644,8 @@ export function tenaoshiBridge(
         {
           type: 'tenaoshi:inspector-rules-result',
           requestId: e.data.requestId,
-          rules: rules,
+          rules: rules.slice(0, 60),
+          cascadeIncomplete: rules.length > 60,
           motion: motion,
           keyframes: keyframes,
           stylesheets,

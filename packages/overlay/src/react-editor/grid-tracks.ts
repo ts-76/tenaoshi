@@ -29,6 +29,7 @@ export function staticGridValue(field: GridField, value: string) {
 export function gridSource(context: DestinationContext, field: GridField) {
   // Grid edits an existing declaration. Never redirect a base track into
   // an unrelated media override, or skip an uneditable cascade winner.
+  if (context.cascadeIncomplete) return;
   const rules = context.matchedRules ?? [];
   const winner = previewOrigin(rules, undefined, field === 'gap' ? 'rowGap' : field);
   if (!winner || typeof winner === 'string' || winner.cascadeOnly) return;
