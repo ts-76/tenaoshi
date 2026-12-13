@@ -28,8 +28,14 @@ export function maintainRegistryFile(
   } catch (error) {
     console.warn('[Tenaoshi] Registry build failed:', error);
   }
-  const watcher = watchRegistry(paths.root, (registry) => write(registry, 'updated'));
+  const controller = new AbortController();
+  const watcher = watchRegistry(
+    paths.root,
+    (registry) => write(registry, 'updated'),
+    controller.signal,
+  );
   return async () => {
+    controller.abort();
     await watcher.close();
   };
 }

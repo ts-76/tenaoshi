@@ -20,13 +20,42 @@ Run `vp test src/__tests__/template-scope.test.ts` and the four
 These are source transactions. They do not establish a one-to-one mapping
 between a live repeated row and a template node.
 
-Sibling reordering remains disabled for all four formats. An unsupported
-structural change in a batch leaves even an earlier valid edit in another
-file unwritten and creates no undo entry. The HTML experiment in the scope
-test swaps two explicitly closed, plain-text paragraphs under one section
-through a digest-checked replacement. It checks preview, surrounding bytes,
-reparsed order and Undo. It does not cover optional end tags, repaired trees,
-component boundaries, conditional rendering or loops.
+## Static structure editing
+
+Select a container in Layers, choose Frame or Text, then use **Insert inside**.
+A frame is an empty element without generated CSS. Select it in Layers to add a
+child. Text inserts `<span>New text</span>`. Delete removes a child and its
+subtree. Drag a layer before or after a sibling or into another supported
+container in the same file. Undo restores the original source, including whitespace.
+
+| Format | Accepted input for structure changes                                                                         |
+| ------ | ------------------------------------------------------------------------------------------------------------ |
+| Vue    | One plain `<template>` block around one static root                                                          |
+| Svelte | One static root without script, style or control blocks                                                      |
+| Astro  | One static root without frontmatter or expressions                                                           |
+| HTML   | One root in a fragment or a simple document body. The optional head can contain a UTF-8 charset and a title. |
+
+Use explicit closing tags, quoted static attributes and a single tree.
+Containers include `main`, `div`, `section`, `article`, `aside`, `nav`,
+`header`, `footer`, `blockquote` and `figure`. Keep literal text in leaves
+such as `p`, `button`, headings or `span`. For example:
+
+```html
+<main>
+  <section><p>First</p></section>
+  <aside><p>Second</p></aside>
+</main>
+```
+
+The whole template must fit this subset. Unknown tags, comments, directives,
+expressions, self-closing tags, mixed content and components block structural
+saves. Keep the root in place. Canvas drawing, grouping and moving between
+files are outside this scope. A refused edit leaves all files and history untouched.
+
+The writer checks source positions against the format adapter, copies original
+source ranges and reparses the result. Tests compare exact diffs, follow nested
+children through moves, and restore the original bytes with Undo. The hosted
+Chromium suite exercises insertion, reordering, deletion and three Undo steps on plain HTML. It also verifies selection, insertion and Undo on a standalone Astro page under `src/pages/`.
 
 ## Read-only quality experiment
 

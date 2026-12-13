@@ -1,3 +1,4 @@
+import { editTemplateStructure } from './template-structure.js';
 import { layoutStyles, updateClassString, type JSXMutation } from '@tenaoshi/ast-writer';
 import { camelToKebab, kebabToCamel, type TailwindTheme } from '@tenaoshi/core';
 import {
@@ -189,12 +190,18 @@ export function transformTemplateBatch(
   source: string,
   edits: Edit[],
   theme: TailwindTheme,
-): { code: string; removed: never[]; remaps: Remap[] } {
+): { code: string; removed: { line: number; column: number }[]; remaps: Remap[] } {
   const writer = writerFor(file);
   if (!writer)
     throw new Error(
       'UNSUPPORTED_OPERATION: Tenaoshi cannot save edits to this file type yet. Edit it in source.',
     );
+  if (
+    edits.some(({ change }) =>
+      ['insert', 'delete', 'reorder-sibling', 'reparent'].includes(change.type),
+    )
+  )
+    return editTemplateStructure(source, edits, writer.label, writer.list);
   const before = writer.list(source);
   let code = source;
   // Later positions first: an edit never moves a target that is still to come.

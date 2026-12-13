@@ -67,7 +67,7 @@
     "typecheck": "node scripts/typecheck.mjs",
     "test:artifact": "node scripts/check-editor-artifact.mjs",
     "test:consumer": "node scripts/first-edit-acceptance.mjs && node scripts/consumer-acceptance.mjs",
-    "test:hosted": "node scripts/hosted-acceptance.mjs",
+    "test:hosted": "node scripts/hosted-acceptance.mjs && node scripts/template-acceptance.mjs && node scripts/astro-acceptance.mjs",
     "test:next": "node scripts/next-acceptance.mjs",
     "verify:release": "vp fmt --check && vp lint && vp run build && vp run typecheck && vp test && vp run test:artifact && vp run test:consumer && vp run test:hosted && vp run test:next",
     "publish:npm": "vp pm publish --access public",
