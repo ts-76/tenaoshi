@@ -749,7 +749,7 @@ try {
   console.log('PASS: a stale preview pin cannot read replacement CSS at the same coordinates');
   // The source pin moves below the fold at different offsets on each device.
   const comparisonCss =
-    'body>h1,h2 { color: #123456; margin-top: 1400px; } body {padding-bottom:1600px} @media(min-width:700px){body>h1{margin-top:2400px}}';
+    'body>h1,h2 { color: #123456; margin-top: 1400px; } body::after {content:"";display:block;height:1600px} @media(min-width:700px){html{overflow:hidden} body{margin:0;height:100vh;overflow:auto} body>h1{margin-top:2400px}}';
   await writeFile(tokensFile, comparisonCss);
   const cssSource = await tool('read_annotation_source', {
     batchId: stale.batchId,
@@ -770,6 +770,20 @@ try {
   await compareCss.click({ timeout: 5000 });
   const cssView = (label) => page.frameLocator('iframe[title="' + label + ' CSS"]').locator('h1');
   const paint = (el) => [el.ownerDocument.defaultView.innerWidth, getComputedStyle(el).color];
+  async function expectVisibleControls() {
+    // Inspect before Playwright can scroll a clipped button back into view.
+    const controls = review.locator(
+      '.css-comparison select, .css-comparison [role="group"] button',
+    );
+    const visible = await controls.evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const panel = node.closest('.staged-review').getBoundingClientRect();
+        const box = node.getBoundingClientRect();
+        return box.top >= panel.top && box.bottom <= panel.bottom;
+      }),
+    );
+    assert.deepEqual(visible, [true, true, true, true]);
+  }
   for (const w of [390, 768, 1280]) {
     await review.getByLabel('Preview width').selectOption(String(w));
     await review.locator('.css-pair').waitFor({ timeout: 6000 });
@@ -788,6 +802,9 @@ try {
         true,
       );
     }
+    await expectVisibleControls();
+    if (w >= 768)
+      assert.ok(await cssView('After').evaluate((el) => el.ownerDocument.body.scrollTop > 0));
     await review.getByRole('button', { name: 'Page down', exact: true }).click();
     for (const label of ['Before', 'After']) {
       assert.equal(
@@ -806,6 +823,7 @@ try {
       ),
       true,
     );
+    await expectVisibleControls();
     assert.equal(await readFile(tokensFile, 'utf8'), comparisonCss);
   }
   await review.getByRole('button', { name: 'Close comparison' }).click();
