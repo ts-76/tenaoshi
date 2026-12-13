@@ -1007,7 +1007,12 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                 <Icon icon={File} size="sm" />
                 <span>{snapshot.title}</span>
               </span>
-              <span className="connection-label" data-state={snapshot.connection} role="status">
+              <span
+                className="connection-label"
+                data-state={snapshot.connection}
+                data-sharing={sharingPreview}
+                role="status"
+              >
                 {sharingPreview ? 'MCP sharing' : name}
               </span>
               {config.annotationsUrl && (

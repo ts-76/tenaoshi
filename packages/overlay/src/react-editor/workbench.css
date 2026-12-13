@@ -826,9 +826,20 @@ body {
   .workbench-header:has(.staged-count) .staged-controls select {
     display: none;
   }
-  .workbench-header .connection-label[data-state='ready'] {
+  .workbench-header .connection-label[data-state='ready']:not([data-sharing='true']) {
     font-size: 0;
     gap: 0;
+  }
+  .workbench-header .connection-label[data-sharing='true'] {
+    flex: none;
+    width: min-content;
+    white-space: normal;
+    line-height: 1.1;
+    font-weight: 600;
+    text-align: center;
+  }
+  .workbench-header .connection-label[data-sharing='true']::before {
+    display: none;
   }
   .staged-dialog footer {
     flex-wrap: wrap;
