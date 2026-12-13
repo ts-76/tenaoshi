@@ -24,7 +24,7 @@ For a remote CLI session, Live Preview defaults to the forwarded editor proxy. A
 
 **Compare viewports** shows the same page at Desktop, Tablet (768 px), and Mobile (390 px) widths. A custom width appears alongside them while active. Click another board or focus it and press Enter to edit at that width. Only the board outlined in blue is editable. Choose **Compare viewports** again to return to one board.
 
-**Page boards** lets you arrange two to six app paths such as `/` and `/pricing`. Choose a width (240–4096 px) for each, use the arrows to reorder them, select the board to edit and click **Apply boards**. Switching boards reloads the selected page. This browser remembers the paths, widths, order and active board for the project. Omit queries and fragments. Choose **Page boards** → **Exit page boards** to clear the layout.
+**Page boards** lets you arrange two to six app paths such as `/` and `/pricing`. Choose a width (240–4096 px) for each, use the arrows to reorder them, select the board to edit and click **Apply boards**. The active label follows in-app navigation. Switching boards or clicking **Apply boards** reloads the configured path and clears the selection. This browser remembers the paths, widths, order and active board for the project. Omit queries and fragments. Choose **Page boards** → **Exit page boards** to clear the layout.
 
 Each comparison loads the app separately and may repeat startup requests. Saved changes appear through the app’s normal hot reload. Scroll position, temporary app state, and unsaved edits are not synchronized.
 
