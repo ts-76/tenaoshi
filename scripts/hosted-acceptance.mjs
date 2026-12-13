@@ -808,6 +808,14 @@ try {
     (code) => code === widthOnly && read('responsive.css') === widthOnlyCss,
     'undo the inline margin migration',
   );
+  // The file writes can finish before Vite reloads the iframe. Observe the
+  // intermediate JSX and Mobile CSS together before starting the next Undo.
+  await conflictFrame.waitForFunction(() => {
+    const element = document.querySelector('.inline-conflict');
+    if (!element || element.style.margin !== '4px' || element.style.width) return false;
+    const style = getComputedStyle(element);
+    return style.marginLeft === '4px' && style.width === '150px';
+  });
   await undo.click();
   await waitForSource(
     (code) => code === beforeConflictInline && read('responsive.css') === beforeConflict,
@@ -815,7 +823,7 @@ try {
   );
   await conflictFrame.waitForFunction(() => {
     const element = document.querySelector('.inline-conflict');
-    return element && getComputedStyle(element).width === '140px';
+    return element?.style.width === '140px' && getComputedStyle(element).width === '140px';
   });
   await conflict.click();
   await expectValue('Width', '140px');
