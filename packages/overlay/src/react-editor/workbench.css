@@ -812,10 +812,8 @@ body {
   inset-inline-end: 0;
 }
 
-@media (max-width: 560px) {
-  .workbench {
-    --editor-header-height: 80px;
-  }
+.workbench[data-compact='true'] {
+  --editor-header-height: 80px;
   .workbench-header {
     flex-wrap: wrap;
     justify-content: flex-end;
@@ -1057,7 +1055,7 @@ body {
   padding-inline: 5px;
 }
 @media (max-width: 380px) {
-  .workbench {
+  .workbench[data-compact='true'] {
     --editor-header-height: 112px;
   }
 }
