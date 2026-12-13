@@ -236,3 +236,20 @@ test('a checkout finishing after the index check cannot publish to the old branc
     rmSync(root, { recursive: true, force: true });
   }
 });
+test('hook message bytes survive cleanup with a legacy commit encoding', async () => {
+  const { root, git, service, revision } = fixture();
+  try {
+    git('config', 'i18n.commitEncoding', 'ISO-8859-1');
+    writeFileSync(
+      join(root, '.git/hooks/commit-msg'),
+      '#!/bin/sh\nprintf "caf\\351   \\n" > "$1"\n',
+      { mode: 0o755 },
+    );
+    await (
+      await reviewedFile(service, root, revision)
+    )();
+    expect(git('log', '-1', '--encoding=UTF-8', '--format=%s')).toBe('café');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -44,7 +44,10 @@ export class GitReview {
   private busy = false;
   private branch?: Branch;
   constructor(private root: string) {}
-  private async exec(program: string, args: string[], index?: string, input?: string) {
+  private async exec(program: string, args: string[], index?: string, input?: Buffer) {
+    return (await this.execBytes(program, args, index, input)).toString('utf8');
+  }
+  private async execBytes(program: string, args: string[], index?: string, input?: Buffer) {
     const env = {
       ...process.env,
       GIT_TERMINAL_PROMPT: '0',
@@ -60,7 +63,7 @@ export class GitReview {
       env,
       timeout: 30000,
       maxBuffer: 1024 * 1024,
-      encoding: 'utf8',
+      encoding: 'buffer',
     });
     if (input !== undefined) {
       const stdin = processResult.child.stdin!;
@@ -263,20 +266,20 @@ export class GitReview {
           );
         // git commit -m defaults to whitespace cleanup after commit-msg.
         // Feed the validated bytes to commit-tree, never reread the hook file.
-        const raw = await readFile(message, 'utf8');
+        const raw = await readFile(message);
         const cleanup = (
           await this.git('config', '--get', 'commit.cleanup').catch(() => '')
         ).trim();
         const cleaned =
           cleanup === 'verbatim'
             ? raw
-            : await this.exec(
+            : await this.execBytes(
                 'git',
                 ['stripspace', ...(cleanup === 'strip' ? ['--strip-comments'] : [])],
                 index,
                 raw,
               );
-        if (!cleaned.trim() || cleaned.includes('\0'))
+        if (!cleaned.some((byte) => byte !== 32 && (byte < 9 || byte > 13)) || cleaned.includes(0))
           throw Error(
             'The commit message is empty or invalid after Git hooks. Check commit-msg and retry.',
           );
@@ -309,7 +312,7 @@ export class GitReview {
           const locked = (...args: string[]) => this.exec('git', args, lock);
           await locked('diff', '--cached', '--quiet', head, '--', ...paths);
           await locked('reset', '-q', next, '--', ...paths);
-          await this.publishHead(branch, head, next, cleaned.split('\n')[0]);
+          await this.publishHead(branch, head, next, cleaned.toString('utf8').split('\n')[0]);
           await rename(lock, realIndex);
         } catch (error) {
           await rm(lock, { force: true });
