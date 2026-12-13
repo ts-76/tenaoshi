@@ -32,6 +32,11 @@ try {
   ]) {
     fs.copyFileSync(path.join(repo, 'examples/first-edit', file), path.join(app, file));
   }
+  // The server must distinguish this descendant from the editable top-level class.
+  fs.appendFileSync(
+    path.join(app, 'card.css'),
+    '\n.other { .card { animation: authored 2s infinite } }\n',
+  );
   const tarball = path.resolve(temp, packed.filename);
   execFileSync('pnpm', ['add', '-D', tarball], { cwd: app, stdio: 'inherit', timeout: 180000 });
   assert.ok(fs.existsSync(path.join(app, 'pnpm-lock.yaml')));
@@ -156,6 +161,26 @@ try {
     return { blocked, hasPulse };
   }
   const checks = {
+    scoped: (
+      await inspectMotion('body { @scope (& .card) { & { animation: authored 2s infinite } } }')
+    ).blocked,
+    unrelatedScope: (
+      await inspectMotion('body { @scope (& .other) { & { animation: authored 2s infinite } } }')
+    ).blocked,
+    scopeRoot: (
+      await inspectMotion('@scope (.card) { :scope { animation: authored 2s infinite } }')
+    ).blocked,
+    groupedScope: (
+      await inspectMotion(
+        '@scope (.card) { @media screen { .card { animation: authored 2s infinite } } }',
+      )
+    ).blocked,
+    outsideScope: (
+      await inspectMotion('@scope (.other) { .card { animation: authored 2s infinite } }')
+    ).blocked,
+    limited: (
+      await inspectMotion('@scope (body) to (.card) { .card { animation: authored 2s infinite } }')
+    ).blocked,
     imported: (await inspectMotion('@import "/motion-import.css";')).blocked,
     keyframe: await inspectMotion('@import "/motion-name.css";'),
     unrelated: (await inspectMotion('.other { & { animation: authored 2s infinite } }')).blocked,
@@ -175,6 +200,12 @@ try {
       .blocked,
   };
   assert.deepEqual(checks, {
+    scoped: true,
+    unrelatedScope: false,
+    scopeRoot: true,
+    groupedScope: true,
+    outsideScope: false,
+    limited: false,
     imported: true,
     keyframe: { blocked: false, hasPulse: 0 },
     unrelated: false,
