@@ -4,7 +4,16 @@ import { GitReview } from './git-review.js';
 import { ImageAssets } from './image-assets.js';
 import { DesignTokens } from './design-tokens.js';
 import { PreviewAccess } from './preview-access.js';
-import { viewportPresets, boardGap, comparisonUrl, responsiveBoards } from './responsive-boards.js';
+import { PageBoards } from './page-boards.js';
+import {
+  minCustomWidth,
+  maxCustomWidth,
+  type PageLayout,
+  viewportPresets,
+  boardGap,
+  comparisonUrl,
+  responsiveBoards,
+} from './responsive-boards.js';
 import {
   useCallback,
   useDeferredValue,
@@ -400,8 +409,6 @@ function Layers({
   );
 }
 
-const minCustomWidth = 240;
-const maxCustomWidth = 4096;
 const moveModes = [
   { value: 'auto', label: 'Auto move' },
   { value: 'absolute', label: 'Absolute move' },
@@ -427,7 +434,11 @@ function Canvas({
   const [labelHost, setLabelHost] = useState<HTMLDivElement | null>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [sceneSize, setSceneSize] = useState<{ width: number; height: number } | null>(null);
-  const [comparing, setComparing] = useState(false);
+  const [compareWidths, setComparing] = useState(false);
+  const [layout, setLayout] = useState<PageLayout | null>(() => workspace.pageLayout ?? null);
+  const [configure, setConfigure] = useState(false);
+  const comparing = !!layout || compareWidths;
+  const activePage = layout?.pages[layout.active];
   const [preset, setPreset] = useState(viewportPresets[0]);
   const [customWidth, setCustomWidth] = useState<number | null>(null);
   const [widthDraft, setWidthDraft] = useState<string | null>(null);
@@ -440,14 +451,38 @@ function Canvas({
   const baseWidth =
     preset.width ?? (preset.value === 'custom' ? (customWidth ?? viewport.width) : viewport.width);
   const baseHeight = preset.height ?? viewport.height;
-  const width = rotated ? baseHeight : baseWidth;
-  const height = rotated ? baseWidth : baseHeight;
-  const boards = comparing ? responsiveBoards(viewport.width, preset.value, width) : [];
+  const width = activePage?.width ?? (rotated ? baseHeight : baseWidth);
+  const height = layout ? viewport.height : rotated ? baseWidth : baseHeight;
+  const activeValue = layout ? String(layout.active) : preset.value;
+  const mirrorUrl = comparisonUrl(editor.previewUrl, snapshot.previewPath, snapshot.previewSuffix);
+  const boards = layout
+    ? layout.pages.map((page, order) => ({
+        order,
+        width: page.width,
+        label: page.path,
+        value: String(order),
+        url: comparisonUrl(editor.previewUrl, page.path),
+      }))
+    : comparing
+      ? responsiveBoards(viewport.width, preset.value, width).map((board) => ({
+          ...board,
+          url: mirrorUrl,
+        }))
+      : [];
   const totalWidth = comparing ? boards.reduce((sum, board) => sum + board.width, 0) : width;
   const gaps = comparing ? boardGap * (boards.length - 1) : 0;
-  const mirrorUrl = comparing
-    ? comparisonUrl(editor.previewUrl, snapshot.previewPath, snapshot.previewSuffix)
-    : '';
+
+  const activeUrl = layout ? boards[layout.active].url : editor.previewUrl;
+  function applyLayout(next: PageLayout | null) {
+    if (busy) return;
+    if (layout?.active !== next?.active || activePage?.path !== next?.pages[next.active].path)
+      editor.resetBoard();
+    setConfigure(false);
+    setComparing(false);
+    setLayout(next);
+    remember({ pageLayout: next });
+    navigation.fit();
+  }
   const activeGuides = useMemo(
     () => guides.filter((guide) => guide.position <= (guide.axis === 'x' ? width : height)),
     [guides, width, height],
@@ -515,6 +550,7 @@ function Canvas({
 
   const [exportError, setExportError] = useState('');
   const [exporting, setExporting] = useState(false);
+  const busy = snapshot.saving || snapshot.hasDraft || exporting || !!snapshot.direct;
   async function savePng(selected: boolean) {
     const el = frame.current;
     const rect = selected ? snapshot.selection?.rect : undefined;
@@ -610,6 +646,16 @@ function Canvas({
           </header>
         )}
       </dialog>
+      {configure && (
+        <PageBoards
+          layout={layout}
+          path={snapshot.previewPath}
+          width={width}
+          busy={busy}
+          apply={applyLayout}
+          cancel={() => setConfigure(false)}
+        />
+      )}
       <div className="viewport-controls" role="group" aria-label="Preview viewport">
         <button disabled={exporting || !snapshot.previewReady} onClick={() => void savePng(false)}>
           Export board
@@ -619,62 +665,69 @@ function Canvas({
             Export selection
           </button>
         )}
-        <Selector
-          label="Viewport"
-          isLabelHidden
-          size="sm"
-          width={104}
-          options={viewportPresets}
-          value={preset.value}
-          onChange={changePreset}
-        />
-        <button
-          type="button"
-          aria-label="Rotate viewport"
-          aria-describedby="viewport-explanation"
-          title="Swap CSS pixel dimensions only. Device hardware and user agent are unchanged."
-          onClick={() => {
-            rotate(!rotated);
-            navigation.fit();
-          }}
-        >
-          ↻ {width} × {height}
+        <button disabled={busy} aria-pressed={!!layout} onClick={() => setConfigure(true)}>
+          Page boards
         </button>
-        <details className="viewport-help">
-          <summary aria-label="About viewport sizes">ⓘ</summary>
-          <p id="viewport-explanation">
-            Sizes are in CSS pixels. Rotating swaps width and height. This does not emulate
-            hardware, touch, pixel density or the browser user agent. In Custom mode the original
-            width becomes the height after rotation.
-          </p>
-        </details>
-        {preset.value === 'custom' && (
-          <TextInput
-            label={rotated ? 'Viewport height' : 'Viewport width'}
-            isLabelHidden
-            size="sm"
-            width={100}
-            inputMode="numeric"
-            value={widthDraft ?? String(baseWidth)}
-            onChange={(value) => {
-              setWidthDraft(value);
-              setWidthError(false);
-            }}
-            onEnter={commitWidth}
-            onBlur={commitWidth}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                setWidthDraft(null);
-                setWidthError(false);
-              }
-            }}
-            status={
-              widthError
-                ? { type: 'error', message: `Enter ${minCustomWidth}–${maxCustomWidth} px.` }
-                : undefined
-            }
-            statusVariant="tooltip"
-          />
+        {!layout && (
+          <>
+            <Selector
+              label="Viewport"
+              isLabelHidden
+              size="sm"
+              width={104}
+              options={viewportPresets}
+              value={preset.value}
+              onChange={changePreset}
+            />
+            <button
+              type="button"
+              aria-label="Rotate viewport"
+              aria-describedby="viewport-explanation"
+              title="Swap CSS pixel dimensions only. Device hardware and user agent are unchanged."
+              onClick={() => {
+                rotate(!rotated);
+                navigation.fit();
+              }}
+            >
+              ↻ {width} × {height}
+            </button>
+            <details className="viewport-help">
+              <summary aria-label="About viewport sizes">ⓘ</summary>
+              <p id="viewport-explanation">
+                Sizes are in CSS pixels. Rotating swaps width and height. This does not emulate
+                hardware, touch, pixel density or the browser user agent. In Custom mode the
+                original width becomes the height after rotation.
+              </p>
+            </details>
+            {preset.value === 'custom' && (
+              <TextInput
+                label={rotated ? 'Viewport height' : 'Viewport width'}
+                isLabelHidden
+                size="sm"
+                width={100}
+                inputMode="numeric"
+                value={widthDraft ?? String(baseWidth)}
+                onChange={(value) => {
+                  setWidthDraft(value);
+                  setWidthError(false);
+                }}
+                onEnter={commitWidth}
+                onBlur={commitWidth}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    setWidthDraft(null);
+                    setWidthError(false);
+                  }
+                }}
+                status={
+                  widthError
+                    ? { type: 'error', message: `Enter ${minCustomWidth}–${maxCustomWidth} px.` }
+                    : undefined
+                }
+                statusVariant="tooltip"
+              />
+            )}
+          </>
         )}
         <Selector
           label="Move mode"
@@ -702,11 +755,12 @@ function Canvas({
           }}
         />
         <IconButton
+          isDisabled={!!layout}
           label="Compare viewports"
           tooltip="Compare Desktop, Tablet and Mobile"
           size="sm"
           variant="ghost"
-          aria-pressed={comparing}
+          aria-pressed={compareWidths}
           icon={<Icon icon={Columns3} size="sm" />}
           onClick={() => {
             navigation.fit();
@@ -754,11 +808,11 @@ function Canvas({
               data-editing={comparing}
               style={{
                 width: width * scale,
-                order: boards.find((board) => board.value === preset.value)?.order,
+                order: boards.find((board) => board.value === activeValue)?.order,
               }}
             >
               <div className="artboard-label">
-                <span>{comparing ? preset.label : snapshot.title}</span>
+                <span>{activePage?.path ?? (comparing ? preset.label : snapshot.title)}</span>
                 <span className="viewport-size">{comparing ? width : width + ' × ' + height}</span>
               </div>
               <div className="artboard-frame" ref={artboard}>
@@ -773,7 +827,8 @@ function Canvas({
                   <iframe
                     ref={attachFrame}
                     onLoad={editor.verifyPreview}
-                    src={editor.previewUrl}
+                    key={layout ? activeValue + activeUrl : 'live'}
+                    src={activeUrl}
                     title="App preview"
                     style={{ width, height: height, transform: `scale(${scale})` }}
                   />
@@ -808,7 +863,7 @@ function Canvas({
               </div>
             </div>
             {boards
-              .filter((board) => board.value !== preset.value)
+              .filter((board) => board.value !== activeValue)
               .map((board) => (
                 <div
                   key={board.value}
@@ -822,12 +877,12 @@ function Canvas({
                   <div className="artboard" style={{ height: height * scale }}>
                     {/* A mounted iframe's src change would add a shared history entry. */}
                     <iframe
-                      key={mirrorUrl}
+                      key={board.url}
                       inert
                       tabIndex={-1}
                       aria-hidden="true"
                       title={board.label + ' comparison'}
-                      src={mirrorUrl}
+                      src={board.url}
                       style={{
                         width: board.width,
                         height: height,
@@ -840,7 +895,12 @@ function Canvas({
                     className="comparison-select"
                     aria-label={'Edit ' + board.label + ' artboard'}
                     title={'Edit ' + board.label + ' · ' + board.width + ' px'}
-                    onClick={() => changePreset(board.value)}
+                    disabled={!!layout && busy}
+                    onClick={() =>
+                      layout
+                        ? applyLayout({ ...layout, active: board.order })
+                        : changePreset(board.value)
+                    }
                   />
                 </div>
               ))}

@@ -90,3 +90,44 @@
   transform: translateX(-50%);
   font-size: 12px;
 }
+
+.page-boards {
+  width: min(540px, 94vw);
+}
+.page-boards section {
+  padding: 0 16px 16px;
+}
+.page-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 94px repeat(3, auto);
+  align-items: end;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.page-row label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.page-row input:not([type='radio']),
+.page-boards button {
+  border: 1px solid var(--editor-border);
+  border-radius: 6px;
+  background: var(--editor-panel);
+  color: inherit;
+  padding: 6px;
+  min-width: 0;
+}
+.page-row input[type='radio'] {
+  margin-bottom: 8px;
+}
+.page-boards button:disabled {
+  opacity: 0.45;
+}
+.page-boards button:enabled:hover {
+  color: var(--color-text-blue);
+  cursor: pointer;
+}
+.page-boards input[aria-invalid='true'] {
+  border-color: currentColor;
+}

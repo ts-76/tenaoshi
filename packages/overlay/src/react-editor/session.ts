@@ -3332,6 +3332,30 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     verifyPreview() {
       sharing.verify(sendToPreview);
     },
+    resetBoard() {
+      layerSelection =
+        menuAfterSelect =
+        restoreIndex =
+        restoreStructure =
+        selectAfterRender =
+          undefined;
+      setInsertTool(null);
+      update({
+        previewReady: false,
+        previewPath: '/',
+        previewSuffix: '',
+        previewScroll: { x: 0, y: 0 },
+        layers: [],
+        protection: layerProtection([]),
+        selectedIds: [],
+        selectedStyles: {},
+        selection: null,
+        sourceReady: false,
+        hovered: null,
+        contextMenu: null,
+        removableAutoLayout: false,
+      });
+    },
     attachFrame(element: HTMLIFrameElement | null) {
       frame = element;
     },
