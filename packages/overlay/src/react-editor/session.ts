@@ -708,6 +708,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       if (data.rendered) {
         remapsWaitingForRender = [];
         restoredFiles.clear();
+      }
+      if (data.rendered || data.stylesChanged) {
         update({ styleRulesRevision: snapshot.styleRulesRevision + 1 });
       }
       const signature = JSON.stringify(data.tree);
