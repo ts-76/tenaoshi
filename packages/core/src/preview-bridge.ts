@@ -1279,7 +1279,12 @@ export function tenaoshiBridge(
         if (!supported || !node || node.parentElement !== common || !(node instanceof HTMLElement))
           return;
         var css = window.getComputedStyle(node);
-        if (css.display === 'inline' || css.display === 'contents' || Number(css.zoom || 1) !== 1)
+        if (
+          css.visibility !== 'visible' ||
+          css.display === 'inline' ||
+          css.display === 'contents' ||
+          Number(css.zoom || 1) !== 1
+        )
           return;
         var rect = node.getBoundingClientRect();
         boxes.push({
