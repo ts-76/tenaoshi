@@ -41,6 +41,7 @@ export class GitReview {
       GIT_LITERAL_PATHSPECS: '1',
       LC_ALL: 'C',
       GIT_OPTIONAL_LOCKS: '0',
+      ...(program === 'git' && args[0] === 'hook' ? { GIT_EDITOR: ':' } : {}),
       ...(index ? { GIT_INDEX_FILE: index } : {}),
     };
     const { stdout } = await run(program, args, {

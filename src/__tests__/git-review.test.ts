@@ -1,6 +1,6 @@
 import { test, expect } from 'vite-plus/test';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GitReview } from '../../packages/server/src/git-review.js';
@@ -170,6 +170,30 @@ test('a checkout at the same HEAD just before index locking aborts the commit', 
     expect(git('rev-parse', 'main')).toBe(head);
     expect(git('diff', '--cached', '--name-only')).toBe('');
     expect(git('diff', '--name-only')).toBe('file');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+test('commit hooks receive the noninteractive editor marker', async () => {
+  const { root, git, service, revision } = fixture();
+  try {
+    for (const hook of ['pre-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit']) {
+      writeFileSync(
+        join(root, '.git/hooks', hook),
+        '#!/bin/sh\ntest "$GIT_EDITOR" = : || exit 1\necho ' + hook + ' >> ran\n',
+        { mode: 0o755 },
+      );
+    }
+    await (
+      await reviewedFile(service, root, revision)
+    )();
+    expect(git('log', '-1', '--format=%s')).toBe('edit');
+    expect(readFileSync(join(root, 'ran'), 'utf8').trim().split('\n')).toEqual([
+      'pre-commit',
+      'prepare-commit-msg',
+      'commit-msg',
+      'post-commit',
+    ]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
