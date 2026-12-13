@@ -124,7 +124,7 @@ export function BatchInspector({
         </div>
         {!reason && (
           <p className="panel-message">
-            Duplicate and delete require JSX siblings in one file.{' '}
+            Duplicate and delete require direct children of the same JSX element or fragment.{' '}
             {ids.length < 3 && 'Select at least three layers for equal gaps.'}
           </p>
         )}

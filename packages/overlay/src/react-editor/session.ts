@@ -132,6 +132,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   socketUrl.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const mapping = createSourceMapping();
   const digests = new Map<string, string>();
+  const jsxParents = new Map<string, { digest: string; positions: Record<string, number> }>();
   const aliases = new Map<string, string>();
   const requested = new Set<string>();
   const sourceReads = new Map<string, (digest?: string) => void>();
@@ -491,7 +492,13 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       selection.sharedInstances === 1 &&
       layerPath(snapshot.layers, selection.instanceId)?.at(-1)?.autoLayout === true;
     if (snapshot.removableAutoLayout !== removableAutoLayout) update({ removableAutoLayout });
-    if (source && !digest && !restoredFiles.has(source.file)) requestSource(source.file);
+    if (
+      source &&
+      !restoredFiles.has(source.file) &&
+      (!digest ||
+        (snapshot.selectedIds.length > 1 && jsxParents.get(source.file)?.digest !== digest))
+    )
+      requestSource(source.file);
   }
 
   function finish(error?: string) {
@@ -551,6 +558,11 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       if (typeof message.file === 'string' && typeof message.digest === 'string') {
         if (requestedFile) aliases.set(normalize(requestedFile), normalize(message.file));
         digests.set(canonical(message.file), message.digest);
+        jsxParents.set(canonical(message.file), {
+          digest: message.digest,
+          positions: message.directParents ?? {},
+        });
+        if (snapshot.selectedIds.length > 1) update({});
         releaseRestoredFile(canonical(message.file), message.tree);
         if (complete) complete(message.digest);
         refreshMapping();
@@ -2713,11 +2725,19 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     )
       return;
 
-    if (
-      multiple &&
-      (!/\.[jt]sx?$/i.test(ref.file) || paths.some((path) => path?.at(-2) !== parent))
-    )
-      return;
+    if (multiple) {
+      const index = jsxParents.get(ref.file);
+      if (!/\.[jt]sx?$/i.test(ref.file) || !index || index.digest !== digests.get(ref.file)) return;
+      const owner = index.positions[ref.line + ':' + ref.column];
+      if (
+        owner == null ||
+        sources.some((source) => {
+          const node = sourceRef(source);
+          return !node || index.positions[node.line + ':' + node.column] !== owner;
+        })
+      )
+        return;
+    }
     if (action === 'group') {
       if (!parent || paths.some((path) => path?.at(-2) !== parent)) return;
       const indices = selectedIds.map((id) =>
