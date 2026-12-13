@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { createInterface } from 'node:readline';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -115,7 +116,16 @@ export class GitReview {
       // A timeout may interrupt acknowledgement after the update succeeded.
       // Follow HEAD across a rename and reconcile only the exact reviewed commit.
       await exited;
-      if ((await this.git('rev-parse', '--verify', 'HEAD')).trim() !== next) throw Error(stale);
+      // A rename can briefly leave HEAD pointing at the removed ref. Retry
+      // only a missing HEAD, never a successfully resolved different commit.
+      for (const wait of [0, 50, 100, 200, 400, 800]) {
+        if (wait) await delay(wait);
+        const current = await this.git('rev-parse', '--verify', 'HEAD').catch(() => '');
+        if (!current) continue;
+        if (current.trim() === next) return;
+        break;
+      }
+      throw Error(stale);
     } finally {
       if (!stdin.writableEnded) stdin.end('abort\n');
       await exited;

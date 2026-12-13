@@ -285,11 +285,11 @@ test.each(['verbose', 'slow'])(
   10000,
 );
 
-test.each(['acknowledged', 'interrupted'])(
-  'a branch rename after an %s ref update preserves the reviewed index',
+test.each(['acknowledged', 'interrupted', 'in-progress'])(
+  'branch rename preserves the reviewed index (%s)',
   async (mode) => {
     const { root, git, revision } = fixture();
-    const service = new GitReview(root, mode === 'interrupted' ? 1000 : 10000);
+    const service = new GitReview(root, mode === 'acknowledged' ? 10000 : 1000);
     try {
       writeFileSync(join(root, 'other'), 'staged');
       git('add', 'other');
@@ -297,7 +297,13 @@ test.each(['acknowledged', 'interrupted'])(
       writeFileSync(
         join(root, '.git/hooks/reference-transaction'),
         '#!/bin/sh\nif test "$1" = committed; then\n' +
-          'git -c core.hooksPath=/dev/null branch -m renamed\n' +
+          (mode === 'in-progress'
+            ? // Reproduce the gap between moving the ref and retargeting HEAD.
+              'git -c core.hooksPath=/dev/null branch renamed\n' +
+              'git -c core.hooksPath=/dev/null update-ref -d refs/heads/main\n' +
+              'sleep 1.3\n' +
+              'git -c core.hooksPath=/dev/null symbolic-ref HEAD refs/heads/renamed\n'
+            : 'git -c core.hooksPath=/dev/null branch -m renamed\n') +
           (mode === 'interrupted' ? 'sleep 3\n' : '') +
           'fi\n',
         { mode: 0o755 },
