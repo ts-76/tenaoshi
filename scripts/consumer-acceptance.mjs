@@ -1502,6 +1502,32 @@ document.body.append(<section className="legacy-layout-fixture">
   });
   const survivor = layersPanel.getByRole('button', { name: 'Surviving edge row', exact: true });
   await survivor.waitFor();
+  await layerAction('Lock ' + edgeName).click();
+  await layerAction('Lock Surviving edge row').click();
+  await moveBelowTree();
+  await edgeTarget.evaluate((node) => {
+    const wrapper = document.getElementById('deep-wrapper');
+    node.after(wrapper.nextElementSibling);
+  });
+  const originalUnlock = layersPanel.getByRole('button', {
+    name: /^Unlock nested layer #\d+ · Select behind the border$/,
+  });
+  const siblingUnlock = layersPanel.getByRole('button', {
+    name: /^Unlock nested layer #\d+ · Surviving edge row$/,
+  });
+  await originalUnlock.waitFor();
+  await siblingUnlock.waitFor();
+  assert.match(await originalUnlock.innerText(), /Select behind the border/);
+  assert.match(await siblingUnlock.innerText(), /Surviving edge row/);
+  await siblingUnlock.press('Enter');
+  await siblingUnlock.waitFor({ state: 'detached' });
+  await originalUnlock.waitFor();
+  await edgeTarget.evaluate((node) =>
+    document.getElementById('deep-wrapper').replaceWith(node, node.nextElementSibling),
+  );
+  await layerAction('Lock Surviving edge row').waitFor();
+  await layerAction('Unlock ' + edgeName).click();
+  console.log('PASS: keyboard unlock targets the named repeated instance below the Layers cutoff');
   await layerAction('Hide Surviving edge row').click();
   const repeatedRow = edgeFixture.getByText('Surviving edge row');
   await repeatedRow.waitFor({ state: 'hidden' });

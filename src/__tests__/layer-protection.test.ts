@@ -54,3 +54,18 @@ test('crossing the depth cutoff keeps locks on the same branch and drops Hide', 
   expect(returned.hidden.size).toBe(0);
   expect(layerProtection([b], deep.locked)).toEqual(layerProtection([]));
 });
+
+test('identical nested labels remain distinguishable and stable after reordering', () => {
+  const boundary = row('boundary');
+  const ids = new Set(['frame:7', 'frame:8']);
+  boundary.canvasDescendants = [...ids].map((instanceId) => ({
+    instanceId,
+    parentId: 'boundary',
+    id: 'shared',
+    label: 'Save',
+  }));
+  const first = layerProtection([boundary], ids);
+  expect([...first.deepLocks.values()]).toEqual(['#7 · Save', '#8 · Save']);
+  boundary.canvasDescendants.reverse();
+  expect(layerProtection([boundary], ids).deepLocks).toEqual(first.deepLocks);
+});
