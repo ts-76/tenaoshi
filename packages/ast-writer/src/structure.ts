@@ -2,6 +2,8 @@ import * as t from '@babel/types';
 import traverseModule, { type NodePath } from '@babel/traverse';
 import {
   canContainImage,
+  svgGeometry,
+  type SvgDraft,
   forbiddenFrameAncestor,
   sectioningTags,
   textTags,
@@ -451,6 +453,7 @@ export interface StructuralChange {
   newIndex?: number;
   action?: string;
   elementType?: string;
+  svg?: SvgDraft;
   src?: string;
   alt?: string;
   width?: number;
@@ -476,6 +479,7 @@ export const structuralKinds = new Set([
   'duplicate',
   'paste',
   'insert',
+  'svg-shape',
   'image',
   'group',
   'auto-layout',
@@ -1115,6 +1119,52 @@ export function mutateStructure(
       }
     });
     return t.cloneNode(node, true);
+  }
+  if (change.type === 'svg-shape') {
+    const draft = change.svg;
+    if (!draft) throw Error('INVALID_OPERATION: Missing SVG geometry.');
+    const geometry = svgGeometry(draft);
+    const { name, attributes } = target.openingElement;
+    const insert = t.isJSXIdentifier(name, { name: 'svg' });
+    if (!insert && !t.isJSXIdentifier(name, { name: draft.tool }))
+      throw Error('INVALID_TARGET: Select the matching SVG shape.');
+    const output = insert ? [] : attributes;
+    for (const attr of attributes) {
+      if (t.isJSXSpreadAttribute(attr))
+        throw Error('UNSUPPORTED_OPERATION: Cannot edit spread SVG props.');
+      if (!t.isJSXIdentifier(attr.name)) continue;
+      const key = attr.name.name;
+      if (insert && ['children', 'dangerouslySetInnerHTML'].includes(key))
+        throw Error('UNSUPPORTED_OPERATION: SVG children are controlled by props.');
+      if (insert || !Object.hasOwn(geometry, key)) continue;
+      const value = t.isJSXExpressionContainer(attr.value) ? attr.value.expression : attr.value;
+      if (
+        !t.isNumericLiteral(value) &&
+        !t.isStringLiteral(value) &&
+        !(t.isUnaryExpression(value, { operator: '-' }) && t.isNumericLiteral(value.argument))
+      )
+        throw Error('UNSUPPORTED_OPERATION: Cannot replace dynamic SVG geometry.');
+      attr.value = t.stringLiteral(geometry[key]);
+    }
+    if (insert && ['line', 'path'].includes(draft.tool))
+      Object.assign(geometry, { fill: 'none', stroke: 'currentColor' });
+    for (const [key, value] of Object.entries(geometry)) {
+      if (!output.some((a) => t.isJSXAttribute(a) && t.isJSXIdentifier(a.name, { name: key })))
+        output.push(t.jsxAttribute(t.jsxIdentifier(key), t.stringLiteral(value)));
+    }
+    if (insert) {
+      target.openingElement.selfClosing = false;
+      target.closingElement ||= t.jsxClosingElement(t.jsxIdentifier('svg'));
+      target.children.push(
+        t.jsxElement(
+          t.jsxOpeningElement(t.jsxIdentifier(draft.tool), output, true),
+          null,
+          [],
+          true,
+        ),
+      );
+    }
+    return;
   }
   if (change.type === 'image') {
     const { src, alt } = change;

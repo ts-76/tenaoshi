@@ -14,3 +14,4 @@ export type {
 export * from './canvas-gestures.js';
 export { canContainImage, sectioningTags, textTags, forbiddenFrameAncestor } from './html-tags.js';
 export * from './style-sources.js';
+export * from './svg-geometry.js';
