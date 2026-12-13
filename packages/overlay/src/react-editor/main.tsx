@@ -1,3 +1,4 @@
+import { ImageAssets } from './image-assets.js';
 import { DesignTokens } from './design-tokens.js';
 import { PreviewAccess } from './preview-access.js';
 import { viewportPresets, boardGap, comparisonUrl, responsiveBoards } from './responsive-boards.js';
@@ -1162,6 +1163,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                     aria-labelledby="right-tab-properties"
                     hidden={rightTab !== 'properties'}
                   >
+                    <ImageAssets config={config} editor={editor} snapshot={snapshot} />
                     <Inspector
                       editor={editor}
                       snapshot={snapshot}

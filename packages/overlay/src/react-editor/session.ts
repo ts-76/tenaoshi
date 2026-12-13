@@ -2813,6 +2813,31 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   return {
     previewUrl: preview.href,
     writeTag,
+    async writeImage(target: Selection, src: string, alt?: string) {
+      const anchor = target.source;
+      const ref = sourceRef(anchor);
+      if (
+        !canInsert(snapshot) ||
+        snapshot.insertTool ||
+        restoringStructure() ||
+        !ref ||
+        !/\.[jt]sx?$/.test(ref.file) ||
+        snapshot.selectedIds.length !== 1 ||
+        snapshot.selection?.source !== anchor ||
+        snapshot.selection.tag !== target.tag ||
+        findLayers(snapshot.layers, anchor, true).length !== 1
+      )
+        throw new Error('Select one editable JSX layer and finish any pending edits.');
+      await mutate(target, { type: 'image', src, alt }, (remaps) => {
+        const source = mapping.remap(anchor, remaps);
+        if (alt === undefined) selectAfterRender = { source, parent: false };
+        else
+          selectStructureResult((layers) => {
+            const parent = findLayers(layers, source)[0];
+            return newStructureLayer(parent?.children ?? [], source, remaps) ?? parent;
+          });
+      });
+    },
     async annotationPoint(point?: { x: number; y: number }, instanceId?: string) {
       return (
         await readInspector('preview', { type: 'tenaoshi:annotation-point', point, instanceId })
