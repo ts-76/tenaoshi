@@ -71,7 +71,7 @@ export interface Layer {
   className?: string;
   autoLayout?: boolean;
   children: Layer[];
-  canvasDescendants?: (Pick<Layer, 'id' | 'instanceId'> & { parentId: string })[];
+  canvasDescendants?: (Pick<Layer, 'id' | 'instanceId'> & { parentId: string; label?: string })[];
 }
 
 export interface Selection {

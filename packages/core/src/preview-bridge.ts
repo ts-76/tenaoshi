@@ -290,6 +290,13 @@ export function tenaoshiBridge(
     // cloneNode copies attributes but cannot carry a session toggle to a new identity.
     if (el.hasAttribute('data-tenaoshi-preview-hidden') && !hiddenLayers.has(el)) revealLayer(el);
   }
+  function directLayerText(el) {
+    var text = '';
+    el.childNodes.forEach(function (n) {
+      if (n.nodeType === 3) text += n.textContent;
+    });
+    return text.trim().replace(/\s+/g, ' ');
+  }
   function serializeDOMNode(el, depth) {
     if (!el || el.nodeType !== 1) return null;
     clearCopiedHide(el);
@@ -301,12 +308,7 @@ export function tenaoshiBridge(
     var cls = (
       typeof el.className === 'string' ? el.className : el.getAttribute('class') || ''
     ).trim();
-    // Gather direct text content
-    var text = '';
-    el.childNodes.forEach(function (n) {
-      if (n.nodeType === 3) text += n.textContent;
-    });
-    text = text.trim().replace(/\s+/g, ' ');
+    var text = directLayerText(el);
     if (!text && (!el.children || el.children.length === 0)) {
       text = (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ');
     }
@@ -340,6 +342,13 @@ export function tenaoshiBridge(
         return {
           instanceId: elementInstances.identify(node),
           parentId: elementInstances.identify(node.parentElement),
+          label: (
+            directLayerText(node) ||
+            node.getAttribute('aria-label') ||
+            node.getAttribute('alt') ||
+            node.id ||
+            node.localName
+          ).slice(0, 60),
           id: node.getAttribute('__TENAOSHI_SOURCE_ATTR__') || '',
         };
       });

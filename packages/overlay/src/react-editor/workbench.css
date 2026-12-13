@@ -850,3 +850,22 @@ body {
 .layer-row[data-concealed='true'] .layer-select {
   opacity: 0.5;
 }
+
+.nested-unlock {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  text-align: start;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  color: var(--color-text-blue);
+  cursor: pointer;
+}
+.nested-unlock:hover {
+  background: var(--editor-hover);
+}

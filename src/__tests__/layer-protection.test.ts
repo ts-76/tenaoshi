@@ -44,7 +44,7 @@ test('crossing the depth cutoff keeps locks on the same branch and drops Hide', 
     { instanceId: 'sibling', parentId: 'middle', id: 'sibling' },
   ];
   const deep = layerProtection([row('root', [boundary, b])], before.locked, before.hidden);
-  expect(deep.deepLocks).toEqual(new Map([['a', 'shared']]));
+  expect(deep.deepLocks).toEqual(new Map([['a', '#a · shared']]));
   expect(deep.hidden.size).toBe(0);
   expect(deep.invisible.size).toBe(0);
   expect(deep.blocked).toEqual(new Set(['root', 'boundary', 'middle', 'a', 'leaf', 'b']));

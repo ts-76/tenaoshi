@@ -27,7 +27,11 @@ export function layerProtection(
     for (const node of deep) {
       nodes.push(node);
       if (hide) invisible.add(node.instanceId);
-      if (locked.has(node.instanceId)) deepLocks.set(node.instanceId, node.id);
+      if (locked.has(node.instanceId)) {
+        // The sequence portion stays with the DOM node even when peers reorder.
+        const number = node.instanceId.slice(node.instanceId.lastIndexOf(':') + 1);
+        deepLocks.set(node.instanceId, '#' + number + ' · ' + (node.label || node.id || 'Layer'));
+      }
       if (protect || locked.has(node.instanceId) || blocked.has(node.parentId))
         blocked.add(node.instanceId);
     }
