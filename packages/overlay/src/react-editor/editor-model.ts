@@ -118,6 +118,7 @@ export interface EditorSnapshot {
   /** The page is scrolling; it outlines the selection itself until it settles. */
   previewScrolling: boolean;
   styleRulesRevision: number;
+  previewStylesRevision: number;
   title: string;
   interacting: boolean;
   sourceReady: boolean;

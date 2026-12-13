@@ -17,10 +17,12 @@ import {
   type StyleSources,
   type StyleState,
 } from '@tenaoshi/core';
+import { viewportPresets } from './responsive-boards.js';
 import { createMutationTransport } from '../mutation-transport.js';
 import { createSourceMapping, type SelectionRemap } from '../source-mapping.js';
 import {
   authoredCssRules,
+  matchesStyleWidth,
   isGeneratedRuleError,
   destinationReadOnly,
   dedicatedInlineDestination,
@@ -188,6 +190,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     previewScroll: { x: 0, y: 0 },
     previewScrolling: false,
     styleRulesRevision: 0,
+    previewStylesRevision: 0,
     title: 'Live preview',
     interacting: false,
     sourceReady: false,
@@ -709,6 +712,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         remapsWaitingForRender = [];
         restoredFiles.clear();
         update({ styleRulesRevision: snapshot.styleRulesRevision + 1 });
+      } else if (data.stylesChanged) {
+        update({ previewStylesRevision: snapshot.previewStylesRevision + 1 });
       }
       const signature = JSON.stringify(data.tree);
       if (signature !== treeSignature) {
@@ -1468,7 +1473,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     selector: string,
     media: string | null,
     property: string,
-    value: string,
+    value: string | null,
     options?: {
       createBase?: boolean;
       createScoped?: boolean;
@@ -1516,7 +1521,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       restoreFlow && context.sources
         ? { ...context, sources: { ...context.sources, stylex: [] } }
         : context;
-    let destination = resolveStyleDestination(routing, properties[0]);
+    const axis = styles.width != null ? 'width' : styles.height != null ? 'height' : undefined;
+    let destination = resolveStyleDestination(routing, axis ?? properties[0]);
     if (!destination) throw new Error(unresolvedDestination(context));
     if (
       snapshot.stagedMode &&
@@ -1763,6 +1769,57 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     else await submit({ type: 'batch-edit', edits }, applied);
   }
 
+  function sharedOverrideWidths(media: string, width: number) {
+    const matches = viewportPresets.flatMap(({ value, label, width: preset }) => {
+      const size = value === 'desktop' ? config.viewport.width : preset;
+      return size && matchesStyleWidth(media, size) ? [{ label, size }] : [];
+    });
+    if (!matches.some((item) => item.size === width))
+      matches.push({ label: 'Custom', size: width });
+    return matches.length > 1
+      ? matches.map(({ label, size }) => label + ' (' + size + 'px)').join(', ')
+      : '';
+  }
+
+  async function removeResponsiveOverride(
+    target: Selection,
+    context: DestinationContext,
+    property: StyleProperty,
+  ) {
+    const ref = selectedEdit(target);
+    const destination = resolveStyleDestination(context, property);
+    if (context.sources && context.sources.digest !== ref.expectedDigest)
+      throw new Error('The style sources changed. Wait for Properties to refresh.');
+    if (
+      destination?.kind !== 'css' ||
+      context.state ||
+      destinationReadOnly(destination, property) ||
+      (snapshot.stagedMode && target.sharedInstances !== 1)
+    )
+      throw new Error('Choose an editable responsive rule.');
+    const { rule, source } = destination.destination;
+    const key = camelToKebab(property);
+    if (!rule.media || !rule.matchesViewport || source.declarations[key] == null)
+      throw new Error('No override at this width.');
+    const shared = sharedOverrideWidths(rule.media, context.width);
+    if (
+      shared &&
+      !window.confirm(
+        'Remove ' +
+          key +
+          ' from ' +
+          rule.selector +
+          ' in ' +
+          rule.media +
+          '? This changes the shared rule for all matching widths, including ' +
+          shared +
+          '.',
+      )
+    )
+      return;
+    await saveStyleEdits([cssEdit(source, rule.selector, rule.media, key, null)]);
+  }
+
   async function writeDestinationStyles(
     target: Selection,
     context: DestinationContext,
@@ -1773,7 +1830,27 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       target.inlineStyle !== undefined || Object.keys(styles).some(context.inlineHas)
         ? await inspectInline(ref, target.inlineStyle)
         : [];
-    const edits = await destinationEdits(ref, context, styles, inline, target);
+    const edits: StagedEdit[] = [];
+    const width = styles.width != null && resolveStyleDestination(context, 'width');
+    const height = styles.height != null && resolveStyleDestination(context, 'height');
+    if (
+      width &&
+      height &&
+      (width.kind === 'css' || height.kind === 'css') &&
+      (width.kind !== 'css' || height.kind !== 'css' || width.destination !== height.destination)
+    ) {
+      // Route each dimension as an individual Properties edit. Keep flex sizing
+      // with its main axis and submit both groups in one history transaction.
+      const { width: w, height: h, display, ...flex } = styles;
+      const vertical = target.sizing.mainAxis === 'height';
+      const horizontalStyles = { width: w, ...(display && { display }), ...(!vertical && flex) };
+      const verticalStyles = { height: h, ...(vertical && flex) };
+      for (const group of [horizontalStyles, verticalStyles]) {
+        edits.push(...(await destinationEdits(ref, context, group, inline, target)));
+      }
+    } else {
+      edits.push(...(await destinationEdits(ref, context, styles, inline, target)));
+    }
     if (JSON.stringify(selectedEdit(target)) !== JSON.stringify(ref))
       throw new Error('The selected source changed before saving. Try again.');
     await saveStyleEdits(edits);
@@ -3112,6 +3189,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     readStyleSources,
     readAuthoredCssRules,
     writeDestinationStyles,
+    removeResponsiveOverride,
+    sharedOverrideWidths,
     stagedStylexValues,
     stagedTailwindValues,
     readInlineStyles,
