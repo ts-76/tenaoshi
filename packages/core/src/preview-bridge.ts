@@ -1170,6 +1170,26 @@ export function tenaoshiBridge(
     );
   }
 
+  for (const name of ['dragover', 'drop']) {
+    window.addEventListener(
+      name,
+      function (event) {
+        if (!editorShortcuts || interactionMode || !event.dataTransfer?.types.includes('Files'))
+          return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (name === 'drop' && getEditorUrl()) {
+          const files = event.dataTransfer.files;
+          window.parent.postMessage(
+            { type: 'tenaoshi:image-drop', file: files.length === 1 ? files[0] : null },
+            new URL(getEditorUrl()).origin,
+          );
+        }
+      },
+      true,
+    );
+  }
+
   installCanvasGestureForwarding(window, {
     enabled: function () {
       return editorShortcuts && !interactionMode;

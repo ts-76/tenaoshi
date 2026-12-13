@@ -667,9 +667,14 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     }
   }
 
+  let imageDrop: ((file: File | null) => void) | undefined;
   function receivePreview(event: MessageEvent) {
     if (!trustedWindowMessage(event, frame?.contentWindow, preview.href)) return;
     const data = event.data;
+    if (data.type === 'tenaoshi:image-drop') {
+      imageDrop?.(data.file instanceof File ? data.file : null);
+      return;
+    }
     if (
       data.type === 'tenaoshi:annotation-viewport' &&
       typeof data.path === 'string' &&
@@ -3194,6 +3199,12 @@ export function createEditorSession(config: EditorConfig, location: Location) {
             selectAfterRender = { source, parent: false };
           },
         );
+      };
+    },
+    onImageDrop(handle: (file: File | null) => void) {
+      imageDrop = handle;
+      return () => {
+        if (imageDrop === handle) imageDrop = undefined;
       };
     },
     async writeImage(target: Selection, src: string, alt?: string) {

@@ -46,3 +46,25 @@
   align-items: center;
   gap: 6px;
 }
+.image-upload {
+  display: grid;
+  gap: 6px;
+  border: 1px dashed var(--editor-border);
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+.image-upload input {
+  display: block;
+  max-width: 100%;
+  margin-top: 8px;
+}
+.image-upload img {
+  max-width: 100%;
+  max-height: 180px;
+  justify-self: center;
+}
+.image-upload p {
+  margin: 0;
+}
