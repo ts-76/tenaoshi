@@ -211,28 +211,45 @@ function factoryArguments(call: NodePath<t.CallExpression>): NodePath[] | undefi
   return call.get('arguments').every(append) ? args : undefined;
 }
 
-function opaqueFactoryChildren(args: NodePath[]): boolean {
+function opaqueFactoryChildren(args: NodePath[], unused: Set<t.Node>): boolean {
   // Positional children replace props.children, even for a single null.
-  if (args.length > 2) return args.slice(2).some(opaqueChild);
+  const positional = args.length > 2;
+  if (positional && args.slice(2).some(opaqueChild)) return true;
   let props: NodePath | undefined = args[1];
   if (!props) return false;
   while (isValueWrapper(props.node)) props = props.get('expression') as NodePath;
   if (props.isNullLiteral()) return false;
-  if (!props.isObjectExpression()) return true;
+  if (!props.isObjectExpression()) return !positional;
   for (const prop of props.get('properties').reverse()) {
-    if (t.isSpreadElement(prop.node)) return true;
+    if (t.isSpreadElement(prop.node)) {
+      if (positional) continue;
+      return true;
+    }
     const { key, computed } = prop.node;
-    if (computed && !t.isStringLiteral(key)) return true;
-    if (t.isIdentifier(key, { name: 'children' }) || t.isStringLiteral(key, { value: 'children' }))
-      return !prop.isObjectProperty() || opaqueChild(prop.get('value'));
+    if (computed && !t.isStringLiteral(key)) {
+      if (positional) continue;
+      return true;
+    }
+    if (
+      t.isIdentifier(key, { name: 'children' }) ||
+      t.isStringLiteral(key, { value: 'children' })
+    ) {
+      if (!positional) return !prop.isObjectProperty() || opaqueChild(prop.get('value'));
+      // Ignore the overwritten value, but keep visiting calls inside it.
+      if (prop.isObjectProperty()) unused.add(prop.node.value);
+    }
   }
   return false;
 }
 
-function factoryMayProvideId(call: NodePath<t.CallExpression>, ids: Set<string>) {
+function factoryMayProvideId(
+  call: NodePath<t.CallExpression>,
+  ids: Set<string>,
+  unused: Set<t.Node>,
+) {
   if (!callsImport(call, 'react', 'createElement')) return false;
   const args = factoryArguments(call);
-  if (!args || opaqueFactoryChildren(args)) return true;
+  if (!args || opaqueFactoryChildren(args, unused)) return true;
   // A component from another module may render an ID without receiving
   // it as a prop. Follow local aliases and namespace member accesses.
   let type: NodePath | undefined = args[0];
@@ -325,7 +342,7 @@ function hasFormName(form: NodePath<t.JSXElement>) {
           if (t.isLogicalExpression(node)) unused.add(node.right);
           return;
         }
-        if (path.isCallExpression()) possible = factoryMayProvideId(path, ids);
+        if (path.isCallExpression()) possible = factoryMayProvideId(path, ids, unused);
         else if (t.isJSXAttribute(node) && t.isJSXIdentifier(node.name, { name: 'id' })) {
           const id = literalAttribute(node);
           possible = id === undefined || ids.has(id);
