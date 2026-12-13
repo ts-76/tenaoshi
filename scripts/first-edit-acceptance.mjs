@@ -36,6 +36,53 @@ try {
   execFileSync('pnpm', ['add', '-D', tarball], { cwd: app, stdio: 'inherit', timeout: 180000 });
   assert.ok(fs.existsSync(path.join(app, 'pnpm-lock.yaml')));
   assert.ok(JSON.parse(read('package.json')).devDependencies.tenaoshi.startsWith('file:'));
+  // Inspect what pnpm actually installed, including publish-time manifest rewrites.
+  const installed = path.join(app, 'node_modules/tenaoshi');
+  const manifest = JSON.parse(read('node_modules/tenaoshi/package.json'));
+  const sourceManifest = JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf8'));
+  assert.equal(manifest.name, 'tenaoshi');
+  assert.equal(manifest.version, sourceManifest.version);
+  assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
+  assert.ok(!manifest.private);
+  assert.equal(manifest.publishConfig.access, 'public');
+  assert.equal(manifest.publishConfig.registry, 'https://registry.npmjs.org/');
+  assert.equal(manifest.license, 'Apache-2.0');
+  assert.equal(manifest.bin.tenaoshi, 'dist/cli.js');
+  const files = new Set(packed.files.map(({ path }) => path));
+  for (const file of ['LICENSE', 'NOTICE', 'README.md', 'README.ja.md']) {
+    assert.deepEqual(
+      fs.readFileSync(path.join(installed, file)),
+      fs.readFileSync(path.join(repo, file)),
+      file,
+    );
+  }
+  for (const file of [
+    manifest.bin.tenaoshi,
+    'dist/react-editor.js',
+    'dist/react-editor.css',
+    ...Object.values(manifest.exports).flatMap((entry) =>
+      typeof entry === 'string' ? [entry] : Object.values(entry),
+    ),
+  ]) {
+    assert.ok(files.has(file.replace(/^\.\//, '')), file);
+  }
+  for (const file of files) assert.ok(!file.includes('/evals/'), file);
+  const skills = path.join(repo, 'skills');
+  for (const file of fs.readdirSync(skills, { recursive: true })) {
+    const name = file.split(path.sep).join('/');
+    if (name.includes('/evals/') || !fs.statSync(path.join(skills, file)).isFile()) continue;
+    for (const prefix of ['skills/', 'dist/skills/']) {
+      assert.ok(files.has(prefix + name), prefix + name);
+      assert.deepEqual(
+        fs.readFileSync(path.join(installed, prefix, file)),
+        fs.readFileSync(path.join(skills, file)),
+        prefix + name,
+      );
+    }
+  }
+  console.log(
+    `PASS: ${manifest.name}@${manifest.version} public package, ${files.size} files, ${packed.integrity}`,
+  );
   const resolve = createRequire(path.join(app, 'package.json')).resolve;
   for (const name of ['tenaoshi/vite-plugin', 'vite', 'react', 'react-dom/client']) {
     assert.ok(resolve(name).startsWith(app + path.sep), name);

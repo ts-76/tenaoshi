@@ -4,3 +4,4 @@
 - [Editor overview](../README.md) covers canvas editing, style destinations and current limits. [日本語](../README.ja.md)
 - [Contributing](../CONTRIBUTING.md) covers the package layout and development checks.
 - [Template editing and review candidates](TEMPLATE-EDITING.md) documents tested operations and static analysis limits.
+- [npm release preparation](RELEASE.md) covers the local package checks, publication decision and bilingual guide switch.

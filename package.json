@@ -33,8 +33,13 @@
     "tenaoshi": "dist/cli.js"
   },
   "files": [
-    "dist",
-    "skills",
+    "dist/*.{js,cjs,css,d.ts}",
+    "dist/skills/*/SKILL.md",
+    "dist/skills/*/references/**/*.md",
+    "dist/skills/*/scripts/**/*.mjs",
+    "skills/*/SKILL.md",
+    "skills/*/references/**/*.md",
+    "skills/*/scripts/**/*.mjs",
     "NOTICE",
     "README.ja.md"
   ],
