@@ -61,6 +61,14 @@ try {
     stdio: 'inherit',
     timeout: 180000,
   });
+  // An angle-bracket type assertion is valid TypeScript but invalid TSX.
+  fs.writeFileSync(path.join(app, 'count.ts'), 'export const count = <number>1;');
+  const pageFile = path.join(app, 'app/page.jsx');
+  const source = () => fs.readFileSync(pageFile, 'utf8');
+  fs.writeFileSync(
+    pageFile,
+    "import { count } from '../count';\n" + source().replace('<h1>', '<h1 data-count={count}>'),
+  );
   const port = await start('next/dist/bin/next', ['dev', '--webpack', '-H', '127.0.0.1']);
   const editor = await start('tenaoshi/dist/cli.js', [String(port), '--no-skills']);
   browser = await chromium.launch();
@@ -71,14 +79,14 @@ try {
     if (/hydrat/i.test(message.text()) && ['warning', 'error'].includes(message.type()))
       errors.push(message.text());
   });
-  const source = () => fs.readFileSync(path.join(app, 'app/page.jsx'), 'utf8');
   const before = source();
   await page.goto('http://127.0.0.1:' + editor);
   const heading = page
     .frameLocator('iframe[title="App preview"]')
     .getByRole('heading', { level: 1 });
   await heading.waitFor({ timeout: 15000 });
-  assert.match(await heading.getAttribute('data-gl-source'), /^app\/page\.jsx:4:7:[a-f0-9]{8}$/);
+  assert.equal(await heading.getAttribute('data-count'), '1');
+  assert.match(await heading.getAttribute('data-gl-source'), /^app\/page\.jsx:5:7:[a-f0-9]{8}$/);
   await page
     .frameLocator('iframe[title="App preview"]')
     .locator('html[data-tenaoshi-design-mode]')
