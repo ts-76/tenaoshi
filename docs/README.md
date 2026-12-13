@@ -5,3 +5,4 @@
 - [Contributing](../CONTRIBUTING.md) covers the package layout and development checks.
 - [Template editing and review candidates](TEMPLATE-EDITING.md) documents tested operations and static analysis limits.
 - [npm release preparation](RELEASE.md) covers the local package checks, publication decision and bilingual guide switch.
+- [Responsive editing check](RESPONSIVE-CHECK.md) covers shared CSS, breakpoint boundaries, reload, Undo and repeated JSX in an existing app.
