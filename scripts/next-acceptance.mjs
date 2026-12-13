@@ -92,6 +92,18 @@ try {
     .locator('html[data-tenaoshi-design-mode]')
     .waitFor({ state: 'attached', timeout: 15000 });
   await heading.click();
+  const opened = page.context().waitForEvent('page');
+  await page.getByRole('button', { name: 'Open Live Preview' }).click();
+  const live = await opened;
+  try {
+    await live.waitForURL('http://localhost:' + port + '/');
+    await live.getByRole('heading', { level: 1 }).waitFor();
+    await live.reload();
+    await live.getByRole('heading', { level: 1 }).waitFor();
+    assert.equal(await live.locator('#editor-root').count(), 0);
+  } finally {
+    await live.close();
+  }
   await page
     .getByRole('textbox', { name: 'Text content', exact: true })
     .fill('Saved in Next', { timeout: 10000 });

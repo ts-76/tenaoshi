@@ -341,6 +341,51 @@ try {
       expected,
       { timeout: 5000 },
     );
+    if (route === '?details=2#summary') {
+      const context = page.context();
+      const count = context.pages().length;
+      const canvasScroll = await responsiveButton.evaluate(() => scrollY);
+      const selected = responsiveButton.and(workbenchFrame.locator('[data-tenaoshi-selected]'));
+      await selected.waitFor();
+      const opened = context.waitForEvent('page');
+      await page.getByRole('button', { name: 'Open Live Preview' }).click();
+      const live = await opened;
+      try {
+        await live.waitForURL(expected);
+        const button = live.locator('.responsive');
+        await button.waitFor();
+        assert.equal(
+          await live.evaluate(
+            () => window.opener === null && !window.__tenaoshi_initialized__ && !document.referrer,
+          ),
+          true,
+        );
+        await button.evaluate((el) => {
+          el.onclick = () => history.pushState({}, '', '?other');
+          document.body.style.minHeight = '300vh';
+          el.animate([{ opacity: 1 }, { opacity: 0.5 }], { duration: 500, iterations: Infinity });
+        });
+        await button.click();
+        await live.waitForURL(new URL('?other', initialRoute).href);
+        await live.evaluate(() => scrollTo(0, 400));
+        await live.waitForFunction(
+          () => scrollY > 0 && document.getAnimations().some((a) => a.playState === 'running'),
+        );
+        assert.equal(await responsiveButton.evaluate(() => scrollY), canvasScroll);
+        assert.equal(appFrame.url(), expected);
+        await selected.waitFor();
+        await live.reload();
+        await button.waitFor();
+        assert.equal(await live.locator('[data-tenaoshi-selected]').count(), 0);
+      } finally {
+        await live.close();
+      }
+      assert.equal(context.pages().length, count);
+      await selected.waitFor();
+      await expectTarget('Auto · .responsive · (width <= 600px)');
+      assert.equal(appFrame.url(), expected);
+      console.log('PASS: Live Preview isolates navigation, animation, scroll, reload and close');
+    }
     for (const label of ['Desktop', 'Tablet']) {
       const frame = await (
         await page.locator('iframe[title="' + label + ' comparison"]').elementHandle()
