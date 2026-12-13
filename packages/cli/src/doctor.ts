@@ -1,5 +1,5 @@
 import { parse } from '@babel/parser';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 
@@ -95,6 +95,16 @@ export function diagnose(directory: string) {
       'unsupported',
       'No supported setup detected. Run in a Vite, Astro or Next.js App Router app.',
     );
+  if (
+    deps.next &&
+    !['app', 'src/app'].some((dir) =>
+      statSync(join(root, dir), { throwIfNoEntry: false })?.isDirectory(),
+    )
+  )
+    return result(
+      'unsupported',
+      'Next.js needs an App Router app/ or src/app/ directory. Pages Router alone is unsupported.',
+    );
   const entry = deps.next ? 'tenaoshi/next-loader' : 'tenaoshi/vite-plugin';
   if (!deps.tenaoshi)
     return result(
@@ -116,11 +126,6 @@ export function diagnose(directory: string) {
     return result('missing', 'Cannot resolve ' + framework + '. Run pnpm install in the app.');
   }
   if (deps.next) {
-    if (!['app', 'src/app'].some((dir) => existsSync(join(root, dir))))
-      return result(
-        'unsupported',
-        'Next.js needs an App Router app/ or src/app/ directory. Pages Router alone is unsupported.',
-      );
     return result(
       'review',
       'Next.js App Router: check tenaoshi/next-loader, the layout and PreviewReady against examples/next-app. Use next dev --webpack and pnpm exec tenaoshi <app-port>.',
