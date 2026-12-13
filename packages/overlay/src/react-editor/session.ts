@@ -188,6 +188,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     previewScroll: { x: 0, y: 0 },
     previewScrolling: false,
     styleRulesRevision: 0,
+    previewStylesRevision: 0,
     title: 'Live preview',
     interacting: false,
     sourceReady: false,
@@ -708,9 +709,9 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       if (data.rendered) {
         remapsWaitingForRender = [];
         restoredFiles.clear();
-      }
-      if (data.rendered || data.stylesChanged) {
         update({ styleRulesRevision: snapshot.styleRulesRevision + 1 });
+      } else if (data.stylesChanged) {
+        update({ previewStylesRevision: snapshot.previewStylesRevision + 1 });
       }
       const signature = JSON.stringify(data.tree);
       if (signature !== treeSignature) {

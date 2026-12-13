@@ -258,6 +258,8 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
     () => instance && layerPath(layers, instance)?.map((node) => node.className),
     [layers, instance],
   );
+  // Keep previewStylesRevision out of the request key so style tag updates
+  // refresh the cascade without disabling fields during a keyboard edit.
   const request =
     layer &&
     JSON.stringify([
@@ -310,7 +312,7 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
       });
     })();
     return () => controller.abort();
-  }, [editor, instance, request, width]);
+  }, [editor, instance, request, width, snapshot.previewStylesRevision]);
 
   const result = found?.request === request ? found : undefined;
   const destinations = result?.rules ?? noRules;
