@@ -1030,6 +1030,54 @@ try {
     assert.equal(await readFile(filename, 'utf8'), beforeJsx);
   }
   console.log('PASS: pinned MCP JSX diff, reject, approve and Undo');
+  {
+    await page.getByRole('tab', { name: 'Properties', exact: true }).click();
+    await page.getByRole('button', { name: 'Fixture heading', exact: true }).click();
+    await frame.locator('h1[data-tenaoshi-selected]').waitFor();
+    await page.getByRole('tab', { name: 'Annotations', exact: true }).click();
+    await page.getByRole('button', { name: 'Annotate layer', exact: true }).click();
+    const request = 'Change spacing and text color';
+    await page.getByRole('textbox', { name: /^Annotation/ }).fill(request);
+    await page.getByRole('button', { name: 'Add annotation', exact: true }).click();
+    await page.getByRole('button', { name: 'Copy agent prompt (1)', exact: true }).click();
+    await page.getByRole('status').filter({ hasText: 'Prompt copied.' }).waitFor();
+    const [job] = (await tool('list_annotation_batches', {})).batches;
+    const {
+      annotations: [note],
+    } = await tool('get_annotation_batch', { batchId: job.batchId });
+
+    const file = join(root, 'partial.css');
+    const originalCss = '.card { color: red; padding: 8px; }';
+    await writeFile(file, originalCss);
+    const batchId = job.batchId;
+    await tool('begin_annotation_batch', { batchId });
+    const base = await tool('read_annotation_source', { batchId, file: 'partial.css' });
+    await tool('report_annotation_results', {
+      batchId,
+      changes: [{ ...base, content: '.card { color: blue; padding: 16px; }' }],
+      results: [{ id: note.id, status: 'done', message: 'Two CSS values' }],
+    });
+    const article = page.getByRole('article').filter({ hasText: request });
+    const open = article.getByRole('button', { name: 'Review changes' });
+    await open.click();
+    await review.getByRole('checkbox', { name: /padding/ }).uncheck();
+    const partialDiff = review.getByLabel('Diff for partial.css');
+    assert.match(await partialDiff.innerText(), /blue/);
+    assert.doesNotMatch(await partialDiff.innerText(), /16px/);
+    await review.getByRole('button', { name: 'Apply selected (1)' }).click();
+    await review.waitFor({ state: 'hidden' });
+    const applied = originalCss.replace('red', 'blue');
+    assert.equal(await readFile(file, 'utf8'), applied);
+    await open.click();
+    assert.match(await partialDiff.innerText(), /16px/);
+    assert.doesNotMatch(await partialDiff.innerText(), /red/);
+    page.once('dialog', (d) => d.accept());
+    await review.getByRole('button', { name: 'Reject this CSS change' }).click();
+    await review.waitFor({ state: 'hidden' });
+    await article.getByText(/1 of 2 applied · 1 rejected/).waitFor();
+    assert.equal(await readFile(file, 'utf8'), applied);
+    console.log('PASS: pick one CSS value, review only its diff and reject the remainder');
+  }
   // Serve the previous JSX revision to a new preview while the editor sees
   // the replacement at the same source coordinates, as with disconnected HMR.
   await writeFile(join(root, 'heading.css'), '.second {color:blue}');
