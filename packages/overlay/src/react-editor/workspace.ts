@@ -19,7 +19,7 @@ export function loadWorkspace(id?: string) {
   key = id ? 'tenaoshi.workspace.v1.' + id : '';
   workspace = readWorkspace();
 }
-function readWorkspace(): Workspace {
+function readWorkspace(strict = false): Workspace {
   const saved: Workspace = {};
   if (!key) return saved;
   try {
@@ -44,18 +44,21 @@ function readWorkspace(): Workspace {
     )
       saved.view = { x: view.x, y: view.y, zoom: view.zoom };
   } catch {
-    /* Storage may be unavailable. */
+    if (strict) throw Error('Cannot read workspace.');
   }
   return saved;
 }
+export function canPersistSizes() {
+  return !!key;
+}
 export function remember(state: Workspace) {
+  if (key)
+    try {
+      localStorage.setItem(key, JSON.stringify({ ...readWorkspace(true), ...state }));
+    } catch {
+      if (state.sizes) throw Error('Cannot save sizes.');
+    }
   Object.assign(workspace, state);
-  if (!key) return;
-  try {
-    localStorage.setItem(key, JSON.stringify({ ...readWorkspace(), ...state }));
-  } catch {
-    /* Keep editing in memory. */
-  }
 }
 // Other tabs can edit the same project while a size dialog is open.
 export function latestSizes() {
@@ -70,7 +73,7 @@ export function observeSizes(refresh: () => void) {
   return () => window.removeEventListener('storage', handle);
 }
 export function editSize(previous: NamedViewport | undefined, replacement?: NamedViewport) {
-  const sizes = latestSizes();
+  const sizes = key ? (readWorkspace(true).sizes ?? []) : latestSizes();
   const id = previous?.value ?? replacement?.value;
   const current = sizes.find((p) => p.value === id);
   if (

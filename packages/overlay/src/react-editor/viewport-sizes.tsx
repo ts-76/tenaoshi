@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { editSize } from './workspace.js';
+import { editSize, canPersistSizes } from './workspace.js';
 import { useMessages } from './language.js';
 import {
   viewportPresets,
@@ -34,8 +34,17 @@ export function ViewportSizes({
   }, []);
   const [editing, setEditing] = useState(sizes.find((p) => p.value === current.value));
   const [conflict, setConflict] = useState(false);
+  const [failed, setFailed] = useState(false);
   function commit(replacement?: NamedViewport) {
-    const updated = editSize(editing, replacement);
+    let updated;
+    setConflict(false);
+    setFailed(false);
+    try {
+      updated = editSize(editing, replacement);
+    } catch {
+      setFailed(true);
+      return;
+    }
     if (!updated) {
       setConflict(true);
       return;
@@ -107,7 +116,13 @@ export function ViewportSizes({
               ))}
             </select>
           </label>
-          <p>{t('Saved for this project in this browser.')}</p>
+          <p>
+            {t(
+              canPersistSizes()
+                ? 'Saved for this project in this browser.'
+                : 'Sizes are temporary and will be lost on reload.',
+            )}
+          </p>
           <label>
             {t('Project sizes')}
             <select
@@ -156,6 +171,11 @@ export function ViewportSizes({
               />
             </label>
           </div>
+          {failed && (
+            <small role="alert">
+              {t('Could not save sizes. Check browser storage and try again.')}
+            </small>
+          )}
           {conflict && (
             <small role="alert">
               {t('Sizes changed in another tab. Reopen this dialog to review them.')}

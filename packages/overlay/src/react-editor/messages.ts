@@ -309,6 +309,10 @@ export const japanese: Readonly<Record<string, string>> = {
   'Large phone': '大型スマートフォン',
   Tablet: 'タブレット',
   Laptop: 'ノートPC',
+  'Sizes are temporary and will be lost on reload.':
+    'サイズは一時的な設定です。再読み込みすると失われます。',
+  'Could not save sizes. Check browser storage and try again.':
+    'サイズを保存できませんでした。ブラウザーの空き容量と保存設定を確認して再試行してください。',
   'Saved for this project in this browser.': 'このブラウザーでプロジェクトごとに保存します。',
   'Project sizes': 'プロジェクトの画面サイズ',
   'New size': '新しいサイズ',
