@@ -790,6 +790,7 @@ export function tenaoshiBridge(
         style.transform !== 'none' ||
         (style.scale && style.scale !== 'none') ||
         (style.rotate && style.rotate !== 'none') ||
+        (style.offsetPath && style.offsetPath !== 'none') ||
         (style.zoom && Number(style.zoom) !== 1)
       )
         return true;
