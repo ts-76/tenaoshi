@@ -185,8 +185,23 @@ export function inspectDeclarations(
           parent,
         );
       } else if (rule instanceof CSSImportRule) {
-        if (rule.styleSheet) visit(rule.styleSheet, true);
-        else incomplete = true;
+        // A layered import establishes order even if it contains no matching
+        // declarations. Nested layers in it must not reserve top-level names.
+        const layer =
+          rule.layerName === null ? undefined : rule.layerName || '<anonymous ' + layers.size + '>';
+        const inactive =
+          scope.inactive ||
+          (!!rule.media.mediaText && !matchMedia(rule.media.mediaText).matches) ||
+          (!!rule.supportsText && !CSS.supports(rule.supportsText));
+        if (layer && !inactive && !scope.layer) layerIndex(layer.split('.')[0]);
+        if (rule.styleSheet)
+          visit(rule.styleSheet, {
+            ...scope,
+            inactive,
+            layer: layer ?? scope.layer,
+            conditions: [...scope.conditions, '@import' + (layer ? ' layer(' + layer + ')' : '')],
+          });
+        else if (!inactive) incomplete = true;
       } else if (
         typeof CSSNestedDeclarations !== 'undefined' &&
         rule instanceof CSSNestedDeclarations
@@ -225,7 +240,7 @@ export function inspectDeclarations(
     }
     return [...parts, selector.slice(start).trim()];
   }
-  function visit(sheet: CSSStyleSheet, imported = false) {
+  function visit(sheet: CSSStyleSheet, imported?: Scope) {
     const owner = sheet.ownerNode;
     if (sheet.disabled || (owner instanceof Element && owner.id === '__tenaoshi_styles__')) return;
     try {
@@ -241,13 +256,14 @@ export function inspectDeclarations(
       walk(sheet.cssRules, {
         file,
         media: null,
-        conditions: query ? ['@media ' + query] : [],
-        inactive: !!query && !matchMedia(query).matches,
-        uncertain: imported,
-        readOnly: imported || !file || !!query,
+        layer: imported?.layer,
+        conditions: [...(imported?.conditions ?? []), ...(query ? ['@media ' + query] : [])],
+        inactive: imported?.inactive || (!!query && !matchMedia(query).matches),
+        uncertain: !!imported,
+        readOnly: !!imported || !file || !!query,
       });
     } catch {
-      incomplete = true;
+      if (!imported?.inactive) incomplete = true;
     }
   }
   const doc = element.ownerDocument;
