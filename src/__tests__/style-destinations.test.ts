@@ -2320,6 +2320,17 @@ test('mixed Auto respects a narrower override and explicit choices when the prev
     kind: 'css',
     destination: base,
   });
+  for (const [rules, destination] of [
+    [[base, override], override],
+    [[override, base], base],
+  ] as const) {
+    const route = resolveStyleDestination(
+      { ...context, rules, state: 'hover', mixedRoutes },
+      'width',
+    );
+    expect(route).toEqual({ kind: 'css', destination, appliedState: 'hover' });
+    expect(destinationReadOnly(route, 'width', 'hover')).toBeUndefined();
+  }
   for (const result of [
     undefined,
     { ...trace, incomplete: true },

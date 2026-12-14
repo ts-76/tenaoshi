@@ -17,11 +17,12 @@ import './app.css'
 const styles = stylex.create({ card: { width: 180 } })
 createRoot(document.querySelector('#app')).render(<main>
   <div className="card w-12 hover:w-16">Utility</div>
+  <div className="responsive w-12 hover:w-16">Responsive</div>
   <div className="early w-12">Earlier</div>
   <div {...stylex.props(styles.card)} className={moduleStyles.card}>Module</div>
 </main>)`;
 const css =
-  '@media (max-width: 480px) { .early { height: 30px; } }\n.early { width: 120px; }\n.card { width: 120px; }\n@media (max-width: 480px) { .card { width: 96px; } }\n';
+  '.responsive { width: 120px; }\n@media (max-width: 480px) { .responsive { height: 25px; } }\n@media (max-width: 480px) { .early { height: 30px; } }\n.early { width: 120px; }\n.card { width: 120px; }\n@media (max-width: 480px) { .card { width: 96px; } }\n';
 const moduleCss = '.card { width: 140px; }\n';
 // Use fixed compiler output so the order can be reversed without installing a toolchain.
 const generated =
@@ -175,6 +176,27 @@ try {
     await page.mouse.move(box.x + x * box.width, box.y + y * box.height);
     assert.equal(await sample.evaluate((el) => el.matches('.card:hover')), true);
     await rendered(115);
+    await button('Undo').click();
+    await files();
+    await select('Responsive');
+    await choose('Viewport', 'iPhone 14');
+    await saveTo('max-width');
+    await choose('Style state', 'hover');
+    await details.locator('[data-status="Overridden"]').filter({ hasText: 'w-16' }).waitFor();
+    const responsiveWidth = async (expected) =>
+      assert.equal(
+        await pollPreview(
+          () => frame.locator('.responsive').evaluate((el) => el.offsetWidth),
+          (value) => value === expected,
+        ),
+        expected,
+      );
+    await width.fill('115');
+    await width.press('Enter');
+    await responsiveWidth(115);
+    await choose('Viewport', 'Desktop');
+    await responsiveWidth(120);
+    await files(css.replace('height: 25px;', 'height: 25px; width: 115px;'));
     await button('Undo').click();
     await files();
     await page.reload();
