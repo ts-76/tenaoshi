@@ -49,8 +49,11 @@ section {display:grid; width:100px;height:100px; grid-template-columns:120px 120
   for (const engine of [chromium, firefox]) {
     // On a fresh macOS account Firefox needs an Application Support directory.
     const isolated = engine === firefox && process.platform === 'darwin';
-    if (isolated)
+    if (isolated) {
+      // Avoid macOS creating a protected Downloads directory in the fixture.
+      await mkdir(join(root, 'Downloads'));
       await mkdir(join(root, 'Library/Application Support/Firefox/Profiles'), { recursive: true });
+    }
     const browser = await engine.launch(
       isolated ? { env: { ...process.env, CFFIXED_USER_HOME: root } } : {},
     );
