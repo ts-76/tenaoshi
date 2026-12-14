@@ -102,7 +102,11 @@ The picker also lists up to 300 existing images in `public/` and assumes the app
 
 In **Property details**, select the property and expand **Check impact**. Grid and the Staged review also offer this check. For a simple global class such as `.card`, the preview snapshot counts mounted elements at the displayed path and width, including hidden elements. Other rules can override the edit. Reopen the check to refresh it.
 
-Source candidates list literal `className` uses in JSX and TSX, including files outside the current route. Dynamic classes, CSS Modules, other templates and unvisited states remain unverified. Token review lists name matches only, since inheritance and overrides can change which definition applies. Check for skipped files and scan limits before applying a shared change.
+In **Staged → Review changes** or **Design tokens → Review change**, use **Compare page impact** for a single literal value edit in a simple global class or shared CSS variable. Choose a registered board, a local link or a path and width. **Compare page** loads only that path twice, once per view. Startup requests may repeat. Keep up to three comparisons open without writing source files.
+
+Each snapshot checks up to 500 elements and lists the first changed computed style for up to 50 of them. For example, a local override can keep a card at 99 px on one page while it grows on another. Token checks sample common properties such as color, padding and width. Zero changes applies only to the checked properties and elements. Hidden elements, dynamic states, failed loads and unvisited routes remain unverified.
+
+Source candidates list literal `className` uses in JSX and TSX, including files outside the current route. Dynamic classes, CSS Modules, other templates and unvisited states remain unverified. The token source scan lists name matches, since inheritance and overrides can change which definition applies. Check for skipped files and scan limits before applying a shared change.
 
 ### Design tokens
 

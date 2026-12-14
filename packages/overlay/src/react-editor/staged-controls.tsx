@@ -1,3 +1,4 @@
+import { PageImpact, type ImpactContext } from './page-impact.js';
 import { useMessages, notice } from './language.js';
 import { SharedImpact } from './shared-impact.js';
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
@@ -64,10 +65,12 @@ export function SourceDiff({ files }: { files: SourcePreviewFile[] }) {
 }
 
 export function StagedControls({
+  impactContext,
   editor,
   controller,
   disabled,
 }: {
+  impactContext: ImpactContext;
   editor: import('./session.js').EditorSession;
   controller: StagedChanges;
   disabled?: boolean;
@@ -169,6 +172,9 @@ export function StagedControls({
                   {controller.cssTargets().map((rule) => (
                     <SharedImpact key={JSON.stringify(rule)} editor={editor} rule={rule} />
                   ))}
+                  {open && controller.cssTargets().length > 0 && (
+                    <PageImpact context={impactContext} files={review.files} />
+                  )}
                   <SourceDiff files={review.files} />
                 </>
               ) : (

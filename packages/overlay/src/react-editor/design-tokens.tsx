@@ -1,3 +1,4 @@
+import { PageImpact, type ImpactContext } from './page-impact.js';
 import { useMessages } from './language.js';
 import { useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
@@ -20,10 +21,12 @@ type Scan = {
 const location = (site: Site) => site.file + ':' + site.line + ' · ' + site.label;
 
 export function DesignTokens({
+  impactContext,
   config,
   disabled,
   allow,
 }: {
+  impactContext: ImpactContext;
   allow: (id: string) => void;
   config: EditorConfig;
   disabled: boolean;
@@ -101,6 +104,7 @@ export function DesignTokens({
       />
       <dialog
         className="staged-dialog token-dialog"
+        onClose={reset}
         ref={dialog}
         aria-label={t('Design tokens')}
         onCancel={(e) => {
@@ -241,15 +245,20 @@ export function DesignTokens({
                     }}
                   />
                 </label>
-                <p>
-                  Preview impact unverified · Inheritance and overrides may change which definition
-                  applies. Other routes and dynamic uses may be missing.
-                </p>
+                {(!files || target !== token.id) && (
+                  <p>
+                    Preview impact unverified · Inheritance and overrides may change which
+                    definition applies. Other routes and dynamic uses may be missing.
+                  </p>
+                )}
                 {scan && (scan.limited || scan.skipped > 0) && (
                   <p>
                     Partial scan · {scan.skipped} skipped{' '}
                     {scan.limited ? '· scan limit reached' : ''}
                   </p>
+                )}
+                {files && target === token.id && (
+                  <PageImpact context={impactContext} files={files} />
                 )}
                 {files && <SourceDiff files={files} />}
                 <p>

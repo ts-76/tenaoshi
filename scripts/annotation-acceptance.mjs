@@ -230,7 +230,17 @@ try {
     await tokens.getByLabel('New value').fill('#abcdef');
     await tokens.getByRole('button', { name: 'Review change' }).click();
     await tokens.getByLabel('Diff for tokens.css').waitFor();
-    await tokens.getByText(/Preview impact unverified/).waitFor();
+    if (index) await tokens.getByText(/Preview impact unverified/).waitFor();
+    if (!index) {
+      await tokens.getByRole('button', { name: 'Compare page', exact: true }).click();
+      await tokens
+        .locator('.impact-page li')
+        .filter({ hasText: /h1.*color.*rgb\(18, 52, 86\).*rgb\(171, 205, 239\)/ })
+        .waitFor();
+      assert.equal(await readFile(tokensFile, 'utf8'), tokenCss);
+      await tokens.getByRole('button', { name: 'Close comparison' }).click();
+      assert.equal(await tokens.locator('iframe').count(), 0);
+    }
     await tokens.getByText(/Source candidates at scan time · 1 name/).waitFor();
     assert.equal(await readFile(tokensFile, 'utf8'), tokenCss);
     await tokens.getByRole('button', { name: 'Apply change' }).click();

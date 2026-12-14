@@ -470,6 +470,8 @@ const moveModes = [
 ];
 
 function Canvas({
+  layout,
+  setLayout,
   editor,
   viewport,
   snapshot,
@@ -478,6 +480,8 @@ function Canvas({
   styleScope,
 }: {
   editor: EditorSession;
+  layout: PageLayout | null;
+  setLayout: (next: PageLayout | null) => void;
   viewport: EditorConfig['viewport'];
   snapshot: Snapshot;
   styleScope: StyleScope;
@@ -492,7 +496,6 @@ function Canvas({
   const frame = useRef<HTMLIFrameElement>(null);
   const [sceneSize, setSceneSize] = useState<{ width: number; height: number } | null>(null);
   const [compareWidths, setComparing] = useState(false);
-  const [layout, setLayout] = useState<PageLayout | null>(() => workspace.pageLayout ?? null);
   const [configure, setConfigure] = useState(false);
   const comparing = !!layout || compareWidths;
   const activePage = layout?.pages[layout.active];
@@ -1231,6 +1234,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
   const [rightTab, setRightTab] = useState<RightTab>('properties');
   const [sharingPreview, setSharingPreview] = useState(false);
   const [placing, setPlacing] = useState(false);
+  const [layout, setLayout] = useState<PageLayout | null>(() => workspace.pageLayout ?? null);
   const [previewViewport, setPreviewViewport] = useState(config.viewport);
   const styleScope = useStyleScope(editor, snapshot, previewViewport.width);
   const capturing = useRef(false);
@@ -1422,6 +1426,12 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
               )}
               {config.annotationsUrl && (
                 <DesignTokens
+                  impactContext={{
+                    editor,
+                    layout,
+                    path: snapshot.previewPath,
+                    width: previewViewport.width,
+                  }}
                   allow={editor.allowToken}
                   config={config}
                   disabled={snapshot.connection !== 'ready' || snapshot.saving || snapshot.hasDraft}
@@ -1474,6 +1484,12 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                 <HistoryPanel editor={editor} snapshot={snapshot} />
               </div>
               <StagedControls
+                impactContext={{
+                  editor,
+                  layout,
+                  path: snapshot.previewPath,
+                  width: previewViewport.width,
+                }}
                 editor={editor}
                 controller={editor.staged}
                 disabled={snapshot.connection !== 'ready' || snapshot.saving}
@@ -1547,6 +1563,8 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
         }
         content={
           <Canvas
+            layout={layout}
+            setLayout={setLayout}
             editor={editor}
             viewport={config.viewport}
             snapshot={snapshot}
