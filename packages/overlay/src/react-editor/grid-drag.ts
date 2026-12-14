@@ -111,13 +111,15 @@ export function gridHandles(context: DestinationContext, styles: Selection['styl
     }
   }
   return handles.filter((h) => {
+    const inset = Number((h.axis === 'x' ? styles.gridClipLeft : styles.gridClipTop) ?? 0);
     const extent = h.axis === 'x' ? styles.gridClientWidth : styles.gridClientHeight;
     const start = parseFloat(
       (h.axis === 'x' ? (borders[3] ?? borders[1]) : borders[0]) ?? borders[0] ?? '0',
     );
     // clientWidth and clientHeight are rounded to the nearest CSS pixel.
     return (
-      extent === undefined || (h.position >= start && h.position <= start + Number(extent) + 0.5)
+      extent === undefined ||
+      (h.position >= start + inset && h.position <= start + Number(extent) + 0.5)
     );
   });
 }

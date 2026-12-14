@@ -1110,6 +1110,56 @@ try {
   }
   const baseGrid =
     '.destination { display:grid; grid-template-columns: 80px 1fr; grid-template-rows: 50px; gap: 12px }';
+  for (const overflow of ['clip visible', 'visible clip']) {
+    await loadGrid(
+      baseGrid
+        .replace('80px 1fr', '120px 120px')
+        .replace(
+          '50px;',
+          '120px 120px; width:100px; height:100px; overflow:' +
+            overflow +
+            '; overflow-clip-margin:30px;',
+        ),
+    );
+    await select('Receiver');
+    const x = overflow.startsWith('clip');
+    await btn(x ? 'Adjust Row 1' : 'Adjust Column 1').waitFor();
+    assert.equal(await btn(x ? 'Adjust Column 1' : 'Adjust Row 1').count(), 0);
+  }
+  await loadGrid(
+    '.destination { display:grid; width:100px; height:100px; grid-template-columns:5px 45px 45px; grid-template-rows:5px 45px 45px; overflow:clip; overflow-clip-margin:-10px }',
+  );
+  await select('Receiver');
+  for (const axis of ['Column', 'Row']) {
+    await btn('Adjust ' + axis + ' 2').waitFor();
+    assert.equal(await btn('Adjust ' + axis + ' 1').count(), 0);
+    assert.equal(await btn('Adjust ' + axis + ' 3').count(), 0);
+  }
+  for (const overflow of ['clip', 'hidden', 'auto']) {
+    await loadGrid(
+      baseGrid
+        .replace('80px 1fr', '120px 120px')
+        .replace(
+          '50px;',
+          '110px 110px; width:100px; height:100px; overflow:' +
+            overflow +
+            '; overflow-clip-margin:30px;',
+        ),
+    );
+    await select('Receiver');
+    await btn('Edit grid').waitFor();
+    if (overflow === 'clip') {
+      await btn('Adjust Column 1').waitFor();
+      await btn('Adjust Row 1').waitFor();
+      assert.equal(await btn('Adjust Column 2').count(), 0);
+      assert.equal(await btn('Adjust Row 2').count(), 0);
+      await dragTrack('Column 1', 'gridTemplateColumns', '120px 120px', '128px 120px', 8);
+      await viewport('iPhone 14');
+      await dragTrack('Row 1', 'gridTemplateRows', '110px 110px', '118px 110px', 8);
+    } else {
+      assert.equal(await page.locator('.grid-grip').count(), 0);
+    }
+  }
   await loadGrid(
     baseGrid.replace('80px 1fr', '120px 120px').replace('display:grid', 'display:grid;width:100px'),
   );

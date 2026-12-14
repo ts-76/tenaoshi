@@ -97,6 +97,8 @@ export interface Selection {
       | 'transform'
       | 'gridScrollLeft'
       | 'gridScrollTop'
+      | 'gridClipLeft'
+      | 'gridClipTop'
       | 'gridClientWidth'
       | 'gridClientHeight'
       | 'gridTransformed',

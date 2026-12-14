@@ -814,6 +814,22 @@ export function tenaoshiBridge(
       })
       .join('');
   }
+  // Chromium applies clip margins only when both axes clip. Measure
+  // both edges from the padding box so negative margins inset the start too.
+  function gridClipExtent(cs, horizontal, size, start) {
+    var overflow = horizontal ? cs.overflowX : cs.overflowY;
+    if (overflow === 'visible') return undefined;
+    var offset = 0;
+    if (cs.overflowX === 'clip' && cs.overflowY === 'clip' && cs.overflowClipMargin) {
+      var margin = cs.overflowClipMargin;
+      var pixels = margin.match(/-?[0-9.]+px/);
+      if (pixels) offset = parseFloat(pixels[0]);
+      var side = horizontal ? (start ? 'Left' : 'Right') : start ? 'Top' : 'Bottom';
+      if (margin.includes('content-box')) offset -= parseFloat(cs['padding' + side]);
+      if (margin.includes('border-box')) offset += parseFloat(cs['border' + side + 'Width']);
+    }
+    return String(start ? -offset : size + offset);
+  }
   function sendMsg(type, el, isShift, refresh, selectedDisplays) {
     if (type === 'tenaoshi:element-selected') rememberSlot(el);
     var r = el.getBoundingClientRect();
@@ -823,8 +839,10 @@ export function tenaoshiBridge(
       direction: cs.direction,
       gridScrollLeft: String(el.scrollLeft),
       gridScrollTop: String(el.scrollTop),
-      gridClientWidth: cs.overflowX === 'visible' ? undefined : String(el.clientWidth),
-      gridClientHeight: cs.overflowY === 'visible' ? undefined : String(el.clientHeight),
+      gridClipLeft: gridClipExtent(cs, true, 0, true),
+      gridClipTop: gridClipExtent(cs, false, 0, true),
+      gridClientWidth: gridClipExtent(cs, true, el.clientWidth),
+      gridClientHeight: gridClipExtent(cs, false, el.clientHeight),
       gridTransformed: cs.display?.includes('grid') && hasGridTransform(el) ? 'yes' : 'no',
       gridTemplateColumns: cs.gridTemplateColumns,
       gridTemplateRows: cs.gridTemplateRows,
