@@ -214,3 +214,47 @@ test.each([
   expect(setup(root, 'bad').ok).toBe(false);
   expect(read()).toBe(source);
 });
+
+test('keeps JS file directives and the contextual type of the default export', () => {
+  const header = '// @ts-check\n';
+  const config =
+    "/** @type {import('vite').UserConfig} */\nexport default { server: {proxy:{'/api':{rewrite: path => path.slice(4)}}} }";
+  reactProject(header + config);
+  rmSync(join(root, 'vite.config.ts'));
+  write('vite.config.js', header + config);
+  expect(setup(root, previewHash()).ok).toBe(true);
+  expect(readFileSync(join(root, 'vite.config.js'), 'utf8')).toBe(
+    header +
+      "import { tenaoshiSourceStamping } from 'tenaoshi/vite-plugin';\n" +
+      config.replace('default {', 'default { plugins: [tenaoshiSourceStamping()],'),
+  );
+  expect(diagnose(root).status).toBe('configured');
+});
+
+test('preserves a next-line directive on an existing import', () => {
+  const source =
+    "// @ts-ignore\nimport react from '@vitejs/plugin-react';\nexport default {plugins:[react()]}";
+  const read = reactProject(source);
+  expect(setup(root, previewHash()).ok).toBe(true);
+  expect(read()).toContain("// @ts-ignore\nimport react from '@vitejs/plugin-react'");
+});
+
+test.each([
+  '{plugins:[react()]} satisfies UserConfig',
+  'defineConfig({plugins:[react()]} satisfies UserConfig)',
+  'defineConfig({plugins:[react()]}) satisfies UserConfig',
+])('recognizes %s without dropping its type check', (expr) => {
+  const source =
+    "import {defineConfig, type UserConfig} from 'vite';\nimport react from '@vitejs/plugin-react';\nexport default " +
+    expr;
+  const read = reactProject(source);
+  const hash = previewHash();
+  expect(read()).toBe(source);
+  expect(setup(root, hash).ok).toBe(true);
+  expect(diagnose(root).status).toBe('configured');
+  expect(setup(root).message).toContain('found the plugin');
+  expect(read()).toBe(
+    "import { tenaoshiSourceStamping } from 'tenaoshi/vite-plugin';\n" +
+      source.replace('[react()]', '[tenaoshiSourceStamping(), react()]'),
+  );
+});
