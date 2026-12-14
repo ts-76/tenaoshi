@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer as createPortReservation } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -24,11 +24,14 @@ const original = `function h(tag, attributes, ...children) {
   return element;
 }
 
-document.body.append(<h1>Fixture heading</h1>);
+document.body.append(<section><h1>Fixture heading</h1><small>Label</small></section>);
 document.body.append(<p style="color: red">First style</p>);
 document.body.append(<p style="color: blue">Second style</p>);
 `;
-const replacement = original.replace('Fixture heading', 'Updated heading');
+const replacement = original.replace(
+  '<h1>Fixture heading</h1><small>Label</small>',
+  '<small>Label</small><h1>Updated heading</h1>',
+);
 let vite;
 let tenaoshi;
 let browser;
@@ -505,7 +508,13 @@ try {
   await tool('read_annotation_styles', { batchId, annotationId: annotations[1].id });
   await tool('report_annotation_results', {
     batchId,
-    changes: [{ file: 'App.tsx', content: replacement, expectedDigest: source.expectedDigest }],
+    changes: [
+      { file: 'App.tsx', content: replacement, expectedDigest: source.expectedDigest },
+      {
+        ...(await tool('read_annotation_source', { batchId, file: 'tokens.css' })),
+        content: tokenCss.replace('#123456', '#abcdef'),
+      },
+    ],
     results: [
       { id: annotations[0].id, status: 'needs_review', message: 'Which easing should this use?' },
       { id: annotations[1].id, status: 'done', message: 'Updated the heading.' },
@@ -529,16 +538,97 @@ try {
   await japanese.selectOption('en');
   await page.getByRole('button', { name: 'Review changes', exact: true }).click();
   const review = page.getByRole('dialog', { name: 'Annotation changes' });
-  await review.getByText(/Updated heading/).waitFor();
+  await review
+    .getByText(/Updated heading/)
+    .first()
+    .waitFor();
+  await heading.evaluate(() => history.replaceState({}, '', '?item=detail#section'));
+  // At tablet width only, mount two lookalikes before the matching Next.js
+  // stamp arrives. Neither the wrong Vite file nor a stale hash may win.
+  const nodeHash = createHash('sha1')
+    .update(original.match(/<section>.*<\/section>/)[0])
+    .digest('hex')
+    .slice(0, 8);
+  await page.addInitScript((hash) => {
+    // Non-loopback HTTP has no SubtleCrypto. Exercise both a genuine Vite
+    // stamp and the same-suffix lookalike without that API.
+    if (window !== top && innerWidth !== 390)
+      Object.defineProperty(crypto, 'subtle', { value: undefined });
+    let attempts = 0;
+    window.addEventListener(
+      'message',
+      (event) => {
+        if (
+          event.source !== parent ||
+          event.data?.type !== 'tenaoshi:compare-css' ||
+          !event.data.jsx ||
+          innerWidth !== 768
+        )
+          return;
+        const section = document.querySelector('section[data-gl-source]');
+        if (!section) return;
+        const stamp = section.getAttribute('data-gl-source');
+        const relative = stamp
+          .slice(stamp.lastIndexOf('/') + 1)
+          .split(':')
+          .slice(0, 3)
+          .join(':');
+        attempts++;
+        section.dataset.attempts = String(attempts);
+        section.setAttribute(
+          'data-gl-source',
+          attempts === 1
+            ? stamp.replace('App.tsx:', 'widgets/App.tsx:')
+            : relative + ':' + (attempts === 2 ? '00000000' : hash),
+        );
+      },
+      true,
+    );
+  }, nodeHash);
+  await review.getByRole('button', { name: 'Compare JSX' }).click();
+  const inspectHeading = (el) => [
+    el.textContent,
+    el.parentElement.firstElementChild.localName,
+    getComputedStyle(el).color,
+  ];
+  const beforeHeading = ['Fixture heading', 'h1', 'rgb(18, 52, 86)'];
+  const afterHeading = ['Updated heading', 'small', 'rgb(171, 205, 239)'];
+  for (const width of [390, 768, 1280]) {
+    await review.getByLabel('Preview width').selectOption(String(width));
+    await review.locator('.css-pair').waitFor({ timeout: 17000 });
+    for (const label of ['Before', 'After']) {
+      const item = page.frameLocator('iframe[title="' + label + ' JSX"]').locator('h1');
+      if (width !== 390) assert.equal(await item.evaluate(() => typeof crypto.subtle), 'undefined');
+      if (width === 768)
+        assert.equal(await item.evaluate((el) => el.parentElement.dataset.attempts), '3');
+      assert.deepEqual(
+        await item.evaluate(inspectHeading),
+        label === 'Before' ? beforeHeading : afterHeading,
+      );
+      assert.deepEqual(
+        await item.evaluate(() => [innerWidth, location.pathname, location.search, location.hash]),
+        [width, new URL(appURL).pathname, '?item=detail', '#section'],
+      );
+    }
+  }
+  await review.getByRole('button', { name: 'Close comparison' }).click();
+  assert.deepEqual(await heading.evaluate(inspectHeading), beforeHeading);
+  await heading.evaluate((_, url) => history.replaceState({}, '', url), appURL);
+  assert.equal(await readFile(tokensFile, 'utf8'), tokenCss);
   assert.equal(await readFile(filename, 'utf8'), original);
   await review.getByRole('button', { name: 'Apply changes', exact: true }).click();
   await frame.getByRole('heading', { name: 'Updated heading' }).waitFor();
   await page.getByRole('button', { name: 'Annotation 2, Applied', exact: true }).waitFor();
   assert.equal(await readFile(filename, 'utf8'), replacement);
+  assert.equal(await readFile(tokensFile, 'utf8'), tokenCss.replace('#123456', '#abcdef'));
+  assert.deepEqual(await frame.locator('h1').evaluate(inspectHeading), afterHeading);
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await heading.waitFor();
   assert.equal(await readFile(filename, 'utf8'), original);
 
+  assert.equal(await readFile(tokensFile, 'utf8'), tokenCss);
+  assert.deepEqual(await heading.evaluate(inspectHeading), beforeHeading);
+  console.log('PASS: static JSX order, text and CSS comparison, close, apply and Undo');
   await page.getByRole('button', { name: 'Find inline styles…', exact: true }).click();
   const inline = page.getByRole('dialog', { name: 'Inline styles', exact: true });
   const rows = inline.getByRole('group', { name: 'Inline style locations' }).locator('label');
@@ -761,8 +851,11 @@ try {
   await page.reload();
   await heading.waitFor();
   await page.getByRole('tab', { name: 'Properties', exact: true }).click();
+  // The heading can paint before the reloaded editor has enabled selection.
+  await frame.locator('html[data-tenaoshi-design-mode]').waitFor({ state: 'attached' });
   await heading.evaluate(() => history.replaceState({}, '', '?item=detail#section'));
-  await heading.click();
+  await page.getByRole('button', { name: 'Fixture heading', exact: true }).click();
+  await frame.locator('h1[data-tenaoshi-selected]').waitFor();
   await page.getByRole('tab', { name: 'Annotations', exact: true }).click();
   await page.getByRole('button', { name: 'Annotate layer', exact: true }).click();
   await page.getByRole('textbox', { name: /^Annotation/ }).fill('Inspect the stale heading');
@@ -788,7 +881,7 @@ try {
   console.log('PASS: a stale preview pin cannot read replacement CSS at the same coordinates');
   // The source pin moves below the fold at different offsets on each device.
   const comparisonCss =
-    'body>h1,h2 { color: #123456; margin-top: 1400px; } body::after {content:"";display:block;height:1600px} @media(min-width:700px){html{overflow:hidden} body{margin:0;height:100vh;overflow:auto} body>h1{margin-top:2400px}}';
+    'section>h1,h2 { color: #123456; margin-top: 1400px; } body::after {content:"";display:block;height:1600px} @media(min-width:700px){html{overflow:hidden} body{margin:0;height:100vh;overflow:auto} section>h1{margin-top:2400px}}';
   await writeFile(tokensFile, comparisonCss);
   const cssSource = await tool('read_annotation_source', {
     batchId: stale.batchId,
@@ -987,7 +1080,7 @@ try {
   assert.deepEqual(await cssView('After').evaluate(paint), [1280, 'rgb(171, 205, 239)']);
   await review.getByRole('button', { name: 'Close comparison' }).click();
   assert.equal(await review.locator('iframe').count(), 0);
-  await heading.evaluate((url) => history.replaceState({}, '', url), appURL);
+  await heading.evaluate((_, url) => history.replaceState({}, '', url), appURL);
   console.log(
     'PASS: same-path query, cross-path isolation and clipped or scaled annotation centering',
   );

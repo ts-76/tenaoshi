@@ -1,3 +1,4 @@
+import { annotationJsx } from './annotation-jsx.js';
 import { annotationCss } from './annotation-css.js';
 import { transformJsx } from './jsx-tools.js';
 import { scanImages } from './image-assets.js';
@@ -774,8 +775,26 @@ export class AnnotationStore {
               ' Request an updated proposal before applying this group.',
           };
         const group: AnnotationReviewGroup = { id: key, files: result.files };
-        if (changes.length === 1 && result.files.length === 1 && /\.css$/i.test(changes[0].file)) {
-          group.css = annotationCss(this.source(changes[0].file), changes[0]);
+        const jsx = changes.filter((change) => /\.[jt]sx$/i.test(change.file));
+        const css = changes.filter((change) => /\.css$/i.test(change.file));
+        if (
+          changes.length !== result.files.length ||
+          jsx.length > 1 ||
+          css.length > 1 ||
+          jsx.length + css.length !== changes.length
+        ) {
+          group.previewReason = 'files';
+        } else {
+          const markup =
+            jsx[0] &&
+            annotationJsx(this.source(jsx[0].file), jsx[0], this.paths.sourceFile(jsx[0].file));
+          const style = css[0] && annotationCss(this.source(css[0].file), css[0]);
+          if (jsx.length && !markup) group.previewReason = 'jsx';
+          else if (css.length && !style) group.previewReason = 'css';
+          else {
+            if (markup) group.jsx = markup;
+            if (style) group.css = style;
+          }
         }
         return group;
       }),

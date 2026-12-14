@@ -136,7 +136,9 @@ Add a pin to the canvas or annotate a selected layer. **Copy agent prompt** queu
 
 In **Review changes**, choose **Compare CSS** for a checked group to see that change alone at 390, 768 or 1280 px. Both views scroll to the annotation when you change width. Use **Page up** and **Page down** to move both views, or **Show annotation** to return. Overlapping declarations such as `padding` with `padding-left` stay in source review. Each side loads the app separately and can repeat startup requests. **Close comparison** discards the preview and leaves the proposal available. Only applying the selected changes writes files. If the source has changed, request a fresh proposal.
 
-Comparison supports a single literal value change such as a color, size or CSS variable in a unique top-level rule in one plain CSS file. The preview must find the same rule and original value in a linked or Vite-loaded stylesheet. Use the source diff for other changes.
+Choose **Compare JSX** to preview static text edits or reorder existing sibling elements in one JSX or TSX file, optionally alongside one CSS value change. For example, you can swap a heading and a paragraph and update the heading color. The comparison reuses matching elements in the running app and never runs proposed JavaScript. If the elements are ambiguous or the proposal changes expressions, imports or other code, review the source diff.
+
+**Compare CSS** supports a single literal value change such as a color, size or CSS variable in a unique top-level rule in one plain CSS file. The preview must find the same rule and original value in a linked or Vite-loaded stylesheet. Use the source diff for other changes.
 
 ![The Annotations panel showing a note attached to a canvas layer](.github/assets/screenshots/canvas-annotation.png)
 

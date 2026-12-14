@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { stampDigest } from './stamp-digest.js';
 import {
   trustedWindowMessage,
   editorShortcut,
@@ -25,7 +26,7 @@ export function buildBridgeScript(
   selectedAttr: string,
   snapThresholdPx: number,
 ): string {
-  const call = `(${tenaoshiBridge.toString()})(${snapThresholdPx}, ${trustedWindowMessage.toString()}, ${createFrameQueries.toString()}, ${createElementInstances.toString()}, ${editorShortcut.toString()}, ${previewSizing.toString()}, ${isPreviewAutoLayoutWrapper.toString()}, ${createPreviewOverrides.toString()}, ${createWorkbenchDrag.toString()}, ${canvasLandings.toString()}, ${canvasAbsoluteBasis.toString()}, ${inspectorRules.toString()}, ${getAnnotationPoint.toString()}, ${installCanvasGestureForwarding.toString()}, ${canvasNavigationKey.toString()});`;
+  const call = `(${tenaoshiBridge.toString()})(${snapThresholdPx}, ${trustedWindowMessage.toString()}, ${createFrameQueries.toString()}, ${createElementInstances.toString()}, ${editorShortcut.toString()}, ${previewSizing.toString()}, ${isPreviewAutoLayoutWrapper.toString()}, ${createPreviewOverrides.toString()}, ${createWorkbenchDrag.toString()}, ${canvasLandings.toString()}, ${canvasAbsoluteBasis.toString()}, ${inspectorRules.toString()}, ${getAnnotationPoint.toString()}, ${installCanvasGestureForwarding.toString()}, ${canvasNavigationKey.toString()}, ${stampDigest.toString()});`;
   // Replacer functions insert the names literally; a replacement string would expand `$&`.
   // An SSR layout can wait for a client effect before the editor touches hydrated DOM.
   const start = `(function(start){
@@ -64,6 +65,7 @@ export function tenaoshiBridge(
   getAnnotationPoint,
   installCanvasGestureForwarding,
   canvasNavigationKey,
+  stampDigest,
 ) {
   // ── GUARD: Only activate inside the Tenaoshi editor iframe ──────────────
   // When accessed directly in a browser tab (localhost:5173), window === window.top.
@@ -1302,62 +1304,114 @@ export function tenaoshiBridge(
       });
   }
 
-  window.addEventListener('message', function (e) {
+  window.addEventListener('message', async function (e) {
     // The editor may have another origin than this page. The referrer names it only until
     // the page navigates; ancestorOrigins names the embedding page for the whole session.
     if (!trustedWindowMessage(e, window.parent, getEditorUrl())) return;
     if (!e.data) return;
     if (e.data.type === 'tenaoshi:compare-css') {
-      const { patch, after, path } = e.data;
+      const { patch, jsx, after, path, suffix } = e.data;
       let ok = false;
       try {
         const route = location.pathname.replace(/^\/__tenaoshi_proxy__(?=\/|$)/, '') || '/';
-        const sheets = Array.from(document.styleSheets).filter((sheet) => {
-          const vite = sheet.ownerNode?.getAttribute('data-vite-dev-id');
-          if (vite) return vite.replaceAll('\\', '/').endsWith('/' + patch.file);
-          if (!sheet.href) return false;
-          const url = new URL(sheet.href);
-          return (
-            url.origin === location.origin &&
-            decodeURIComponent(url.pathname)
-              .replace(/^\/__tenaoshi_proxy__\//, '/')
-              .slice(1) === patch.file
-          );
-        });
-        // The app shell can be ready before Vite executes its CSS imports.
-        // Only absence is transient. A loaded but mismatched rule must fail.
-        if (path === route && sheets.length === 0) {
-          window.parent.postMessage({ type: 'tenaoshi:css-pending' }, e.origin);
-          return;
+        let project;
+        if (jsx) {
+          if (route !== path || location.search + location.hash !== suffix) throw new Error();
+          const roots = [];
+          const digests = new Map();
+          for (const node of document.querySelectorAll('[__TENAOSHI_SOURCE_ATTR__]')) {
+            const stamp = node.getAttribute('__TENAOSHI_SOURCE_ATTR__').replaceAll('\\', '/');
+            if (stamp === jsx.nextStamp) roots.push(node);
+            else if (stamp.endsWith('/' + jsx.source)) {
+              // A suffix only narrows the search. Require the complete canonical Vite stamp.
+              if (!digests.has(stamp)) {
+                digests.set(stamp, await stampDigest(stamp));
+              }
+              if (digests.get(stamp) === jsx.viteStampDigest) roots.push(node);
+            }
+          }
+          if (!roots.length) {
+            window.parent.postMessage({ type: 'tenaoshi:css-pending' }, e.origin);
+            return;
+          }
+          const root = roots[0];
+          const matches = (node, item) =>
+            node instanceof HTMLElement &&
+            node.localName === item.tag &&
+            node.getAttribute('class') === item.className;
+          if (roots.length !== 1 || !matches(root, jsx)) throw new Error();
+          const nodes = jsx.self ? [root] : Array.from(root.childNodes);
+          if (nodes.length !== jsx.items.length) throw new Error();
+          const ordered = jsx.items.map((item) => {
+            const node = nodes[item.index];
+            if (
+              !matches(node, item) ||
+              node.childNodes.length !== 1 ||
+              node.firstChild.nodeType !== Node.TEXT_NODE ||
+              node.textContent !== item.before
+            )
+              throw new Error();
+            return node;
+          });
+          // Keep the original stamped nodes, including the annotation target.
+          // Never parse proposed markup or install handlers or attributes.
+          project = () => {
+            ordered.forEach((node, i) => {
+              node.firstChild.data = jsx.items[i].after;
+            });
+            if (!jsx.self) root.replaceChildren(...ordered);
+          };
         }
-        if (path === route && sheets.length === 1 && !sheets[0].disabled) {
-          // Normalize whitespace and escapes using the same CSS parser as the live sheet.
-          const parsed = new CSSStyleSheet();
-          parsed.insertRule(patch.selector + ' {}');
-          const selector = parsed.cssRules[0].selectorText;
-          const rules = Array.from(sheets[0].cssRules).filter(
-            (rule) => selector && rule.selectorText === selector,
-          );
-          const prop = patch.property;
-          const expected = document.createElement('div').style;
-          expected.setProperty(prop, patch.before);
-          const old = expected.getPropertyValue(prop);
-          expected.removeProperty(prop);
-          expected.setProperty(prop, patch.after);
-          const value = expected.getPropertyValue(prop);
-          const priority = patch.important ? 'important' : '';
-          if (
-            rules.length === 1 &&
-            old &&
-            value &&
-            old !== value &&
-            rules[0].style.getPropertyValue(prop).trim() === old.trim() &&
-            rules[0].style.getPropertyPriority(prop) === priority
-          ) {
-            if (after) rules[0].style.setProperty(prop, value, priority);
-            ok = rules[0].style.getPropertyValue(prop).trim() === (after ? value : old).trim();
+        if (!patch) ok = !!project;
+        else {
+          const sheets = Array.from(document.styleSheets).filter((sheet) => {
+            const vite = sheet.ownerNode?.getAttribute('data-vite-dev-id');
+            if (vite) return vite.replaceAll('\\', '/').endsWith('/' + patch.file);
+            if (!sheet.href) return false;
+            const url = new URL(sheet.href);
+            return (
+              url.origin === location.origin &&
+              decodeURIComponent(url.pathname)
+                .replace(/^\/__tenaoshi_proxy__\//, '/')
+                .slice(1) === patch.file
+            );
+          });
+          // The app shell can be ready before Vite executes its CSS imports.
+          // Only absence is transient. A loaded but mismatched rule must fail.
+          if (path === route && sheets.length === 0) {
+            window.parent.postMessage({ type: 'tenaoshi:css-pending' }, e.origin);
+            return;
+          }
+          if (path === route && sheets.length === 1 && !sheets[0].disabled) {
+            // Normalize whitespace and escapes using the same CSS parser as the live sheet.
+            const parsed = new CSSStyleSheet();
+            parsed.insertRule(patch.selector + ' {}');
+            const selector = parsed.cssRules[0].selectorText;
+            const rules = Array.from(sheets[0].cssRules).filter(
+              (rule) => selector && rule.selectorText === selector,
+            );
+            const prop = patch.property;
+            const expected = document.createElement('div').style;
+            expected.setProperty(prop, patch.before);
+            const old = expected.getPropertyValue(prop);
+            expected.removeProperty(prop);
+            expected.setProperty(prop, patch.after);
+            const value = expected.getPropertyValue(prop);
+            const priority = patch.important ? 'important' : '';
+            if (
+              rules.length === 1 &&
+              old &&
+              value &&
+              old !== value &&
+              rules[0].style.getPropertyValue(prop).trim() === old.trim() &&
+              rules[0].style.getPropertyPriority(prop) === priority
+            ) {
+              if (after) rules[0].style.setProperty(prop, value, priority);
+              ok = rules[0].style.getPropertyValue(prop).trim() === (after ? value : old).trim();
+            }
           }
         }
+        if (ok && after && project) project();
       } catch {
         // Inaccessible or transformed stylesheets cannot be compared reliably.
       }

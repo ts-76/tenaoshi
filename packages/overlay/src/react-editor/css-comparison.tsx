@@ -7,9 +7,9 @@ import {
 } from '@tenaoshi/core';
 import { comparisonUrl, validPagePath } from './responsive-boards.js';
 
-type Patch = NonNullable<AnnotationReviewGroup['css']>;
 type Props = {
-  patch: Patch;
+  patch?: AnnotationReviewGroup['css'];
+  jsx?: AnnotationReviewGroup['jsx'];
   revision: number;
   previewUrl: string;
   previewSuffix: string;
@@ -29,7 +29,7 @@ export function CssComparison(props: Props) {
   return (
     <div className="css-comparison">
       <button type="button" aria-expanded={!!width} onClick={() => setWidth(width ? 0 : 390)}>
-        {width ? t('Close comparison') : t('Compare CSS')}
+        {width ? t('Close comparison') : props.jsx ? t('Compare JSX') : t('Compare CSS')}
       </button>
       {width > 0 && (
         <>
@@ -61,7 +61,14 @@ export function CssComparison(props: Props) {
   );
 }
 
-function Comparison({ anchor, patch, url, width, verify }: Props & { width: number; url: string }) {
+function Comparison({
+  anchor,
+  patch,
+  jsx,
+  url,
+  width,
+  verify,
+}: Props & { width: number; url: string }) {
   const t = useMessages();
 
   const [status, setStatus] = useState<'checking' | 'loading' | 'ready' | 'error'>('checking');
@@ -93,6 +100,8 @@ function Comparison({ anchor, patch, url, width, verify }: Props & { width: numb
         {
           type: 'tenaoshi:compare-css',
           patch,
+          jsx,
+          suffix: new URL(url).search + new URL(url).hash,
           path: new URL(url).pathname.replace(/^\/__tenaoshi_proxy__(?=\/|$)/, '') || '/',
           after: target === after.current?.contentWindow,
         },
@@ -151,12 +160,14 @@ function Comparison({ anchor, patch, url, width, verify }: Props & { width: numb
       retries.forEach((id) => window.clearTimeout(id));
       window.removeEventListener('message', receive);
     };
-  }, [url, patch]);
+  }, [url, patch, jsx]);
   if (status === 'error')
     return (
       <p role="alert" className="staged-error">
         {t(
-          'Cannot verify this route or stylesheet. Reopen the review to check for stale changes.',
+          jsx
+            ? 'Cannot match the live JSX, route or styles. Review the source diff instead.'
+            : 'Cannot verify this route or stylesheet. Reopen the review to check for stale changes.',
         )}{' '}
       </p>
     );
@@ -184,7 +195,7 @@ function Comparison({ anchor, patch, url, width, verify }: Props & { width: numb
               <strong>{t(label)}</strong>
               <div style={{ width: width * scale, height: 800 * scale, overflow: 'hidden' }}>
                 <iframe
-                  title={label + ' CSS'}
+                  title={label + (jsx ? ' JSX' : ' CSS')}
                   inert
                   tabIndex={-1}
                   src={url}
