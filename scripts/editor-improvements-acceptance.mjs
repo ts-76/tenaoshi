@@ -768,6 +768,19 @@ try {
   }
   const baseGrid =
     '.destination { display:grid; grid-template-columns: 80px 1fr; grid-template-rows: 50px; gap: 12px }';
+  for (const columns of ['1fr 150px', '1fr 1fr']) {
+    await loadGrid(
+      baseGrid.replace('80px 1fr', columns).replace('display:grid', 'display:grid; width:320px'),
+    );
+    await select('Receiver');
+    await btn('Adjust Row 1').waitFor();
+    assert.equal(await btn('Adjust Column 2').count(), 0);
+    assert.equal(await btn('Adjust Column gap').count(), 0);
+    await btn('Edit grid').click();
+    assert.equal(await gridEditor.getByLabel('Grid value').inputValue(), columns);
+    await gridEditor.getByRole('button', { name: 'Close' }).click();
+    await expectFile(gridCss, 'app.css');
+  }
   const shell = 'main { container: shell / inline-size } ' + baseGrid.replace('50px', '51px');
   async function linkGridSheet(file, media = 'all') {
     await grid.evaluate(

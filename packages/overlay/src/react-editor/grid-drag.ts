@@ -60,25 +60,25 @@ export function gridHandles(context: DestinationContext, styles: Selection['styl
     let position =
       parseFloat(border ?? '0') + parseFloat((x ? styles.paddingLeft : styles.paddingTop) ?? '0');
     if (!Number.isFinite(position)) continue;
-    rendered.forEach((part, index) => {
-      position += parseFloat(part);
-      // Never convert a computed fr, repeat(), or implicit track into a fixed size.
+    if (!tracks || tokens?.length !== rendered.length) continue;
+    // Only a fixed prefix has predictable boundaries. A flexible track
+    // before the grip can absorb some or all of the pointer movement.
+    for (const [index, part] of rendered.entries()) {
       if (
-        tracks &&
-        tokens?.length === rendered.length &&
-        pixels.test(tokens[index]) &&
-        Math.abs(parseFloat(tokens[index]) - parseFloat(part)) < 0.02
-      ) {
-        handles.push({
-          axis,
-          field,
-          position,
-          index,
-          label: (x ? 'Column ' : 'Row ') + (index + 1),
-          value: tracks.value.trim(),
-          identity: gridIdentity(tracks),
-        });
-      }
+        !pixels.test(tokens[index]) ||
+        Math.abs(parseFloat(tokens[index]) - parseFloat(part)) >= 0.02
+      )
+        break;
+      position += parseFloat(part);
+      handles.push({
+        axis,
+        field,
+        position,
+        index,
+        label: (x ? 'Column ' : 'Row ') + (index + 1),
+        value: tracks.value.trim(),
+        identity: gridIdentity(tracks),
+      });
       if (
         index === 0 &&
         rendered.length > 1 &&
@@ -98,7 +98,7 @@ export function gridHandles(context: DestinationContext, styles: Selection['styl
         });
       }
       position += spacing;
-    });
+    }
   }
   return handles;
 }

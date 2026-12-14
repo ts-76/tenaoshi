@@ -187,12 +187,19 @@ test('grid drag preserves flexible siblings and splits a two-value gap by axis',
     file: 'app.css',
     selector: '.cards',
     media: null,
-    cascade: { properties: ['grid-template-columns', 'row-gap', 'column-gap'], important: [] },
+    cascade: {
+      properties: ['grid-template-columns', 'grid-template-rows', 'row-gap', 'column-gap'],
+      important: [],
+    },
   };
   const source = {
     file: rule.file,
     digest: 'test',
-    declarations: { 'grid-template-columns': '80px 1fr', gap: '6px 12px' },
+    declarations: {
+      'grid-template-rows': '30px 1fr',
+      'grid-template-columns': '80px 1fr',
+      gap: '6px 12px',
+    },
   };
   const context: DestinationContext = {
     preferred: 'auto',
@@ -218,11 +225,12 @@ test('grid drag preserves flexible siblings and splits a two-value gap by axis',
   expect(handles.map(({ label, position }) => [label, position])).toEqual([
     ['Column 1', 92],
     ['Column gap', 104],
+    ['Row 1', 31],
     ['Row gap', 37],
   ]);
   expect(gridDelta(handles[0], 8, 0.5).value).toBe('96px 1fr');
   expect(gridDelta(handles[1], 8, 2).value).toBe('6px 16px');
-  expect(gridDelta(handles[2], -20, 1).value).toBe('0px 12px');
+  expect(gridDelta(handles[3], -20, 1).value).toBe('0px 12px');
   const shared = { ...handles[1], value: '12px', index: 0 };
   expect(gridDelta(shared, 8, 1).value).toBe('12px 20px');
   expect(gridDelta({ ...shared, axis: 'y' }, 8, 1).value).toBe('20px 12px');
@@ -234,4 +242,8 @@ test('grid drag preserves flexible siblings and splits a two-value gap by axis',
       (h) => h.field === 'gridTemplateColumns',
     ),
   ).toBe(false);
+  source.declarations['grid-template-columns'] = '1fr 200px';
+  expect(gridHandles(context, styles).filter((h) => h.axis === 'x')).toEqual([]);
+  source.declarations['grid-template-columns'] = '1fr 1fr';
+  expect(gridHandles(context, styles).filter((h) => h.axis === 'x')).toEqual([]);
 });
