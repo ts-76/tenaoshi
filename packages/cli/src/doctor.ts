@@ -158,9 +158,10 @@ export function inspectConfig(source: string, astro: boolean, target?: ViteTarge
             .slice(0, headerEnd)
             .some(
               (c) =>
-                c.type === 'CommentBlock' &&
-                c.value.startsWith('*') &&
-                /@(type|satisfies|typedef|template|param|returns?)\b/.test(c.value),
+                /@ts-(?:ignore|expect-error)\b/.test(c.value) ||
+                (c.type === 'CommentBlock' &&
+                  c.value.startsWith('*') &&
+                  /@(type|satisfies|typedef|template|param|returns?)\b/.test(c.value)),
             )
         )
           return 'review';
