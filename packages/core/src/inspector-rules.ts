@@ -13,6 +13,7 @@ export interface InspectorRule {
   generated?: true;
   /** Participates in the cascade without being an addressable editor target. */
   cascadeOnly?: true;
+  layered?: true;
   container?: 'active' | 'unknown';
 }
 
@@ -237,7 +238,8 @@ export function inspectorRules(
               selector,
               media,
               ...(state && {
-                container: layered || scoped ? 'unknown' : state,
+                container: scoped ? 'unknown' : state,
+                ...(layered && { layered: true }),
               }),
               ...((cascadeOnly || seen.has(key)) && { cascadeOnly: true }),
               ...(matchedSelectors && { matchedSelectors }),
