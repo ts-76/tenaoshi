@@ -1,6 +1,6 @@
 # Preparing an npm release
 
-The candidate is the unscoped public package `tenaoshi@0.1.0` on
+The candidate is the unscoped public package `tenaoshi@0.1.1` on
 [registry.npmjs.org](https://registry.npmjs.org/tenaoshi). The registry returned
 404 on 2026-12-13. That response does not reserve the name or establish publishing
 rights. Keep the local archive instructions until the registry checks below pass.
@@ -27,7 +27,7 @@ checks that only the CSS changed and reloads the page. The test does not
 publish. Remove the local archive after inspection or move it outside the checkout.
 
 - Confirm the intended version in [package.json](../package.json), the proposed
-  tag and the release notes agree. The initial stable tag would be `v0.1.0`.
+  tag and the release notes agree. The initial stable tag would be `v0.1.1`.
 - Review [LICENSE](../LICENSE) (Apache-2.0) and [NOTICE](../NOTICE), including
   the Glide attribution. Check the CLI, root API, Vite and Babel plugins, Next
   loader, editor JS and CSS. Both `skills/` and `dist/skills/` ship the skill

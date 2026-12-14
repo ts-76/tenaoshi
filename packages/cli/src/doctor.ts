@@ -122,7 +122,7 @@ export function diagnose(directory: string) {
   if (!deps.tenaoshi)
     return result(
       'missing',
-      'Add the local archive in this app: pnpm add -D /absolute/path/to/tenaoshi-0.1.0.tgz (use the actual packed filename).',
+      'Add the local archive in this app: pnpm add -D /absolute/path/to/tenaoshi-0.1.1.tgz (use the actual packed filename).',
     );
   try {
     createRequire(manifest).resolve(entry);

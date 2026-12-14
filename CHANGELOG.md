@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0
+## 0.1.1
 
 Initial Tenaoshi version, based on [Glide 2.0.4](https://github.com/SrivarsanK/Glide).
 

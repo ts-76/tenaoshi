@@ -19,7 +19,7 @@ From the repository root, copy the [React sample](../examples/first-edit) alongs
 ```sh
 cp -R examples/first-edit ../tenaoshi-first-edit
 cd ../tenaoshi-first-edit
-pnpm add -D ../tenaoshi/tenaoshi-0.1.0.tgz
+pnpm add -D ../tenaoshi/tenaoshi-0.1.1.tgz
 pnpm exec tenaoshi doctor
 pnpm run dev
 ```
@@ -50,7 +50,7 @@ After packing the tarball above, run these commands from the repository root. Te
 ```sh
 cp -R examples/next-app ../tenaoshi-next
 cd ../tenaoshi-next
-pnpm add -D ../tenaoshi/tenaoshi-0.1.0.tgz
+pnpm add -D ../tenaoshi/tenaoshi-0.1.1.tgz
 pnpm run dev
 ```
 
@@ -62,7 +62,7 @@ Use `next dev --webpack` without a Vite plugin. Turbopack and production builds 
 
 ## Add to an existing app
 
-Run `pnpm add -D /absolute/path/to/tenaoshi-0.1.0.tgz` in the app with the actual archive path. Keep the archive available for future installs.
+Run `pnpm add -D /absolute/path/to/tenaoshi-0.1.1.tgz` in the app with the actual archive path. Keep the archive available for future installs.
 
 Add Tenaoshi to the existing plugin list. Keep the framework plugins in place.
 

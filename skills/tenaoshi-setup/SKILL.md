@@ -30,7 +30,7 @@ which looks like a broken install.
 
 ### 1. Install the package
 
-If the app does not already have Tenaoshi, use a local tarball. The public npm registry returned 404 on 2026-12-13. In the Tenaoshi checkout, run `vp install`, `vp run build`, then `vp pm pack -- --ignore-scripts`. In the app, install the printed archive as a development dependency with its package manager. Default to pnpm 12 when there is no lockfile, for example `pnpm add -D /absolute/path/to/tenaoshi-0.1.0.tgz`. Keep the archive available for reinstalls. Adapt the pnpm examples below to the app’s package manager.
+If the app does not already have Tenaoshi, use a local tarball. The public npm registry returned 404 on 2026-12-13. In the Tenaoshi checkout, run `vp install`, `vp run build`, then `vp pm pack -- --ignore-scripts`. In the app, install the printed archive as a development dependency with its package manager. Default to pnpm 12 when there is no lockfile, for example `pnpm add -D /absolute/path/to/tenaoshi-0.1.1.tgz`. Keep the archive available for reinstalls. Adapt the pnpm examples below to the app’s package manager.
 
 ### 2. Add the plugin
 

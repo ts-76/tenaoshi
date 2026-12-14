@@ -19,7 +19,7 @@ vp pm pack -- --ignore-scripts
 ```sh
 cp -R examples/first-edit ../tenaoshi-first-edit
 cd ../tenaoshi-first-edit
-pnpm add -D ../tenaoshi/tenaoshi-0.1.0.tgz
+pnpm add -D ../tenaoshi/tenaoshi-0.1.1.tgz
 pnpm exec tenaoshi doctor
 pnpm run dev
 ```
@@ -47,7 +47,7 @@ pnpm run dev
 ```sh
 cp -R examples/next-app ../tenaoshi-next
 cd ../tenaoshi-next
-pnpm add -D ../tenaoshi/tenaoshi-0.1.0.tgz
+pnpm add -D ../tenaoshi/tenaoshi-0.1.1.tgz
 pnpm run dev
 ```
 
@@ -59,7 +59,7 @@ pnpm run dev
 
 ## 既存のアプリに導入する
 
-アプリのルートで `pnpm add -D /absolute/path/to/tenaoshi-0.1.0.tgz` を実際のパスに置き換えて実行します。再インストールに備えて配布ファイルは残してください。
+アプリのルートで `pnpm add -D /absolute/path/to/tenaoshi-0.1.1.tgz` を実際のパスに置き換えて実行します。再インストールに備えて配布ファイルは残してください。
 
 `vite.config.ts` で既存のプラグインを残して次のように追加します。
 
