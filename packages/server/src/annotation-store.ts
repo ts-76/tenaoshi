@@ -1,3 +1,4 @@
+import { scanDuplicates } from './css-duplicates.js';
 import { componentLibrary, insertComponent } from './component-library.js';
 import { annotationJsx } from './annotation-jsx.js';
 import { annotationCss } from './annotation-css.js';
@@ -295,6 +296,30 @@ export class AnnotationStore {
     const { uses, limited, skipped } = scanDesignTokens(this.paths, name).result;
     return { sites: Object.hasOwn(uses, name) ? uses[name] : [], limited, skipped };
   }
+  cssDuplicates() {
+    const { items, skipped, limited } = scanDuplicates(this.paths);
+    return { items, skipped, limited };
+  }
+
+  async removeDuplicate(target: string, apply: boolean) {
+    const { change } = scanDuplicates(this.paths, target);
+    if (!change) throw Error('CSS changed. Scan duplicates again.');
+    if (!apply) {
+      const preview = await this.mutations.previewReplacements([change]);
+      if (!preview.success) throw Error(preview.error);
+      return preview.files;
+    }
+    const result = await this.mutations.applyReplacements(
+      randomUUID(),
+      [change],
+      [],
+      undefined,
+      'Remove duplicate CSS',
+    );
+    if (!result.success) throw Error(result.error);
+    return [];
+  }
+
   designTokens() {
     return scanDesignTokens(this.paths).result;
   }

@@ -1,6 +1,6 @@
 import { PageImpact, type ImpactContext } from './page-impact.js';
 import { useMessages } from './language.js';
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
 import { IconButton } from '@astryxdesign/core/IconButton';
@@ -10,6 +10,18 @@ import type { EditorConfig } from '../editor-html.js';
 import { SourceDiff } from './staged-controls.js';
 import './design-tokens.css';
 
+type Duplicates = {
+  items: {
+    file: string;
+    selector: string;
+    declaration: string;
+    earlier: string;
+    later: string;
+    id: string | null;
+  }[];
+  limited: boolean;
+  skipped: number;
+};
 type Site = { file: string; line: number; label: string; id: string | null };
 type Token = Site & { name: string; value: string; theme: boolean; kind?: string };
 type Scan = {
@@ -37,6 +49,7 @@ export function DesignTokens({
 
   const dialog = useRef<HTMLDialogElement>(null);
   const [scan, setScan] = useState<Scan>();
+  const [duplicates, setDuplicates] = useState<Duplicates>();
   const [query, setQuery] = useState('');
   const [token, setToken] = useState<Token>();
   const [migrating, setMigrating] = useState(false);
@@ -45,11 +58,18 @@ export function DesignTokens({
   const [files, setFiles] = useState<SourcePreviewFile[]>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  useLayoutEffect(() => {
+    if (!duplicates || !files) return;
+    const diff = dialog.current?.querySelector<HTMLElement>('.source-diff-file pre');
+    diff?.focus({ preventScroll: true });
+    diff?.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' });
+  }, [duplicates, files]);
+
   function reset() {
     setFiles(undefined);
     setError('');
   }
-  async function request(mode: 'scan' | 'preview' | 'apply') {
+  async function request(mode: 'scan' | 'duplicates' | 'preview' | 'apply') {
     if (pending || disabled) return;
     setPending(true);
     setError('');
@@ -60,14 +80,19 @@ export function DesignTokens({
         body: JSON.stringify(
           mode === 'scan'
             ? { action: 'scan-tokens' }
-            : migrating
-              ? { action: 'migrate-token', target, definition: value, apply: mode === 'apply' }
-              : { action: 'edit-token', target, value, apply: mode === 'apply' },
+            : mode === 'duplicates'
+              ? { action: 'scan-duplicates' }
+              : duplicates
+                ? { action: 'remove-duplicate', target, apply: mode === 'apply' }
+                : migrating
+                  ? { action: 'migrate-token', target, definition: value, apply: mode === 'apply' }
+                  : { action: 'edit-token', target, value, apply: mode === 'apply' },
         ),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not load tokens.');
       if (mode === 'scan') setScan(result);
+      else if (mode === 'duplicates') setDuplicates(result);
       else if (mode === 'preview') {
         if (!result.files.length) throw new Error('No source changes.');
         setFiles(result.files);
@@ -104,6 +129,7 @@ export function DesignTokens({
         icon={<Icon icon={SwatchBook} size="sm" />}
         isDisabled={disabled || pending}
         onClick={() => {
+          setDuplicates(undefined);
           setToken(undefined);
           setMigrating(false);
           setScan(undefined);
@@ -125,8 +151,14 @@ export function DesignTokens({
         <div className="staged-dialog-body">
           <header>
             <div>
-              <h2>{token?.name ?? t('Design tokens')}</h2>
-              <p>{token ? location(token) : 'CSS variables and Tailwind theme values'}</p>
+              <h2>{duplicates ? t('Duplicate CSS') : (token?.name ?? t('Design tokens'))}</h2>
+              <p>
+                {duplicates
+                  ? t('Only adjacent identical declarations can be removed.')
+                  : token
+                    ? location(token)
+                    : 'CSS variables and Tailwind theme values'}
+              </p>
             </div>
             <Button
               size="sm"
@@ -189,8 +221,51 @@ export function DesignTokens({
                 {files && <SourceDiff files={files} />}
               </>
             )}
-            {scan && !token && !migrating && (
+            {duplicates && (
               <>
+                {(duplicates.limited || duplicates.skipped > 0) && (
+                  <p>{t('Partial scan. Some files or matches are omitted.')}</p>
+                )}
+                {!duplicates.items.length && <p>{t('No duplicate declarations found.')}</p>}
+                {duplicates.items.map((item, i) => (
+                  <label key={i} className="duplicate-choice">
+                    <input
+                      type="radio"
+                      name="css-duplicate"
+                      disabled={!item.id || pending}
+                      checked={item.id === target}
+                      onChange={() => {
+                        reset();
+                        setTarget(item.id!);
+                      }}
+                    />
+                    <span>
+                      <strong>{item.selector}</strong> · <code>{item.declaration}</code>
+                      <small>
+                        {item.file} ·{' '}
+                        {item.id
+                          ? t('Remove {0} · Keep {1}', item.earlier, item.later)
+                          : t('Read only · {0} and {1}', item.earlier, item.later)}
+                      </small>
+                    </span>
+                  </label>
+                ))}
+                {files && <SourceDiff files={files} />}
+              </>
+            )}
+            {scan && !token && !migrating && !duplicates && !pending && (
+              <>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  isDisabled={pending || disabled}
+                  label={t('Find duplicate CSS')}
+                  onClick={() => {
+                    reset();
+                    setTarget('');
+                    void request('duplicates');
+                  }}
+                />
                 {scan.migrations.length > 0 && (
                   <Button
                     size="sm"
@@ -352,7 +427,7 @@ export function DesignTokens({
             )}
           </div>
           <footer>
-            {token || migrating ? (
+            {token || migrating || duplicates ? (
               <>
                 <Button
                   variant="secondary"
@@ -360,6 +435,7 @@ export function DesignTokens({
                   label={t('All tokens')}
                   isDisabled={pending}
                   onClick={() => {
+                    setDuplicates(undefined);
                     setToken(undefined);
                     setMigrating(false);
                     reset();
@@ -368,7 +444,7 @@ export function DesignTokens({
                 <Button
                   size="sm"
                   label={files ? t('Apply change') : t('Review change')}
-                  isDisabled={pending || disabled || !target || !value.trim()}
+                  isDisabled={pending || disabled || !target || (!duplicates && !value.trim())}
                   onClick={() => void request(files ? 'apply' : 'preview')}
                 />
               </>

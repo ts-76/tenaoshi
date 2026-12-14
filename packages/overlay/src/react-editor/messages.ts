@@ -311,6 +311,16 @@ export const japanese: Readonly<Record<string, string>> = {
   'All tokens': '一覧に戻る',
   'Token changed. Reopen Design tokens.':
     'トークンまたは宣言が変更されました。デザイントークンを開き直してください。',
+  'Duplicate CSS': '重複するCSS',
+  'Find duplicate CSS': 'CSSの重複を検索',
+  'Only adjacent identical declarations can be removed.':
+    '同じブロックで連続する同一の宣言だけを削除できます。',
+  'Partial scan. Some files or matches are omitted.':
+    '一部のファイルまたは検索結果が省略されています。',
+  'No duplicate declarations found.': '重複する宣言はありません。',
+  'Remove {0} · Keep {1}': '削除 {0} · 残す {1}',
+  'Read only · {0} and {1}': '確認のみ · {0} と {1}',
+  'CSS changed. Scan duplicates again.': 'CSSが変更されました。重複を再検索してください。',
   'Design tokens': 'デザイントークン',
   'Review change': '変更を確認',
   'Apply change': '変更を適用',
