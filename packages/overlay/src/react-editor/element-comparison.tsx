@@ -6,7 +6,7 @@ import { previewNames, rankDeclarations } from './style-cascade.js';
 import { useMessages } from './language.js';
 import './element-comparison.css';
 
-function sameColor(a: string, b: string, allowByteAlpha: boolean) {
+function sameColor(a: string, b: string, firstOklch: boolean, secondOklch: boolean) {
   if (a === b) return true;
   function channels(value: string) {
     const m = /^color\(srgb ([^ ]+) ([^ ]+) ([^ )]+)(?: \/ ([^ )]+))?\)$/.exec(value);
@@ -17,13 +17,17 @@ function sameColor(a: string, b: string, allowByteAlpha: boolean) {
   if (!x || !y) return false;
   // A relative color can carry an 8-bit alpha even after its original
   // rgba() source is excluded or a different reference column is selected.
-  const byteAlpha = (alpha: number) => Math.round(alpha * 255) / 255;
-  if (
-    x[3] !== y[3] &&
-    (!allowByteAlpha ||
-      (Math.abs(byteAlpha(x[3]) - y[3]) > 1e-6 && Math.abs(byteAlpha(y[3]) - x[3]) > 1e-6))
-  )
-    return false;
+  if (x[3] !== y[3]) {
+    if (firstOklch === secondOklch) return false;
+    const [relative, original] = firstOklch ? [x[3], y[3]] : [y[3], x[3]];
+    // Only the OKLCh side may carry a rounded intermediate alpha.
+    if (
+      relative === 0 ||
+      relative === 1 ||
+      Math.abs(Math.round(original * 255) / 255 - relative) > 1e-6
+    )
+      return false;
+  }
   return x.slice(0, 3).every((v, i) => Math.abs(v - y[i]) <= 1e-4);
 }
 
@@ -132,7 +136,8 @@ export function ElementComparison({
       ? !sameColor(
           colors.get(a) ?? a,
           colors.get(b) ?? b,
-          a.startsWith('oklch(') !== b.startsWith('oklch('),
+          a.startsWith('oklch('),
+          b.startsWith('oklch('),
         )
       : a !== b;
   }
