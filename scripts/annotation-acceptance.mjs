@@ -806,8 +806,11 @@ try {
   await page.reload();
   await heading.waitFor();
   await page.getByRole('tab', { name: 'Properties', exact: true }).click();
+  // The heading can paint before the reloaded editor has enabled selection.
+  await frame.locator('html[data-tenaoshi-design-mode]').waitFor({ state: 'attached' });
   await heading.evaluate(() => history.replaceState({}, '', '?item=detail#section'));
-  await heading.click();
+  await page.getByRole('button', { name: 'Fixture heading', exact: true }).click();
+  await frame.locator('h1[data-tenaoshi-selected]').waitFor();
   await page.getByRole('tab', { name: 'Annotations', exact: true }).click();
   await page.getByRole('button', { name: 'Annotate layer', exact: true }).click();
   await page.getByRole('textbox', { name: /^Annotation/ }).fill('Inspect the stale heading');
