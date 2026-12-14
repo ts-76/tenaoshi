@@ -66,3 +66,36 @@ test('keeps separated matches read-only and distinguishes fallback, priority, fi
   expect(items.every((i) => i.id === null)).toBe(true);
   await expect(f.store.removeDuplicate('a'.repeat(64), true)).rejects.toThrow(/changed/);
 });
+
+test('keeps selector and conditions for direct declarations in nested groups', async () => {
+  const f = fixture();
+  const css = '.card { @media (min-width: 500px) { color: red; color: red; } }';
+  const rest = `
+ .card { @media (min-width: 500px) { color: red; } }
+ .other { @media (min-width: 500px) { color: red; } }
+ .card { @media print { color: red; } }
+ .card { @supports (display: grid) { @container (width > 1px) { gap:1px;gap:1px } } }
+ @media print { color:red;color:red }
+ @font-face { font-family:test;font-family:test }
+ `;
+  f.write('a.css', css + rest);
+  const { items } = f.store.cssDuplicates();
+  expect(items.map((i) => i.selector)).toEqual([
+    '.card → @media (min-width: 500px)',
+    '.card → @media (min-width: 500px)',
+    '.card → @supports (display: grid) → @container (width > 1px)',
+  ]);
+  expect(items[1].id).toBeNull();
+  expect(items[2].id).toBeTruthy();
+  const id = items[0].id!;
+  const [preview] = await f.store.removeDuplicate(id, false);
+  expect(
+    preview.hunks
+      .flatMap((h) => h.lines)
+      .filter((l) => l.kind === 'add')
+      .map((l) => l.text),
+  ).toEqual([css.replace('color: red; ', '')]);
+  expect(f.read('a.css')).toBe(css + rest);
+  await f.store.removeDuplicate(id, true);
+  expect(f.read('a.css')).toBe(css.replace('color: red; ', '') + rest);
+});

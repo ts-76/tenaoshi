@@ -34,11 +34,15 @@ export function scanDuplicates(paths: ProjectPaths, target?: string) {
     parseStylesheet(code, file).walkDecls((d) => {
       if (items.length >= cap || change) return false;
       const rule = d.parent;
-      if (rule?.type !== 'rule' || !d.source?.start) return;
+      if (!rule || !d.source?.start) return;
+      // Direct declarations inside nested conditionals inherit the outer selector.
+      let hasSelector = false;
       const context: string[] = [];
-      for (let parent = rule.parent; parent && parent.type !== 'root'; parent = parent.parent) {
-        if (parent.type === 'rule') context.push(parent.selector);
-        else if (parent.type === 'atrule') {
+      for (let parent = d.parent; parent && parent.type !== 'root'; parent = parent.parent) {
+        if (parent.type === 'rule') {
+          hasSelector = true;
+          context.push(parent.selector);
+        } else if (parent.type === 'atrule') {
           if (!/^(media|supports|container|layer|scope|starting-style)$/i.test(parent.name)) return;
           context.push(
             '@' + parent.name + ' ' + (parent.params || '#' + parent.source?.start?.offset),
@@ -46,7 +50,8 @@ export function scanDuplicates(paths: ProjectPaths, target?: string) {
         } else return;
         if (context.length > 32) return;
       }
-      context.reverse().push(rule.selector);
+      if (!hasSelector) return;
+      context.reverse();
       const key = JSON.stringify([context, d.prop, d.value, !!d.important]);
       const prev = seen.get(key);
       seen.set(key, d);
