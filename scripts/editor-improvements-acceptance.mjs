@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -119,6 +119,93 @@ try {
     await jsx.waitFor({ state: 'hidden' });
   }
   await child.waitFor();
+  {
+    const png =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    await mkdir(join(root, 'public'), { recursive: true });
+    await writeFile(join(root, 'public', 'logo.png'), Buffer.from(png, 'base64'));
+    await select('Receiver');
+    const assets = page.getByRole('dialog', { name: 'Image assets' });
+    const paste = (text) =>
+      frame.locator('.destination').evaluate((el, text) => {
+        const data = new DataTransfer();
+        data.setData('text/html', text);
+        el.dispatchEvent(
+          new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }),
+        );
+      }, text);
+    await paste('<script>alert(1)</script>');
+    await assets.getByRole('alert').waitFor();
+    await assets.getByRole('button', { name: 'Close' }).click();
+    const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+    await context.grantPermissions(['clipboard-write']);
+    await page.evaluate(() =>
+      navigator.clipboard.write([
+        new ClipboardItem({
+          'text/html': new Blob(['<strong>Copied</strong>'], { type: 'text/html' }),
+        }),
+      ]),
+    );
+    await page.keyboard.press(mod + '+v');
+    await assets.getByText('<strong>Copied</strong>', { exact: true }).waitFor();
+    await expectFile(source);
+    await btn('Insert markup').click();
+    const copied = frame.locator('.destination strong');
+    await copied.waitFor();
+    const origin = await context.newPage();
+    await origin.setContent('<strong>Copied</strong>');
+    await origin.evaluate(() => window.getSelection().selectAllChildren(document.body));
+    await origin.keyboard.press(mod + '+c');
+    await origin.close();
+    await page.bringToFront();
+    await select('Receiver');
+    await page.keyboard.press(mod + '+v');
+    await assets.getByText('<strong>Copied</strong>', { exact: true }).waitFor();
+    await assets.getByRole('button', { name: 'Close' }).click();
+    await btn('Undo').click();
+    await expectFile(source);
+    await frame.locator('.destination strong').waitFor({ state: 'detached' });
+    await select('Receiver');
+    await page.evaluate((png) => {
+      const data = new DataTransfer();
+      data.items.add(
+        new File([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], 'logo.png', {
+          type: 'image/png',
+        }),
+      );
+      window.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, cancelable: true }));
+    }, png);
+    await assets.getByLabel('Alternative text').fill('Logo');
+    await btn('Insert image').click();
+    await frame.locator('.destination img[alt="Logo"]').waitFor();
+    const embedded = await read();
+    assert.ok(embedded.includes('data:image/png;base64,' + png));
+    await layer('img').waitFor();
+    await select('img');
+    await btn('Image assets').click();
+    await assets.getByRole('button', { name: 'logo.png' }).click();
+    await btn('Replace image').click();
+    await frame.locator('.destination img[src="/logo.png"][alt="Logo"]').waitFor();
+    await btn('Undo').click();
+    await expectFile(embedded);
+    await frame.locator('.destination img[src^="data:"]').waitFor();
+    await btn('Undo').click();
+    await expectFile(source);
+    assert.equal(await readFile(join(root, 'public', 'logo.png'), 'base64'), png);
+    await frame.locator('.destination img').waitFor({ state: 'detached' });
+    await select('Receiver');
+    await btn('Image assets').click();
+    const search = assets.getByRole('searchbox');
+    await search.fill('missing');
+    assert.equal(await assets.locator('.image-grid button').count(), 0);
+    await search.fill('LOGO');
+    await assets.getByRole('button', { name: 'logo.png' }).click();
+    await assets.getByRole('button', { name: 'Close' }).click();
+    await expectFile(source);
+    await page.reload();
+    await child.waitFor();
+    console.log('PASS clipboard review, insertion, undo and public asset search');
+  }
   await btn('Lock Receiver').click();
   await btn('Hide Scroll card').click();
   await btn('Collapse origin').click();

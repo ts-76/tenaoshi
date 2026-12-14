@@ -1229,10 +1229,31 @@ export class MutationService {
         const upload = this.uploads.get(change.src);
         if (!upload) throw Error('Image upload expired. Choose the image again.');
         this.uploads.delete(change.src);
-        imported = importImage(this.paths, upload.name, upload.data);
+        if (change.embed === true) {
+          // Staging has verified both the signature and filename. Keep pasted
+          // bytes in the JSX transaction so Undo never needs to delete a file.
+          if (upload.data.length > 512 * 1024)
+            throw Error('Clipboard images must be at most 512 KiB.');
+          const format = upload.name.split('.').pop()!.toLowerCase().replace(/^jpg$/, 'jpeg');
+          imported = {
+            src: 'data:image/' + format + ';base64,' + upload.data.toString('base64'),
+            verify: () => true,
+            rollback: () => {},
+          };
+        } else imported = importImage(this.paths, upload.name, upload.data);
         operations = [{ ...operation, change: { ...change, src: imported.src } }];
       }
       const prepared = this.prepare(operations, restoration?.contents, false, imported);
+      if (
+        imported &&
+        change.embed === true &&
+        Array.from(prepared.buffers.values()).some(
+          (buffer) => Buffer.byteLength(buffer.after) > PREVIEW_SOURCE_BYTES,
+        )
+      )
+        throw Error(
+          'Embedding this image would exceed the 512 KiB source limit. Upload the image as a file instead.',
+        );
       if (
         imported &&
         !Array.from(prepared.buffers.values()).some((buffer) => buffer.before !== buffer.after)

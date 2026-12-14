@@ -621,6 +621,16 @@ export const japanese: Readonly<Record<string, string>> = {
   'Apply selected ({0})': '選択した変更を適用（{0}件）',
   'Place annotation on canvas': 'キャンバスに注釈を配置',
   'Click to place a pin': 'クリックしてピンを配置',
+  'Clipboard images must be at most 512 KiB. Use file upload for images up to 5 MiB.':
+    '貼り付けは512 KiB以下の画像に対応しています。5 MiB以下の画像はファイル選択から取り込めます。',
+  'Paste one raster image or a static HTML or SVG element up to 32 KiB without scripts, styles or links.':
+    '画像1枚、またはスクリプト・スタイル・リンクを含まない32 KiB以下の対応する静的HTML・SVG要素を1つ貼り付けてください。',
+  'Embed {0} in JSX · {1} bytes · no files overwritten':
+    '{0}（{1}バイト）をJSXに埋め込みます。既存ファイルは上書きしません。',
+  'Search images by name': '画像を名前で検索',
+  'Insert markup': 'マークアップを挿入',
+  'Embedding this image would exceed the 512 KiB source limit. Upload the image as a file instead.':
+    '画像を埋め込むとソースが512 KiBを超えます。ファイル選択から画像を取り込んでください。',
   'Image assets': '画像素材',
   'Insert image': '画像を挿入',
   'Replace image': '画像を差し替え',

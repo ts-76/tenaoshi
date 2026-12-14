@@ -20,7 +20,7 @@ function project() {
   const image = path.join(dir, 'a b.png');
   fs.writeFileSync(image, 'original');
   const service = new MutationService(root);
-  async function edit(source: string, src: string, alt?: string) {
+  async function edit(source: string, src: string, alt?: string, embed = false) {
     fs.writeFileSync(file, source);
     const result = await service.execute(crypto.randomUUID(), [
       {
@@ -29,7 +29,7 @@ function project() {
         line: 1,
         column: source.indexOf(alt === undefined ? '<img' : '<') + 1,
         expectedDigest: contentDigest(source),
-        change: { type: 'image', src, alt },
+        change: { type: 'image', src, alt, embed },
       },
     ]);
     return { result, code: fs.readFileSync(file, 'utf8') };
@@ -224,4 +224,72 @@ test('shows specific Japanese recovery steps for server image errors and preserv
     setLanguage('en');
     vi.unstubAllGlobals();
   }
+});
+
+test('validate pasted markup again at write time and emit only literal JSX', async () => {
+  const { service, root } = project();
+  const source = 'const App = <main />';
+  const file = path.join(root, 'App.tsx');
+  fs.writeFileSync(file, source);
+  async function insert(markup: string, original = source) {
+    return service.execute(crypto.randomUUID(), [
+      {
+        operationId: 'paste',
+        filePath: 'App.tsx',
+        line: 1,
+        column: source.indexOf('<') + 1,
+        expectedDigest: contentDigest(original),
+        change: { type: 'clipboard-markup', markup },
+      },
+    ]);
+  }
+  const paragraph = 'const App = <p />';
+  fs.writeFileSync(file, paragraph);
+  expect((await insert('<p>nested</p>', paragraph)).success).toBe(false);
+  expect(fs.readFileSync(file, 'utf8')).toBe(paragraph);
+  fs.writeFileSync(file, source);
+  for (const markup of [
+    '<img src="https://example.org/x"/>',
+    '<span onclick="run()">Hi</span>',
+    '<svg><foreignObject/></svg>',
+    '<svg><path fill="url(#a)"/></svg>',
+    '<div>{run()}</div>',
+    '<div/><script/>',
+    '<div style="display:none"/>',
+    '<div>'.repeat(30) + '</div>'.repeat(30),
+    '<span>' + 'あ'.repeat(12000) + '</span>',
+    '<span>' + 'x'.repeat(32768) + '</span>',
+  ]) {
+    expect((await insert(markup)).success).toBe(false);
+    expect(fs.readFileSync(file, 'utf8')).toBe(source);
+  }
+  expect(
+    (
+      await insert(
+        '<svg viewBox="0 0 16 16"><title>A &amp; B</title><path stroke-width="2" d="M0 0 L8 8"/></svg>',
+      )
+    ).success,
+  ).toBe(true);
+  const result = fs.readFileSync(file, 'utf8');
+  expect(result).toContain('strokeWidth');
+  expect(result).toContain('A & B');
+  fs.writeFileSync(file, source + ' // user');
+  expect((await insert('<strong>test</strong>')).success).toBe(false);
+  expect(fs.readFileSync(file, 'utf8')).toBe(source + ' // user');
+});
+
+test('refuse clipboard images whose encoded JSX would exceed the inspection limit', async () => {
+  const { service, edit, dir } = project();
+  const source = 'const App = <main />';
+  const padded = Buffer.concat([png.subarray(0, -12), Buffer.alloc(400 * 1024), png.subarray(-12)]);
+  const { result, code } = await edit(
+    source,
+    service.stageImage('large.png', padded),
+    'Large',
+    true,
+  );
+  expect(result.success).toBe(false);
+  expect(JSON.stringify(result)).toContain('512 KiB source limit');
+  expect(code).toBe(source);
+  expect(fs.readdirSync(dir)).toEqual(['a b.png']);
 });

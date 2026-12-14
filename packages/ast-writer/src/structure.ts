@@ -2,6 +2,8 @@ import * as t from '@babel/types';
 import traverseModule, { type NodePath } from '@babel/traverse';
 import {
   canContainImage,
+  clipboardMarkup,
+  type ClipboardNode,
   svgGeometry,
   type SvgDraft,
   forbiddenFrameAncestor,
@@ -457,6 +459,8 @@ export interface StructuralChange {
   needsPaint?: boolean;
   resetFillOpacity?: boolean;
   transparentColor?: boolean;
+  markup?: string;
+  embed?: boolean;
   src?: string;
   alt?: string;
   width?: number;
@@ -483,6 +487,7 @@ export const structuralKinds = new Set([
   'paste',
   'insert',
   'svg-shape',
+  'clipboard-markup',
   'image',
   'group',
   'auto-layout',
@@ -944,7 +949,9 @@ export function mutateStructure(
   function checkPlacement(parent: t.JSXElement, child: string | t.JSXElement) {
     const name = typeof child === 'string' ? child : child.openingElement.name;
     const tag = typeof name === 'string' ? name : t.isJSXIdentifier(name) ? name.name : '';
-    const frame = sectioningTags.includes(tag);
+    const frame =
+      sectioningTags.includes(tag) ||
+      (change.type === 'clipboard-markup' && /^(p|h[1-6])$/.test(tag));
     const descendants = new Set([tag]);
     if (typeof child !== 'string') {
       function collect(node: t.Node): void | typeof t.traverseFast.skip {
@@ -981,7 +988,9 @@ export function mutateStructure(
           const phrasing =
             textTags.includes(outer.name) ||
             (inlineTags.has(outer.name) && outer.name !== 'a') ||
-            outer.name === 'button';
+            outer.name === 'button' ||
+            (change.type === 'clipboard-markup' &&
+              ['label', 'pre', 'summary', 'legend'].includes(outer.name));
           if (
             forbidden ||
             (frame && phrasing) ||
@@ -1187,9 +1196,37 @@ export function mutateStructure(
     }
     return;
   }
+  if (change.type === 'clipboard-markup') {
+    const name = target.openingElement.name;
+    if (!t.isJSXIdentifier(name) || !canContainImage(name.name))
+      throw Error('UNSUPPORTED_OPERATION: Choose an HTML container.');
+    function jsx(node: ClipboardNode): t.JSXElement {
+      const tag = t.jsxIdentifier(node.tag);
+      const attrs = node.attributes.map(([key, value]) =>
+        t.jsxAttribute(t.jsxIdentifier(key), t.jsxExpressionContainer(t.stringLiteral(value))),
+      );
+      const children = node.children.map((child) =>
+        typeof child === 'string' ? t.jsxExpressionContainer(t.stringLiteral(child)) : jsx(child),
+      );
+      return t.jsxElement(
+        t.jsxOpeningElement(tag, attrs, !children.length),
+        children.length ? t.jsxClosingElement(t.cloneNode(tag)) : null,
+        children,
+        !children.length,
+      );
+    }
+    const child = jsx(clipboardMarkup(change.markup ?? ''));
+    openParent(target, child);
+    target.children.splice(appendIndex(target), 0, child);
+    return;
+  }
   if (change.type === 'image') {
     const { src, alt } = change;
-    if (typeof src !== 'string' || !/^\/(?!\/)/.test(src))
+    const embedded = /^data:image\/(png|jpeg|gif|webp|avif);base64,[a-zA-Z0-9+/]+={0,2}$/;
+    if (
+      typeof src !== 'string' ||
+      (!/^\/(?!\/)/.test(src) && !(change.embed === true && embedded.test(src)))
+    )
       throw new Error('INVALID_TARGET: Choose a public image.');
     const { name, attributes } = target.openingElement;
     if (alt === undefined) {
@@ -1216,7 +1253,7 @@ export function mutateStructure(
         picture ||
         sources.length !== 1 ||
         !t.isStringLiteral(old) ||
-        !/^\/(?!\/)/.test(old.value) ||
+        (!/^\/(?!\/)/.test(old.value) && !embedded.test(old.value)) ||
         attributes.some(
           (a) =>
             t.isJSXSpreadAttribute(a) ||
@@ -1224,7 +1261,7 @@ export function mutateStructure(
         )
       )
         throw new Error(
-          'UNSUPPORTED_OPERATION: Replace a plain img with a literal /path and no spread, srcSet or picture.',
+          'UNSUPPORTED_OPERATION: Replace a plain img with a literal /path or embedded raster and no spread, srcSet or picture.',
         );
       sources[0].value = t.stringLiteral(src);
       return;

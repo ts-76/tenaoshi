@@ -2,6 +2,8 @@
 import { stampDigest } from './stamp-digest.js';
 import {
   trustedWindowMessage,
+  markLayerCopy,
+  assetPaste,
   editorShortcut,
   previewSizing,
   isPreviewAutoLayoutWrapper,
@@ -27,7 +29,7 @@ export function buildBridgeScript(
   selectedAttr: string,
   snapThresholdPx: number,
 ): string {
-  const call = `(${tenaoshiBridge.toString()})(${snapThresholdPx}, ${trustedWindowMessage.toString()}, ${createFrameQueries.toString()}, ${createElementInstances.toString()}, ${editorShortcut.toString()}, ${previewSizing.toString()}, ${isPreviewAutoLayoutWrapper.toString()}, ${createPreviewOverrides.toString()}, ${createWorkbenchDrag.toString()}, ${canvasLandings.toString()}, ${canvasAbsoluteBasis.toString()}, ${inspectorRules.toString()}, ${getAnnotationPoint.toString()}, ${installCanvasGestureForwarding.toString()}, ${canvasNavigationKey.toString()}, ${stampDigest.toString()}, ${inspectDeclarations.toString()});`;
+  const call = `(${tenaoshiBridge.toString()})(${snapThresholdPx}, ${trustedWindowMessage.toString()}, ${createFrameQueries.toString()}, ${createElementInstances.toString()}, ${markLayerCopy.toString()}, ${assetPaste.toString()}, ${editorShortcut.toString()}, ${previewSizing.toString()}, ${isPreviewAutoLayoutWrapper.toString()}, ${createPreviewOverrides.toString()}, ${createWorkbenchDrag.toString()}, ${canvasLandings.toString()}, ${canvasAbsoluteBasis.toString()}, ${inspectorRules.toString()}, ${getAnnotationPoint.toString()}, ${installCanvasGestureForwarding.toString()}, ${canvasNavigationKey.toString()}, ${stampDigest.toString()}, ${inspectDeclarations.toString()});`;
   // Replacer functions insert the names literally; a replacement string would expand `$&`.
   // An SSR layout can wait for a client effect before the editor touches hydrated DOM.
   const start = `(function(start){
@@ -55,6 +57,8 @@ export function tenaoshiBridge(
   trustedWindowMessage,
   createFrameQueries,
   createElementInstances,
+  markLayerCopy,
+  assetPaste,
   editorShortcut,
   previewSizing,
   isPreviewAutoLayoutWrapper,
@@ -1214,6 +1218,17 @@ export function tenaoshiBridge(
     );
   }
 
+  window.addEventListener(
+    'paste',
+    function (event) {
+      if (!editorShortcuts || interactionMode || !getEditorUrl()) return;
+      const payload = assetPaste(event);
+      if (!payload) return;
+      event.stopImmediatePropagation();
+      window.parent.postMessage(payload, new URL(getEditorUrl()).origin);
+    },
+    true,
+  );
   for (const name of ['dragover', 'drop']) {
     window.addEventListener(
       name,
@@ -1250,8 +1265,9 @@ export function tenaoshiBridge(
       return;
     }
     var action = editorShortcuts && !interactionMode && editorShortcut(e);
-    if (action) {
-      e.preventDefault();
+    if (action && action !== 'paste') {
+      if (action === 'copy') markLayerCopy();
+      else e.preventDefault();
       window.parent.postMessage({ type: 'tenaoshi:editor-shortcut', action: action }, '*');
     }
   });

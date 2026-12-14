@@ -139,3 +139,56 @@ export function isPreviewAutoLayoutWrapper(
         ['row', 'column', 'row-reverse', 'column-reverse'].includes(element.style.flexDirection)))
   );
 }
+
+// Also serialized into the preview iframe. Read synchronously during paste only.
+export function assetPaste(event: ClipboardEvent) {
+  const data = event.clipboardData;
+  if (
+    !data ||
+    event.defaultPrevented ||
+    (event.target instanceof Element &&
+      event.target.closest(
+        'input, textarea, select, [contenteditable], [role="textbox"], [role="combobox"]',
+      ))
+  )
+    return;
+  const files = data.files;
+  const plain = data.getData('text/plain').trim();
+  let text = files.length ? '' : plain.startsWith('<') ? plain : data.getData('image/svg+xml');
+  if (!files.length && !text) {
+    const html = data.getData('text/html').trim();
+    if (html.length <= 32768) {
+      // Chromium wraps ClipboardItem fragments and adds computed styles to
+      // selections. Strip only this transport formatting before strict parsing.
+      // Vite injects scripts at literal head tags, even inside this serialized function.
+      const wrapper =
+        /^\x3chtml>\s*\x3chead>\s*\x3c\/head>\s*\x3cbody>([\s\S]*)\x3c\/body>\s*\x3c\/html>$/i.exec(
+          html,
+        );
+      const fragment = (wrapper?.[1] ?? html).trim();
+      text = fragment.replace(/<[a-z][a-z0-9]*(?:[^<>"']|"[^"]*"|'[^']*')*>/gi, (tag) =>
+        tag.replace(/\s+style\s*=\s*(?:"[^"]*"|'[^']*')|"[^"]*"|'[^']*'/gi, (part) =>
+          /^\s/.test(part) ? '' : part,
+        ),
+      );
+    }
+  }
+  event.preventDefault();
+  return {
+    type: 'tenaoshi:asset-paste',
+    file: files.length === 1 ? files[0] : null,
+    text: text.length > 32768 ? '' : text,
+    layer: data.getData('application/x-tenaoshi-layer') === 'copy',
+  };
+}
+
+// A marker distinguishes the in-memory layer from a later external copy.
+// Never put source paths, markup or editor credentials on the system clipboard.
+export function markLayerCopy() {
+  function mark(event: ClipboardEvent) {
+    event.preventDefault();
+    event.clipboardData?.setData('application/x-tenaoshi-layer', 'copy');
+  }
+  window.addEventListener('copy', mark, { once: true, capture: true });
+  setTimeout(() => window.removeEventListener('copy', mark, true), 0);
+}

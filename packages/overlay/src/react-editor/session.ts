@@ -6,6 +6,8 @@ import {
   baseStyleSelector as baseSelector,
   camelToKebab,
   sectioningTags,
+  markLayerCopy,
+  assetPaste,
   editorShortcut,
   trustedWindowMessage,
   MAX_STAGED_FILES,
@@ -684,10 +686,14 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     }
   }
 
-  let imageDrop: ((file: File | null) => void) | undefined;
+  let imageDrop: ((file: File | null, pasted?: string) => void) | undefined;
   function receivePreview(event: MessageEvent) {
     if (!trustedWindowMessage(event, frame?.contentWindow, preview.href)) return;
     const data = event.data;
+    if (data.type === 'tenaoshi:asset-paste') {
+      pasteAsset(data);
+      return;
+    }
     if (data.type === 'tenaoshi:image-drop') {
       imageDrop?.(data.file instanceof File ? data.file : null);
       return;
@@ -2926,7 +2932,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     });
   }
 
-  async function runStructureAction(action: StructureAction) {
+  async function runStructureAction(action: StructureAction, shortcut = false) {
     const targets = structureTargets(action);
     if (!targets) return;
     const { selection, layer, parent, sources } = targets;
@@ -2939,7 +2945,15 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       parent ? [parent] : [],
     );
     const fallbackSources = fallback.map((layer) => liveSource(layer.id));
-    if (action === 'copy') clipboard = source;
+    if (action === 'copy') {
+      clipboard = source;
+      // Keyboard copy already has a native copy event in the focused frame.
+      // Menu and toolbar clicks need to initiate that same event themselves.
+      if (!shortcut && typeof globalThis.document?.execCommand === 'function') {
+        markLayerCopy();
+        document.execCommand('copy');
+      }
+    }
     update({ actionError: null, contextMenu: null });
     if (action === 'copy') return;
     const change =
@@ -3205,15 +3219,26 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     else if (action === 'undo' || action === 'redo') void changeHistory(action);
     else if (action === 'cancel-tool') setInsertTool(null);
     else if (insertTools.includes(action as InsertTool)) setInsertTool(action as InsertTool);
-    else void runStructureAction(action as StructureAction);
+    else void runStructureAction(action as StructureAction, true);
   }
 
+  function pasteAsset(data: ReturnType<typeof assetPaste>) {
+    if (!data || snapshot.interacting || document.querySelector('dialog:modal')) return;
+    if (data.layer && canRunShortcut('paste')) runShortcut('paste');
+    else if (typeof data.text === 'string')
+      imageDrop?.(data.file instanceof File ? data.file : null, data.text);
+  }
+  function onPaste(event: ClipboardEvent) {
+    if (!snapshot.interacting && !document.querySelector('dialog:modal'))
+      pasteAsset(assetPaste(event));
+  }
   function onKeyDown(event: KeyboardEvent) {
     // A modal (annotation or staged review) owns the keyboard: Backspace must not delete the layer behind it.
     if (document.querySelector('dialog:modal')) return;
     const action = editorShortcut(event);
-    if (!action || !canRunShortcut(action)) return;
-    event.preventDefault();
+    if (!action || action === 'paste' || !canRunShortcut(action)) return;
+    if (action === 'copy') markLayerCopy();
+    else event.preventDefault();
     runShortcut(action);
   }
 
@@ -3261,13 +3286,13 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         );
       };
     },
-    onImageDrop(handle: (file: File | null) => void) {
+    onImageDrop(handle: (file: File | null, pasted?: string) => void) {
       imageDrop = handle;
       return () => {
         if (imageDrop === handle) imageDrop = undefined;
       };
     },
-    async writeImage(target: Selection, src: string, alt?: string) {
+    async writeImage(target: Selection, src: string, alt?: string, embed = false, markup?: string) {
       const anchor = target.source;
       if (alt === undefined) {
         const before = selectedEdit(target);
@@ -3294,15 +3319,19 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         findLayers(snapshot.layers, anchor, true).length !== 1
       )
         throw new Error('Select one editable JSX layer and finish any pending edits.');
-      await mutate(target, { type: 'image', src, alt }, (remaps) => {
-        const source = mapping.remap(anchor, remaps);
-        if (alt === undefined) selectAfterRender = { source, parent: false };
-        else
-          selectStructureResult((layers) => {
-            const parent = findLayers(layers, source)[0];
-            return newStructureLayer(parent?.children ?? [], source, remaps) ?? parent;
-          });
-      });
+      await mutate(
+        target,
+        markup ? { type: 'clipboard-markup', markup } : { type: 'image', src, alt, embed },
+        (remaps) => {
+          const source = mapping.remap(anchor, remaps);
+          if (alt === undefined) selectAfterRender = { source, parent: false };
+          else
+            selectStructureResult((layers) => {
+              const parent = findLayers(layers, source)[0];
+              return newStructureLayer(parent?.children ?? [], source, remaps) ?? parent;
+            });
+        },
+      );
     },
     async annotationPoint(point?: { x: number; y: number }, instanceId?: string) {
       return (
@@ -3541,6 +3570,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     start() {
       window.addEventListener('message', receivePreview);
       window.addEventListener('keydown', onKeyDown);
+      window.addEventListener('paste', onPaste);
       socket = new WebSocket(socketUrl);
       socket.onopen = () => send({ type: 'hello', token: config.token });
       socket.onmessage = receiveServer;
@@ -3560,6 +3590,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       return () => {
         window.removeEventListener('message', receivePreview);
         window.removeEventListener('keydown', onKeyDown);
+        window.removeEventListener('paste', onPaste);
         if (socket) {
           socket.onclose = null;
           socket.close();

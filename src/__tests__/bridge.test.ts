@@ -16,6 +16,11 @@ describe('Bridge Script Syntax & Integrity', () => {
     expect(() => new vm.Script(scriptCode)).not.toThrow();
   });
 
+  test('the serialized bridge cannot be mistaken for document insertion points', () => {
+    const script = buildTenaoshiBridgeInlineScript(DEFAULT_CONFIG);
+    expect(script).not.toMatch(/<\/?(?:html|head|body)\b/i);
+  });
+
   test('buildTenaoshiBridgeInlineScript should compile without syntax error in V8', () => {
     const raw = buildTenaoshiBridgeInlineScript(DEFAULT_CONFIG);
     const cleaned = raw.replace(/^<script[^>]*>/, '').replace(/<\/script>$/, '');
