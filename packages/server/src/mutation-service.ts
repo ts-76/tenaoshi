@@ -611,8 +611,41 @@ export class MutationService {
     });
   }
 
+  // Webpack exposes a bundle URL, not the CSS source. Only follow direct
+  // relative imports of the unambiguous App Router root layout.
+  private nextMotionEntry() {
+    const layouts = ['app', 'src/app']
+      .flatMap((dir) => ['js', 'jsx', 'tsx', 'ts'].map((ext) => dir + '/layout.' + ext))
+      .filter((file) => fs.existsSync(path.join(this.projectRoot, file)));
+    if (layouts.length !== 1) throw Error('Choose a unique Next.js root layout.');
+    const layout = this.resolveFile(layouts[0]);
+    if (fs.statSync(layout).size > PREVIEW_SOURCE_BYTES) throw Error('Layout too large.');
+    const ast = parse(fs.readFileSync(layout, 'utf8'), {
+      sourceType: 'module',
+      plugins: ['jsx', 'typescript'],
+    });
+    const entries = new Set<string>();
+    for (const node of ast.program.body) {
+      if (
+        node.type !== 'ImportDeclaration' ||
+        node.importKind === 'type' ||
+        !/^\.{1,2}\/.*\.css$/i.test(node.source.value) ||
+        /\.module\.css$/i.test(node.source.value)
+      )
+        continue;
+      const css = this.resolveFile(path.resolve(path.dirname(layout), node.source.value));
+      if (fs.statSync(css).size > PREVIEW_SOURCE_BYTES) throw Error('Stylesheet too large.');
+      if (tailwindEntry(fs.readFileSync(css, 'utf8')))
+        entries.add(path.relative(this.projectRoot, css).split(path.sep).join('/'));
+    }
+    if (entries.size !== 1) throw Error('Choose a unique Tailwind entry in the root layout.');
+    return [...entries][0];
+  }
+
   inspectTailwindMotion(entry: string) {
-    const css = this.resolveFile(entry);
+    const bundle = /^\/?_next\/static\/css\/app\/layout\.css$/.test(entry);
+    const authored = bundle ? this.nextMotionEntry() : entry;
+    const css = this.resolveFile(authored);
     if (
       !/\.css$/i.test(css) ||
       /\.module\.css$/i.test(css) ||
@@ -625,7 +658,7 @@ export class MutationService {
     const configs = ['js', 'ts', 'mjs', 'cjs', 'mts', 'cts']
       .map((ext) => 'tailwind.config.' + ext)
       .filter((name) => fs.existsSync(path.join(this.projectRoot, name)));
-    const file = version === 4 ? entry : configs[0];
+    const file = version === 4 ? authored : configs[0];
     if (
       version === 3 &&
       (configs.length !== 1 ||
