@@ -3,6 +3,7 @@ import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { pollPreview } from './acceptance-poll.mjs';
 import { createServer } from 'vite';
 import { TenaoshiServer } from '../dist/index.js';
 import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
@@ -107,18 +108,28 @@ try {
     // Switching tools hides the rulers and changes the iframe scale.
     async function hoverInPreview(selector) {
       const frame = page.locator('iframe[title="App preview"]');
-      const box = await frame.boundingBox();
-      const point = await frame
-        .contentFrame()
-        .locator(selector)
-        .evaluate((el) => {
-          const rect = el.getBoundingClientRect();
-          return [
-            (rect.left + rect.width / 2) / innerWidth,
-            (rect.top + rect.height / 2) / innerHeight,
-          ];
-        });
-      await page.mouse.move(box.x + box.width * point[0], box.y + box.height * point[1]);
+      const target = frame.contentFrame().locator(selector);
+      // The frame can move while the tools change. Recalculate the hit point
+      // until Chromium confirms the real pointer state, before checking CSS.
+      const hovered = await pollPreview(
+        async () => {
+          const box = await frame.boundingBox();
+          if (!box) return false;
+          const point = await target.evaluate((el) => {
+            const rect = el.getBoundingClientRect();
+            return [
+              (rect.left + rect.width / 2) / innerWidth,
+              (rect.top + rect.height / 2) / innerHeight,
+            ];
+          });
+          await page.mouse.move(box.x + box.width * point[0], box.y + box.height * point[1]);
+          // In quirks mode a bare :hover can miss non-link elements.
+          return target.evaluate((el, name) => el.matches(name + ':hover'), selector);
+        },
+        Boolean,
+        { timeout: 6000 },
+      );
+      assert.equal(hovered, true, 'Expected pointer over ' + selector);
     }
     const preview = page
       .locator('.canvas-tools')
@@ -131,18 +142,9 @@ try {
       await details.locator(`dt:text-is("Computed") + dd:text-is("${value}")`).waitFor();
     }
     for (const interact of [false, true]) {
-      if (interact) {
-        await preview.click();
-        await page.evaluate(
-          () =>
-            new Promise((resolve) =>
-              requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-            ),
-        );
-      }
+      if (interact) await preview.click();
       assert.equal(await preview.getAttribute('aria-pressed'), String(interact));
       await hoverInPreview('.first');
-      assert.equal(await sample.evaluate((el) => el.matches('.first:hover')), true);
       await checkOpacity('0.5', 'Source order');
       await hoverInPreview('.control');
       await checkOpacity('0.9', '');
