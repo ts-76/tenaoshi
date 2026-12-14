@@ -1,5 +1,12 @@
-import { validPageLayout, type PageLayout } from './responsive-boards.js';
+import {
+  validViewports,
+  type NamedViewport,
+  validPageLayout,
+  type PageLayout,
+} from './responsive-boards.js';
 type Workspace = {
+  sizes?: NamedViewport[];
+  selectedSize?: string | null;
   pageLayout?: PageLayout | null;
   compact?: 'properties' | 'layers' | null;
   panels?: { layers: boolean; properties: boolean };
@@ -16,9 +23,13 @@ function readWorkspace(): Workspace {
   const saved: Workspace = {};
   if (!key) return saved;
   try {
-    const { panels, closed, view, compact, pageLayout } = JSON.parse(
+    const { sizes, selectedSize, panels, closed, view, compact, pageLayout } = JSON.parse(
       localStorage.getItem(key) ?? '{}',
     );
+    if (validViewports(sizes)) {
+      saved.sizes = sizes;
+      if (sizes.some((s) => s.value === selectedSize)) saved.selectedSize = selectedSize;
+    }
     if (validPageLayout(pageLayout)) saved.pageLayout = pageLayout;
     if (compact === null || compact === 'properties' || compact === 'layers')
       saved.compact = compact;
@@ -38,8 +49,8 @@ function readWorkspace(): Workspace {
   return saved;
 }
 export function remember(state: Workspace) {
-  if (!key) return;
   Object.assign(workspace, state);
+  if (!key) return;
   try {
     localStorage.setItem(key, JSON.stringify({ ...readWorkspace(), ...state }));
   } catch {
