@@ -94,54 +94,35 @@ export function inspectorRules(
     }
   }
 
-  // Let the browser resolve named containers, writing modes and style queries.
-  // Reset the marker on every element so a match on an ancestor cannot leak in.
-  type QueryState = 'active' | 'inactive' | 'unknown';
-  const queries = new Map<string, QueryState>();
-  function containerState(headers: string[], selector: string): QueryState {
-    if (headers.includes('@scope-unknown')) return 'unknown';
-    const condition = JSON.stringify([headers, selector]);
-    const cached = queries.get(condition);
-    if (cached) return cached;
-    let state: QueryState = 'unknown';
+  // Probe the actual declaration block so the browser keeps the sheet's
+  // media, nesting, implicit scope root and container context intact.
+  function containerState(style: CSSStyleDeclaration): 'active' | 'inactive' | 'unknown' {
+    const marker = '--tenaoshi-query-' + Math.random().toString(36).slice(2);
     try {
-      const sheet = new CSSStyleSheet();
-      const marker = '--tenaoshi-query-' + Math.random().toString(36).slice(2);
-      sheet.insertRule('* { ' + marker + ':0!important }', 0);
-      const target = ':where(' + selector + ') { ' + marker + ':1!important }';
-      sheet.insertRule(
-        headers.reduceRight((body, header) => header + ' { ' + body + ' }', target),
-        1,
-      );
+      if (style.getPropertyValue(marker)) return 'unknown';
+      const reset = new CSSStyleSheet();
+      // A match on an ancestor must not be inherited by the selected element.
+      reset.insertRule('* { ' + marker + ':0 }');
       const doc = win.document;
       const previous = Array.from(doc.adoptedStyleSheets);
-      doc.adoptedStyleSheets = [...previous, sheet];
+      doc.adoptedStyleSheets = [...previous, reset];
       try {
+        style.setProperty(marker, '1', 'important');
+        if (style.getPropertyValue(marker).trim() !== '1') return 'unknown';
         const value = win.getComputedStyle(element).getPropertyValue(marker).trim();
-        if (value === '1') state = 'active';
-        if (value === '0') state = 'inactive';
+        if (value === '1') return 'active';
+        if (value === '0') return 'inactive';
       } finally {
-        doc.adoptedStyleSheets = previous;
+        try {
+          style.removeProperty(marker);
+        } finally {
+          doc.adoptedStyleSheets = previous;
+        }
       }
     } catch {
       // Keep potentially overriding declarations when probing is unavailable.
     }
-    queries.set(condition, state);
-    return state;
-  }
-
-  // Constructed sheets have no owner node. Preserve an implicit scope's
-  // original root without adding attributes to the application DOM.
-  function implicitRoot(rule: CSSScopeRule) {
-    let node = rule.parentStyleSheet?.ownerNode?.parentElement;
-    const path: string[] = [];
-    while (node && node !== win.document.documentElement) {
-      const parent = node.parentElement;
-      if (!parent) return;
-      path.push(':nth-child(' + (Array.prototype.indexOf.call(parent.children, node) + 1) + ')');
-      node = parent;
-    }
-    if (node) return [':root', ...path.reverse()].join(' > ');
+    return 'unknown';
   }
 
   function add(
@@ -152,7 +133,8 @@ export function inspectorRules(
     matchesViewport = false,
     matchesMedia = false,
     cascadeOnly = false,
-    conditions: string[] = [],
+    container = false,
+    scoped = false,
     parent = '',
     layered = false,
   ) {
@@ -160,7 +142,8 @@ export function inspectorRules(
       children: CSSRuleList,
       selector = parent,
       layer = layered,
-      queries = conditions,
+      query = container,
+      scope = scoped,
     ) {
       add(
         children,
@@ -170,7 +153,8 @@ export function inspectorRules(
         matchesViewport,
         matchesMedia,
         true,
-        queries,
+        query,
+        scope,
         selector,
         layer,
       );
@@ -178,21 +162,9 @@ export function inspectorRules(
     for (const rule of Array.from(rules)) {
       if (result.length >= limit) return;
       if (typeof CSSContainerRule !== 'undefined' && rule instanceof CSSContainerRule) {
-        descend(rule.cssRules, parent, layered, [
-          ...conditions,
-          '@container ' + rule.conditionText,
-        ]);
+        descend(rule.cssRules, parent, layered, true);
       } else if (typeof CSSScopeRule !== 'undefined' && rule instanceof CSSScopeRule) {
-        const root = rule.start ?? implicitRoot(rule);
-        const start = root ? ' (' + root + ')' : '';
-        const end = rule.end ? ' to (' + rule.end + ')' : '';
-        // In the scope prelude & refers to the enclosing style rule. Inside
-        // the scope the browser must bind it to the new scope root instead.
-        descend(rule.cssRules, '', layered, [
-          ...conditions,
-          ...(parent ? [parent] : []),
-          root ? '@scope' + start + end : '@scope-unknown',
-        ]);
+        descend(rule.cssRules, '', layered, container, true);
       } else if (typeof CSSLayerBlockRule !== 'undefined' && rule instanceof CSSLayerBlockRule) {
         descend(rule.cssRules, parent, true);
       } else if (rule.type === 12) {
@@ -216,7 +188,8 @@ export function inspectorRules(
           matchesWidth,
           win.matchMedia(mediaRule.conditionText).matches,
           cascadeOnly,
-          conditions,
+          container,
+          scoped,
           parent,
           layered,
         );
@@ -227,7 +200,7 @@ export function inspectorRules(
         const block = rule as CSSStyleRule | CSSNestedDeclarations;
         // Nested declarations inherit the enclosing style selector. A nested
         // style rule can instead match a descendant even if the parent doesn't.
-        let selector = parent;
+        let selector = parent || (scoped ? ':scope' : '');
         if ('selectorText' in block) {
           selector = block.selectorText;
           if (parent) {
@@ -238,20 +211,10 @@ export function inspectorRules(
         }
         if (!selector || selector.length > 1024) continue;
         try {
-          // New traversal paths only contribute container declarations.
-          const scoped = conditions.some((header) => header.startsWith('@scope'));
-          if (
-            (parent || layered || scoped) &&
-            !conditions.some((header) => header.startsWith('@container'))
-          )
-            continue;
-          // matches() binds :scope to the selected element. Stylesheets bind
-          // it to the document root or the nearest enclosing @scope instead.
-          const probeSelector = scoped || (conditions.length > 0 && /:scope\b/i.test(selector));
+          if ((parent || layered || scoped) && !container) continue;
+          const probeSelector = scoped || (container && /:scope\b/i.test(selector));
           if (probeSelector || element.matches(selector)) {
-            const state = conditions.length
-              ? containerState(conditions, probeSelector ? selector : '*')
-              : undefined;
+            const state = container ? containerState(block.style) : undefined;
             if (state === 'inactive') continue;
             const key = JSON.stringify([file, selector, media]);
             // The menu needs one lookup per source, but equal-specificity
@@ -269,7 +232,7 @@ export function inspectorRules(
               ...(matchedSelectors && { matchedSelectors }),
               ...(matchesViewport && { matchesViewport: true }),
               ...(matchesMedia && { matchesMedia: true }),
-              ...(authored && !conditions.length && !authored.has(selector) && { generated: true }),
+              ...(authored && !container && !authored.has(selector) && { generated: true }),
             };
             if (!cascadeOnly) seen.add(key);
             result.push(match);
