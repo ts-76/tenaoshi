@@ -999,37 +999,6 @@ function Canvas({
           startContent={
             <div className="canvas-tools">
               <IconButton
-                label={t('Undo')}
-                tooltip={t('Undo last source change')}
-                variant="ghost"
-                aria-keyshortcuts="Meta+Z Control+Z"
-                isDisabled={
-                  !snapshot.canUndo ||
-                  snapshot.saving ||
-                  snapshot.interacting ||
-                  snapshot.hasDraft ||
-                  snapshot.connection !== 'ready'
-                }
-                icon={<Icon icon={Undo2} size="sm" />}
-                onClick={() => void editor.changeHistory('undo')}
-              />
-              <IconButton
-                label={t('Redo')}
-                tooltip={t('Redo last source change')}
-                variant="ghost"
-                aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y"
-                isDisabled={
-                  !snapshot.canRedo ||
-                  snapshot.saving ||
-                  snapshot.interacting ||
-                  snapshot.hasDraft ||
-                  snapshot.connection !== 'ready'
-                }
-                icon={<Icon icon={Redo2} size="sm" />}
-                onClick={() => void editor.changeHistory('redo')}
-              />
-              <span className="tool-divider" aria-hidden="true" />
-              <IconButton
                 label={t('Select')}
                 tooltip={t('Select layers (V)')}
                 variant="ghost"
@@ -1469,7 +1438,41 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                 /\.[jt]sx:/i.test(snapshot.selection.source) && (
                   <JsxTools editor={editor} config={config} />
                 )}
-              <HistoryPanel editor={editor} snapshot={snapshot} />{' '}
+              <div className="change-tools" role="group" aria-label={t('History')}>
+                <IconButton
+                  label={t('Undo')}
+                  tooltip={t('Undo last source change')}
+                  size="sm"
+                  variant="ghost"
+                  aria-keyshortcuts="Meta+Z Control+Z"
+                  isDisabled={
+                    !snapshot.canUndo ||
+                    snapshot.saving ||
+                    snapshot.interacting ||
+                    snapshot.hasDraft ||
+                    snapshot.connection !== 'ready'
+                  }
+                  icon={<Icon icon={Undo2} size="sm" />}
+                  onClick={() => void editor.changeHistory('undo')}
+                />
+                <IconButton
+                  label={t('Redo')}
+                  tooltip={t('Redo last source change')}
+                  size="sm"
+                  variant="ghost"
+                  aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y"
+                  isDisabled={
+                    !snapshot.canRedo ||
+                    snapshot.saving ||
+                    snapshot.interacting ||
+                    snapshot.hasDraft ||
+                    snapshot.connection !== 'ready'
+                  }
+                  icon={<Icon icon={Redo2} size="sm" />}
+                  onClick={() => void editor.changeHistory('redo')}
+                />
+                <HistoryPanel editor={editor} snapshot={snapshot} />
+              </div>
               <StagedControls
                 editor={editor}
                 controller={editor.staged}

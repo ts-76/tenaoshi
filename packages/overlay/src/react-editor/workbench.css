@@ -936,6 +936,12 @@ body {
   background: var(--editor-hover);
 }
 
+.change-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
 .session-history summary {
   cursor: pointer;
   font-size: 12px;

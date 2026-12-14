@@ -380,6 +380,7 @@ function h(tag, attrs, ...children) {
   await layersToggle.click();
   await reactLayer.and(page.getByRole('button', { pressed: true })).waitFor();
 
+  const historyTools = page.getByRole('group', { name: 'History', exact: true });
   const tools = page.getByRole('toolbar', { name: 'Canvas tools' });
   const zoom = tools.locator('output');
   const initialZoom = await zoom.textContent();
@@ -503,7 +504,7 @@ document.body.append(<section className="legacy-layout-fixture">
   ]);
   await alpha.and(page.getByRole('button', { pressed: true })).waitFor();
   const unwrappedSource = fs.readFileSync(appFile, 'utf8');
-  await tools.getByRole('button', { name: 'Undo', exact: true }).click();
+  await historyTools.getByRole('button', { name: 'Undo', exact: true }).click();
   await wrapper.locator(':scope > p').nth(1).waitFor();
   assert.equal(fs.readFileSync(appFile, 'utf8'), wrappedSource);
   const gammaPreview = layoutFixture.getByText('Gamma layer', { exact: true });
@@ -661,10 +662,10 @@ document.body.append(<section className="legacy-layout-fixture">
   await movingLayer.and(page.getByRole('button', { pressed: true })).waitFor();
   const afterDrag = fs.readFileSync(appFile, 'utf8');
   assert.ok(afterDrag.indexOf('Second anchor') < afterDrag.indexOf('className="moving-layer"'));
-  await tools.getByRole('button', { name: 'Undo', exact: true }).click();
+  await historyTools.getByRole('button', { name: 'Undo', exact: true }).click();
   await reorderFixture.locator(':scope > .moving-layer:first-child').waitFor();
   assert.equal(fs.readFileSync(appFile, 'utf8'), beforeDrag);
-  await tools.getByRole('button', { name: 'Redo', exact: true }).click();
+  await historyTools.getByRole('button', { name: 'Redo', exact: true }).click();
   await reorderFixture.locator(':scope > .moving-layer:last-child').waitFor();
   assert.equal(fs.readFileSync(appFile, 'utf8'), afterDrag);
   await movingLayer.press('Alt+ArrowUp');
@@ -709,10 +710,10 @@ document.body.append(<section className="legacy-layout-fixture">
   await relocatedLayer.and(page.getByRole('button', { pressed: true })).waitFor();
   const afterReparent = fs.readFileSync(appFile, 'utf8');
   assert.notEqual(afterReparent, beforeReparent);
-  await tools.getByRole('button', { name: 'Undo', exact: true }).click();
+  await historyTools.getByRole('button', { name: 'Undo', exact: true }).click();
   await reparentFixture.locator('.origin-parent > .relocated-layer > strong').waitFor();
   assert.equal(fs.readFileSync(appFile, 'utf8'), beforeReparent);
-  await tools.getByRole('button', { name: 'Redo', exact: true }).click();
+  await historyTools.getByRole('button', { name: 'Redo', exact: true }).click();
   await reparentFixture.locator('.destination-parent > .relocated-layer > strong').waitFor();
   assert.equal(fs.readFileSync(appFile, 'utf8'), afterReparent);
   assert.deepEqual(errors, []);
@@ -878,7 +879,7 @@ document.body.append(<section className="legacy-layout-fixture">
   await waitForSource(project, (code) => code.includes('>Save both edits</p>'));
   await direct.filter({ hasText: /^Save both edits$/ }).waitFor();
   await mode.selectOption('instant');
-  await tools.getByRole('button', { name: 'Undo', exact: true }).click();
+  await historyTools.getByRole('button', { name: 'Undo', exact: true }).click();
   await waitForSource(project, (source) => source === beforeStaging);
   await waitForSource(project, (css) => css === beforeStagingCss, 'fixture.css');
   await page.reload();
@@ -1125,7 +1126,7 @@ document.body.append(<section className="legacy-layout-fixture">
   await guide.focus();
   await page.keyboard.press('Delete');
   await guide.waitFor({ state: 'detached' });
-  await tools.getByRole('button', { name: 'Undo', exact: true }).click();
+  await historyTools.getByRole('button', { name: 'Undo', exact: true }).click();
   await waitForStyles(direct, { translate: 'none' });
   assert.equal(fs.readFileSync(appFile, 'utf8'), beforeStaging);
   assert.deepEqual(errors, []);
@@ -1156,7 +1157,7 @@ document.body.append(<section className="legacy-layout-fixture">
     'fixture.css',
   );
   assert.equal(await direct.evaluate((el) => el.style.translate), '');
-  await tools.getByRole('button', { name: 'Undo', exact: true }).click();
+  await historyTools.getByRole('button', { name: 'Undo', exact: true }).click();
   await waitForStyles(direct, { translate: 'none' });
   assert.equal(fs.readFileSync(appFile, 'utf8'), beforeStaging);
   assert.deepEqual(errors, []);
@@ -1234,13 +1235,13 @@ document.body.append(<section className="legacy-layout-fixture">
   await dragLayoutCard(targetContainer);
   await page.mouse.up();
   await targetContainer.getByText('Move this card', { exact: true }).waitFor();
-  await tools.getByRole('button', { name: 'Undo', exact: true }).click();
+  await historyTools.getByRole('button', { name: 'Undo', exact: true }).click();
   await sourceContainer
     .locator(':scope > div:nth-child(2)')
     .filter({ hasText: 'Move this card' })
     .waitFor();
   assert.equal(fs.readFileSync(appFile, 'utf8'), afterReorder);
-  await tools.getByRole('button', { name: 'Undo', exact: true }).click();
+  await historyTools.getByRole('button', { name: 'Undo', exact: true }).click();
   await sourceContainer
     .locator(':scope > div:first-child')
     .filter({ hasText: 'Move this card' })
@@ -1288,7 +1289,7 @@ document.body.append(<section className="legacy-layout-fixture">
     .filter({ hasText: 'Move this card' })
     .waitFor();
   await waitForStyles(card, { position: 'static' });
-  await tools.getByRole('button', { name: 'Undo', exact: true }).click();
+  await historyTools.getByRole('button', { name: 'Undo', exact: true }).click();
   // CSS HMR can restore absolute positioning while the old JSX still
   // renders the card second. Wait for the first Undo's reload before
   // issuing another Undo, which leaves the sibling order unchanged.
@@ -1299,7 +1300,7 @@ document.body.append(<section className="legacy-layout-fixture">
   await waitForStyles(firstCard, { position: 'absolute' });
   assert.equal(fs.readFileSync(appFile, 'utf8'), absoluteSource);
   assert.equal(flowCss(), absoluteCss);
-  await tools.getByRole('button', { name: 'Undo', exact: true }).click();
+  await historyTools.getByRole('button', { name: 'Undo', exact: true }).click();
   // Distinguish a failed restore from a stale stylesheet in the iframe.
   await waitForSource(project, (css) => css === beforeFlowCss, 'fixture.css');
   await waitForStyles(firstCard, { position: 'static' });
@@ -1788,7 +1789,7 @@ document.body.append(<section className="legacy-layout-fixture">
       fs.readFileSync(appFile, 'utf8').split('className="block-reorder-example"')[1],
       /translate:/,
     );
-    await tools.getByRole('button', { name: 'Undo', exact: true }).click();
+    await historyTools.getByRole('button', { name: 'Undo', exact: true }).click();
     await blockGroup.locator(':scope > .block-demo-hero:first-child').waitFor();
     assert.equal(fs.readFileSync(appFile, 'utf8'), originalBlockCode);
   }
@@ -1952,7 +1953,7 @@ document.body.append(<section className="inspector-test-grid">
   for (const chip of [renderedFirst, renderedSecond]) {
     await waitForStyles(chip, { 'background-color': 'rgb(17, 119, 102)' });
   }
-  await tools.getByRole('button', { name: 'Undo', exact: true }).click();
+  await historyTools.getByRole('button', { name: 'Undo', exact: true }).click();
   await waitForStyles(renderedSecond, { 'background-color': 'rgb(51, 51, 51)' });
   assert.equal(
     fs.readFileSync(appFile, 'utf8'),
@@ -2075,7 +2076,7 @@ document.body.append(<section className="inspector-test-grid">
     ['Redo', [1, 2, 3]],
   ]) {
     for (const step of steps) {
-      await tools.getByRole('button', { name: action, exact: true }).click();
+      await historyTools.getByRole('button', { name: action, exact: true }).click();
       await waitForSource(project, (jsx) => jsx === states[step].jsx);
       await waitForSource(project, (css) => css === states[step].css, 'inspector.css');
       await inspectorGrid
@@ -2097,7 +2098,7 @@ document.body.append(<section className="inspector-test-grid">
 
   const externalCss = states[3].css + '\n/* outside editor */\n';
   fs.writeFileSync(inspectorCss, externalCss);
-  await tools.getByRole('button', { name: 'Undo', exact: true }).click();
+  await historyTools.getByRole('button', { name: 'Undo', exact: true }).click();
   await page
     .getByRole('alert')
     .filter({ hasText: 'inspector.css changed outside Tenaoshi' })
