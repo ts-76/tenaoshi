@@ -183,7 +183,96 @@ function isClient(program: t.Program) {
   return program.directives.some((d) => d.value.value === 'use client');
 }
 
+function* dependencies(program: t.Program) {
+  for (const node of program.body) {
+    if (!(
+      t.isImportDeclaration(node) ||
+      t.isExportAllDeclaration(node) ||
+      t.isExportNamedDeclaration(node)
+    ))
+      continue;
+    if (t.isImportDeclaration(node) ? node.importKind === 'type' : node.exportKind === 'type')
+      continue;
+    const spec = node.source?.value;
+    if (!spec || staticAsset(spec)) continue;
+
+    if (
+      t.isImportDeclaration(node) &&
+      node.specifiers.length &&
+      node.specifiers.every((item) => t.isImportSpecifier(item) && item.importKind === 'type')
+    )
+      continue;
+    if (
+      t.isExportNamedDeclaration(node) &&
+      node.specifiers.length &&
+      node.specifiers.every((item) => t.isExportSpecifier(item) && item.exportKind === 'type')
+    )
+      continue;
+    yield spec;
+  }
+}
+
+// Only build the reverse graph when a server-only import needs a boundary check.
+function hasClientParent(paths: ProjectPaths, caller: string) {
+  const parents = new Map<string, string[]>();
+  const clients = new Set<string>();
+  let remaining = maxScanBytes,
+    entries = 0;
+  const dirs = [''];
+  while (dirs.length) {
+    const dir = dirs.pop()!;
+    const handle = fs.opendirSync(path.join(paths.root, dir));
+    try {
+      for (let item = handle.readSync(); item; item = handle.readSync()) {
+        if (++entries > 20000) throw Error('Too many files to verify client boundaries.');
+        if (ignored.test(item.name)) continue;
+        const file = path.posix.join(dir, item.name);
+        if (item.isDirectory()) {
+          dirs.push(file);
+          continue;
+        }
+        if (!item.isFile() || !/\.[jt]sx?$/.test(file) || file.endsWith('.d.ts')) continue;
+        const code = read(paths, file, remaining);
+        remaining -= Buffer.byteLength(code);
+        if (!/import|export/.test(code)) continue;
+        let program: t.Program;
+        try {
+          program = parseModule(code).program;
+        } catch {
+          continue;
+        }
+        if (isClient(program)) clients.add(file);
+        for (const spec of dependencies(program)) {
+          if (!spec.startsWith('./') && !spec.startsWith('../')) continue;
+          let child: string;
+          try {
+            child = resolveLocal(paths, file, spec);
+          } catch {
+            continue;
+          }
+          const list = parents.get(child) ?? [];
+          list.push(file);
+          parents.set(child, list);
+        }
+      }
+    } finally {
+      handle.closeSync();
+    }
+  }
+  const queue = [caller],
+    seen = new Set<string>();
+  while (queue.length) {
+    const file = queue.pop()!;
+    if (seen.has(file)) continue;
+    seen.add(file);
+    if (clients.has(file)) return true;
+    for (const parent of parents.get(file) ?? []) queue.push(parent);
+  }
+  return false;
+}
+
 function checkImports(paths: ProjectPaths, file: string, caller: string, callerProgram: t.Program) {
+  let parentClient: boolean | undefined;
   const queue = [{ file, client: isClient(callerProgram) }],
     seen = new Set<string>();
   let remaining = maxScanBytes;
@@ -198,18 +287,8 @@ function checkImports(paths: ProjectPaths, file: string, caller: string, callerP
     remaining -= Buffer.byteLength(code);
     const { program } = parseModule(code);
     const client = inherited || isClient(program);
-    for (const node of program.body) {
-      if (!(
-        t.isImportDeclaration(node) ||
-        t.isExportAllDeclaration(node) ||
-        t.isExportNamedDeclaration(node)
-      ))
-        continue;
-      if (t.isImportDeclaration(node) ? node.importKind === 'type' : node.exportKind === 'type')
-        continue;
-      const spec = node.source?.value;
-      if (!spec || staticAsset(spec)) continue;
-      if (client && spec === 'server-only')
+    for (const spec of dependencies(program)) {
+      if (spec === 'server-only' && (client || (parentClient ??= hasClientParent(paths, caller))))
         throw Error('A client component cannot import a server-only module.');
       if (spec.startsWith('./') || spec.startsWith('../'))
         queue.push({ file: resolveLocal(paths, next, spec), client });
