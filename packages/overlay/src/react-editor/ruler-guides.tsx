@@ -98,8 +98,18 @@ export function RulerGuides({
     const observer = new ResizeObserver(measure);
     observer.observe(scroll);
     observer.observe(frame);
+    // Moving a board changes translate during drag and left/top on commit or
+    // board switch. None of these changes resize the frame.
+    const group = frame.closest('.artboard-group');
+    const placement = new MutationObserver(measure);
+    // The canvas gutters also change after the toolbar wraps on navigation.
+    const stage = frame.closest('.canvas-stage');
+    for (const element of [group, stage]) {
+      if (element) placement.observe(element, { attributeFilter: ['style'] });
+    }
     scroll.addEventListener('scroll', onScroll, { passive: true });
     return () => {
+      placement.disconnect();
       observer.disconnect();
       scroll.removeEventListener('scroll', onScroll);
       if (pending !== undefined) cancelAnimationFrame(pending);

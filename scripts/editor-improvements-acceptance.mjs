@@ -344,6 +344,127 @@ try {
   }
   await compare.click();
   console.log('PASS live and comparison previews follow the OS color scheme');
+  const settings = page.getByRole('dialog', { name: 'Page boards' });
+  await btn('Page boards').click();
+  await settings.getByLabel('Path 1').fill('/');
+  await settings.getByLabel('Width 1').fill('520');
+  await settings.getByLabel('Height 1').fill('480');
+  await settings.getByLabel('Appearance 1').selectOption('light');
+  await settings.getByLabel('Path 2').fill('/pricing');
+  await settings.getByLabel('Width 2').fill('390');
+  await settings.getByLabel('Height 2').fill('640');
+  await settings.getByLabel('Appearance 2').selectOption('dark');
+  await btn('Apply boards').click();
+  const checkBoard = async (target, value) =>
+    assert.equal(
+      await pollPreview(
+        () =>
+          target.evaluate((el) =>
+            [
+              location.pathname.replace('/__tenaoshi_proxy__', ''),
+              innerWidth,
+              innerHeight,
+              getComputedStyle(el).backgroundColor,
+            ].join('|'),
+          ),
+        (actual) => actual === value,
+      ),
+      value,
+    );
+  const homeBoard = '/|520|480|rgb(255, 255, 255)';
+  const pricingBoard = '/pricing|390|640|rgb(17, 17, 17)';
+  await checkBoard(child, homeBoard);
+  await checkBoard(mirror, pricingBoard);
+  await page.getByLabel('Editor appearance').selectOption('dark');
+  await checkBoard(child, homeBoard);
+  await checkBoard(mirror, pricingBoard);
+  await page.getByLabel('Editor appearance').selectOption('system');
+  await select('Static child');
+  await btn('Zoom in').click();
+  await scroll.evaluate((el) => el.scrollBy(10, 10));
+  const grip = btn('Move board 1');
+  await grip.scrollIntoViewIfNeeded();
+  const startGrip = await grip.boundingBox();
+  await page.mouse.move(startGrip.x + 8, startGrip.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(startGrip.x + 43, startGrip.y + 53, { steps: 5 });
+  await page.mouse.up();
+  const movedGrip = await grip.boundingBox();
+  assert.ok(
+    Math.abs(movedGrip.x - startGrip.x - 35) < 2 && Math.abs(movedGrip.y - startGrip.y - 45) < 2,
+    JSON.stringify({ startGrip, movedGrip }),
+  );
+  const savedPoint = await grip.getAttribute('title');
+  await btn('Move board 2').press('Shift+ArrowDown');
+  assert.match(await btn('Move board 2').getAttribute('title'), /Y 10$/);
+  await layer('Static child').and(page.locator('[aria-pressed=true]')).waitFor();
+  await btn('Edit /pricing artboard').click();
+  await checkBoard(child, pricingBoard);
+  await page
+    .locator('.artboard-group[data-editing=true] .artboard-label')
+    .getByText('/pricing', { exact: true })
+    .waitFor();
+  await select('Static child');
+  await page.reload();
+  await checkBoard(child, pricingBoard);
+  await checkBoard(mirror, homeBoard);
+  assert.equal(await grip.getAttribute('title'), savedPoint);
+  await btn('Reset positions').click();
+  assert.match(await grip.getAttribute('title'), /X 0 Y 0$/);
+  await checkBoard(child, pricingBoard);
+  await expectFile(source);
+  await expectFile(css, 'app.css');
+  // Equal-sized boards change origin without triggering ResizeObserver.
+  await btn('Page boards').click();
+  await settings.getByLabel('Width 1').fill('390');
+  await settings.getByLabel('Height 1').fill('640');
+  await btn('Apply boards').click();
+  await checkBoard(child, pricingBoard);
+  for (const direction of ['vertical', 'horizontal'])
+    await btn('Draw ' + direction + ' guide').press('Enter');
+  const checkOrigin = async () => {
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    const offsets = await scroll.evaluate((scene) => {
+      const box = scene.getBoundingClientRect();
+      const frame = scene.querySelector('.artboard-frame').getBoundingClientRect();
+      return ['x', 'y'].flatMap((axis) => {
+        const prop = axis === 'x' ? 'left' : 'top';
+        const origin = frame[prop] - box[prop];
+        const middle = origin + frame[axis === 'x' ? 'width' : 'height'] / 2;
+        const zero = document.querySelector('.guide-rail[data-axis=' + axis + '] [data-zero]');
+        const guide = document.querySelector('.canvas-guide[data-axis=' + axis + ']');
+        return [parseFloat(zero?.style[prop]) - origin, parseFloat(guide?.style[prop]) - middle];
+      });
+    });
+    assert.ok(
+      offsets.every((delta) => Math.abs(delta) <= 1),
+      JSON.stringify(offsets),
+    );
+  };
+  await page.locator('.canvas-guide[data-axis=y]').waitFor();
+  await checkOrigin();
+  const handle = await btn('Move board 2').boundingBox();
+  await page.mouse.move(handle.x + 8, handle.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + 28, handle.y + 38, { steps: 4 });
+  await checkOrigin();
+  await page.mouse.up();
+  await checkOrigin();
+  await btn('Edit / artboard').click();
+  await checkBoard(child, '/|390|640|rgb(255, 255, 255)');
+  await checkOrigin();
+  for (const axis of ['x', 'y'])
+    await page.locator('.canvas-guide[data-axis=' + axis + ']').press('Delete');
+  await btn('Page boards').click();
+  await btn('Exit page boards').click();
+  await page.locator('.comparison-board').waitFor({ state: 'detached' });
+  await select('Static child');
+  console.log('PASS independent board layout, preferences, switching, restoration and reset');
   const viewport = async (name) => {
     await page.getByRole('combobox', { name: 'Viewport', exact: true }).click();
     await page.getByRole('option', { name, exact: true }).click();

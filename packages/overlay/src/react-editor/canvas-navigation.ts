@@ -401,6 +401,7 @@ export function useCanvasNavigation({
     handTool,
     selectTool,
     stepZoom,
+    holdScale: () => setView({ zoom: scale }),
     fit,
     startPan,
     movePan,

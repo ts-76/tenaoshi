@@ -34,7 +34,32 @@ export function comparisonUrl(previewUrl: string, path: string, suffix = '') {
 export const minCustomWidth = 240;
 export const maxCustomWidth = 4096;
 export const maxPages = 6;
-export type PageLayout = { active: number; pages: { path: string; width: number }[] };
+export const maxBoardPosition = 32768;
+export const minBoardHeight = 120;
+export const maxBoardHeight = 4096;
+export type BoardScheme = 'system' | 'light' | 'dark';
+export type PageBoard = {
+  path: string;
+  width: number;
+  height?: number;
+  scheme?: BoardScheme;
+  x?: number;
+  y?: number;
+};
+export type PageLayout = { active: number; pages: PageBoard[] };
+
+export function boardPositions(pages: PageBoard[], defaultHeight: number) {
+  let next = 0;
+  return pages.map((page) => {
+    const x = page.x ?? Math.min(next, maxBoardPosition);
+    next = Math.max(next, x + page.width + 32);
+    return { x, y: page.y ?? 0, width: page.width, height: page.height ?? defaultHeight };
+  });
+}
+
+function inRange(value: number | undefined, min: number, max: number) {
+  return value === undefined || (Number.isInteger(value) && value >= min && value <= max);
+}
 
 // Store only explicit app paths. Never persist a preview's query or fragment.
 export function validPagePath(path: string) {
@@ -73,7 +98,11 @@ export function validPageLayout(value: unknown): value is PageLayout {
         validPagePath(page?.path) &&
         Number.isInteger(page.width) &&
         page.width >= minCustomWidth &&
-        page.width <= maxCustomWidth,
+        page.width <= maxCustomWidth &&
+        inRange(page.height, minBoardHeight, maxBoardHeight) &&
+        inRange(page.x, 0, maxBoardPosition) &&
+        inRange(page.y, 0, maxBoardPosition) &&
+        (page.scheme === undefined || ['system', 'light', 'dark'].includes(page.scheme)),
     )
   );
 }
