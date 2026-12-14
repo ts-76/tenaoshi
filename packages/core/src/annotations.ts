@@ -48,6 +48,20 @@ export interface Annotation {
 }
 
 export interface AnnotationReviewGroup {
+  previewReason?: 'jsx' | 'css' | 'files';
+  jsx?: {
+    source: string;
+    tag: string;
+    className: string | null;
+    self: boolean;
+    items: {
+      index: number;
+      tag: string;
+      className: string | null;
+      before: string;
+      after: string;
+    }[];
+  };
   css?: {
     file: string;
     selector: string;
