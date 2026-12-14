@@ -198,6 +198,32 @@ body {
   padding: 0 8px 8px;
   border-block-end: 1px solid var(--editor-border);
 }
+.layer-current,
+.layer-options {
+  margin-top: 6px;
+  font-size: 12px;
+}
+.layer-current {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--editor-selected);
+  color: var(--editor-active-text);
+  cursor: pointer;
+}
+.layer-options summary {
+  cursor: pointer;
+  color: var(--editor-muted);
+}
+.layer-options input {
+  vertical-align: middle;
+}
 .layer-scroll,
 .inspector-scroll {
   min-height: 0;
@@ -613,6 +639,18 @@ body {
   color: var(--editor-muted);
   padding-block: 4px;
 }
+.property-details[open] .property-overview {
+  display: none;
+}
+.property-overview strong {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  color: var(--color-text-primary);
+}
+.property-scope {
+  grid-column: 1 / -1;
+}
+.property-overview,
 .property-details dl {
   display: grid;
   grid-template-columns: 68px minmax(0, 1fr);
@@ -863,7 +901,9 @@ body {
   cursor: pointer;
 }
 @media (hover: hover) {
-  .layer-row:not(:hover):not(:focus-within) .layer-toggle[data-affected='false'] {
+  .layer-scroll[data-show-tools='false']
+    .layer-row:not(:hover):not(:focus-within)
+    .layer-toggle[data-affected='false'] {
     opacity: 0;
   }
 }
@@ -896,6 +936,12 @@ body {
   background: var(--editor-hover);
 }
 
+.change-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
 .session-history summary {
   cursor: pointer;
   font-size: 12px;

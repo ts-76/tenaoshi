@@ -170,6 +170,8 @@ function Layers({
   const t = useMessages();
 
   const [search, setSearch] = useState('');
+  const [showTools, setShowTools] = useState(false);
+  const [focusLayer, setFocusLayer] = useState<string>();
   const query = useDeferredValue(search.trim().toLowerCase());
   // Runtime instance IDs are random per document. Persist only authored locations
   // plus their occurrence, never the page text, route, or protection state.
@@ -215,6 +217,15 @@ function Layers({
       ?.querySelector('.layer-select[data-primary="true"]')
       ?.scrollIntoView({ block: 'nearest' });
   }, [selectedId, query, revealed]);
+
+  useEffect(() => {
+    if (!focusLayer || query) return;
+    if (focusLayer === selectedId && revealed)
+      scroll.current
+        ?.querySelector<HTMLButtonElement>('.layer-select[data-primary="true"]')
+        ?.focus();
+    setFocusLayer(undefined);
+  }, [focusLayer, query, selectedId, revealed]);
 
   function toggle(id: string) {
     setClosed((previous) => {
@@ -388,8 +399,43 @@ function Layers({
           onChange={setSearch}
           hasClear
         />
+        {snapshot.selection && selectedId && (
+          <button
+            type="button"
+            className="layer-current"
+            onClick={() => {
+              const branch = findBranch(snapshot.layers, selectedId);
+              if (!branch) return;
+              setSearch('');
+              setClosed((previous) => {
+                const next = new Set(previous);
+                for (const id of branch) next.delete(layerKeys.get(id)!);
+                return next;
+              });
+              setFocusLayer(selectedId);
+            }}
+          >
+            {t('Find selected layer')} · {snapshot.selection.text || snapshot.selection.tag}
+          </button>
+        )}
+        <details className="layer-options">
+          <summary>{t('Layer options')}</summary>
+          <label>
+            <input
+              type="checkbox"
+              checked={showTools}
+              onChange={(e) => setShowTools(e.target.checked)}
+            />
+            {t('Always show lock and visibility controls')}
+          </label>
+        </details>
       </div>
-      <div className="layer-scroll" ref={scroll} aria-label={t('Canvas layers')}>
+      <div
+        className="layer-scroll"
+        data-show-tools={showTools}
+        ref={scroll}
+        aria-label={t('Canvas layers')}
+      >
         {[...snapshot.protection.deepLocks].map(([id, label]) => (
           <button
             type="button"
@@ -953,37 +999,6 @@ function Canvas({
           startContent={
             <div className="canvas-tools">
               <IconButton
-                label={t('Undo')}
-                tooltip={t('Undo last source change')}
-                variant="ghost"
-                aria-keyshortcuts="Meta+Z Control+Z"
-                isDisabled={
-                  !snapshot.canUndo ||
-                  snapshot.saving ||
-                  snapshot.interacting ||
-                  snapshot.hasDraft ||
-                  snapshot.connection !== 'ready'
-                }
-                icon={<Icon icon={Undo2} size="sm" />}
-                onClick={() => void editor.changeHistory('undo')}
-              />
-              <IconButton
-                label={t('Redo')}
-                tooltip={t('Redo last source change')}
-                variant="ghost"
-                aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y"
-                isDisabled={
-                  !snapshot.canRedo ||
-                  snapshot.saving ||
-                  snapshot.interacting ||
-                  snapshot.hasDraft ||
-                  snapshot.connection !== 'ready'
-                }
-                icon={<Icon icon={Redo2} size="sm" />}
-                onClick={() => void editor.changeHistory('redo')}
-              />
-              <span className="tool-divider" aria-hidden="true" />
-              <IconButton
                 label={t('Select')}
                 tooltip={t('Select layers (V)')}
                 variant="ghost"
@@ -1423,7 +1438,41 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                 /\.[jt]sx:/i.test(snapshot.selection.source) && (
                   <JsxTools editor={editor} config={config} />
                 )}
-              <HistoryPanel editor={editor} snapshot={snapshot} />{' '}
+              <div className="change-tools" role="group" aria-label={t('History')}>
+                <IconButton
+                  label={t('Undo')}
+                  tooltip={t('Undo last source change')}
+                  size="sm"
+                  variant="ghost"
+                  aria-keyshortcuts="Meta+Z Control+Z"
+                  isDisabled={
+                    !snapshot.canUndo ||
+                    snapshot.saving ||
+                    snapshot.interacting ||
+                    snapshot.hasDraft ||
+                    snapshot.connection !== 'ready'
+                  }
+                  icon={<Icon icon={Undo2} size="sm" />}
+                  onClick={() => void editor.changeHistory('undo')}
+                />
+                <IconButton
+                  label={t('Redo')}
+                  tooltip={t('Redo last source change')}
+                  size="sm"
+                  variant="ghost"
+                  aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y"
+                  isDisabled={
+                    !snapshot.canRedo ||
+                    snapshot.saving ||
+                    snapshot.interacting ||
+                    snapshot.hasDraft ||
+                    snapshot.connection !== 'ready'
+                  }
+                  icon={<Icon icon={Redo2} size="sm" />}
+                  onClick={() => void editor.changeHistory('redo')}
+                />
+                <HistoryPanel editor={editor} snapshot={snapshot} />
+              </div>
               <StagedControls
                 editor={editor}
                 controller={editor.staged}

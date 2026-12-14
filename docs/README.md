@@ -6,3 +6,4 @@
 - [Template editing and review candidates](TEMPLATE-EDITING.md) documents tested operations and static analysis limits.
 - [npm release checklist](RELEASE.md) covers the local package checks, publication decision and registry verification.
 - [Responsive editing check](RESPONSIVE-CHECK.md) covers shared CSS, breakpoint boundaries, reload, Undo and repeated JSX in an existing app.
+- [Layer selection through Undo](EDITOR-WORKFLOW.md) compares the previous workflow and the current keyboard checks in Japanese and English.
