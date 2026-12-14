@@ -1244,9 +1244,11 @@ export function tenaoshiBridge(
         ) {
           const style = getComputedStyle(pane);
           const vertical =
-            /(auto|scroll|overlay)/.test(style.overflowY) && pane.scrollHeight > pane.clientHeight;
+            /^(auto|scroll|overlay|hidden)$/.test(style.overflowY) &&
+            pane.scrollHeight > pane.clientHeight;
           const horizontal =
-            /(auto|scroll|overlay)/.test(style.overflowX) && pane.scrollWidth > pane.clientWidth;
+            /^(auto|scroll|overlay|hidden)$/.test(style.overflowX) &&
+            pane.scrollWidth > pane.clientWidth;
           if (paging) {
             if (!vertical) continue;
             const previous = pane.scrollTop;
@@ -1257,13 +1259,23 @@ export function tenaoshiBridge(
           if (!vertical && !horizontal) continue;
           const box = pane.getBoundingClientRect();
           const rect = target.getBoundingClientRect();
+          // DOMRects include ancestor transforms. Scroll offsets and borders
+          // are in the pane's local CSS pixels, independently on each axis.
+          const scaleX = box.width / pane.offsetWidth;
+          const scaleY = box.height / pane.offsetHeight;
           pane.scrollBy({
-            left: horizontal
-              ? rect.left + rect.width / 2 - box.left - pane.clientLeft - pane.clientWidth / 2
-              : 0,
-            top: vertical
-              ? rect.top + rect.height / 2 - box.top - pane.clientTop - pane.clientHeight / 2
-              : 0,
+            left:
+              horizontal && scaleX > 0 && Number.isFinite(scaleX)
+                ? (rect.left + rect.width / 2 - box.left) / scaleX -
+                  pane.clientLeft -
+                  pane.clientWidth / 2
+                : 0,
+            top:
+              vertical && scaleY > 0 && Number.isFinite(scaleY)
+                ? (rect.top + rect.height / 2 - box.top) / scaleY -
+                  pane.clientTop -
+                  pane.clientHeight / 2
+                : 0,
             behavior: 'instant',
           });
         }
