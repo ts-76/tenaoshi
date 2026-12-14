@@ -115,6 +115,9 @@ export function gridHandles(context: DestinationContext, styles: Selection['styl
     const start = parseFloat(
       (h.axis === 'x' ? (borders[3] ?? borders[1]) : borders[0]) ?? borders[0] ?? '0',
     );
-    return extent === undefined || (h.position >= start && h.position <= start + Number(extent));
+    // clientWidth and clientHeight are rounded to the nearest CSS pixel.
+    return (
+      extent === undefined || (h.position >= start && h.position <= start + Number(extent) + 0.5)
+    );
   });
 }
