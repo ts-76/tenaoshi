@@ -1,6 +1,14 @@
 import { useMessages, detailError } from './language.js';
 import { coordinate, openPath } from './svg-coordinates.js';
-import { svgGeometry, svgTools, type SvgDraft, type SvgPoint, type SvgTool } from '@tenaoshi/core';
+import {
+  starVertices,
+  polygonVertices,
+  svgGeometry,
+  svgTools,
+  type SvgDraft,
+  type SvgPoint,
+  type SvgTool,
+} from '@tenaoshi/core';
 import { useRef, useState, createElement } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { canInsert, type EditorSnapshot, type Selection } from './editor-model.js';
@@ -13,6 +21,7 @@ const labels = {
   circle: 'Circle',
   line: 'Line',
   path: 'Pen',
+  polygon: 'Polygon',
 };
 function existing({ tag, svg }: Selection): SvgDraft | undefined {
   if (!svg || !svgTools.includes(tag as SvgTool)) return;
@@ -20,8 +29,8 @@ function existing({ tag, svg }: Selection): SvgDraft | undefined {
   const n = (key: string) => Number(a[key] ?? 0);
   const point = (x: number, y: number) => ({ x, y });
   let points: SvgPoint[];
-  if (tag === 'path') {
-    const parsed = openPath(a.d ?? '');
+  if (tag === 'path' || tag === 'polygon') {
+    const parsed = tag === 'polygon' ? polygonVertices(a.points ?? '') : openPath(a.d ?? '');
     if (!parsed) return;
     points = parsed;
   } else if (tag === 'rect')
@@ -141,10 +150,13 @@ export function SvgEditor({
                   {t(labels[shape])}
                 </button>
               ))}
+              <button onClick={() => set({ tool: 'polygon', points: starVertices(bounds) })}>
+                {t('Star')}
+              </button>
             </div>
           )}
           <small>
-            {tool === 'path' ? t('Click to add points.') : t('Drag to draw.')}
+            {tool === 'path' || tool === 'polygon' ? t('Click to add points.') : t('Drag to draw.')}
             {t('Drag handles to adjust. Only the current shape is shown.')}
           </small>
           <div className="svg-scroll">
@@ -164,7 +176,7 @@ export function SvgEditor({
                   return;
                 const handle = (e.target as Element).getAttribute('data-point');
                 if (handle !== null) drag.current = Number(handle);
-                else if (tool === 'path') {
+                else if (tool === 'path' || tool === 'polygon') {
                   if (points.length < 256) set({ tool, points: [...points, p] });
                   return;
                 } else {
@@ -235,7 +247,7 @@ export function SvgEditor({
                     />
                   </label>
                 ))}
-                {tool === 'path' && (
+                {(tool === 'path' || tool === 'polygon') && (
                   <button onClick={() => set({ tool, points: points.filter((_, j) => j !== i) })}>
                     {t('Remove')}
                   </button>

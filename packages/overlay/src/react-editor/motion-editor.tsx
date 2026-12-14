@@ -1,3 +1,5 @@
+import { motionUtility } from '@tenaoshi/core';
+import { SourceDiff } from './staged-controls.js';
 import { useMessages, detailError } from './language.js';
 import { useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
@@ -42,7 +44,12 @@ export function MotionEditor({
   const [error, fail] = useState('');
   const [busy, pending] = useState(false);
   const option = options[index];
+  const [diff, review] = useState<Awaited<ReturnType<EditorSession['previewMotion']>>>();
+  const draftKey = JSON.stringify([index, name, duration, loop, easing]);
+  const [reviewed, mark] = useState('');
+  const ready = !!diff && reviewed === draftKey;
   function reset(items: Options, i: number) {
+    review(undefined);
     choose(i);
     const entry = items[i];
     rename(entry.current?.name ?? entry.available[0]);
@@ -57,6 +64,7 @@ export function MotionEditor({
     const layer = snapshot.selection;
     if (!layer) return;
     select(layer);
+    review(undefined);
     list([]);
     fail('');
     pending(true);
@@ -75,13 +83,19 @@ export function MotionEditor({
     if (!target || !option) return;
     pending(true);
     try {
-      await editor.saveMotion(target, option, {
+      const settings = {
         duration: Number(duration),
         name,
         loop: !scroll && loop,
         easing,
         ...(scroll ? { range: { start: +start, end: +end } } : {}),
-      });
+      };
+      if (option.version && !ready) {
+        review(await editor.previewMotion(target, option, settings));
+        mark(draftKey);
+        return;
+      }
+      await editor.saveMotion(target, option, settings);
       dialog.current?.close();
     } catch (e) {
       fail(e instanceof Error ? e.message : String(e));
@@ -116,7 +130,7 @@ export function MotionEditor({
         <header>
           <strong>{t('CSS animation')}</strong>
         </header>
-        <div className="motion-fields">
+        <div className="motion-fields" onChange={() => fail('')}>
           {busy && !option && <span>{t('Reading animation sources…')}</span>}
           {error && <div role="alert">{detailError(error)}</div>}
           {option && (
@@ -131,15 +145,34 @@ export function MotionEditor({
                   ))}
                 </select>
               </label>
-              <small>
-                {t(
-                  option.count === 1
-                    ? '{0} matching element on this page.'
-                    : '{0} matching elements on this page.',
-                  option.count,
-                )}{' '}
-                {t('Other pages using this class also change.')}
-              </small>
+              {option.version ? (
+                <small>
+                  {option.version === 3
+                    ? 'theme.extend.animation + theme.extend.keyframes'
+                    : '@theme'}{' '}
+                  · {option.source}
+                  <br />
+                  {t(
+                    'Add {0} to {1}',
+                    'motion-safe:animate-' +
+                      motionUtility(
+                        { name, duration: Number(duration), easing, loop },
+                        option.existing,
+                      ),
+                    target?.source ?? '',
+                  )}
+                </small>
+              ) : (
+                <small>
+                  {t(
+                    option.count === 1
+                      ? '{0} matching element on this page.'
+                      : '{0} matching elements on this page.',
+                    option.count,
+                  )}{' '}
+                  {t('Other pages using this class also change.')}
+                </small>
+              )}
               <label>
                 {t('Keyframes')}
                 <select value={name} onChange={(e) => rename(e.target.value)}>
@@ -168,14 +201,16 @@ export function MotionEditor({
                   ))}
                 </select>
               </label>
-              <label>
-                {t('Scroll into view')}
-                <input
-                  type="checkbox"
-                  checked={scroll}
-                  onChange={(e) => trigger(e.target.checked)}
-                />
-              </label>
+              {!option.version && (
+                <label>
+                  {t('Scroll into view')}
+                  <input
+                    type="checkbox"
+                    checked={scroll}
+                    onChange={(e) => trigger(e.target.checked)}
+                  />
+                </label>
+              )}
               {scroll ? (
                 <>
                   <label>
@@ -232,6 +267,7 @@ export function MotionEditor({
                   'Use Preview in the toolbar to play. Motion stays off while editing and when reduced motion is requested.',
                 )}
               </small>
+              {option.version && ready && <SourceDiff files={diff} />}
             </>
           )}
         </div>
@@ -244,12 +280,12 @@ export function MotionEditor({
             onClick={() => dialog.current?.close()}
           />
           <Button
-            label={t('Save animation')}
+            label={option?.version && !ready ? t('Review changes') : t('Save animation')}
             size="sm"
             isDisabled={
               busy ||
               !option ||
-              !!error ||
+              (!!error && !option.version) ||
               invalidRange ||
               !Number.isInteger(+duration) ||
               +duration < 100 ||

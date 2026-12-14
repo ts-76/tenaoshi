@@ -73,3 +73,4 @@ export * from './svg-geometry.js';
 export type { DeclarationTrace, TraceDeclaration } from './declaration-trace.js';
 export { clipboardMarkup, type ClipboardNode } from './clipboard-markup.js';
 export { assetPaste, markLayerCopy } from './window-messages.js';
+export { motionUtility } from './motion-utility.js';

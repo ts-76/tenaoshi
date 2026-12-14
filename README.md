@@ -82,13 +82,18 @@ Select a layer and open **Properties → Animation** in instant mode. Choose a c
 
 Choose **Preview** to play and **Select** to stop. Saved motion only runs under `prefers-reduced-motion: no-preference`. **Cancel** discards the draft. **Undo** restores the stylesheet. Reopen **Animation** to adjust a saved rule.
 
-This workflow targets a single top-level class rule in plain CSS. Existing keyframes are reused without changing their definitions. Authored animation declarations, CSS Modules, Sass and Tailwind entries stay outside this editor. Active Web Animations on matching elements are flagged as script-controlled. JavaScript that directly updates styles cannot always be detected.
+For plain CSS, choose a single top-level class rule. Existing keyframes are reused without changing their definitions. Authored animation declarations, CSS Modules and Sass stay outside this editor. Active Web Animations on matching elements are flagged as script-controlled. JavaScript that directly updates styles cannot always be detected.
 
-Enable **Scroll into view** and set the entry start and end percentages. Save and scroll in both directions in **Preview**. Browsers without the required scroll timeline and range support show the content without this animation.
+For a single static JSX element, choose **Tailwind v3** or **Tailwind v4** under **Apply to**. Pick a preset and choose **Review changes** to inspect the new animation, keyframes and `motion-safe:animate-…` class. **Save animation** writes both files together. **Undo** restores both. Existing animations are protected. To adjust a saved Tailwind definition, edit it in source.
+
+- v3 uses `@tailwind utilities` and a directly exported object in the root `tailwind.config.js` or `tailwind.config.ts`. The editor adds entries under `theme.extend.animation` and `theme.extend.keyframes`.
+- v4 uses `@import "tailwindcss"` and a single plain `@theme` block, creating the block if needed. Use an unprefixed setup that scans the selected JSX file. Restart the dev server if configuration changes do not reload.
+
+For plain CSS, enable **Scroll into view** and set the entry start and end percentages. Save and scroll in both directions in **Preview**. Browsers without the required scroll timeline and range support show the content without this animation.
 
 ### SVG shapes
 
-Select an inline JSX `<svg>` in Layers and choose **Properties → Draw SVG**. Drag a rectangle, ellipse, circle or line, or choose **Pen** and click successive points. Zoom and drag handles or enter coordinates in SVG units. **Save shape** writes one change. **Cancel** leaves the source untouched. Use **Undo** to revert a save.
+Select an inline JSX `<svg>` in Layers and choose **Properties → Draw SVG**. Drag a rectangle, ellipse, circle or line, or choose **Pen** and click successive points. Choose **Polygon** and click at least three vertices, or **Star** to start with a five-point star. Both save as `<polygon>` and reopen as individual vertices. Zoom and drag handles or enter coordinates in SVG units. **Save shape** writes one change. **Cancel** leaves the source untouched. Use **Undo** to revert a save.
 
 Select a direct child and choose **Edit SVG shape** to adjust its geometry in isolation. Use static numeric attributes and open paths with explicit absolute `M` and `L` commands (up to 256 points). Groups, transformed children, curves, dynamic geometry and spread props are outside this workflow.
 

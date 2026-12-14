@@ -29,3 +29,14 @@ dialog.motion-editor {
   color: var(--color-text-secondary);
   line-height: 1.5;
 }
+.motion-fields small,
+.motion-fields .source-diff-file {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.motion-editor:has(.source-diff-file) {
+  width: min(680px, 95vw);
+}
+.motion-fields {
+  grid-template-columns: minmax(0, 1fr);
+}

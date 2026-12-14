@@ -1,3 +1,9 @@
+import {
+  existingMotion,
+  tailwindEntry,
+  motionPresets,
+  writeTailwindMotion,
+} from './tailwind-motion.js';
 import { inspectMotion, writeMotion } from './css-motion.js';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -18,6 +24,7 @@ import {
   type JSXMutation,
 } from '@tenaoshi/ast-writer';
 import {
+  motionUtility,
   generatedStylesheetReason,
   isGeneratedStylesheet,
   camelToKebab,
@@ -248,6 +255,8 @@ export class MutationService {
                 'text',
                 'remove-style',
                 'append-class',
+                'motion-definition',
+                'motion-class',
                 'append-module-class',
                 'css-rule',
                 'stylex',
@@ -605,6 +614,102 @@ export class MutationService {
     return this.inspectSource(file, editableStylesheet, (code, _digest, canonical) => {
       this.assertAuthoredStylesheet(canonical);
       return inspectCssRule(code, target, canonical);
+    });
+  }
+
+  // Webpack exposes a bundle URL, not the CSS source. Only follow direct
+  // relative imports of the unambiguous App Router root layout.
+  private nextMotionEntry() {
+    const layouts = ['app', 'src/app']
+      .flatMap((dir) => ['js', 'jsx', 'tsx', 'ts'].map((ext) => dir + '/layout.' + ext))
+      .filter((file) => fs.existsSync(path.join(this.projectRoot, file)));
+    if (layouts.length !== 1) throw Error('Choose a unique Next.js root layout.');
+    const layout = this.resolveFile(layouts[0]);
+    if (fs.statSync(layout).size > PREVIEW_SOURCE_BYTES) throw Error('Layout too large.');
+    const ast = parse(fs.readFileSync(layout, 'utf8'), {
+      sourceType: 'module',
+      plugins: ['jsx', 'typescript'],
+    });
+    const entries = new Set<string>();
+    for (const node of ast.program.body) {
+      if (
+        node.type !== 'ImportDeclaration' ||
+        node.importKind === 'type' ||
+        !/^\.{1,2}\/.*\.css$/i.test(node.source.value) ||
+        /\.module\.css$/i.test(node.source.value)
+      )
+        continue;
+      const css = this.resolveFile(path.resolve(path.dirname(layout), node.source.value));
+      if (fs.statSync(css).size > PREVIEW_SOURCE_BYTES) throw Error('Stylesheet too large.');
+      if (tailwindEntry(fs.readFileSync(css, 'utf8')))
+        entries.add(path.relative(this.projectRoot, css).split(path.sep).join('/'));
+    }
+    if (entries.size !== 1) throw Error('Choose a unique Tailwind entry in the root layout.');
+    return [...entries][0];
+  }
+
+  // Unused theme tokens may be omitted from compiled CSS. Check the source
+  // import graph again during prepare, including imports absent from CSSOM.
+  private motionImports(entry: string) {
+    const seen = new Set<string>();
+    let budget = PREVIEW_SOURCE_BYTES;
+    let imported = '';
+    const visit = (file: string) => {
+      if (seen.has(file)) return;
+      seen.add(file);
+      if (seen.size > 60 || (budget -= fs.statSync(file).size) < 0 || !/\.css$/i.test(file))
+        throw Error('Cannot verify Tailwind imports.');
+      this.assertAuthoredStylesheet(file);
+      const code = fs.readFileSync(file, 'utf8');
+      if (file !== entry) imported += '\n' + code;
+      for (const node of parseStylesheet(code, file).nodes) {
+        if (node.type !== 'atrule' || node.name.toLowerCase() !== 'import') continue;
+        const spec = /^(?:url\(\s*)?(['"])([^'"]+)\1/.exec(node.params)?.[2];
+        if (spec === 'tailwindcss') continue;
+        if (!spec || !spec.startsWith('.')) throw Error('Cannot verify external Tailwind imports.');
+        visit(this.resolveFile(path.resolve(path.dirname(file), spec)));
+      }
+    };
+    visit(entry);
+    return imported;
+  }
+
+  inspectTailwindMotion(entry: string) {
+    const bundle = /^\/?_next\/static\/css\/app\/layout\.css$/.test(entry);
+    const authored = bundle ? this.nextMotionEntry() : entry;
+    const css = this.resolveFile(authored);
+    if (
+      !/\.css$/i.test(css) ||
+      /\.module\.css$/i.test(css) ||
+      fs.statSync(css).size > PREVIEW_SOURCE_BYTES
+    )
+      throw Error('Choose a Tailwind entry.');
+    this.assertAuthoredStylesheet(css);
+    const version = tailwindEntry(fs.readFileSync(css, 'utf8'));
+    if (!version) throw Error('Choose a Tailwind entry.');
+    const configs = ['js', 'ts', 'mjs', 'cjs', 'mts', 'cts']
+      .map((ext) => 'tailwind.config.' + ext)
+      .filter((name) => fs.existsSync(path.join(this.projectRoot, name)));
+    const imports = version === 4 ? this.motionImports(css) : '';
+    const file = version === 4 ? authored : configs[0];
+    if (
+      version === 3 &&
+      (configs.length !== 1 ||
+        !/\.(js|ts)$/.test(file) ||
+        this.resolveFile(file) !== path.join(this.projectRoot, file))
+    )
+      throw Error('Choose one static Tailwind configuration.');
+    return this.inspectSource(file, /\.(css|js|ts)$/, (code, _digest, canonical) => {
+      this.assertWritableStylesheet(canonical);
+      return {
+        motion: {
+          version,
+          entry,
+          existing: existingMotion(code, version),
+          available: motionPresets(code, version).filter((name) => !imports.includes(name)),
+          authored: [] as string[],
+        } as const,
+      };
     });
   }
 
@@ -990,6 +1095,26 @@ export class MutationService {
         continue;
       }
       const edits = operations.filter((_, index) => targets[index] === buffer);
+      if (edits[0]?.change.type === 'motion-definition') {
+        const { entry, settings } = edits[0].change.value;
+        const target = this.inspectTailwindMotion(entry);
+        if (
+          operations.length !== 2 ||
+          edits.length !== 1 ||
+          this.resolveFile(target.file) !== buffer.file ||
+          !target.motion.available.includes(settings.name) ||
+          !operations.some(
+            (op) =>
+              op.change.type === 'motion-class' &&
+              op.change.value === motionUtility(settings, target.motion.existing),
+          )
+        )
+          throw Error('Invalid animation destination or utility.');
+        buffer.after = writeTailwindMotion(buffer.before, target.motion.version, settings);
+        if (Buffer.byteLength(buffer.after) > PREVIEW_SOURCE_BYTES)
+          throw Error('The animation definition exceeds the source limit.');
+        continue;
+      }
       if (styleSheet) {
         if (!edits.length) continue;
         if (edits.length === 1 && edits[0].change?.type === 'css-motion') {
