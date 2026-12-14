@@ -213,6 +213,8 @@ export const japanese: Readonly<Record<string, string>> = {
   'Save to': '保存先',
   'Style source': 'スタイルの適用元',
   'Edit styles in': 'スタイルの編集先',
+  'Auto cannot verify an editable winning declaration. Choose a source in Edit in.':
+    '適用中の宣言を編集できるか確認できません。「編集先」で保存先を選んでください。',
   'Edit in': '編集先',
   Scope: '対象範囲',
   State: '状態',

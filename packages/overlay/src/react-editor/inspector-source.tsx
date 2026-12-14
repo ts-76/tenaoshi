@@ -47,6 +47,7 @@ import {
   componentScope,
   type DestinationContext,
 } from './style-destinations.js';
+import { mixedStyleRoutes } from './mixed-styles.js';
 import { InlineMigration } from './inline-migration.js';
 
 export function inspectorSelectionKey(selection: Selection) {
@@ -289,6 +290,7 @@ type ScopeResult = {
   rules: CssDestination[];
   options: SourceOption[];
   matchedRules: InspectorRule[];
+  mixedRoutes: ReadonlyMap<string, string | null>;
   cascadeIncomplete?: boolean;
   stylesheets: string[];
   error?: string;
@@ -308,6 +310,8 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
     () => instance && layerPath(layers, instance)?.map((node) => node.className),
     [layers, instance],
   );
+  const [stateChoice, setStateChoice] = useState<{ layer: string; value?: StyleState }>();
+  const state = stateChoice?.layer === layer ? stateChoice?.value : undefined;
   // Keep previewStylesRevision out of the request key so style tag updates
   // refresh the cascade without disabling fields during a keyboard edit.
   const request =
@@ -317,13 +321,12 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
       selection?.source,
       width,
       styleRulesRevision,
+      state,
       ancestorClasses,
       selection?.owners,
     ]);
   const [found, setFound] = useState<ScopeResult>();
   const [choice, setChoice] = useState<{ layer: string; value: string }>();
-
-  const [stateChoice, setStateChoice] = useState<{ layer: string; value?: StyleState }>();
 
   useEffect(() => {
     if (!selection || !instance || !request) return;
@@ -345,12 +348,29 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
           : previewResult.status === 'rejected'
             ? previewResult.reason
             : undefined;
+      const rules = reads.flatMap((read) => (read.destination ? [read.destination] : []));
+      const matchedRules = reads.map(({ rule }) => rule);
+      const mixedRoutes = await mixedStyleRoutes(
+        {
+          preferred: 'auto',
+          sources,
+          state,
+          width,
+          rules,
+          matchedRules,
+          cascadeIncomplete: preview?.cascadeIncomplete,
+        },
+        selection.styles,
+        (names) => editor.declarationTrace(instance, names, state, signal),
+      );
+      if (signal.aborted) return;
       setFound({
         request,
         sources,
-        rules: reads.flatMap((read) => (read.destination ? [read.destination] : [])),
+        rules,
+        mixedRoutes,
         cascadeIncomplete: preview?.cascadeIncomplete,
-        matchedRules: reads.map(({ rule }) => rule),
+        matchedRules,
         options: reads
           .filter((read) => !read.cascadeOnly)
           .map(({ rule, reason }) => ({
@@ -363,13 +383,13 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
       });
     })();
     return () => controller.abort();
-  }, [editor, instance, request, width, snapshot.previewStylesRevision]);
+  }, [editor, instance, request, width, state, snapshot.previewStylesRevision]);
 
   const result = found?.request === request ? found : undefined;
   const destinations = result?.rules ?? noRules;
   const sources = result?.sources;
   const preferred = choice?.layer === layer ? (choice?.value ?? 'auto') : 'auto';
-  const state = stateChoice?.layer === layer ? stateChoice?.value : undefined;
+
   const choose = useCallback(
     (value: string) => {
       if (layer) setChoice({ layer, value });
@@ -412,6 +432,7 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
       sources,
       rules: destinations,
       matchedRules: result?.matchedRules,
+      mixedRoutes: result?.mixedRoutes,
       cascadeIncomplete: result?.cascadeIncomplete,
       stylesheets: result?.stylesheets,
       inlineHas: () => false,
@@ -575,6 +596,7 @@ export function useInspectorSource(
     sources: scope.sources,
     rules: scope.destinations,
     matchedRules: scope.matchedRules,
+    mixedRoutes: scope.mixedRoutes,
     cascadeIncomplete: scope.cascadeIncomplete,
     stylesheets: scope.stylesheets,
     inlineHas(property) {
@@ -624,7 +646,7 @@ export function useInspectorSource(
             stagedReason(property) ??
             (destination
               ? destinationReadOnly(destination, property, scope.state)
-              : unresolvedDestination(destinationContext))
+              : unresolvedDestination(destinationContext, property))
           );
         },
         read(property) {

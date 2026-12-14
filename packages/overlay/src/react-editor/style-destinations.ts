@@ -27,6 +27,7 @@ export type StyleDestination =
 
 export interface DestinationContext {
   preferred: string;
+  mixedRoutes?: ReadonlyMap<string, string | null>;
   tailwindScope?: string;
   width: number;
   state?: StyleState;
@@ -341,7 +342,12 @@ export function newRuleOptions(context: DestinationContext) {
   }));
 }
 
-export function unresolvedDestination(context: DestinationContext) {
+export const mixedStyleReason =
+  'Auto cannot verify an editable winning declaration. Choose a source in Edit in.';
+
+export function unresolvedDestination(context: DestinationContext, property?: string) {
+  if (context.preferred === 'auto' && property && context.mixedRoutes?.has(property))
+    return mixedStyleReason;
   if (context.preferred !== 'auto') return 'Choose an available editing source.';
   return newRuleOptions(context).length
     ? 'Choose a stylesheet for the new class.'
@@ -554,6 +560,31 @@ export function resolveStyleDestination(
   const matchingCss = (rule: CssDestination) => css(cssTarget(rule, rules, state) ?? rule);
   if (scoped) return matchingCss(scoped);
   if (preferred !== 'auto') return resolveNewRule(context);
+  const route = context.mixedRoutes?.get(property);
+  if (route === null) return;
+  if (route === 'tailwind') return tailwind;
+  if (route !== undefined) {
+    const winner = context.rules.find(({ rule }) => ruleKey(rule) === route);
+    if (!winner) return;
+    const target = cssTarget(winner, rules, state);
+    if (!target || destinationReadOnly(css(target), property, state)) return;
+    // Keep a deliberate narrower override when it inherits this property.
+    const override = rules
+      .filter(
+        ({ rule }) =>
+          rule.matchesViewport &&
+          rule.file === target.rule.file &&
+          rule.selector === target.rule.selector,
+      )
+      .at(-1);
+    if (
+      override &&
+      !context.cssHas(override, camelToKebab(property)) &&
+      !target.source.important?.includes(camelToKebab(property))
+    )
+      return css(override);
+    return css(target);
+  }
   const important = importantCssRule(context, property);
   if (important) return css(important);
   const variants = [breakpoint, state].filter(Boolean);
