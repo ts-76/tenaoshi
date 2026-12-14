@@ -13,6 +13,8 @@ export const japanese: Readonly<Record<string, string>> = {
   'Component changed. Search again.': '定義元が変更されました。一覧を更新してください。',
   'Component unavailable. Search again.': '部品が見つかりません。一覧を更新してください。',
   'Cannot resolve a unique relative import.': '相対パスの参照先を一意に特定できません。',
+  'A client component cannot import a server-only module.':
+    'クライアントコンポーネントからサーバー専用モジュールは読み込めません。',
   'This import would create a circular dependency.': 'この import は循環参照になります。',
   'This would render a component recursively.':
     'この挿入先ではコンポーネントが再帰的に描画されます。',

@@ -179,19 +179,26 @@ function staticAsset(spec: string) {
   );
 }
 
-function checkImports(paths: ProjectPaths, file: string, caller: string) {
-  const queue = [file],
+function isClient(program: t.Program) {
+  return program.directives.some((d) => d.value.value === 'use client');
+}
+
+function checkImports(paths: ProjectPaths, file: string, caller: string, callerProgram: t.Program) {
+  const queue = [{ file, client: isClient(callerProgram) }],
     seen = new Set<string>();
   let remaining = maxScanBytes;
   while (queue.length) {
-    const next = queue.pop()!;
+    const { file: next, client: inherited } = queue.pop()!;
     if (next === caller) throw Error('This import would create a circular dependency.');
-    if (seen.has(next)) continue;
-    seen.add(next);
+    const key = JSON.stringify([next, inherited]);
+    if (seen.has(key)) continue;
+    seen.add(key);
     if (seen.size > 250) throw Error('Too many imports to verify dependencies.');
     const code = read(paths, next, remaining);
     remaining -= Buffer.byteLength(code);
-    for (const node of parseModule(code).program.body) {
+    const { program } = parseModule(code);
+    const client = inherited || isClient(program);
+    for (const node of program.body) {
       if (!(
         t.isImportDeclaration(node) ||
         t.isExportAllDeclaration(node) ||
@@ -202,8 +209,10 @@ function checkImports(paths: ProjectPaths, file: string, caller: string) {
         continue;
       const spec = node.source?.value;
       if (!spec || staticAsset(spec)) continue;
+      if (client && spec === 'server-only')
+        throw Error('A client component cannot import a server-only module.');
       if (spec.startsWith('./') || spec.startsWith('../'))
-        queue.push(resolveLocal(paths, next, spec));
+        queue.push({ file: resolveLocal(paths, next, spec), client });
       else if (/^[#/~]|^@\//.test(spec)) throw Error('Cannot verify an aliased dependency.');
     }
   }
@@ -274,7 +283,7 @@ export function insertComponent(
   let member = '';
   if (same) checkRecursion(target, def.name);
   else {
-    checkImports(paths, choice.file, caller);
+    checkImports(paths, choice.file, caller, ast.program);
     const relative = path.posix
       .relative(path.posix.dirname(caller), choice.file)
       .replace(sourceFile, '');
