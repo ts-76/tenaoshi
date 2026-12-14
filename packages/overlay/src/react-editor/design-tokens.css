@@ -50,3 +50,23 @@
 .token-row span:last-child {
   text-align: right;
 }
+.token-dialog .duplicate-choice {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  padding: 10px;
+  margin: 0;
+  border-bottom: 1px solid var(--editor-border);
+  overflow-wrap: anywhere;
+  font-weight: 400;
+}
+.duplicate-choice:has(:checked) {
+  background: var(--editor-hover);
+}
+.duplicate-choice small {
+  display: block;
+  color: var(--editor-muted);
+  margin-top: 4px;
+}
+.token-dialog .duplicate-choice input {
+  width: auto;
+}
