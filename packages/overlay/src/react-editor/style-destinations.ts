@@ -568,7 +568,8 @@ export function resolveStyleDestination(
     if (!winner) return;
     const target = cssTarget(winner, rules, state);
     if (!target || destinationReadOnly(css(target), property, state)) return;
-    // Keep a deliberate narrower override when it inherits this property.
+    // An equally specific media rule can override the winner only if it
+    // follows it in the preview. Unmatched module entries have no CSSOM order.
     const override = rules
       .filter(
         ({ rule }) =>
@@ -579,6 +580,8 @@ export function resolveStyleDestination(
       .at(-1);
     if (
       override &&
+      context.rules.indexOf(override) > context.rules.indexOf(target) &&
+      (!context.matchedRules || override.rule.cascade) &&
       !context.cssHas(override, camelToKebab(property)) &&
       !target.source.important?.includes(camelToKebab(property))
     )
