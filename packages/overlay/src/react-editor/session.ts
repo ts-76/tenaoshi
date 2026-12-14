@@ -2949,7 +2949,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       clipboard = source;
       // Keyboard copy already has a native copy event in the focused frame.
       // Menu and toolbar clicks need to initiate that same event themselves.
-      if (!shortcut) {
+      if (!shortcut && typeof globalThis.document?.execCommand === 'function') {
         markLayerCopy();
         document.execCommand('copy');
       }
