@@ -550,6 +550,10 @@ try {
     .digest('hex')
     .slice(0, 8);
   await page.addInitScript((hash) => {
+    // Non-loopback HTTP has no SubtleCrypto. Exercise both a genuine Vite
+    // stamp and the same-suffix lookalike without that API.
+    if (window !== top && innerWidth !== 390)
+      Object.defineProperty(crypto, 'subtle', { value: undefined });
     let attempts = 0;
     window.addEventListener(
       'message',
@@ -594,6 +598,7 @@ try {
     await review.locator('.css-pair').waitFor({ timeout: 17000 });
     for (const label of ['Before', 'After']) {
       const item = page.frameLocator('iframe[title="' + label + ' JSX"]').locator('h1');
+      if (width !== 390) assert.equal(await item.evaluate(() => typeof crypto.subtle), 'undefined');
       if (width === 768)
         assert.equal(await item.evaluate((el) => el.parentElement.dataset.attempts), '3');
       assert.deepEqual(

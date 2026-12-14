@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { stampDigest } from './stamp-digest.js';
 import {
   trustedWindowMessage,
   editorShortcut,
@@ -25,7 +26,7 @@ export function buildBridgeScript(
   selectedAttr: string,
   snapThresholdPx: number,
 ): string {
-  const call = `(${tenaoshiBridge.toString()})(${snapThresholdPx}, ${trustedWindowMessage.toString()}, ${createFrameQueries.toString()}, ${createElementInstances.toString()}, ${editorShortcut.toString()}, ${previewSizing.toString()}, ${isPreviewAutoLayoutWrapper.toString()}, ${createPreviewOverrides.toString()}, ${createWorkbenchDrag.toString()}, ${canvasLandings.toString()}, ${canvasAbsoluteBasis.toString()}, ${inspectorRules.toString()}, ${getAnnotationPoint.toString()}, ${installCanvasGestureForwarding.toString()}, ${canvasNavigationKey.toString()});`;
+  const call = `(${tenaoshiBridge.toString()})(${snapThresholdPx}, ${trustedWindowMessage.toString()}, ${createFrameQueries.toString()}, ${createElementInstances.toString()}, ${editorShortcut.toString()}, ${previewSizing.toString()}, ${isPreviewAutoLayoutWrapper.toString()}, ${createPreviewOverrides.toString()}, ${createWorkbenchDrag.toString()}, ${canvasLandings.toString()}, ${canvasAbsoluteBasis.toString()}, ${inspectorRules.toString()}, ${getAnnotationPoint.toString()}, ${installCanvasGestureForwarding.toString()}, ${canvasNavigationKey.toString()}, ${stampDigest.toString()});`;
   // Replacer functions insert the names literally; a replacement string would expand `$&`.
   // An SSR layout can wait for a client effect before the editor touches hydrated DOM.
   const start = `(function(start){
@@ -64,6 +65,7 @@ export function tenaoshiBridge(
   getAnnotationPoint,
   installCanvasGestureForwarding,
   canvasNavigationKey,
+  stampDigest,
 ) {
   // ── GUARD: Only activate inside the Tenaoshi editor iframe ──────────────
   // When accessed directly in a browser tab (localhost:5173), window === window.top.
@@ -1323,16 +1325,7 @@ export function tenaoshiBridge(
             else if (stamp.endsWith('/' + jsx.source)) {
               // A suffix only narrows the search. Require the complete canonical Vite stamp.
               if (!digests.has(stamp)) {
-                const bytes = await crypto.subtle.digest(
-                  'SHA-256',
-                  new TextEncoder().encode(stamp),
-                );
-                digests.set(
-                  stamp,
-                  Array.from(new Uint8Array(bytes), (n) => n.toString(16).padStart(2, '0')).join(
-                    '',
-                  ),
-                );
+                digests.set(stamp, await stampDigest(stamp));
               }
               if (digests.get(stamp) === jsx.viteStampDigest) roots.push(node);
             }
