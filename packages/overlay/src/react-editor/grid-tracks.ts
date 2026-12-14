@@ -26,10 +26,28 @@ export function staticGridValue(field: GridField, value: string) {
   return value.length <= 256 && pattern.test(value.trim());
 }
 
+export function gridContainerBlocked(rules: DestinationContext['matchedRules'], field: GridField) {
+  const properties = field === 'gap' ? ['rowGap', 'columnGap'] : [field];
+  return properties.some((property) => {
+    const winner = previewOrigin(rules ?? [], undefined, property);
+    if (typeof winner === 'object' && winner.container) return true;
+    // Importance is decided before scope proximity. A normal scoped rule
+    // cannot override an important base declaration even at a closer root.
+    const key = camelToKebab(property);
+    const important = typeof winner === 'object' && winner.cascade?.important.includes(key);
+    return !!rules?.some(
+      (rule) =>
+        rule.container === 'unknown' &&
+        (!important || rule.cascade?.important.some((name) => name === key || name === 'all')) &&
+        previewOrigin([rule], undefined, property),
+    );
+  });
+}
+
 export function gridSource(context: DestinationContext, field: GridField) {
   // Grid edits an existing declaration. Never redirect a base track into
   // an unrelated media override, or skip an uneditable cascade winner.
-  if (context.cascadeIncomplete) return;
+  if (context.cascadeIncomplete || gridContainerBlocked(context.matchedRules, field)) return;
   const rules = context.matchedRules ?? [];
   const winner = previewOrigin(rules, undefined, field === 'gap' ? 'rowGap' : field);
   if (!winner || typeof winner === 'string' || winner.cascadeOnly) return;

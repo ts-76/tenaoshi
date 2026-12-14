@@ -286,13 +286,14 @@ function longhandOrigin(
     if (!cascade || (!writing && !names.some((name) => cascade.properties.includes(name))))
       continue;
     const priority = names.some((name) => cascade.important.includes(name));
-    if (
-      winner &&
-      (important !== priority
-        ? important
-        : compareSpecificity(ruleSpecificity(winner), ruleSpecificity(rule)) > 0)
-    )
-      continue;
+    if (winner) {
+      if (important !== priority) {
+        if (important) continue;
+      } else if (winner.layered !== rule.layered) {
+        // Unlayered declarations win normally, but !important reverses the order.
+        if (priority ? winner.layered : !winner.layered) continue;
+      } else if (compareSpecificity(ruleSpecificity(winner), ruleSpecificity(rule)) > 0) continue;
+    }
     winner = rule;
     important = priority;
   }

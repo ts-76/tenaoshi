@@ -13,6 +13,8 @@ export interface InspectorRule {
   generated?: true;
   /** Participates in the cascade without being an addressable editor target. */
   cascadeOnly?: true;
+  layered?: true;
+  container?: 'active' | 'unknown';
 }
 
 export function inspectorRules(
@@ -21,7 +23,7 @@ export function inspectorRules(
   stylesheets?: string[],
   limit = 60,
 ): InspectorRule[] {
-  const result: InspectorRule[] = [];
+  let result: InspectorRule[] = [];
   const seen = new Set<string>();
   // This function runs both as a module and as inlined bridge code.
   function matchingArms(selector: string) {
@@ -92,6 +94,50 @@ export function inspectorRules(
     }
   }
 
+  // Batch writes before reading computed style. Keep the original declaration
+  // blocks so media, nesting, scope and container conditions stay intact.
+  const pending: { rule: InspectorRule; style: CSSStyleDeclaration; uncertain: boolean }[] = [];
+  function flush() {
+    if (!pending.length) return;
+    const inactive = new Set<InspectorRule>();
+    const marked = new Map<string, CSSStyleDeclaration>();
+    try {
+      const prefix = '--tenaoshi-query-' + Math.random().toString(36).slice(2) + '-';
+      const reset = new CSSStyleSheet();
+      // Reset inherited markers so only a direct match counts.
+      reset.insertRule('* { ' + pending.map((_, i) => prefix + i + ':0').join(';') + ' }');
+      const doc = win.document;
+      const previous = Array.from(doc.adoptedStyleSheets);
+      doc.adoptedStyleSheets = [...previous, reset];
+      try {
+        pending.forEach(({ style }, i) => {
+          const marker = prefix + i;
+          if (style.getPropertyValue(marker)) return;
+          style.setProperty(marker, '1', 'important');
+          marked.set(marker, style);
+        });
+        const computed = win.getComputedStyle(element);
+        pending.forEach(({ rule, style, uncertain }, i) => {
+          const marker = prefix + i;
+          if (!marked.has(marker) || style.getPropertyValue(marker).trim() !== '1') return;
+          const value = computed.getPropertyValue(marker).trim();
+          if (value === '0') inactive.add(rule);
+          if (value === '1' && !uncertain) rule.container = 'active';
+        });
+      } finally {
+        try {
+          for (const [marker, style] of marked) style.removeProperty(marker);
+        } finally {
+          doc.adoptedStyleSheets = previous;
+        }
+      }
+    } catch {
+      // Unverified declarations remain unknown, never an editable fallback.
+    }
+    pending.length = 0;
+    if (inactive.size) result = result.filter((rule) => !inactive.has(rule));
+  }
+
   function add(
     rules: CSSRuleList,
     file: string,
@@ -100,14 +146,76 @@ export function inspectorRules(
     matchesViewport = false,
     matchesMedia = false,
     cascadeOnly = false,
+    container = false,
+    scoped = false,
+    parent = '',
+    layered = false,
   ) {
+    function descend(
+      children: CSSRuleList,
+      selector = parent,
+      layer = layered,
+      query = container,
+      scope = scoped,
+    ) {
+      add(
+        children,
+        file,
+        media,
+        authored,
+        matchesViewport,
+        matchesMedia,
+        true,
+        query,
+        scope,
+        selector,
+        layer,
+      );
+    }
     for (const rule of Array.from(rules)) {
-      if (result.length >= limit) return;
-      if (rule.type === 12) {
+      if (pending.length >= 128) flush();
+      if (result.length - pending.length >= limit) return;
+      if (rule.type === 3) {
+        const imported = (rule as CSSImportRule).styleSheet;
+        if (imported) {
+          try {
+            // Imported declarations affect the cascade but cannot be edited
+            // through the importing file. Keep their original source order.
+            const url = new URL(imported.href!, win.location.href);
+            if (url.origin !== win.location.origin) continue;
+            const path = decodeURIComponent(url.pathname)
+              .replace(/^\/__tenaoshi_proxy__\//, '')
+              .replace(/^\//, '');
+            add(
+              imported.cssRules,
+              path,
+              null,
+              undefined,
+              false,
+              false,
+              true,
+              false,
+              false,
+              '',
+              layered || (rule as CSSImportRule).layerName != null,
+            );
+          } catch {
+            // An inaccessible import must not hide subsequent local rules.
+          }
+        }
+      } else if (typeof CSSContainerRule !== 'undefined' && rule instanceof CSSContainerRule) {
+        descend(rule.cssRules, parent, layered, true);
+      } else if (typeof CSSScopeRule !== 'undefined' && rule instanceof CSSScopeRule) {
+        descend(rule.cssRules, '', layered, container, true);
+      } else if (typeof CSSLayerBlockRule !== 'undefined' && rule instanceof CSSLayerBlockRule) {
+        descend(rule.cssRules, parent, true);
+      } else if (rule.type === 12) {
         const feature = rule as CSSSupportsRule;
-        if (CSS.supports(feature.conditionText))
-          add(feature.cssRules, file, media, authored, matchesViewport, matchesMedia, true);
-      } else if (!media && rule.type === 4) {
+        if (CSS.supports(feature.conditionText)) descend(feature.cssRules);
+      } else if (media && rule.type === 4) {
+        const nested = rule as CSSMediaRule;
+        if (win.matchMedia(nested.conditionText).matches) descend(nested.cssRules);
+      } else if (rule.type === 4) {
         const mediaRule = rule as CSSMediaRule;
         const matchesWidth = Array.from(mediaRule.media).some(
           (query) =>
@@ -122,29 +230,61 @@ export function inspectorRules(
           matchesWidth,
           win.matchMedia(mediaRule.conditionText).matches,
           cascadeOnly,
+          container,
+          scoped,
+          parent,
+          layered,
         );
-      } else if (rule.type === 1) {
-        const selector = (rule as CSSStyleRule).selectorText;
+      } else if (
+        rule.type === 1 ||
+        (typeof CSSNestedDeclarations !== 'undefined' && rule instanceof CSSNestedDeclarations)
+      ) {
+        const block = rule as CSSStyleRule | CSSNestedDeclarations;
+        // Nested declarations inherit the enclosing style selector. A nested
+        // style rule can instead match a descendant even if the parent doesn't.
+        let selector = parent || (scoped ? ':scope' : '');
+        if ('selectorText' in block) {
+          selector = block.selectorText;
+          if (parent) {
+            selector = selector.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\.|&/g, (token) =>
+              token === '&' ? ':is(' + parent + ')' : token,
+            );
+          }
+        }
         if (!selector || selector.length > 1024) continue;
         try {
-          if (element.matches(selector)) {
+          if (
+            (!file || parent || layered || scoped || rule.parentStyleSheet?.ownerRule) &&
+            !container
+          )
+            continue;
+          // matches() lacks the stylesheet's namespace and scope bindings.
+          // Let the original declaration decide every container match, and
+          // avoid ranking selectors whose matching arms we cannot resolve.
+          const uncertain = scoped || (container && /[&|]|:scope\b/i.test(selector));
+          if (container || element.matches(selector)) {
             const key = JSON.stringify([file, selector, media]);
             // The menu needs one lookup per source, but equal-specificity
             // declarations must retain their individual positions.
-            const matchedSelectors = matchingArms(selector);
+            const matchedSelectors = uncertain ? undefined : matchingArms(selector);
             const match: InspectorRule = {
               file,
               selector,
               media,
+              ...(container && {
+                container: 'unknown',
+                ...(layered && { layered: true }),
+              }),
               ...((cascadeOnly || seen.has(key)) && { cascadeOnly: true }),
               ...(matchedSelectors && { matchedSelectors }),
               ...(matchesViewport && { matchesViewport: true }),
               ...(matchesMedia && { matchesMedia: true }),
-              ...(authored && !authored.has(selector) && { generated: true }),
+              ...(authored && !container && !authored.has(selector) && { generated: true }),
             };
             if (!cascadeOnly) seen.add(key);
             result.push(match);
-            const style = (rule as CSSStyleRule).style;
+            const style = block.style;
+            if (container) pending.push({ rule: match, style, uncertain });
             if (style && !match.generated) {
               const properties = Array.from(style);
               match.cascade = {
@@ -157,29 +297,39 @@ export function inspectorRules(
           }
         } catch {
           /* CSSOM selector is unavailable to matches(). */
+        } finally {
+          if ('cssRules' in block && block.cssRules?.length) descend(block.cssRules, selector);
         }
       }
     }
   }
 
-  for (const sheet of Array.from(win.document.styleSheets)) {
+  for (const sheet of [
+    ...Array.from(win.document.styleSheets),
+    ...(win.document.adoptedStyleSheets ?? []),
+  ]) {
     const owner = sheet.ownerNode;
     const viteId = owner instanceof Element ? owner.getAttribute('data-vite-dev-id') : null;
-    let file: string;
+    let file = '';
     if (viteId) file = viteId;
     else if (sheet.href) {
       const url = new URL(sheet.href, win.location.href);
-      if (url.origin !== win.location.origin) continue;
-      try {
-        const pathname = decodeURIComponent(url.pathname).replace(/^\/__tenaoshi_proxy__/, '');
-        file = pathname.startsWith('/@fs/') ? pathname.slice(5) : pathname.replace(/^\//, '');
-      } catch {
-        continue;
-      }
-    } else continue;
-    if (!/\.(?:css|scss)$/i.test(file) || file.length > 2048) continue;
+      if (url.origin === win.location.origin)
+        try {
+          const pathname = decodeURIComponent(url.pathname).replace(/^\/__tenaoshi_proxy__/, '');
+          file = pathname.startsWith('/@fs/') ? pathname.slice(5) : pathname.replace(/^\//, '');
+        } catch {
+          // A malformed path cannot be a workspace destination.
+        }
+    }
     try {
       const rules = sheet.cssRules;
+      // Inline and constructed stylesheets can override workspace CSS, but
+      // must never appear as writable files or contribute to the source menu.
+      if (!/\.(?:css|scss)$/i.test(file) || file.length > 2048) {
+        add(rules, '', null, undefined, false, false, true);
+        continue;
+      }
       if (stylesheets && stylesheets.length < 60 && !stylesheets.includes(file))
         stylesheets.push(file);
       const authored =
@@ -191,5 +341,6 @@ export function inspectorRules(
       /* Cross-origin or inaccessible stylesheet. */
     }
   }
-  return result;
+  flush();
+  return result.slice(0, limit);
 }

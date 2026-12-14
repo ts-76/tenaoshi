@@ -27,6 +27,10 @@ try {
     '<html><head></head><body><div id="app"></div><script type="module" src="/App.tsx"></script></body></html>',
   );
   await writeFile(join(root, 'Other.tsx'), 'export default () => <aside className="chip"/>');
+  const implicitCss =
+    '@scope { @container (min-width:1px) { :scope > .destination { grid-template-columns:48px 1fr } } }';
+  await writeFile(join(root, 'implicit.css'), implicitCss);
+  await writeFile(join(root, 'nested.css'), 'main { ' + implicitCss + ' }');
   await writeFile(join(root, 'App.tsx'), source);
   await writeFile(join(root, 'app.css'), css);
   await writeFile(join(root, 'package.json'), '{"type":"module","private":true}');
@@ -38,6 +42,17 @@ try {
       {
         name: 'error-with-shared-styles',
         configureServer(server) {
+          // Serve a native import without Vite inlining the imported rule.
+          server.middlewares.use('/linked.css', (_req, res) => {
+            res.writeHead(200, { 'Content-Type': 'text/css' });
+            res.end('@import "./tracks.css";');
+          });
+          server.middlewares.use('/tracks.css', (_req, res) => {
+            res.writeHead(200, { 'Content-Type': 'text/css' });
+            res.end(
+              '@container (min-width:1px) { .destination { grid-template-columns:48px 1fr } }',
+            );
+          });
           server.middlewares.use('/unavailable', (_req, res) => {
             res.writeHead(503, { 'Content-Type': 'text/html' });
             res.end(
@@ -683,6 +698,133 @@ try {
   }
   const baseGrid =
     '.destination { display:grid; grid-template-columns: 80px 1fr; grid-template-rows: 50px; gap: 12px }';
+  const shell = 'main { container: shell / inline-size } ' + baseGrid.replace('50px', '51px');
+  async function linkGridSheet(file, media = 'all') {
+    await grid.evaluate(
+      (el, { file, media }) =>
+        new Promise((resolve, reject) => {
+          const link = document.createElement('link');
+          link.rel = 'stylesheet';
+          link.media = media;
+          link.href = new URL(file, document.baseURI).href;
+          link.onload = () => resolve();
+          link.onerror = () => reject(new Error('Could not load ' + file));
+          el.parentElement.append(link);
+        }),
+      { file, media },
+    );
+  }
+  const inactiveTracks = Array.from(
+    { length: 4 },
+    (_, i) =>
+      '@container (min-width:' +
+      (5000 + i) +
+      'px) {' +
+      '.destination { grid-template-columns:24px 1fr }'.repeat(33) +
+      '}',
+  ).join(' ');
+  async function addNamespacedGridRule(namespace) {
+    await grid.evaluate((el, uri) => {
+      const style = el.ownerDocument.createElement('style');
+      style.textContent =
+        '@namespace ns url("' +
+        uri +
+        '"); @container (min-width:1px) { ns|section.destination { grid-template-columns:48px 1fr } }';
+      el.ownerDocument.head.append(style);
+    }, namespace);
+  }
+  await loadGrid(shell + inactiveTracks);
+  await addNamespacedGridRule('http://www.w3.org/2000/svg');
+  await linkGridSheet('implicit.css', 'print');
+  await editGrid('gridTemplateColumns', '80px 1fr', '96px 1fr', '.destination · Base · app.css');
+  for (const rules of [
+    'implicit.css',
+    'nested.css',
+    'linked.css',
+    'inline',
+    'adopted',
+    'namespace',
+    shell +
+      inactiveTracks +
+      ' @container (min-width:1px) { .destination { grid-template-columns:48px 1fr } }',
+    shell + ' @container (min-width:1px) { & .destination { grid-template-columns:48px 1fr } }',
+    shell +
+      ' @container (min-width:1px) { @scope (.destination) { grid-template-columns:48px 1fr !important } }',
+    shell +
+      ' @scope (main) { @container (min-width:1px) { .destination { grid-template-columns:48px 1fr } } }',
+    shell +
+      ' @container (min-width:1px) { @scope (main) { :scope > .destination { grid-template-columns:48px 1fr } } }',
+    shell +
+      ' #app { @scope (& > main) { @container (min-width:1px) { :scope > .destination { grid-template-columns:48px 1fr } } } }',
+    shell +
+      ' #app { @scope (& > main) { @container (min-width:1px) { & > .destination { grid-template-columns:48px 1fr } } } }',
+    shell +
+      ' @container (min-width:1px) { :scope .destination { grid-template-columns:48px 1fr } }',
+    shell.slice(0, -1) + '; @container (min-width:1px) { grid-template-columns:48px 1fr } }',
+    shell +
+      ' main { @container shell (min-width:1px) { & > .destination { grid-template-columns:48px 1fr } } }',
+    '@layer layout { @container (min-width:1px) { .destination { grid-template-columns:48px 1fr !important } } } ' +
+      shell.replace('80px 1fr', '80px 1fr !important'),
+    shell + ' @container (min-width:1px) { .destination { grid-template-columns:48px 1fr } }',
+  ]) {
+    const runtimeSheet = ['inline', 'adopted', 'namespace'].includes(rules);
+    await loadGrid(runtimeSheet || rules.endsWith('.css') ? shell : rules);
+    if (rules.endsWith('.css')) await linkGridSheet(rules);
+    if (rules === 'namespace') await addNamespacedGridRule('http://www.w3.org/1999/xhtml');
+    else if (runtimeSheet) {
+      await grid.evaluate((el, kind) => {
+        const css =
+          '@container (min-width:1px) { .destination { grid-template-columns:48px 1fr } }';
+        const doc = el.ownerDocument;
+        if (kind === 'inline') {
+          const style = doc.createElement('style');
+          style.textContent = css;
+          doc.head.append(style);
+        } else {
+          const sheet = new CSSStyleSheet();
+          sheet.replaceSync(css);
+          doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, sheet];
+        }
+      }, rules);
+    }
+    assert.equal(
+      await pollPreview(
+        () => grid.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ')[0]),
+        (width) => width === '48px',
+      ),
+      '48px',
+    );
+    await select('Receiver');
+    await btn('Edit grid').click();
+    assert.ok(await gridEditor.locator('option[value=gridTemplateColumns]').isDisabled());
+    assert.ok(await gridEditor.locator('option[value=gridTemplateRows]').isEnabled());
+    await gridEditor.getByText(/Columns .*Read-only.*@container/).waitFor();
+    await gridEditor.getByRole('button', { name: 'Close' }).click();
+    await expectFile(gridCss, 'app.css');
+    assert.ok(
+      await grid.evaluate(() =>
+        [...document.styleSheets, ...document.adoptedStyleSheets].every((sheet) =>
+          [...sheet.cssRules].every((rule) => !rule.cssText.includes('--tenaoshi-query-')),
+        ),
+      ),
+    );
+  }
+  await editGrid('gridTemplateRows', '51px', '56px', '.destination · Base · app.css');
+  await loadGrid(
+    shell +
+      ' @scope (main) to (.destination) { @container (min-width:1px) { .destination { grid-template-columns:32px 1fr } } }' +
+      ' @layer layout { @container (min-width:1px) { main .destination { grid-template-columns:48px 1fr } } }' +
+      ' .missing { @scope (& > main) { @container (min-width:1px) { & > .destination { grid-template-columns:32px 1fr } } } }' +
+      ' @container (min-width:1px) { .destination:scope { grid-template-columns:32px 1fr } }' +
+      ' .other { @container (min-width:1px) { grid-template-columns:32px 1fr } }' +
+      ' @container shell (min-width:900px) { .destination { grid-template-columns:48px 1fr } }',
+  );
+  await editGrid('gridTemplateColumns', '80px 1fr', '96px 1fr', '.destination · Base · app.css');
+  await loadGrid(
+    shell.replace('80px 1fr', '80px 1fr !important') +
+      ' @scope (main) { @container (min-width:1px) { .destination { grid-template-columns:48px 1fr } } }',
+  );
+  await editGrid('gridTemplateColumns', '80px 1fr', '96px 1fr', '.destination · Base · app.css');
   await loadGrid(baseGrid + ' @media (max-width:480px) { .destination { gap: 6px } }');
   await editGrid('gridTemplateColumns', '80px 1fr', '96px 1fr', '.destination · Base · app.css');
   await loadGrid('main .destination { grid-template-columns: 48px 1fr } ' + baseGrid);
@@ -701,7 +843,10 @@ try {
   ]) {
     await loadGrid(rules);
     assert.equal(
-      await grid.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ')[0]),
+      await pollPreview(
+        () => grid.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ')[0]),
+        (width) => width === '48px',
+      ),
       '48px',
     );
     await select('Receiver');
