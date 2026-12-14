@@ -160,9 +160,11 @@ export function assetPaste(event: ClipboardEvent) {
     if (html.length <= 32768) {
       // Chromium wraps ClipboardItem fragments and adds computed styles to
       // selections. Strip only this transport formatting before strict parsing.
-      const wrapper = /^<html>\s*<head>\s*<\/head>\s*<body>([\s\S]*)<\/body>\s*<\/html>$/i.exec(
-        html,
-      );
+      // Vite injects scripts at literal head tags, even inside this serialized function.
+      const wrapper =
+        /^\x3chtml>\s*\x3chead>\s*\x3c\/head>\s*\x3cbody>([\s\S]*)\x3c\/body>\s*\x3c\/html>$/i.exec(
+          html,
+        );
       const fragment = (wrapper?.[1] ?? html).trim();
       text = fragment.replace(/<[a-z][a-z0-9]*(?:[^<>"']|"[^"]*"|'[^']*')*>/gi, (tag) =>
         tag.replace(/\s+style\s*=\s*(?:"[^"]*"|'[^']*')|"[^"]*"|'[^']*'/gi, (part) =>
