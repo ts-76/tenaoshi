@@ -568,15 +568,14 @@ export function resolveStyleDestination(
     if (!winner) return;
     // In a simulated state, an unlayered base declaration can still win
     // over a layered state utility. Only Auto has verified that exact source.
-    if (state && !selectorStates(winner.rule.selector).length) {
-      const applied = { kind: 'css' as const, destination: winner, appliedState: state };
-      return destinationReadOnly(applied, property, state) ? undefined : applied;
-    }
-    const target = cssTarget(winner, rules, state);
-    if (!target || destinationReadOnly(css(target), property, state)) return;
+    const appliedState = state && !selectorStates(winner.rule.selector).length ? state : undefined;
+    const target = appliedState ? winner : cssTarget(winner, rules, state);
+    const verified = (destination: CssDestination): StyleDestination =>
+      appliedState ? { kind: 'css', destination, appliedState } : css(destination);
+    if (!target || destinationReadOnly(verified(target), property, state)) return;
     // An equally specific media rule can override the winner only if it
     // follows it in the preview. Unmatched module entries have no CSSOM order.
-    const override = rules
+    const override = context.rules
       .filter(
         ({ rule }) =>
           rule.matchesViewport &&
@@ -591,8 +590,8 @@ export function resolveStyleDestination(
       !context.cssHas(override, camelToKebab(property)) &&
       !target.source.important?.includes(camelToKebab(property))
     )
-      return css(override);
-    return css(target);
+      return verified(override);
+    return verified(target);
   }
   const important = importantCssRule(context, property);
   if (important) return css(important);
