@@ -118,7 +118,7 @@ test('project workspace state stays isolated and rejects malformed views', () =>
       active: 1,
       pages: [
         { path: '/', width: 390 },
-        { path: '/pricing', width: 768 },
+        { path: '/pricing', width: 768, height: 900, scheme: 'dark', x: 430, y: 40 },
       ],
     };
     const key = 'tenaoshi.workspace.v1.a';
@@ -126,6 +126,9 @@ test('project workspace state stays isolated and rejects malformed views', () =>
     remember({ panels: { layers: false, properties: true } });
     loadWorkspace('a');
     expect(workspace.pageLayout).toEqual(pageLayout);
+    loadWorkspace('b');
+    expect(workspace.pageLayout).toBeUndefined();
+    loadWorkspace('a');
     records.delete(key);
     remember({ closed: ['two'] });
     loadWorkspace('a');

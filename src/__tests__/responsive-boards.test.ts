@@ -1,5 +1,6 @@
 import { test, expect } from 'vite-plus/test';
 import {
+  boardPositions,
   responsiveBoards,
   validPageLayout,
   comparisonUrl,
@@ -83,4 +84,23 @@ test('only restore bounded board sets with app-local paths and an existing activ
     ...[239, 4097, 310.5, '390'].map((width) => ({ ...layout, pages: [page, { ...page, width }] })),
   ])
     expect(validPageLayout(bad)).toBe(false);
+});
+
+test('page layouts retain explicit board geometry and reject invalid stored preferences', () => {
+  const page = { path: '/', width: 390 };
+  const other = { ...page, height: 800, scheme: 'dark' as const, x: 60, y: 900 };
+  expect(validPageLayout({ active: 0, pages: [page, other] })).toBe(true);
+  expect(boardPositions([page, other], 600)).toEqual([
+    { width: 390, height: 600, x: 0, y: 0 },
+    { width: 390, height: 800, x: 60, y: 900 },
+  ]);
+  for (const invalid of [
+    { x: -1 },
+    { y: 1.2 },
+    { height: 0 },
+    { height: 4097 },
+    { scheme: 'red' },
+    { x: '3' },
+  ])
+    expect(validPageLayout({ active: 0, pages: [page, { ...other, ...invalid }] })).toBe(false);
 });
