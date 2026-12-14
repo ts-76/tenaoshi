@@ -154,14 +154,20 @@ export function inspectConfig(source: string, astro: boolean, target?: ViteTarge
         // detach a contextual type from the statement it describes.
         if (
           !plugin &&
-          comments
-            .slice(0, headerEnd)
-            .some(
-              (c) =>
-                c.type === 'CommentBlock' &&
+          comments.slice(0, headerEnd).some(
+            (c) =>
+              (c.type === 'CommentLine'
+                ? /^\/?\s*@ts-(?:ignore|expect-error)/.test(c.value)
+                : /^[/*]*\s*@ts-(?:ignore|expect-error)/.test(
+                    ('/*' + c.value)
+                      .split(/[\r\n\u2028\u2029]/)
+                      .at(-1)!
+                      .trimStart(),
+                  )) ||
+              (c.type === 'CommentBlock' &&
                 c.value.startsWith('*') &&
-                /@(type|satisfies|typedef|template|param|returns?)\b/.test(c.value),
-            )
+                /@(type|satisfies|typedef|template|param|returns?)\b/.test(c.value)),
+          )
         )
           return 'review';
         const attached = comments
