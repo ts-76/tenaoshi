@@ -1,4 +1,30 @@
 export const japanese: Readonly<Record<string, string>> = {
+  Selection: '選択範囲',
+  Board: 'ボード',
+  Format: '形式',
+  'Export preview': '書き出しプレビュー',
+  'Save {0}': '{0}で保存',
+  'SVG embeds the PNG capture. Shapes and text are rasterized.':
+    'SVGに撮影したPNGを埋め込みます。図形と文字は画像になります。',
+  'One page with a JPEG image at 96 pixels per inch.': '96ppiのJPEG画像を1ページに配置します。',
+  'Lossy JPEG on white.': '白い背景のJPEG画像です。非可逆圧縮で保存します。',
+  'Lossless capture at the displayed resolution.': '表示解像度のまま可逆圧縮で保存します。',
+  'Could not decode the preview.': 'プレビューを読み込めません。撮影し直してください。',
+  'This format could not be encoded. Choose another format.':
+    'この形式では書き出せません。別の形式を選んでください。',
+  'Fit the board in the canvas first.': 'ボード全体がキャンバスに収まるように表示してください。',
+  'Preview changed. Capture again.': 'プレビューが変わりました。撮影し直してください。',
+  'Use Chromium with tab region capture.':
+    'タブの領域キャプチャに対応したChromiumを使用してください。',
+  'Choose this editor tab.': 'このエディターのタブを選んでください。',
+  'Fit the whole board and target in view first.':
+    'ボードと対象の全体が見えるように表示してください。',
+  'PNG encoding failed.': 'PNGを作成できません。撮影し直してください。',
+  'Image too large.': '画像が大きすぎます。表示サイズを小さくしてください。',
+  'Rows, dense': '行の隙間を詰める',
+  'Columns, dense': '列の隙間を詰める',
+  '3 or 1fr 2fr': '3 または 1fr 2fr',
+  '2 or auto 1fr': '2 または auto 1fr',
   ' (read-only)': '（読み取り専用）',
   'Could not update annotations.': '注釈を更新できません。接続を確認して再試行してください。',
   'Could not load annotations.': '注釈を読み込めません。接続を確認して再試行してください。',

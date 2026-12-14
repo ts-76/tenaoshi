@@ -1,3 +1,4 @@
+import { useMessages, detailError } from './language.js';
 import { useState, useEffect } from 'react';
 
 // A single image page. All stream lengths and xref offsets count encoded bytes.
@@ -73,6 +74,7 @@ export function LocalExport({
   url: string;
   close: () => void;
 }) {
+  const t = useMessages();
   const [format, setFormat] = useState('PNG');
   const [img, loaded] = useState<HTMLImageElement>();
   const [link, ready] = useState('');
@@ -94,32 +96,32 @@ export function LocalExport({
     <div className="staged-dialog-body">
       <header>
         <h2>
-          {target} · {format} {img && `· ${img.naturalWidth} × ${img.naturalHeight} px`}
+          {t(target)} · {format} {img && `· ${img.naturalWidth} × ${img.naturalHeight} px`}
         </h2>
-        <button onClick={close}>Close</button>
+        <button onClick={close}>{t('Close')}</button>
       </header>
       <div className="staged-review">
         <img
           style={{ maxWidth: '100%', maxHeight: '50vh', objectFit: 'contain' }}
           src={url}
-          alt="Export preview"
+          alt={t('Export preview')}
           onLoad={(e) => loaded(e.currentTarget)}
           onError={() => fail('Could not decode the preview.')}
         />
-        {error && <p role="alert">{error}</p>}
+        {error && <p role="alert">{detailError(error)}</p>}
         <p>
           {format === 'SVG'
-            ? 'SVG embeds the PNG capture. Shapes and text are rasterized.'
+            ? t('SVG embeds the PNG capture. Shapes and text are rasterized.')
             : format === 'PDF'
-              ? 'One page with a JPEG image at 96 pixels per inch.'
+              ? t('One page with a JPEG image at 96 pixels per inch.')
               : format === 'JPEG'
-                ? 'Lossy JPEG on white.'
-                : 'Lossless capture at the displayed resolution.'}
+                ? t('Lossy JPEG on white.')
+                : t('Lossless capture at the displayed resolution.')}
         </p>
       </div>
       <footer>
         <label>
-          Format{' '}
+          {t('Format')}{' '}
           <select
             value={format}
             onChange={(e) => {
@@ -136,7 +138,7 @@ export function LocalExport({
         </label>
         {link && (
           <a href={link} download={target + '.' + format.toLowerCase()}>
-            Save {format}
+            {t('Save {0}', format)}
           </a>
         )}
       </footer>

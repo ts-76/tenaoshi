@@ -872,20 +872,20 @@ function InspectorView({ editor, snapshot, styleScope, hasHeader = true }: Inspe
                     property="gridTemplateColumns"
                     label={t('Columns')}
                     format="grid"
-                    placeholder="3 or 1fr 2fr"
+                    placeholder={t('3 or 1fr 2fr')}
                   />
                   <ValueRow
                     {...context}
                     property="gridTemplateRows"
                     label={t('Rows')}
                     format="grid"
-                    placeholder="2 or auto 1fr"
+                    placeholder={t('2 or auto 1fr')}
                   />
                   <StyleSelect
                     {...context}
                     property="gridAutoFlow"
                     label={t('Grid flow')}
-                    options={gridFlowOptions}
+                    options={gridFlowOptions.map((o) => ({ ...o, label: t(o.label) }))}
                   />
                 </>
               )}

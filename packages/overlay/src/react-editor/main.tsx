@@ -1,4 +1,4 @@
-import { useMessages, notice, useLanguage, setLanguage } from './language.js';
+import { useMessages, detailError, notice, useLanguage, setLanguage } from './language.js';
 import { MotionEditor } from './motion-editor.js';
 import { SvgEditor } from './svg-editor.js';
 import { GitReview } from './git-review.js';
@@ -787,7 +787,7 @@ function Canvas({
           <LocalExport {...image} close={() => exportDialog.current?.close()} />
         ) : (
           <header>
-            <p role="alert">{exportError}</p>
+            <p role="alert">{detailError(exportError)}</p>
             <button onClick={() => exportDialog.current?.close()}>{t('Close')}</button>
           </header>
         )}
