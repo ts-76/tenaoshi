@@ -17,6 +17,7 @@ if (args.includes('--help') || args.includes('-h')) {
 Usage: tenaoshi [target-port]            Start the editor for the dev server on that port.
                                       With no port, Tenaoshi looks for the dev server.
        tenaoshi doctor [app-directory]   Check local setup without starting a server.
+       tenaoshi setup [--apply <hash>]   Preview a React + Vite config change or apply the reviewed diff.
        tenaoshi install-skills [options] Copy the Tenaoshi skills for AI coding agents into this project.
 
 Options:
@@ -29,6 +30,16 @@ Options:
 PORT sets the editor port. Project settings are read from tenaoshi.config.json.`);
 } else if (args.includes('--version') || args.includes('-v')) {
   console.log(VERSION);
+} else if (args[0] === 'setup') {
+  const { setup } = await import('./setup.js');
+  if (args.length !== 1 && (args.length !== 3 || args[1] !== '--apply' || !args[2])) {
+    console.error('Usage: tenaoshi setup [--apply <hash>]');
+    process.exitCode = 1;
+  } else {
+    const { ok, message } = setup(process.cwd(), args[2]);
+    console.log(message);
+    if (!ok) process.exitCode = 1;
+  }
 } else if (args[0] === 'doctor') {
   const { diagnose } = await import('./doctor.js');
   const { status, message } = diagnose(args[1] ?? process.cwd());

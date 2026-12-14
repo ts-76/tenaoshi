@@ -49,6 +49,18 @@ project code, installing skills, starting a server or writing files.
 The last three results exit with code 1. A custom setup can work even when
 the check cannot confirm it. Avoid registering the plugin twice.
 
+## Preview a React + Vite setup
+
+After installing Tenaoshi, check that `pnpm exec tenaoshi --help` lists `setup`. If your version lacks this command, use the manual steps below. From the app directory, run:
+
+```sh
+pnpm exec tenaoshi setup
+```
+
+Review the import and plugin list in the diff. To accept it, copy the entire printed command (`pnpm exec tenaoshi setup --apply <hash>`). Then run `pnpm exec tenaoshi doctor`, start `pnpm run dev`, open the Editor URL and select an element in the preview.
+
+Only the apply command writes the config. It checks the reviewed file again and leaves dependencies alone. If the file changed, preview again. An existing registration needs no edit. Setup supports a single static Vite config with a literal plugin list (including direct React plugin calls) or no list. For dynamic configs, unrecognized plugins or multiple candidates, check the active file manually before adding anything.
+
 ## Next.js App Router
 
 Run these commands from the Tenaoshi repository root. If you need the samples, run just the clone and `cd tenaoshi` commands in [Try a first edit](#try-a-first-edit) first. Tested locally with Next.js 16.5.1, React 19.3.1 and Node.js 24.

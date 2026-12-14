@@ -9,8 +9,14 @@ function result(status: Status, message: string) {
   return { status, message };
 }
 
+export type ViteTarget = {
+  file?: string;
+  source?: string;
+  insertion?: { start: number; text: string; importAt?: number };
+};
+
 // Only accept the documented static plugin list. Never load project code.
-function inspectConfig(source: string, astro: boolean) {
+export function inspectConfig(source: string, astro: boolean, target?: ViteTarget) {
   const { body } = parse(source, { sourceType: 'module', plugins: ['typescript'] }).program;
   const imports = body.filter((node) => node.type === 'ImportDeclaration');
   function imported(moduleName: string, name: string) {
@@ -32,18 +38,23 @@ function inspectConfig(source: string, astro: boolean) {
     imported(name, 'defineConfig'),
   );
   const exp = body.find((node) => node.type === 'ExportDefaultDeclaration');
-  let config = exp?.declaration;
+  let expressionRoot = exp?.declaration;
+  while (expressionRoot?.type === 'TSSatisfiesExpression')
+    expressionRoot = expressionRoot.expression;
   if (
-    config?.type === 'CallExpression' &&
-    config.callee.type === 'Identifier' &&
-    definitions.includes(config.callee.name)
+    expressionRoot?.type === 'CallExpression' &&
+    expressionRoot.callee.type === 'Identifier' &&
+    definitions.includes(expressionRoot.callee.name)
   ) {
-    const arg = config.arguments[0];
+    let arg = expressionRoot.arguments[0];
+    while (arg?.type === 'TSSatisfiesExpression') arg = arg.expression;
+    if (target && expressionRoot.arguments.length !== 1) return 'review';
     if (arg?.type !== 'ObjectExpression') return 'review';
-    config = arg;
+    expressionRoot = arg;
   }
+  if (expressionRoot?.type !== 'ObjectExpression') return 'review';
+  let config: typeof expressionRoot = expressionRoot;
   for (const key of astro ? ['vite', 'plugins'] : ['plugins']) {
-    if (config?.type !== 'ObjectExpression') return 'review';
     if (config.properties.some((p) => p.type === 'SpreadElement' || p.computed)) return 'review';
     const matches = config.properties.filter(
       (p) =>
@@ -53,6 +64,68 @@ function inspectConfig(source: string, astro: boolean) {
     );
     if (matches.length > 1) return 'review';
     const property = matches[0];
+    // Only propose edits for a single literal export and direct calls to known
+    // factories. A wrapper or spread could already register the plugin.
+    if (
+      target &&
+      exp &&
+      imports.length + 1 === body.length &&
+      (plugin ||
+        (!imports.some((i) => i.source.value === 'tenaoshi/vite-plugin') &&
+          !source.includes('tenaoshiSourceStamping')))
+    ) {
+      const factories = new Set(
+        imports.flatMap((i) =>
+          i.importKind !== 'type' &&
+          [
+            '@vitejs/plugin-react',
+            '@vitejs/plugin-react-swc',
+            '@tailwindcss/vite',
+            'vite-tsconfig-paths',
+          ].includes(i.source.value)
+            ? i.specifiers
+                .filter((s) => s.type === 'ImportDefaultSpecifier')
+                .map((s) => s.local.name)
+            : [],
+        ),
+      );
+      const list =
+        property?.type === 'ObjectProperty' && property.value.type === 'ArrayExpression'
+          ? property.value
+          : undefined;
+      if (
+        !property ||
+        list?.elements.every(
+          (e) =>
+            e?.type === 'CallExpression' &&
+            e.callee.type === 'Identifier' &&
+            factories.has(e.callee.name),
+        )
+      ) {
+        const call = (plugin ?? 'tenaoshiSourceStamping') + '()';
+        // Keep file directives (e.g. @ts-check) above all imports, but leave
+        // JSDoc and next-line directives attached to the original statement.
+        const comments = body[0].leadingComments ?? [];
+        const headerEnd = comments.reduce(
+          (end, comment, index) => (/^\s*@ts-(?:no)?check\b/.test(comment.value) ? index + 1 : end),
+          0,
+        );
+        const attached = comments
+          .slice(headerEnd)
+          .find(
+            (comment) =>
+              (comment.type === 'CommentBlock' && comment.value.startsWith('*')) ||
+              /@ts-(?:ignore|expect-error)|disable-next-line|prettier-ignore|oxfmt-ignore/.test(
+                comment.value,
+              ),
+          );
+        target.insertion = {
+          start: (list ?? config).start! + 1,
+          text: list ? call + (list.elements.length ? ', ' : '') : ' plugins: [' + call + '],',
+          importAt: plugin ? undefined : (attached?.start ?? body[0].start!),
+        };
+      }
+    }
     if (!property) return 'missing';
     if (
       property.type !== 'ObjectProperty' ||
@@ -78,7 +151,7 @@ function inspectConfig(source: string, astro: boolean) {
   return 'review';
 }
 
-export function diagnose(directory: string) {
+export function diagnose(directory: string, target?: ViteTarget) {
   const root = resolve(directory);
   const manifest = join(root, 'package.json');
   if (!existsSync(manifest))
@@ -190,7 +263,11 @@ export function diagnose(directory: string) {
   const file = configs[0];
   let status;
   try {
-    status = inspectConfig(readFileSync(join(root, file), 'utf8'), astro);
+    const source = readFileSync(join(root, file), 'utf8');
+    const eligible =
+      target && !astro && deps.react && !legacy.some((ext) => file.endsWith('.' + ext));
+    if (eligible) Object.assign(target, { file, source });
+    status = inspectConfig(source, astro, eligible ? target : undefined);
   } catch {
     return result('review', 'Cannot parse ' + file + '. Check its syntax and permissions.');
   }

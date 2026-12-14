@@ -1,7 +1,16 @@
 import { afterEach, afterAll, expect, test } from 'vite-plus/test';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  readFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setup } from '../../packages/cli/src/setup.js';
 import { diagnose } from '../../packages/cli/src/doctor.js';
 
 const root = mkdtempSync(join(tmpdir(), 'tenaoshi-doctor-'));
@@ -145,3 +154,107 @@ test.skipIf(process.platform === 'win32')(
     expect(diagnose(root).message).toContain('--webpack');
   },
 );
+
+function reactProject(source: string) {
+  project();
+  write('package.json', JSON.stringify({ dependencies: { react: '*', vite: '*', tenaoshi: '*' } }));
+  write('vite.config.ts', source);
+  return () => readFileSync(join(root, 'vite.config.ts'), 'utf8');
+}
+function previewHash() {
+  const preview = setup(root);
+  expect(preview.ok).toBe(true);
+  return preview.message.match(/--apply ([a-f0-9]{64})/)![1];
+}
+test('previews only, keeps React, comments and CRLF and avoids duplicate registration', () => {
+  const source =
+    "// header\r\nimport react from '@vitejs/plugin-react';\r\nimport {defineConfig as config} from 'vite';\r\nexport default config({plugins:[react(), /* keep */], server:{port:3000}})";
+  const read = reactProject(source);
+  const hash = previewHash();
+  expect(read()).toBe(source);
+  expect(setup(root, hash).ok).toBe(true);
+  const expected = source
+    .replace(
+      'import react',
+      "import { tenaoshiSourceStamping } from 'tenaoshi/vite-plugin';\r\nimport react",
+    )
+    .replace('[react()', '[tenaoshiSourceStamping(), react()');
+  expect(read()).toBe(expected);
+  expect(diagnose(root).status).toBe('configured');
+  expect(setup(root).message).toContain('found the plugin');
+  expect(read()).toBe(expected);
+});
+test('uses an existing aliased import when adding a missing list', () => {
+  const read = reactProject(plugin + 'export default { /* keep */ }');
+  expect(setup(root, previewHash()).ok).toBe(true);
+  expect(read()).toBe(plugin + 'export default { plugins: [stamp()], /* keep */ }');
+});
+test('refuses changed files and additional config candidates after preview', () => {
+  const source = 'export default {}';
+  const read = reactProject(source);
+  const hash = previewHash();
+  write('vite.config.ts', source + ' // external');
+  expect(setup(root, hash).ok).toBe(false);
+  expect(read()).toBe(source + ' // external');
+  write('vite.config.ts', source);
+  write('vite.config.js', source);
+  expect(setup(root, hash).message).toContain('manually');
+  expect(read()).toBe(source);
+});
+test.each([
+  'export default ()=>({})',
+  'export default {plugins:[...extra]}',
+  'export default {plugins:[wrapper()]}',
+  'export default {...opts}',
+  'export default {plugins:[],plugins:[]}',
+  'export default {plugins:enabled?[react()]:[]}',
+])('keeps ambiguous config unchanged: %s', (source) => {
+  const read = reactProject(source);
+  expect(setup(root)).toMatchObject({ ok: false, message: expect.stringContaining('manually') });
+  expect(setup(root, 'bad').ok).toBe(false);
+  expect(read()).toBe(source);
+});
+
+test('keeps JS file directives and the contextual type of the default export', () => {
+  const header = '/** License */\n// @ts-check\n';
+  const config =
+    "/** @type {import('vite').UserConfig} */\nexport default { server: {proxy:{'/api':{rewrite: path => path.slice(4)}}} }";
+  reactProject(header + config);
+  rmSync(join(root, 'vite.config.ts'));
+  write('vite.config.js', header + config);
+  expect(setup(root, previewHash()).ok).toBe(true);
+  expect(readFileSync(join(root, 'vite.config.js'), 'utf8')).toBe(
+    header +
+      "import { tenaoshiSourceStamping } from 'tenaoshi/vite-plugin';\n" +
+      config.replace('default {', 'default { plugins: [tenaoshiSourceStamping()],'),
+  );
+  expect(diagnose(root).status).toBe('configured');
+});
+
+test('preserves a next-line directive on an existing import', () => {
+  const source =
+    "// @ts-ignore\nimport react from '@vitejs/plugin-react';\nexport default {plugins:[react()]}";
+  const read = reactProject(source);
+  expect(setup(root, previewHash()).ok).toBe(true);
+  expect(read()).toContain("// @ts-ignore\nimport react from '@vitejs/plugin-react'");
+});
+
+test.each([
+  '{plugins:[react()]} satisfies UserConfig',
+  'defineConfig({plugins:[react()]} satisfies UserConfig)',
+  'defineConfig({plugins:[react()]}) satisfies UserConfig',
+])('recognizes %s without dropping its type check', (expr) => {
+  const source =
+    "import {defineConfig, type UserConfig} from 'vite';\nimport react from '@vitejs/plugin-react';\nexport default " +
+    expr;
+  const read = reactProject(source);
+  const hash = previewHash();
+  expect(read()).toBe(source);
+  expect(setup(root, hash).ok).toBe(true);
+  expect(diagnose(root).status).toBe('configured');
+  expect(setup(root).message).toContain('found the plugin');
+  expect(read()).toBe(
+    "import { tenaoshiSourceStamping } from 'tenaoshi/vite-plugin';\n" +
+      source.replace('[react()]', '[tenaoshiSourceStamping(), react()]'),
+  );
+});

@@ -92,6 +92,27 @@ try {
   for (const name of ['tenaoshi/vite-plugin', 'vite', 'react', 'react-dom/client']) {
     assert.ok(resolve(name).startsWith(app + path.sep), name);
   }
+  const config = 'vite.config.js';
+  const initial = read(config)
+    .replace("import { tenaoshiSourceStamping } from 'tenaoshi/vite-plugin';\n", '')
+    .replace('tenaoshiSourceStamping()', '/* keep */');
+  fs.writeFileSync(path.join(app, config), initial);
+  const setup = (...args) =>
+    execFileSync('pnpm', ['exec', 'tenaoshi', 'setup', ...args], {
+      cwd: app,
+      encoding: 'utf8',
+      timeout: 15000,
+    });
+  const diff = setup();
+  assert.equal(read(config), initial);
+  assert.match(diff, /\+import .*tenaoshiSourceStamping/);
+  const hash = diff.match(/--apply ([a-f0-9]{64})/)[1];
+  setup('--apply', hash);
+  const configured = read(config);
+  assert.ok(configured.includes('tenaoshiSourceStamping()/* keep */'));
+  assert.match(setup(), /found the plugin/);
+  assert.equal(read(config), configured);
+  console.log('PASS: packed setup previews, applies once and preserves existing comments');
   const beforeDoctor = fs.readdirSync(app);
   const diagnostic = execFileSync('pnpm', ['exec', 'tenaoshi', 'doctor'], {
     cwd: app,
