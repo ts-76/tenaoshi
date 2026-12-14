@@ -1,3 +1,4 @@
+import { useMessages, detailError } from './language.js';
 import { useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import type { EditorSession } from './session.js';
@@ -17,6 +18,7 @@ export function MotionEditor({
   editor: EditorSession;
   snapshot: EditorSnapshot;
 }) {
+  const t = useMessages();
   const dialog = useRef<HTMLDialogElement>(null);
   const [target, select] = useState<Selection>();
   const [options, list] = useState<Options>([]);
@@ -91,7 +93,7 @@ export function MotionEditor({
   return (
     <div className="image-launch">
       <Button
-        label="Animation"
+        label={t('Animation')}
         size="sm"
         variant="secondary"
         onClick={open}
@@ -106,21 +108,21 @@ export function MotionEditor({
       <dialog
         ref={dialog}
         className="staged-dialog motion-editor"
-        aria-label="CSS animation"
+        aria-label={t('CSS animation')}
         onCancel={(e) => {
           if (busy) e.preventDefault();
         }}
       >
         <header>
-          <strong>CSS animation</strong>
+          <strong>{t('CSS animation')}</strong>
         </header>
         <div className="motion-fields">
-          {busy && !option && <span>Reading animation sources…</span>}
-          {error && <div role="alert">{error}</div>}
+          {busy && !option && <span>{t('Reading animation sources…')}</span>}
+          {error && <div role="alert">{detailError(error)}</div>}
           {option && (
             <>
               <label>
-                Apply to
+                {t('Apply to')}
                 <select value={index} onChange={(e) => reset(options, Number(e.target.value))}>
                   {options.map((o, i) => (
                     <option key={i} value={i}>
@@ -130,21 +132,26 @@ export function MotionEditor({
                 </select>
               </label>
               <small>
-                {option.count} matching {option.count === 1 ? 'element' : 'elements'} on this page.
-                Other pages using this class also change.
+                {t(
+                  option.count === 1
+                    ? '{0} matching element on this page.'
+                    : '{0} matching elements on this page.',
+                  option.count,
+                )}{' '}
+                {t('Other pages using this class also change.')}
               </small>
               <label>
-                Keyframes
+                {t('Keyframes')}
                 <select value={name} onChange={(e) => rename(e.target.value)}>
                   {option.available.map((key) => (
                     <option key={key} value={key}>
-                      {option.authored.includes(key) ? '@keyframes ' + key : labels[key]}
+                      {option.authored.includes(key) ? '@keyframes ' + key : t(labels[key])}
                     </option>
                   ))}
                 </select>
               </label>
               <label>
-                Duration (ms)
+                {t('Duration (ms)')}
                 <input
                   type="number"
                   min="100"
@@ -154,7 +161,7 @@ export function MotionEditor({
                 />
               </label>
               <label>
-                Easing
+                {t('Easing')}
                 <select value={easing} onChange={(e) => ease(e.target.value)}>
                   {['linear', 'ease', 'ease-in', 'ease-out', 'ease-in-out'].map((v) => (
                     <option key={v}>{v}</option>
@@ -162,7 +169,7 @@ export function MotionEditor({
                 </select>
               </label>
               <label>
-                Scroll into view
+                {t('Scroll into view')}
                 <input
                   type="checkbox"
                   checked={scroll}
@@ -172,7 +179,7 @@ export function MotionEditor({
               {scroll ? (
                 <>
                   <label>
-                    Entry start (%)
+                    {t('Entry start (%)')}
                     <input
                       type="number"
                       min={0}
@@ -182,7 +189,7 @@ export function MotionEditor({
                     />
                   </label>
                   <label>
-                    Entry end (%)
+                    {t('Entry end (%)')}
                     <input
                       type="number"
                       min={1}
@@ -194,7 +201,7 @@ export function MotionEditor({
                 </>
               ) : (
                 <label>
-                  Loop
+                  {t('Loop')}
                   <input
                     type="checkbox"
                     checked={loop}
@@ -204,7 +211,9 @@ export function MotionEditor({
               )}
               {invalidRange && (
                 <span role="alert">
-                  Enter whole percentages from 0 to 100. The start must be earlier than the end.
+                  {t(
+                    'Enter whole percentages from 0 to 100. The start must be earlier than the end.',
+                  )}
                 </span>
               )}
               {scroll && (
@@ -212,27 +221,30 @@ export function MotionEditor({
                   {CSS.supports(
                     '(animation-timeline: view()) and (animation-range: entry 0% entry 100%)',
                   )
-                    ? 'Save and scroll in Preview to scrub the animation in either direction.'
-                    : 'Scroll animations are unavailable in this browser. Content stays visible.'}
+                    ? t('Save and scroll in Preview to scrub the animation in either direction.')
+                    : t(
+                        'Scroll animations are unavailable in this browser. Content stays visible.',
+                      )}
                 </small>
               )}
               <small>
-                Use Preview in the toolbar to play. Motion stays off while editing and when reduced
-                motion is requested.
+                {t(
+                  'Use Preview in the toolbar to play. Motion stays off while editing and when reduced motion is requested.',
+                )}
               </small>
             </>
           )}
         </div>
         <footer>
           <Button
-            label="Cancel"
+            label={t('Cancel')}
             variant="secondary"
             size="sm"
             isDisabled={busy}
             onClick={() => dialog.current?.close()}
           />
           <Button
-            label="Save animation"
+            label={t('Save animation')}
             size="sm"
             isDisabled={
               busy ||

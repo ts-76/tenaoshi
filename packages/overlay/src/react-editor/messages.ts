@@ -1,4 +1,100 @@
 export const japanese: Readonly<Record<string, string>> = {
+  'Check the selection and source, then try again. {0}':
+    '選択対象とソースを確認し、もう一度お試しください。{0}',
+  'Rendered columns': '表示中の列幅',
+  'Rendered rows': '表示中の行の高さ',
+  'Row gap': '行間隔',
+  'Column gap': '列間隔',
+  Grid: 'グリッド',
+  'Edit grid': 'グリッドを編集',
+  'Grid property': 'グリッドのプロパティ',
+  'Grid value': 'グリッドの値',
+  'Save grid': 'グリッドを保存',
+  'Column {0}': '{0}列目',
+  'Row {0}': '{0}行目',
+  'Adjust {0}': '{0}を調整',
+  Base: '基本',
+  'Read-only because an @container rule may override the saved value. Edit the rule in code.':
+    '@container 規則が保存値を上書きする可能性があるため読み取り専用です。コードで規則を編集してください。',
+  'Too many matching CSS rules to verify the grid source. Edit the grid in code.':
+    '一致するCSS規則が多く、保存先を確認できません。コードでグリッドを編集してください。',
+  'Choose an existing static CSS grid declaration in Properties. Dynamic values are read-only.':
+    'プロパティで既存の静的なグリッド宣言を選んでください。動的な値は読み取り専用です。',
+  'Applies to all matching elements.': '一致するすべての要素に適用します。',
+  'Enter a static CSS size or track list.':
+    '固定のCSSサイズまたはトラックの一覧を入力してください。',
+  'Cannot verify the grid source. Check @container rules and reselect the grid.':
+    '保存先を確認できません。@container 規則を確認し、グリッドを選び直してください。',
+  'The grid source changed. Select the grid again.':
+    'ソースが変更されました。グリッドを選び直してください。',
+  'Could not save this grid.': 'グリッドを保存できません。保存先を確認してください。',
+  Animation: 'アニメーション',
+  'CSS animation': 'CSSアニメーション',
+  'Reading animation sources\u2026': 'アニメーションの定義を読み込み中…',
+  'Apply to': '適用先',
+  Keyframes: 'キーフレーム',
+  'Fade in': 'フェードイン',
+  'Rise in': '下から表示',
+  Pulse: '脈動',
+  'Duration (ms)': '再生時間（ミリ秒）',
+  Easing: 'イージング',
+  'Scroll into view': 'スクロールに連動',
+  'Entry start (%)': '開始位置（%）',
+  'Entry end (%)': '終了位置（%）',
+  Loop: '繰り返し',
+  'Enter whole percentages from 0 to 100. The start must be earlier than the end.':
+    '0〜100の整数を入力してください。開始位置は終了位置より小さくします。',
+  'Use Preview in the toolbar to play. Motion stays off while editing and when reduced motion is requested.':
+    'ツールバーのプレビューで再生できます。編集中や「視差効果を減らす」設定が有効な場合は停止します。',
+  'Save and scroll in Preview to scrub the animation in either direction.':
+    '保存後、プレビューを上下にスクロールして動きを確認してください。',
+  'Scroll animations are unavailable in this browser. Content stays visible.':
+    'このブラウザーはスクロール連動に対応していません。内容は表示されたままです。',
+  '{0} matching element on this page.': 'このページで{0}要素が一致します。',
+  '{0} matching elements on this page.': 'このページで{0}要素が一致します。',
+  'Other pages using this class also change.': '同じクラスを使う他のページも変わります。',
+  'Save animation': 'アニメーションを保存',
+  'Choose a layer with a simple class in an imported plain CSS file.':
+    '読み込んだ通常のCSSで単一クラスが指定されたレイヤーを選んでください。',
+  'No editable CSS animation target.':
+    '編集できるアニメーションがありません。別のレイヤーを選んでください。',
+  'JavaScript controls an animation on this class. Edit it in code.':
+    'JavaScriptで動きを制御しています。コードで編集してください。',
+  'An inline animation controls this class. Edit it in code.':
+    'インラインで動きを指定しています。コードで編集してください。',
+  'An existing CSS animation controls this layer. Its rules are read-only.':
+    '既存のCSSアニメーションが適用されています。読み取り専用のためコードで編集してください。',
+  'Keyframes are missing or ambiguous on this page.':
+    'キーフレームを特定できません。定義名と読み込み先を確認してください。',
+  'The class or selection changed. Reopen Animation.':
+    'クラスまたは選択が変わりました。アニメーションを開き直してください。',
+  'Draw SVG': 'SVGを描く',
+  'Edit SVG shape': 'SVG図形を編集',
+  'SVG geometry': 'SVGの形状',
+  'SVG drawing area': 'SVG描画領域',
+  'Edit {0}': '{0}を編集',
+  Ellipse: '楕円',
+  Circle: '円',
+  Line: '直線',
+  Pen: 'ペン',
+  'Click to add points.': 'クリックで頂点を追加します。',
+  'Drag to draw.': 'ドラッグして描きます。',
+  'Drag handles to adjust. Only the current shape is shown.':
+    'ハンドルをドラッグして調整します。編集中の図形だけを表示しています。',
+  Remove: '削除',
+  'Save shape': '図形を保存',
+  'Unverified \u00b7 Only simple global classes can be checked. Review this selector in source.':
+    '未確認です。単一のグローバルクラスのみ確認できます。ソースでセレクターを確認してください。',
+  'Checking preview and source\u2026': 'プレビューとソースを確認中…',
+  'Preview snapshot': 'プレビューの状態',
+  'Source candidates': 'ソースの候補',
+  '{0} class match': 'クラスの一致{0}件',
+  '{0} class matches': 'クラスの一致{0}件',
+  '{0} literal JSX use': 'JSXでの直接指定{0}件',
+  '{0} literal JSX uses': 'JSXでの直接指定{0}件',
+  'Media inactive': 'メディア条件外',
+  'Partial scan \u00b7 {0} skipped': '一部のみ確認・{0}件をスキップ',
+  '\u00b7 scan limit reached': '・検索上限に到達',
   'Sizes changed in another tab. Reopen this dialog to review them.':
     '別のタブでサイズが変更されました。画面サイズを開き直して確認してください。',
   'Viewport sizes': '画面サイズ',

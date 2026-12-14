@@ -1,3 +1,4 @@
+import { useMessages } from './language.js';
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { gridDelta, type GridHandle } from './grid-drag.js';
 
@@ -12,6 +13,11 @@ export function GridHandles({
   scale: number;
   review: (handle: GridHandle, value: string) => void;
 }) {
+  const t = useMessages();
+  const caption = (handle: GridHandle) =>
+    handle.field.toLowerCase().endsWith('gap')
+      ? t(handle.label)
+      : t(handle.axis === 'x' ? 'Column {0}' : 'Row {0}', handle.index + 1);
   const drag = useRef<Drag | null>(null);
   const [guide, setGuide] = useState<{ handle: GridHandle; size: number; delta: number }>();
   function cancel() {
@@ -65,8 +71,8 @@ export function GridHandles({
             className="grid-grip"
             data-axis={handle.axis}
             data-gap={gap}
-            aria-label={'Adjust ' + handle.label}
-            title={handle.label + ' · ' + handle.value.split(/\s+/)[handle.index]}
+            aria-label={t('Adjust {0}', caption(handle))}
+            title={caption(handle) + ' · ' + handle.value.split(/\s+/)[handle.index]}
             style={x ? { left: offset, top: cross } : { top: offset, left: cross }}
             onPointerDown={(event) => {
               if (!event.isPrimary || event.button !== 0 || drag.current) return;
@@ -101,7 +107,7 @@ export function GridHandles({
           }}
         >
           <output>
-            {guide.handle.label} · {guide.size}px
+            {caption(guide.handle)} · {guide.size}px
           </output>
         </div>
       )}

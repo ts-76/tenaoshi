@@ -1,3 +1,4 @@
+import { useMessages, detailError } from './language.js';
 import { coordinate, openPath } from './svg-coordinates.js';
 import { svgGeometry, svgTools, type SvgDraft, type SvgPoint, type SvgTool } from '@tenaoshi/core';
 import { useRef, useState, createElement } from 'react';
@@ -48,6 +49,7 @@ export function SvgEditor({
   editor: EditorSession;
   snapshot: EditorSnapshot;
 }) {
+  const t = useMessages();
   const dialog = useRef<HTMLDialogElement>(null);
   const save = useRef<ReturnType<EditorSession['beginSvg']> | null>(null);
   const drag = useRef<number | null>(null);
@@ -88,7 +90,7 @@ export function SvgEditor({
       <Button
         size="sm"
         variant="secondary"
-        label={insert ? 'Draw SVG' : 'Edit SVG shape'}
+        label={insert ? t('Draw SVG') : t('Edit SVG shape')}
         isDisabled={
           !canInsert(snapshot) ||
           !snapshot.sourceReady ||
@@ -108,7 +110,7 @@ export function SvgEditor({
       />
       <dialog
         className="staged-dialog svg-editor"
-        aria-label="SVG geometry"
+        aria-label={t('SVG geometry')}
         ref={dialog}
         onCancel={(e) => {
           if (busy) e.preventDefault();
@@ -116,9 +118,9 @@ export function SvgEditor({
       >
         <div className="staged-dialog-body">
           <header>
-            <strong>{insert ? 'Draw SVG' : 'Edit ' + labels[tool]}</strong>
+            <strong>{insert ? t('Draw SVG') : t('Edit {0}', t(labels[tool]))}</strong>
             <label>
-              Zoom{' '}
+              {t('Zoom')}{' '}
               <select value={zoom} onChange={(e) => scale(Number(e.target.value))}>
                 {[1, 2, 4].map((v) => (
                   <option key={v} value={v}>
@@ -130,24 +132,24 @@ export function SvgEditor({
           </header>
           {insert && (
             <div className="svg-row">
-              {svgTools.map((t) => (
+              {svgTools.map((shape) => (
                 <button
-                  key={t}
-                  aria-pressed={tool === t}
-                  onClick={() => set({ tool: t, points: [] })}
+                  key={shape}
+                  aria-pressed={tool === shape}
+                  onClick={() => set({ tool: shape, points: [] })}
                 >
-                  {labels[t]}
+                  {t(labels[shape])}
                 </button>
               ))}
             </div>
           )}
           <small>
-            {tool === 'path' ? 'Click to add points. ' : 'Drag to draw. '}
-            Drag handles to adjust. Only the current shape is shown.
+            {tool === 'path' ? t('Click to add points.') : t('Drag to draw.')}
+            {t('Drag handles to adjust. Only the current shape is shown.')}
           </small>
           <div className="svg-scroll">
             <svg
-              aria-label="SVG drawing area"
+              aria-label={t('SVG drawing area')}
               viewBox={bounds.join(' ')}
               style={{ width: zoom * 100 + '%', height: zoom * 100 + '%' }}
               onPointerDown={(e) => {
@@ -235,24 +237,24 @@ export function SvgEditor({
                 ))}
                 {tool === 'path' && (
                   <button onClick={() => set({ tool, points: points.filter((_, j) => j !== i) })}>
-                    Remove
+                    {t('Remove')}
                   </button>
                 )}
               </div>
             ))}
           </div>
-          {error && <p role="alert">{error}</p>}
+          {error && <p role="alert">{detailError(error)}</p>}
           <footer>
             <Button
               variant="secondary"
               size="sm"
-              label="Cancel"
+              label={t('Cancel')}
               isDisabled={busy}
               onClick={() => dialog.current?.close()}
             />
             <Button
               size="sm"
-              label="Save shape"
+              label={t('Save shape')}
               isDisabled={!attrs || busy}
               onClick={async () => {
                 pending(true);

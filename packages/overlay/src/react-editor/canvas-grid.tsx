@@ -1,3 +1,4 @@
+import { useMessages, detailError } from './language.js';
 import { SharedImpact } from './shared-impact.js';
 import { useRef, useState } from 'react';
 import { camelToKebab } from '@tenaoshi/core';
@@ -31,6 +32,7 @@ function axis(value?: string, gap?: string) {
 }
 
 function GridDiagram({ styles }: Pick<Selection, 'styles'>) {
+  const t = useMessages();
   const x = axis(styles.gridTemplateColumns, styles.columnGap);
   const y = axis(styles.gridTemplateRows, styles.rowGap);
   return (
@@ -50,10 +52,16 @@ function GridDiagram({ styles }: Pick<Selection, 'styles'>) {
           )}
         </svg>
       )}
-      <p>Rendered columns · {styles.gridTemplateColumns}</p>
-      <p>Rendered rows · {styles.gridTemplateRows}</p>
       <p>
-        Row gap · {styles.rowGap}　Column gap · {styles.columnGap}
+        {t('Rendered columns')} · {styles.gridTemplateColumns}
+      </p>
+      <p>
+        {t('Rendered rows')} · {styles.gridTemplateRows}
+      </p>
+      <p>
+        {t('Row gap')} · {styles.rowGap}
+        {'　'}
+        {t('Column gap')} · {styles.columnGap}
       </p>
     </div>
   );
@@ -72,6 +80,7 @@ export function CanvasGrid({
   editor: EditorSession;
   enabled: boolean;
 }) {
+  const t = useMessages();
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const [field, setField] = useState<GridField>('gridTemplateColumns');
@@ -137,32 +146,34 @@ export function CanvasGrid({
         type="button"
         className="canvas-grid-toggle"
         disabled={!enabled}
-        aria-label="Edit grid"
+        aria-label={t('Edit grid')}
         onClick={() => {
           choose(fields.find((name) => source(name)) ?? fields[0]);
           setOpen(true);
           dialog.current?.showModal();
         }}
       >
-        Grid
+        {t('Grid')}
       </button>
       <dialog
         onClose={() => setOpen(false)}
         ref={dialog}
-        aria-label="Edit grid"
+        aria-label={t('Edit grid')}
         className="staged-dialog canvas-grid-dialog"
       >
         <header>
-          <h2>Grid</h2>
+          <h2>{t('Grid')}</h2>
           <button type="button" onClick={() => dialog.current?.close()}>
-            Close
+            {t('Close')}
           </button>
         </header>
         <GridDiagram styles={selection.styles} />
         {blocked.length > 0 && (
           <p>
-            {blocked.map((name) => gridFields[name]).join(', ')} — Read-only because an @container
-            rule may override the saved value. Edit the rule in code.
+            {blocked.map((name) => t(gridFields[name])).join(', ')} —{' '}
+            {t(
+              'Read-only because an @container rule may override the saved value. Edit the rule in code.',
+            )}
           </p>
         )}
         <form
@@ -173,18 +184,18 @@ export function CanvasGrid({
         >
           <div className="grid-fields">
             <select
-              aria-label="Grid property"
+              aria-label={t('Grid property')}
               value={field}
               onChange={(e) => choose(e.target.value as GridField)}
             >
               {fields.map((name) => (
                 <option key={name} value={name} disabled={!source(name)}>
-                  {gridFields[name]}
+                  {t(gridFields[name])}
                 </option>
               ))}
             </select>
             <input
-              aria-label="Grid value"
+              aria-label={t('Grid value')}
               value={value}
               disabled={!target}
               onChange={(e) => {
@@ -197,33 +208,38 @@ export function CanvasGrid({
           <footer>
             <div>
               {scope.cascadeIncomplete ? (
-                <p>Too many matching CSS rules to verify the grid source. Edit the grid in code.</p>
+                <p>
+                  {t(
+                    'Too many matching CSS rules to verify the grid source. Edit the grid in code.',
+                  )}
+                </p>
               ) : target ? (
                 <>
                   <p>
-                    {target.rule.selector} · {target.rule.media ?? 'Base'} ·{' '}
+                    {target.rule.selector} · {target.rule.media ?? t('Base')} ·{' '}
                     {target.rule.file.split(/[\\/]/).at(-1)}
                   </p>
                   <p>
                     {valid
-                      ? 'Applies to all matching elements.'
-                      : 'Enter a static CSS size or track list.'}
+                      ? t('Applies to all matching elements.')
+                      : t('Enter a static CSS size or track list.')}
                   </p>
                 </>
               ) : (
                 <p>
-                  Choose an existing static CSS grid declaration in Properties. Dynamic values are
-                  read-only.
+                  {t(
+                    'Choose an existing static CSS grid declaration in Properties. Dynamic values are read-only.',
+                  )}
                 </p>
               )}
               {error && (
                 <p role="alert" className="staged-error">
-                  {error}
+                  {detailError(error)}
                 </p>
               )}
             </div>
             <button disabled={!enabled || !target || !valid || value.trim() === target.value}>
-              Save grid
+              {t('Save grid')}
             </button>
           </footer>
         </form>
