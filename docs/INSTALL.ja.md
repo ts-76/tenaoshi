@@ -2,31 +2,33 @@
 
 [English](INSTALL.md)
 
-2026年12月13日の確認時点で、[公開 npm レジストリ](https://registry.npmjs.org/tenaoshi) は `tenaoshi` に対して 404 を返しました。[Vite+](https://viteplus.dev)（`vp`）、Node.js 24.11 以上、pnpm 12 を使い、手元で配布ファイルを作ります。既存のワークスペースの外で、`tenaoshi` と `tenaoshi-first-edit` が存在しないディレクトリから始めます。
+Node.js 24.11 以上と pnpm 12 を使います。既存のアプリでは、アプリのルートで [npm 版](https://www.npmjs.com/package/tenaoshi) をインストールします。
 
 ```sh
-git clone https://github.com/ts-76/tenaoshi.git
-cd tenaoshi
-vp install
-vp run build
-vp pm pack -- --ignore-scripts
+pnpm add -D tenaoshi
 ```
+
+続けて [Vite・Astro](#既存のアプリに導入する) または [Next.js App Router](#nextjs-app-router) の設定に進んでください。サンプルを試す場合は、以下の手順だけで始められます。
 
 ## 最初の編集
 
-リポジトリのルートから [React サンプル](../examples/first-edit) を隣のディレクトリにコピーします。作成されたファイル名が異なる場合は読み替えてください。サンプルでは esbuild のインストールスクリプトを許可しています。エージェント用スキルの承認はこの操作には不要です。
+既存のワークスペースの外に空のディレクトリを用意し、そこで次のコマンドを実行します。リポジトリは設定済みの [React サンプル](../examples/first-edit) をコピーするために使います。Tenaoshi 本体のビルドは不要です。
 
 ```sh
+git clone --depth 1 https://github.com/ts-76/tenaoshi.git
+cd tenaoshi
 cp -R examples/first-edit ../tenaoshi-first-edit
 cd ../tenaoshi-first-edit
-pnpm add -D ../tenaoshi/tenaoshi-0.1.1.tgz
+pnpm add -D tenaoshi
 pnpm exec tenaoshi doctor
 pnpm run dev
 ```
 
+エージェント用スキルのインストールは任意です。
+
 1. ターミナルの `[Tenaoshi] Editor:` に続く URL を開きます。
-2. **Desktop** と **Instant** を選び、プレビューの **First edit** ボタンをクリックします。
-3. **Width** に `240` を入力し、Enter を押します。
+2. **Desktop** と **即時保存**（Instant）を選び、プレビューの **First edit** ボタンをクリックします。
+3. **幅**（Width）に `240` を入力し、Enter を押します。
 4. `card.css` の幅が `180px` から `240px` に変わり、`App.jsx` に変更がないことを確認します。再読み込みしてボタンを選び直しても幅は 240px です。終了時は Ctrl+C でサーバーを止めます。
 
 ## 起動前に設定を確認する
@@ -34,7 +36,7 @@ pnpm run dev
 導入済みのアプリで `pnpm exec tenaoshi doctor` を実行します。導入前は、ビルド済みの Tenaoshi リポジトリから `node dist/cli.js doctor ../my-app` を実行し、パスを対象アプリに合わせます。診断はプロジェクトのコードを実行せず、スキルの導入、サーバーの起動、ファイルの書き込みも行いません。
 
 - `configured` は、依存パッケージを解決でき、Vite または Astro の標準的な設定で `tenaoshiSourceStamping()` の呼び出しを確認できた状態です。実際の動作は初回編集で確認します。
-- `missing` の場合は、案内に従って実行場所、配布ファイル、依存パッケージ、プラグインの設定を確認します。
+- `missing` の場合は、案内に従って実行場所、依存パッケージ、プラグインの設定を確認します。
 - `unsupported` は対応する構成を検出できなかった場合です。ワークスペース内ではアプリのディレクトリを指定してください。Next.js は App Router が必要です。
 - `review` は手動確認が必要な場合です。独自の設定やラッパー、オプション付きの呼び出し、Next.js の設定を確認してください。すでに動作するアプリでプラグインを重複して追加しないようにします。
 
@@ -42,26 +44,26 @@ pnpm run dev
 
 ## Next.js App Router
 
-上記の手順で配布ファイルを作成したら、リポジトリのルートで次を実行します。Next.js 16.5.1、React 19.3.1、Node.js 24 のローカル開発環境で検証しました。
+[最初の編集](#最初の編集)で取得した Tenaoshi リポジトリのルートで次を実行します。サンプルが手元にない場合は、最初の `git clone` と `cd tenaoshi` だけを先に実行してください。Next.js 16.5.1、React 19.3.1、Node.js 24 のローカル開発環境で検証しました。
 
 ```sh
 cp -R examples/next-app ../tenaoshi-next
 cd ../tenaoshi-next
-pnpm add -D ../tenaoshi/tenaoshi-0.1.1.tgz
+pnpm add -D tenaoshi
 pnpm run dev
 ```
 
-別のターミナルで同じアプリのディレクトリに移動し、`pnpm run editor` を実行します。開発サーバーが 3000 番以外で起動した場合は `pnpm exec tenaoshi 3001` のように実際のポートを指定します。http://127.0.0.1:7777 を開き、**First Next edit** を選択します。**Properties → Text content** を変更して **Apply text** を押し、画面と `app/page.jsx` の両方が変わることを確認します。**Undo** で元に戻せます。終了時は両方のターミナルで Ctrl+C を押します。
+別のターミナルで同じアプリのディレクトリに移動し、`pnpm run editor` を実行します。開発サーバーが 3000 番以外で起動した場合は `pnpm exec tenaoshi 3001` のように実際のポートを指定します。http://127.0.0.1:7777 を開き、**First Next edit** を選択します。**プロパティ → テキスト内容** を変更して **テキストを適用** を押し、画面と `app/page.jsx` の両方が変わることを確認します。**元に戻す** を押すと、画面とファイルの両方が元の状態に戻ります。終了時は両方のターミナルで Ctrl+C を押します。
 
-既存のアプリでは [webpack のルール](../examples/next-app/next.config.js) を既存の設定に追加し、[ルートレイアウト](../examples/next-app/app/layout.jsx) の開発時の属性と [PreviewReady](../examples/next-app/app/preview-ready.jsx) を一緒に導入します。React が画面を初期化してから編集を有効にするため、属性だけを追加すると編集画面は待機したままになります。
+### 既存の Next.js アプリ
 
-対象は `next dev --webpack` で起動するアプリです。Vite プラグインは不要です。Turbopack と本番ビルドは対象外です。ローダーは元ファイルと一致する JSX の HTML 要素に位置とハッシュを付けます。コンポーネントの呼び出しには付けません。位置や内容を検証できない場合は保存せず、再読み込みして要素を選び直してください。
+未導入の場合はアプリのルートで `pnpm add -D tenaoshi` を実行します。[webpack のルール](../examples/next-app/next.config.js) を既存の設定に追加し、[ルートレイアウト](../examples/next-app/app/layout.jsx) の開発時の属性と [PreviewReady](../examples/next-app/app/preview-ready.jsx) を一緒に導入します。React が画面を初期化してから編集を有効にするため、属性だけを追加すると編集画面は待機したままになります。
+
+`pnpm exec next dev --webpack` で起動し、別のターミナルで `pnpm exec tenaoshi 3000` を実行します。3000 は実際のアプリのポートに合わせてください。Vite プラグインは不要です。Turbopack と本番ビルドは対象外です。ローダーは元ファイルと一致する JSX の HTML 要素に位置とハッシュを付けます。コンポーネントの呼び出しには付けません。位置や内容を検証できない場合は保存せず、再読み込みして要素を選び直してください。
 
 ## 既存のアプリに導入する
 
-アプリのルートで `pnpm add -D /absolute/path/to/tenaoshi-0.1.1.tgz` を実際のパスに置き換えて実行します。再インストールに備えて配布ファイルは残してください。
-
-`vite.config.ts` で既存のプラグインを残して次のように追加します。
+未導入の場合はアプリのルートで `pnpm add -D tenaoshi` を実行します。Vite では `vite.config.ts` の既存のプラグインより前に `tenaoshiSourceStamping()` を追加します。
 
 ```ts
 // vite.config.ts
@@ -108,6 +110,14 @@ export default defineConfig({
 
 変更を提案するにはリポジトリのルートで作業ブランチを作り、変更と回帰テストを追加します。`vp exec playwright install chromium` でブラウザーを用意し、`vp run verify:release` で初回編集を含む検証を実行します。PR には変更点と確認結果を記載してください。[開発ガイド（英語）](../CONTRIBUTING.md)
 
-## npm 版への切り替え
+## 手元の変更を試す場合
 
-公開後に、配布元とバージョンを確認し、クリーンな環境で初回編集と再読み込みが成功してから、日英の導入ガイドを同時に切り替えます。それまでは上記のローカル配布ファイルを使ってください。[公開手順と確認項目（英語）](RELEASE.md)
+公開前の変更を試す場合は、[Vite+](https://viteplus.dev/guide/global-cli#install) を用意し、Tenaoshi リポジトリのルートで配布ファイルを作ります。
+
+```sh
+vp install
+vp run build
+vp pm pack -- --ignore-scripts
+```
+
+アプリ側ではパッケージ名の代わりに、出力された配布ファイルのパスを指定します（例：`pnpm add -D ../tenaoshi/tenaoshi-0.1.1.tgz`）。再インストールに備えてファイルは残してください。

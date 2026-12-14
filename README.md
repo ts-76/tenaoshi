@@ -10,11 +10,16 @@ The editor starts in Japanese if your browser prefers Japanese, and in English o
 
 ## Get started
 
-The public npm registry had no listing on 2026-12-13. Follow the [installation guide](docs/INSTALL.md) to build a local package, install it with pnpm and change the [React sample](examples/first-edit) button width from 180px to 240px in CSS.
+With Node.js 24.11 or later, install [Tenaoshi from npm](https://www.npmjs.com/package/tenaoshi) in your app directory.
 
-You can also run `pnpm exec tenaoshi` with the app already running. It looks for the dev server and opens a separate editor on port 7777 by default. Pass the app port explicitly with a command such as `pnpm exec tenaoshi 4321`. For Vite apps, keep the Vite plugin for source mapping in either mode. [Installation and configuration](docs/INSTALL.md)
+```sh
+pnpm add -D tenaoshi
+```
 
-For Next.js App Router, see the [webpack setup](docs/INSTALL.md#nextjs-app-router) and [minimal example](examples/next-app).
+- **Vite or Astro** — [Add the plugin](docs/INSTALL.md#add-to-an-existing-app), start the dev server and open the URL printed after `[Tenaoshi] Editor:`.
+- **Next.js App Router** — [Configure webpack and preview readiness](docs/INSTALL.md#nextjs-app-router), then run the dev server and editor separately.
+
+[Try the React sample](docs/INSTALL.md#try-a-first-edit) to change a button’s width from 180px to 240px and verify that only the CSS changes.
 
 ## Edit the canvas
 

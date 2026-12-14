@@ -10,7 +10,7 @@ description: >
 
 # Tenaoshi setup
 
-Tenaoshi needs two things in a project: the package, and its Vite plugin. The plugin is the part that
+In Vite and Astro projects, install the package and register its Vite plugin. The plugin is the part that
 matters most. In dev mode it marks each element with its source position, and it serves the editor
 from the dev server. Without the plugin the user can see and select elements but cannot edit them,
 which looks like a broken install.
@@ -18,11 +18,8 @@ which looks like a broken install.
 ## Before you start
 
 - **Node.js 24.11 or later.** Check with `node -v`.
-- **Vite+ for building the archive.** [Install the global CLI](https://viteplus.dev/guide/global-cli#install)
-  and check that `vp --version` works before building from the Tenaoshi checkout.
-  Skip this step if you already have the tarball.
 - **A Vite-based project**: a Vite app or an Astro project. Look
-  for `vite` or `astro` in `package.json`. Check the config that starts the development server.
+  for `vite`, `vite-plus` or `astro` in `package.json`. Check the config that starts the development server.
 - **The package manager**: use the one whose lockfile is present (`package-lock.json` → npm,
   `pnpm-lock.yaml` → pnpm, `yarn.lock` → yarn, `bun.lockb` → bun).
 
@@ -30,7 +27,16 @@ which looks like a broken install.
 
 ### 1. Install the package
 
-If the app does not already have Tenaoshi, use a local tarball. The public npm registry returned 404 on 2026-12-13. In the Tenaoshi checkout, run `vp install`, `vp run build`, then `vp pm pack -- --ignore-scripts`. In the app, install the printed archive as a development dependency with its package manager. Default to pnpm 12 when there is no lockfile, for example `pnpm add -D /absolute/path/to/tenaoshi-0.1.1.tgz`. Keep the archive available for reinstalls. Adapt the pnpm examples below to the app’s package manager.
+If Tenaoshi is missing, run `pnpm add -D tenaoshi` from the app directory.
+Use the app’s package manager for this and subsequent commands. Default to pnpm 12
+when there is no lockfile. If Tenaoshi already resolves, keep the existing version.
+
+For Next.js App Router, follow the [webpack and preview setup](https://github.com/ts-76/tenaoshi/blob/main/docs/INSTALL.md#nextjs-app-router) and skip the Vite steps below.
+
+Only for testing unreleased changes, [install Vite+](https://viteplus.dev/guide/global-cli#install),
+check `vp --version`, then run `vp install`, `vp run build` and `vp pm pack -- --ignore-scripts`
+in the Tenaoshi checkout. Install the printed archive path in place of the package name
+and keep the archive for reinstalls.
 
 ### 2. Add the plugin
 
