@@ -171,3 +171,45 @@
 .source-diff-line[data-kind='remove'] {
   background: color-mix(in srgb, var(--color-text-error) 16%, var(--editor-panel));
 }
+
+.component-library,
+.component-library label,
+.component-library li > div {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.component-library > div,
+.component-library li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.component-library input {
+  color: inherit;
+  background: var(--editor-hover);
+  border: 1px solid var(--editor-border);
+  padding: 8px;
+  border-radius: 6px;
+  font: inherit;
+}
+.component-library ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 40dvh;
+  overflow: auto;
+}
+.component-library li {
+  padding: 10px 0;
+  border-top: 1px solid var(--editor-border);
+}
+.component-library code {
+  color: var(--editor-muted);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.component-library button {
+  flex-shrink: 0;
+}

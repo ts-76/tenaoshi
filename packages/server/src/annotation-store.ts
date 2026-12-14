@@ -1,3 +1,4 @@
+import { componentLibrary, insertComponent } from './component-library.js';
 import { annotationJsx } from './annotation-jsx.js';
 import { annotationCss } from './annotation-css.js';
 import { sourcePreview } from './source-preview.js';
@@ -217,6 +218,49 @@ export class AnnotationStore {
 
   list() {
     return this.load().annotations;
+  }
+
+  async component(input: {
+    file: string;
+    line: number;
+    column: number;
+    expectedDigest: string;
+    apply: boolean;
+    component?: { file: string; name: string; digest: string };
+  }) {
+    const original = this.source(input.file, /\.[jt]sx$/i);
+    if (original.expectedDigest !== input.expectedDigest)
+      throw Error('Source changed. Select the element again.');
+    const choice = input.component;
+    if (!choice) {
+      if (input.apply) throw Error('Select a component first.');
+      return componentLibrary(this.paths, original.file);
+    }
+    const plan = () => insertComponent(this.paths, original.file, original.content, input, choice);
+    const { content, tag, jsx } = plan();
+    const changes = [{ ...original, content }];
+    if (input.apply) {
+      // The mutation queue verifies the caller digest. Check the definition
+      // and its import graph again after any earlier writes have settled.
+      const result = await this.mutations.applyReplacements(
+        randomUUID(),
+        changes,
+        [],
+        () => {
+          if (plan().content !== content) throw Error('Component changed. Search again.');
+        },
+        'Insert ' + jsx,
+      );
+      if (!result.success) throw Error(result.error);
+      return { applied: true };
+    }
+    const result = await this.mutations.previewReplacements(changes);
+    if (!result.success) throw Error(result.error);
+    return {
+      files: result.files,
+      destination: original.file + ':' + input.line + ':' + input.column + ' · <' + tag + '>',
+      jsx,
+    };
   }
 
   async jsx(input: Parameters<typeof transformJsx>[1]) {
