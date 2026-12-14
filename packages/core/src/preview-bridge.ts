@@ -1309,7 +1309,7 @@ export function tenaoshiBridge(
   // properties themselves: only their effect on rendered properties counts.
   function measureImpact(patch) {
     const token = patch.property.startsWith('--');
-    const nodes = document.querySelectorAll(token ? 'body, body *' : patch.selector);
+    const nodes = document.querySelectorAll(token ? ':root, body, body *' : patch.selector);
     const properties = token
       ? [
           'color',
