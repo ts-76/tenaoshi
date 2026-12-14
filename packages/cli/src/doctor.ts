@@ -40,7 +40,7 @@ export function inspectConfig(source: string, astro: boolean, target?: ViteTarge
   const exp = body.find((node) => node.type === 'ExportDefaultDeclaration');
   const configs = new Set(
     imports.flatMap((i) =>
-      i.source.value === 'vite'
+      i.source.value === 'vite' || i.source.value === 'vite-plus'
         ? i.specifiers.flatMap((s) =>
             s.type === 'ImportSpecifier' &&
             s.imported.type === 'Identifier' &&
