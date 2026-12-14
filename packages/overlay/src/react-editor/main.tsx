@@ -5,6 +5,7 @@ import { GitReview } from './git-review.js';
 import { ImageAssets } from './image-assets.js';
 import { DesignTokens } from './design-tokens.js';
 import { PreviewAccess } from './preview-access.js';
+import { BoardMove } from './board-move.js';
 import { PageBoards } from './page-boards.js';
 import {
   minCustomWidth,
@@ -13,6 +14,7 @@ import {
   type BoardScheme,
   viewportPresets,
   boardGap,
+  boardPositions,
   comparisonUrl,
   responsiveBoards,
 } from './responsive-boards.js';
@@ -535,8 +537,14 @@ function Canvas({
           url: mirrorUrl,
         }))
       : [];
-  const totalWidth = comparing ? boards.reduce((sum, board) => sum + board.width, 0) : width;
-  const gaps = comparing ? boardGap * (boards.length - 1) : 0;
+  const positions = layout ? boardPositions(layout.pages, viewport.height) : [];
+  const totalWidth = layout
+    ? Math.max(...positions.map((p) => p.x + p.width))
+    : comparing
+      ? boards.reduce((sum, board) => sum + board.width, 0)
+      : width;
+  const totalHeight = layout ? Math.max(...positions.map((p) => p.y + p.height)) : height;
+  const gaps = compareWidths && !layout ? boardGap * (boards.length - 1) : 0;
 
   const [schemeWarnings, setSchemeWarnings] = useState<Record<number, string>>({});
   function checkScheme(el: HTMLIFrameElement, index: number, scheme?: BoardScheme) {
@@ -552,7 +560,7 @@ function Canvas({
   }
   const [boardRevision, setBoardRevision] = useState(0);
   const activeUrl = layout ? boards[layout.active].url : editor.previewUrl;
-  function applyLayout(next: PageLayout | null) {
+  function applyLayout(next: PageLayout | null, fit = true) {
     if (busy) return;
     // In-frame navigation can leave the configured src unchanged. Reopen it
     // even if the app did not report its new location to the bridge.
@@ -563,7 +571,7 @@ function Canvas({
     setComparing(false);
     setLayout(next);
     remember({ pageLayout: next });
-    navigation.fit();
+    if (fit) navigation.fit();
   }
   const activeGuides = useMemo(
     () => guides.filter((guide) => guide.position <= (guide.axis === 'x' ? width : height)),
@@ -576,11 +584,7 @@ function Canvas({
           0.1,
           Math.min(
             (sceneSize.width - 48 - gaps) / totalWidth,
-            (sceneSize.height - 132) /
-              Math.max(
-                height,
-                ...(layout?.pages.map((page) => page.height ?? viewport.height) ?? []),
-              ),
+            (sceneSize.height - 132) / totalHeight,
           ),
         ),
       )
@@ -640,6 +644,42 @@ function Canvas({
   const [exportError, setExportError] = useState('');
   const [exporting, setExporting] = useState(false);
   const busy = snapshot.saving || snapshot.hasDraft || exporting || !!snapshot.direct;
+  function position(index: number): CSSProperties {
+    const point = positions[index];
+    if (!point) return {};
+    return {
+      position: 'absolute',
+      left: 'calc(var(--canvas-gutter-x, 0px) + 24px + ' + point.x * scale + 'px)',
+      top: 'calc(var(--canvas-gutter-y, 0px) + 24px + ' + point.y * scale + 'px)',
+    };
+  }
+  function place(next: PageLayout, fit = false) {
+    if (busy) return;
+    if (fit) navigation.fit();
+    else navigation.holdScale();
+    setLayout(next);
+    remember({ pageLayout: next });
+  }
+  function moveControl(index: number) {
+    if (!layout) return null;
+    return (
+      <BoardMove
+        index={index}
+        point={positions[index]}
+        scale={scale}
+        disabled={busy}
+        commit={(point) =>
+          place({
+            ...layout,
+            pages: layout.pages.map((page, i) => {
+              const { x, y } = i === index ? point : positions[i];
+              return { ...page, x, y };
+            }),
+          })
+        }
+      />
+    );
+  }
   async function savePng(selected: boolean) {
     const el = frame.current;
     const rect = selected ? snapshot.selection?.rect : undefined;
@@ -758,6 +798,22 @@ function Canvas({
         <button disabled={busy} aria-pressed={!!layout} onClick={() => setConfigure(true)}>
           {t('Page boards')}
         </button>
+        {layout && (
+          <button
+            disabled={busy}
+            onClick={() =>
+              place(
+                {
+                  ...layout,
+                  pages: layout.pages.map((page) => ({ ...page, x: undefined, y: undefined })),
+                },
+                true,
+              )
+            }
+          >
+            Reset positions
+          </button>
+        )}
         {layout &&
           Object.entries(schemeWarnings).map(
             ([index, reason]) =>
@@ -892,6 +948,7 @@ function Canvas({
           <div
             className="canvas-stage"
             data-comparing={comparing}
+            data-pages={!!layout}
             style={
               sceneSize
                 ? ({
@@ -907,10 +964,12 @@ function Canvas({
               data-editing={comparing}
               style={{
                 width: width * scale,
+                ...position(layout?.active ?? -1),
                 order: boards.find((board) => board.value === activeValue)?.order,
               }}
             >
               <div className="artboard-label">
+                {layout && moveControl(layout.active)}
                 <span>
                   {activePage
                     ? snapshot.previewReady
@@ -985,9 +1044,14 @@ function Canvas({
                 <div
                   key={board.value + ':' + boardRevision}
                   className="artboard-group comparison-board"
-                  style={{ width: board.width * scale, order: board.order }}
+                  style={{
+                    width: board.width * scale,
+                    order: board.order,
+                    ...position(board.order),
+                  }}
                 >
-                  <div className="artboard-label" aria-hidden="true">
+                  <div className="artboard-label" aria-hidden={!layout}>
+                    {moveControl(board.order)}
                     <span>{board.label}</span>
                     <span className="viewport-size">
                       {layout ? board.width + ' × ' + board.height : board.width}
@@ -1019,12 +1083,22 @@ function Canvas({
                     disabled={!!layout && busy}
                     onClick={() =>
                       layout
-                        ? applyLayout({ ...layout, active: board.order })
+                        ? applyLayout({ ...layout, active: board.order }, false)
                         : changePreset(board.value)
                     }
                   />
                 </div>
               ))}
+            {layout && (
+              <div
+                aria-hidden="true"
+                style={{
+                  width: totalWidth * scale,
+                  height: totalHeight * scale + 24,
+                  flex: 'none',
+                }}
+              />
+            )}
           </div>
         </div>
         {showRulers && (

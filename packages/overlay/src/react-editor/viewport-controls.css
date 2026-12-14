@@ -143,3 +143,51 @@
     grid-column: span 2;
   }
 }
+.canvas-stage[data-pages='true'] {
+  position: relative;
+  justify-content: flex-start;
+  align-items: flex-start;
+}
+.canvas-stage[data-pages='true'] .artboard-label {
+  height: 24px;
+  white-space: nowrap;
+}
+.canvas-stage[data-pages='true'] .artboard-label > span:first-of-type {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.canvas-stage[data-pages='true'] .comparison-select {
+  top: 24px;
+}
+.canvas-stage[data-pages='true'] .artboard-group[data-editing='true'] {
+  z-index: 1;
+}
+.canvas-stage[data-pages='true'] .artboard-group[data-moving='true'] {
+  z-index: 2;
+}
+.board-move {
+  flex: none;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  font: 18px/1 system-ui;
+  height: 22px;
+  width: 24px;
+  padding: 0;
+  cursor: grab;
+  touch-action: none;
+}
+.board-move:hover,
+.board-move:focus-visible {
+  background: var(--editor-hover);
+  border-radius: 4px;
+  color: var(--color-text-blue);
+}
+.board-move:active {
+  cursor: grabbing;
+}
+.canvas-stage:has([data-moving='true']) iframe {
+  pointer-events: none;
+}

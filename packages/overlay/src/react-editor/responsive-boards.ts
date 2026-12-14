@@ -51,7 +51,7 @@ export type PageLayout = { active: number; pages: PageBoard[] };
 export function boardPositions(pages: PageBoard[], defaultHeight: number) {
   let next = 0;
   return pages.map((page) => {
-    const x = page.x ?? next;
+    const x = page.x ?? Math.min(next, maxBoardPosition);
     next = Math.max(next, x + page.width + 32);
     return { x, y: page.y ?? 0, width: page.width, height: page.height ?? defaultHeight };
   });

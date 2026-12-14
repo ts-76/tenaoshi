@@ -61,7 +61,8 @@ export function PageBoards({
     const next = pages.slice();
     next.splice(to, 0, ...next.splice(from, 1));
     setActive(next.indexOf(pages[active]));
-    setPages(next);
+    // Reorder the page content while keeping manually placed slots in place.
+    setPages(next.map((page, i) => ({ ...page, x: pages[i].x, y: pages[i].y })));
   }
   return (
     <dialog
@@ -82,7 +83,8 @@ export function PageBoards({
         <section>
           <p>
             Enter app paths such as /pricing without a query or hash. Select a board to edit. Board
-            settings are saved for this project in this browser.
+            settings are saved for this project in this browser. Drag the dotted handle or use its
+            arrow keys to move a board.
           </p>
           <p>
             Appearance sets the browser preference for each preview. Apps with fixed colors or their
