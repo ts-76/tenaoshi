@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { createServer } from 'vite';
+import { TenaoshiServer } from '../dist/index.js';
+import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
+
+const root = await mkdtemp(fileURLToPath(new URL('../.cascade-fixture-', import.meta.url)));
+const source = `import React from 'react'
+import {createRoot} from 'react-dom/client'
+import './app.css'
+createRoot(document.querySelector('#app')).render(<main><div className="first last">Sample</div></main>)`;
+const css = `@layer defaults, emphasis;
+@layer emphasis { .last { padding-left: 20px !important; } }
+@layer defaults { .first.last { width: 80px; } .first { padding-left: 10px !important; } }
+.first { width: 100px; }
+.last { width: 120px; height: 60px; }
+main .first.last { height: 90px; }
+.last:hover { width: 150px; }
+@media (max-width: 480px) { .first { width: 140px !important; } }
+@container (width > 1px) { .first { min-width: 30px; } }`;
+let vite, editor, browser;
+try {
+  await writeFile(
+    join(root, 'index.html'),
+    '<div id="app"></div><script type="module" src="/App.tsx"></script>',
+  );
+  await writeFile(join(root, 'package.json'), '{"type":"module"}');
+  await writeFile(join(root, 'App.tsx'), source);
+  await writeFile(join(root, 'app.css'), css);
+  vite = await createServer({
+    root,
+    configFile: false,
+    plugins: [tenaoshiSourceStamping({ editor: false })],
+    server: { host: '127.0.0.1', port: 0 },
+  });
+  await vite.listen();
+  editor = new TenaoshiServer(0, vite.httpServer.address().port, undefined, root);
+  await editor.start();
+  browser = await chromium.launch({ channel: 'chromium' });
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1500, height: 1000 } });
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('http://127.0.0.1:' + editor.server.address().port);
+  const sample = page.frameLocator('iframe[title="App preview"]').locator('.first');
+  await sample.waitFor();
+  await page.locator('.layer-select').filter({ hasText: 'Sample' }).last().click();
+  const details = page.locator('.property-details');
+  await details.locator('> summary').click();
+  const trace = details.locator('.declaration-trace');
+  const winner = trace.locator('[data-status="Applied"]');
+  async function choose(name, label) {
+    await page.getByRole('combobox', { name, exact: true }).click();
+    await page.getByRole('option', { name: label, exact: true }).click();
+  }
+  async function check(name, value, reason) {
+    await winner.filter({ hasText: value }).waitFor();
+    assert.match(await winner.innerText(), new RegExp(reason));
+    assert.equal(
+      await sample.evaluate((el, key) => getComputedStyle(el).getPropertyValue(key), name),
+      value,
+    );
+  }
+  try {
+    await check('width', '120px', 'Source order');
+    assert.match(await winner.innerText(), /app.css/);
+    assert.match(await winner.innerText(), /Editable/);
+    assert.match(
+      await trace.locator('[data-status="Overridden"]').filter({ hasText: '80px' }).innerText(),
+      /Read-only[\s\S]*Layer order/,
+    );
+    await trace.locator('[data-status="Inactive"]').filter({ hasText: '140px' }).waitFor();
+    await choose('Style state', 'hover');
+    await winner.filter({ hasText: '150px' }).waitFor();
+    await sample.hover({ force: true });
+    await check('width', '150px', 'Specificity');
+    await choose('Style state', 'Default');
+    await choose('Viewport', 'iPhone 14');
+    await check('width', '140px', 'Importance');
+    await choose('Inspect property', 'height');
+    await check('height', '90px', 'Specificity');
+    await choose('Inspect property', 'padding-left');
+    await check('padding-left', '10px', 'Layer order');
+    await choose('Inspect property', 'min-width');
+    await trace.locator('[data-status="Unknown"]').filter({ hasText: '@container' }).waitFor();
+    assert.equal(await winner.count(), 0);
+    assert.match(await details.locator('dt:text-is("Source") + dd').innerText(), /unknown/);
+  } catch (e) {
+    console.error(await details.innerText(), errors);
+    throw e;
+  }
+  assert.equal(await readFile(join(root, 'app.css'), 'utf8'), css);
+  assert.equal(await readFile(join(root, 'App.tsx'), 'utf8'), source);
+  assert.deepEqual(errors, []);
+  console.log(
+    'PASS declaration priority, viewport, state, unknown conditions and unchanged source',
+  );
+} finally {
+  await browser?.close();
+  await editor?.stop();
+  await vite?.close();
+  await rm(root, { recursive: true, force: true });
+}
