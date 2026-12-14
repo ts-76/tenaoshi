@@ -468,6 +468,8 @@ export const japanese: Readonly<Record<string, string>> = {
   'Restore selected point': '選択した時点に戻す',
   'Preparing restore diff…': '復元する差分を準備中…',
   'Writeback mode': '保存方法',
+  'Use Instant to edit layers that share this source.':
+    '同じソースを共有するレイヤーです。編集するには即時保存に切り替えてください。',
   Instant: '即時保存',
   Staged: '確認後に保存',
   'CSS · {0} of {1} applied · {2} rejected': 'CSS 全{1}件 · 適用済み{0}件 · 却下{2}件',

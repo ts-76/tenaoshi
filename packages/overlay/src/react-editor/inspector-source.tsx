@@ -178,6 +178,7 @@ function PropertyDetails({
       return 'A higher-priority rule overrides this edit. Choose the source rule in Edit in.';
   }
   const note = explain();
+  const stagedBlock = note === 'Use Instant to edit layers that share this source.';
   const source =
     origin === 'inline'
       ? t('Inline style')
@@ -198,7 +199,9 @@ function PropertyDetails({
               <span>{t('Source')}</span>
               <strong>{source}</strong>
               <span>{t('Save to')}</span>
-              <strong>{destination ? editLabel(destination) : t('Unavailable')}</strong>
+              <strong>
+                {stagedBlock ? t(note) : destination ? editLabel(destination) : t('Unavailable')}
+              </strong>
               {impactRule && (
                 <span className="property-scope">{t('Shared rule · expand to check impact')}</span>
               )}
