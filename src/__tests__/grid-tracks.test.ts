@@ -1,3 +1,4 @@
+import { gridHandles, gridDelta } from '../../packages/overlay/src/react-editor/grid-drag.js';
 import { inspectCssRule } from '../../packages/server/src/css-rule-mutations.js';
 import { test, expect } from 'vite-plus/test';
 import {
@@ -179,4 +180,54 @@ test('grid editing respects same-rule shorthand order and priority', () => {
   expect(columns(col + ' !important;' + shorthand)).toBe('80px 1fr');
   expect(columns(shorthand + ' !important;' + col)).toBeUndefined();
   expect(columns(col + ';' + shorthand + ';' + shorthand)).toBeUndefined();
+});
+
+test('grid drag preserves flexible siblings and splits a two-value gap by axis', () => {
+  const rule = {
+    file: 'app.css',
+    selector: '.cards',
+    media: null,
+    cascade: { properties: ['grid-template-columns', 'row-gap', 'column-gap'], important: [] },
+  };
+  const source = {
+    file: rule.file,
+    digest: 'test',
+    declarations: { 'grid-template-columns': '80px 1fr', gap: '6px 12px' },
+  };
+  const context: DestinationContext = {
+    preferred: 'auto',
+    width: 390,
+    rules: [{ rule, source }],
+    matchedRules: [rule],
+    cssHas: (d, k) => !!d.source.declarations[k],
+    inlineHas: () => false,
+  };
+  const styles = {
+    writingMode: 'horizontal-tb',
+    transform: 'none',
+    justifyContent: 'normal',
+    alignContent: 'normal',
+    paddingLeft: '10px',
+    borderWidth: '1px 2px',
+    gridTemplateColumns: '80px 200px',
+    gridTemplateRows: '30px 40px',
+    columnGap: '12px',
+    rowGap: '6px',
+  };
+  const handles = gridHandles(context, styles);
+  expect(handles.map(({ label, position }) => [label, position])).toEqual([
+    ['Column 1', 92],
+    ['Column gap', 104],
+    ['Row gap', 37],
+  ]);
+  expect(gridDelta(handles[0], 8, 0.5).value).toBe('96px 1fr');
+  expect(gridDelta(handles[1], 8, 2).value).toBe('6px 16px');
+  expect(gridDelta(handles[2], -20, 1).value).toBe('0px 12px');
+  expect(gridHandles({ ...context, cascadeIncomplete: true }, styles)).toEqual([]);
+  expect(gridHandles(context, { ...styles, direction: 'rtl' })).toEqual([]);
+  expect(
+    gridHandles(context, { ...styles, gridTemplateColumns: '48px 200px' }).some(
+      (h) => h.field === 'gridTemplateColumns',
+    ),
+  ).toBe(false);
 });

@@ -639,6 +639,61 @@ try {
   await viewport('iPhone 14');
   const grid = frame.locator('.destination');
   const gridEditor = page.getByRole('dialog', { name: 'Edit grid' });
+  async function dragTrack(label, property, before, after, delta, cancel = false) {
+    await select('Receiver');
+    const grip = btn('Adjust ' + label);
+    await grip.waitFor();
+    await grip.scrollIntoViewIfNeeded();
+    const box = await grip.boundingBox();
+    const scale = await board.evaluate((el) => el.getBoundingClientRect().width / el.offsetWidth);
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    const horizontal = label.startsWith('Column');
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(
+      x + (horizontal ? delta * scale : 0),
+      y + (horizontal ? 0 : delta * scale),
+      { steps: 5 },
+    );
+    await page
+      .locator('.grid-guide')
+      .getByText(label + ' · ' + after.split(' ')[0], { exact: true })
+      .waitFor({ timeout: 2000 });
+    await expectFile(gridCss, 'app.css');
+    if (cancel) await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await page.locator('.grid-guide').waitFor({ state: 'detached' });
+    if (cancel) {
+      assert.ok(!(await gridEditor.isVisible()));
+      await expectFile(gridCss, 'app.css');
+      return;
+    }
+    await gridEditor.waitFor();
+    assert.equal(await gridEditor.getByLabel('Grid property').inputValue(), property);
+    assert.equal(await gridEditor.getByLabel('Grid value').inputValue(), after);
+    await gridEditor.locator('.shared-impact summary').waitFor();
+    await btn('Save grid').click();
+    await gridEditor.waitFor({ state: 'hidden' });
+    await expectFile(gridCss.replace(before, after), 'app.css');
+    await btn('Undo').click();
+    await expectFile(gridCss, 'app.css');
+    await page.reload();
+    await grid.waitFor();
+  }
+  await dragTrack('Column 1', 'gridTemplateColumns', '80px 1fr', '96px 1fr', 16, true);
+  assert.equal(await btn('Adjust Column 2').count(), 0);
+  await dragTrack('Column 1', 'gridTemplateColumns', '80px 1fr', '96px 1fr', 16);
+  await viewport('iPhone 14');
+  await btn('Zoom in').click();
+  await dragTrack('Row 1', 'gridTemplateRows', '50px 30px', '56px 30px', 6);
+  await viewport('iPhone 14');
+  await dragTrack('Column gap', 'gap', '6px', '8px', 2);
+  await viewport('Desktop');
+  await btn('Zoom out').click();
+  await dragTrack('Column 1', 'gridTemplateColumns', '140px 1fr', '156px 1fr', 16);
+  await viewport('iPhone 14');
+  console.log('PASS grid drag, cancel, viewport, zoom, shared impact and single Undo');
   const editGrid = async (property, before, after, label) => {
     await select('Receiver');
     await btn('Edit grid').click();
