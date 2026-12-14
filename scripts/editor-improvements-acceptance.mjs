@@ -658,7 +658,7 @@ try {
     );
     await page
       .locator('.grid-guide')
-      .getByText(label + ' · ' + after.split(' ')[0], { exact: true })
+      .getByText(label + ' · ' + after.split(' ')[label === 'Column gap' ? 1 : 0], { exact: true })
       .waitFor({ timeout: 2000 });
     await expectFile(gridCss, 'app.css');
     if (cancel) await page.keyboard.press('Escape');
@@ -676,6 +676,19 @@ try {
     await btn('Save grid').click();
     await gridEditor.waitFor({ state: 'hidden' });
     await expectFile(gridCss.replace(before, after), 'app.css');
+    if (property === 'gap') {
+      assert.equal(
+        await pollPreview(
+          () =>
+            grid.evaluate((el) => {
+              const style = getComputedStyle(el);
+              return style.rowGap + ' ' + style.columnGap;
+            }),
+          (value) => value === after,
+        ),
+        after,
+      );
+    }
     await btn('Undo').click();
     await expectFile(gridCss, 'app.css');
     await page.reload();
@@ -688,7 +701,9 @@ try {
   await btn('Zoom in').click();
   await dragTrack('Row 1', 'gridTemplateRows', '50px 30px', '56px 30px', 6);
   await viewport('iPhone 14');
-  await dragTrack('Column gap', 'gap', '6px', '8px', 2);
+  await dragTrack('Column gap', 'gap', '6px', '6px 8px', 2);
+  await viewport('iPhone 14');
+  await dragTrack('Row gap', 'gap', '6px', '8px 6px', 2);
   await viewport('Desktop');
   await btn('Zoom out').click();
   await dragTrack('Column 1', 'gridTemplateColumns', '140px 1fr', '156px 1fr', 16);

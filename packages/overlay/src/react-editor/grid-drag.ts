@@ -20,7 +20,12 @@ export function gridDelta(handle: GridHandle, distance: number, scale: number) {
   const parts = handle.value.split(/\s+/);
   const before = parseFloat(parts[handle.index]);
   const size = Math.max(0, Number((before + Math.round(distance / scale)).toFixed(3)));
-  parts[handle.index] = size + 'px';
+  // A one-value gap controls both axes. Expand it only when the drag
+  // produces a change, preserving the untouched axis and the authored unit.
+  if (handle.field === 'gap' && parts.length === 1 && size !== before) {
+    parts.push(parts[0]);
+    parts[handle.axis === 'x' ? 1 : 0] = size + 'px';
+  } else parts[handle.index] = size + 'px';
   return { size, value: parts.join(' '), delta: size - before };
 }
 

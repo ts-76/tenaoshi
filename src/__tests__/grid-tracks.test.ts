@@ -223,6 +223,10 @@ test('grid drag preserves flexible siblings and splits a two-value gap by axis',
   expect(gridDelta(handles[0], 8, 0.5).value).toBe('96px 1fr');
   expect(gridDelta(handles[1], 8, 2).value).toBe('6px 16px');
   expect(gridDelta(handles[2], -20, 1).value).toBe('0px 12px');
+  const shared = { ...handles[1], value: '12px', index: 0 };
+  expect(gridDelta(shared, 8, 1).value).toBe('12px 20px');
+  expect(gridDelta({ ...shared, axis: 'y' }, 8, 1).value).toBe('20px 12px');
+  expect(gridDelta(shared, 0, 1).value).toBe('12px');
   expect(gridHandles({ ...context, cascadeIncomplete: true }, styles)).toEqual([]);
   expect(gridHandles(context, { ...styles, direction: 'rtl' })).toEqual([]);
   expect(
