@@ -445,18 +445,29 @@ try {
   assert.match(inspected.source, /App\.tsx:/);
   assert.equal(inspected.tag.toLowerCase(), 'h1');
   assert.match(await failure('capture_screenshot', { revision }), /No current screenshot/);
-  // Keep the headless compositor producing frames during tab capture.
-  await page
-    .locator('.wordmark')
-    .evaluate((el) =>
-      el.animate([{ opacity: 1 }, { opacity: 0.8 }], { duration: 500, iterations: 16 }),
-    );
-  await page.getByRole('button', { name: 'Capture board' }).click();
   const reviewedImage = page
     .getByRole('dialog', { name: 'Review board image' })
     .getByRole('img', { name: 'Board to share' });
-  await reviewedImage.or(page.getByText(/Capture unavailable/)).waitFor();
-  assert.ok(await reviewedImage.isVisible(), await page.locator('.preview-access').innerText());
+  async function captureForReview() {
+    // Headless Chromium may skip frames if only the editor outside the crop repaints.
+    const repaint = await heading.evaluateHandle(async (el) => {
+      const animation = el.animate([{ opacity: 1 }, { opacity: 0.8 }], {
+        duration: 500,
+        iterations: Infinity,
+      });
+      await animation.ready;
+      return animation;
+    });
+    try {
+      await page.getByRole('button', { name: 'Capture board' }).click();
+      await reviewedImage.or(page.getByText(/Capture unavailable/)).waitFor();
+      assert.ok(await reviewedImage.isVisible(), await page.locator('.preview-access').innerText());
+    } finally {
+      await repaint.evaluate((animation) => animation.cancel());
+      await repaint.dispose();
+    }
+  }
+  await captureForReview();
   const reviewed = await reviewedImage.evaluate(async (img) => {
     await img.decode();
     return {
@@ -547,13 +558,7 @@ try {
     await failure('capture_screenshot', { revision: afterSharing }),
     /No current screenshot/,
   );
-  await page
-    .locator('.wordmark')
-    .evaluate((el) =>
-      el.animate([{ opacity: 1 }, { opacity: 0.8 }], { duration: 500, iterations: 16 }),
-    );
-  await page.getByRole('button', { name: 'Capture board' }).click();
-  await reviewedImage.waitFor();
+  await captureForReview();
   const afterCapture = await changePreviewColor(afterSharing, 'purple');
   await page.getByRole('button', { name: 'Share image' }).click();
   await page.getByText('Preview changed or expired. Capture again.').waitFor();
