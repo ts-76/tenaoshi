@@ -11,6 +11,7 @@ import { createElementInstances } from './element-instances.js';
 import { createPreviewOverrides } from './staged-edits.js';
 import { createWorkbenchDrag } from './workbench-drag.js';
 import { canvasLandings, canvasAbsoluteBasis } from './canvas-placement.js';
+import { inspectDeclarations } from './declaration-trace.js';
 import { inspectorRules } from './inspector-rules.js';
 import { getAnnotationPoint } from './annotation-anchor.js';
 import { installCanvasGestureForwarding, canvasNavigationKey } from './canvas-gestures.js';
@@ -26,7 +27,7 @@ export function buildBridgeScript(
   selectedAttr: string,
   snapThresholdPx: number,
 ): string {
-  const call = `(${tenaoshiBridge.toString()})(${snapThresholdPx}, ${trustedWindowMessage.toString()}, ${createFrameQueries.toString()}, ${createElementInstances.toString()}, ${editorShortcut.toString()}, ${previewSizing.toString()}, ${isPreviewAutoLayoutWrapper.toString()}, ${createPreviewOverrides.toString()}, ${createWorkbenchDrag.toString()}, ${canvasLandings.toString()}, ${canvasAbsoluteBasis.toString()}, ${inspectorRules.toString()}, ${getAnnotationPoint.toString()}, ${installCanvasGestureForwarding.toString()}, ${canvasNavigationKey.toString()}, ${stampDigest.toString()});`;
+  const call = `(${tenaoshiBridge.toString()})(${snapThresholdPx}, ${trustedWindowMessage.toString()}, ${createFrameQueries.toString()}, ${createElementInstances.toString()}, ${editorShortcut.toString()}, ${previewSizing.toString()}, ${isPreviewAutoLayoutWrapper.toString()}, ${createPreviewOverrides.toString()}, ${createWorkbenchDrag.toString()}, ${canvasLandings.toString()}, ${canvasAbsoluteBasis.toString()}, ${inspectorRules.toString()}, ${getAnnotationPoint.toString()}, ${installCanvasGestureForwarding.toString()}, ${canvasNavigationKey.toString()}, ${stampDigest.toString()}, ${inspectDeclarations.toString()});`;
   // Replacer functions insert the names literally; a replacement string would expand `$&`.
   // An SSR layout can wait for a client effect before the editor touches hydrated DOM.
   const start = `(function(start){
@@ -66,6 +67,7 @@ export function tenaoshiBridge(
   installCanvasGestureForwarding,
   canvasNavigationKey,
   stampDigest,
+  inspectDeclarations,
 ) {
   // ── GUARD: Only activate inside the Tenaoshi editor iframe ──────────────
   // When accessed directly in a browser tab (localhost:5173), window === window.top.
@@ -1697,6 +1699,19 @@ export function tenaoshiBridge(
     }
     if (e.data.type === 'tenaoshi:inspector-rules') {
       var inspected = elementInstances.find(e.data.instanceId);
+      if (Array.isArray(e.data.traceNames)) {
+        window.parent.postMessage(
+          {
+            type: 'tenaoshi:inspector-rules-result',
+            requestId: e.data.requestId,
+            trace: inspected
+              ? inspectDeclarations(inspected, e.data.traceNames.slice(0, 24), e.data.traceState)
+              : undefined,
+          },
+          e.origin,
+        );
+        return;
+      }
       var stylesheets = [];
       // Look one match ahead so exactly 60 matches remain editable.
       var rules = inspected ? inspectorRules(window, inspected, stylesheets, 61) : [];
