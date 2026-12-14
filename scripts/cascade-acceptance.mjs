@@ -184,8 +184,27 @@ try {
     assert.match(await details.locator('dt:text-is("Source") + dd').innerText(), /unknown/);
     await choose('Inspect property', 'width');
     await page.locator('.layer-select').filter({ hasText: 'Unavailable' }).last().click();
-    if (!(await details.evaluate((el) => el.open))) await details.locator('> summary').click();
+    await page
+      .locator('.layer-select[data-primary="true"]')
+      .filter({ hasText: 'Unavailable' })
+      .waitFor();
+    await details
+      .locator('.property-overview strong')
+      .filter({ hasText: '.control:disabled' })
+      .first()
+      .waitFor();
+    const state = () =>
+      details.evaluate((el) => ({
+        open: el.open,
+        source: el.querySelector('.property-overview')?.textContent,
+        rows: el.querySelectorAll('.declaration-trace li').length,
+      }));
+    console.log('Disabled selected', await state());
+    if (!(await state()).open) await details.locator('> summary').click();
+    await page.locator('.property-details[open]').waitFor();
+    console.log('Details opened', await state());
     await winner.filter({ hasText: '.control:disabled' }).waitFor();
+    console.log('Declarations ready', await state());
     const button = page.frameLocator('iframe[title="App preview"]').locator('.control');
     assert.equal(await button.evaluate((el) => getComputedStyle(el).width), '130px');
     assert.match(await winner.innerText(), /130px/);

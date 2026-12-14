@@ -117,7 +117,18 @@ function timingOf(source: string, version: 3 | 4, preset: keyof typeof frames, n
       lookup(['theme', 'keyframes', name])
     )
       return;
-    if (source.slice(k.start!, k.end!) !== JSON.stringify(frames[preset])) return;
+    const steps = fields(k);
+    const expected = Object.entries(frames[preset]);
+    if (steps.size !== expected.length) return;
+    for (const [step, props] of expected) {
+      const node = steps.get(step);
+      if (!t.isObjectExpression(node)) return;
+      const values = fields(node);
+      if (values.size !== Object.keys(props).length) return;
+      for (const [prop, value] of Object.entries(props)) {
+        if (!t.isStringLiteral(values.get(prop), { value })) return;
+      }
+    }
     animation = a.value;
   } else {
     const root = postcss.parse(source);
