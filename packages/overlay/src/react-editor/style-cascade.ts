@@ -204,7 +204,7 @@ function ruleSpecificity(rule: { selector: string; matchedSelectors?: string[] }
 
 type Flow = { writingMode?: string; direction?: string };
 
-function previewNames(name: string, { writingMode = 'horizontal-tb', direction }: Flow) {
+export function previewNames(name: string, { writingMode = 'horizontal-tb', direction }: Flow) {
   const vertical = /^(vertical|sideways)-/.test(writingMode);
   const rtl = direction === 'rtl';
   const size = /^(min-|max-)?(width|height)$/.exec(name);
@@ -244,7 +244,7 @@ function previewNames(name: string, { writingMode = 'horizontal-tb', direction }
   return [name, alias, 'all'];
 }
 
-function previewLonghands(name: string) {
+export function previewLonghands(name: string) {
   if (name === 'overflow') return ['overflow-x', 'overflow-y'];
   if (name === 'border-radius')
     return ['top-left', 'top-right', 'bottom-left', 'bottom-right'].map(
@@ -404,4 +404,48 @@ export function assertMigrationCascade(
       : fromSheet >= 0 && toSheet >= 0 && fromSheet < toSheet;
     if (!earlier) throw new Error('An equally specific rule ' + hints(rule.selector));
   }
+}
+
+/** Explain an observed cascade without using it to select a write destination. */
+export function rankDeclarations(trace: import('@tenaoshi/core').DeclarationTrace) {
+  const candidates = trace.rows.map((row, index) => ({
+    row,
+    index,
+    score: row.inline ? undefined : ruleSpecificity(row),
+  }));
+  type Candidate = (typeof candidates)[number];
+  function compare(a: Candidate, b: Candidate): [number, string] {
+    if (a.row.important !== b.row.important) return [a.row.important ? 1 : -1, 'Importance'];
+    if (!!a.row.inline !== !!b.row.inline) return [a.row.inline ? 1 : -1, 'Inline style'];
+    const layers = (a.row.layerOrder ?? Infinity) - (b.row.layerOrder ?? Infinity);
+    if (layers) return [a.row.important ? -layers : layers, 'Layer order'];
+    const strength = a.score && b.score ? compareSpecificity(a.score, b.score) : 0;
+    return strength ? [strength, 'Specificity'] : [a.index - b.index, 'Source order'];
+  }
+  const active = candidates.filter(({ row }) => !row.inactive);
+  const unknown =
+    trace.incomplete ||
+    active.some(
+      ({ row, score }) => row.uncertain || score?.some((v) => v >= Number.MAX_SAFE_INTEGER),
+    );
+  const ranked = active.sort((a, b) => compare(b, a)[0]);
+  const winner = unknown ? undefined : ranked[0];
+  return candidates.map((candidate) => {
+    const { row, score, index } = candidate;
+    const status = row.inactive
+      ? 'Inactive'
+      : !winner
+        ? 'Unknown'
+        : winner === candidate
+          ? 'Applied'
+          : 'Overridden';
+    const other = winner === candidate ? ranked[1] : candidate;
+    return {
+      row,
+      index,
+      status,
+      score: score?.every((v) => v < Number.MAX_SAFE_INTEGER) ? score.join('-') : undefined,
+      reason: winner && other && !row.inactive ? compare(winner, other)[1] : undefined,
+    };
+  });
 }

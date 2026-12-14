@@ -1105,3 +1105,30 @@ body {
     --editor-header-height: 112px;
   }
 }
+.declaration-trace {
+  margin-block: 10px;
+  overflow-wrap: anywhere;
+}
+.declaration-trace ol {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+}
+.declaration-trace li {
+  padding: 6px 8px;
+  color: var(--editor-muted);
+  border-inline-start: 2px solid var(--editor-border);
+  line-height: 1.5;
+  margin-block: 5px;
+}
+.declaration-trace code,
+.declaration-trace strong {
+  color: var(--color-text-primary);
+}
+.declaration-trace li[data-status='Applied'] {
+  border-color: var(--color-text-blue);
+  background: var(--panel-field);
+}
+.declaration-trace li[data-status='Overridden'] code {
+  text-decoration: line-through;
+}

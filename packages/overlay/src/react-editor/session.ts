@@ -11,6 +11,7 @@ import {
   MAX_STAGED_OPERATIONS,
   type ComponentOwner,
   type InspectorRule,
+  type DeclarationTrace,
   type EditorShortcut,
   type SourcePreviewResult,
   type WorkbenchDrag,
@@ -125,6 +126,7 @@ type InspectorResponse = {
   keyframes?: Record<string, number>;
   plainImage?: boolean;
   rules?: InspectorRule[];
+  trace?: DeclarationTrace;
   cascadeIncomplete?: boolean;
   stylesheets?: string[];
   styles?: InspectorSource & { motion?: MotionSource };
@@ -965,6 +967,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           instanceId: data.instanceId,
           source,
           previewSource: data.source,
+          liveStates: typeof data.liveStates === 'string' ? data.liveStates : undefined,
           svg: data.svg,
           plainImage: data.plainImage === true,
           styles: data.computedStyles,
@@ -3390,6 +3393,23 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       return { live, scan };
     },
     styleRules,
+    watchStates(enabled: boolean) {
+      sendToPreview({ type: 'tenaoshi:watch-states', enabled });
+    },
+    async declarationTrace(
+      instanceId: string,
+      traceNames: string[],
+      traceState: string | undefined,
+      signal: AbortSignal,
+    ) {
+      return (
+        await readInspector(
+          'preview',
+          { type: 'tenaoshi:inspector-rules', instanceId, traceNames, traceState },
+          signal,
+        )
+      ).trace;
+    },
     readStyleSources,
     readAuthoredCssRules,
     writeDestinationStyles,

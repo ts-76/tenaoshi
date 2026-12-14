@@ -11,6 +11,7 @@ import { createElementInstances } from './element-instances.js';
 import { createPreviewOverrides } from './staged-edits.js';
 import { createWorkbenchDrag } from './workbench-drag.js';
 import { canvasLandings, canvasAbsoluteBasis } from './canvas-placement.js';
+import { inspectDeclarations } from './declaration-trace.js';
 import { inspectorRules } from './inspector-rules.js';
 import { getAnnotationPoint } from './annotation-anchor.js';
 import { installCanvasGestureForwarding, canvasNavigationKey } from './canvas-gestures.js';
@@ -26,7 +27,7 @@ export function buildBridgeScript(
   selectedAttr: string,
   snapThresholdPx: number,
 ): string {
-  const call = `(${tenaoshiBridge.toString()})(${snapThresholdPx}, ${trustedWindowMessage.toString()}, ${createFrameQueries.toString()}, ${createElementInstances.toString()}, ${editorShortcut.toString()}, ${previewSizing.toString()}, ${isPreviewAutoLayoutWrapper.toString()}, ${createPreviewOverrides.toString()}, ${createWorkbenchDrag.toString()}, ${canvasLandings.toString()}, ${canvasAbsoluteBasis.toString()}, ${inspectorRules.toString()}, ${getAnnotationPoint.toString()}, ${installCanvasGestureForwarding.toString()}, ${canvasNavigationKey.toString()}, ${stampDigest.toString()});`;
+  const call = `(${tenaoshiBridge.toString()})(${snapThresholdPx}, ${trustedWindowMessage.toString()}, ${createFrameQueries.toString()}, ${createElementInstances.toString()}, ${editorShortcut.toString()}, ${previewSizing.toString()}, ${isPreviewAutoLayoutWrapper.toString()}, ${createPreviewOverrides.toString()}, ${createWorkbenchDrag.toString()}, ${canvasLandings.toString()}, ${canvasAbsoluteBasis.toString()}, ${inspectorRules.toString()}, ${getAnnotationPoint.toString()}, ${installCanvasGestureForwarding.toString()}, ${canvasNavigationKey.toString()}, ${stampDigest.toString()}, ${inspectDeclarations.toString()});`;
   // Replacer functions insert the names literally; a replacement string would expand `$&`.
   // An SSR layout can wait for a client effect before the editor touches hydrated DOM.
   const start = `(function(start){
@@ -66,6 +67,7 @@ export function tenaoshiBridge(
   installCanvasGestureForwarding,
   canvasNavigationKey,
   stampDigest,
+  inspectDeclarations,
 ) {
   // ── GUARD: Only activate inside the Tenaoshi editor iframe ──────────────
   // When accessed directly in a browser tab (localhost:5173), window === window.top.
@@ -797,6 +799,16 @@ export function tenaoshiBridge(
     }
     return false;
   }
+  var watchingStates = false;
+  function liveStates(el) {
+    if (!watchingStates || !el.matches) return '';
+    return [':hover', ':active', ':focus', ':focus-visible', ':disabled']
+      .filter(function (pseudo) {
+        // In quirks mode a bare :hover or :active can miss non-link elements.
+        return el.matches(':is(*)' + pseudo);
+      })
+      .join('');
+  }
   function sendMsg(type, el, isShift, refresh, selectedDisplays) {
     if (type === 'tenaoshi:element-selected') rememberSlot(el);
     var r = el.getBoundingClientRect();
@@ -873,6 +885,7 @@ export function tenaoshiBridge(
     window.parent.postMessage(
       {
         type: 'tenaoshi:overlay',
+        liveStates: liveStates(el),
         source: getElId(el),
         instanceId: elementInstances.identify(el),
         isUnstamped: !el.hasAttribute('__TENAOSHI_SOURCE_ATTR__'),
@@ -1407,6 +1420,16 @@ export function tenaoshiBridge(
     // the page navigates; ancestorOrigins names the embedding page for the whole session.
     if (!trustedWindowMessage(e, window.parent, getEditorUrl())) return;
     if (!e.data) return;
+    if (e.data.type === 'tenaoshi:watch-states') {
+      watchingStates = e.data.enabled === true;
+      // Opening details with the keyboard may already be inside a hover.
+      // Publish it before the first trace, even if it ends before the next frame.
+      if (watchingStates && selected && selected.isConnected !== false) {
+        lastSentRect = null;
+        sendMsg('tenaoshi:element-selected', selected, false, true);
+      }
+      return;
+    }
     if (e.data.type === 'tenaoshi:impact-pages') {
       const paths = new Set();
       for (const link of Array.from(document.links).slice(0, 200)) {
@@ -1697,6 +1720,19 @@ export function tenaoshiBridge(
     }
     if (e.data.type === 'tenaoshi:inspector-rules') {
       var inspected = elementInstances.find(e.data.instanceId);
+      if (Array.isArray(e.data.traceNames)) {
+        window.parent.postMessage(
+          {
+            type: 'tenaoshi:inspector-rules-result',
+            requestId: e.data.requestId,
+            trace: inspected
+              ? inspectDeclarations(inspected, e.data.traceNames.slice(0, 24), e.data.traceState)
+              : undefined,
+          },
+          e.origin,
+        );
+        return;
+      }
       var stylesheets = [];
       // Look one match ahead so exactly 60 matches remain editable.
       var rules = inspected ? inspectorRules(window, inspected, stylesheets, 61) : [];
@@ -2170,21 +2206,35 @@ export function tenaoshiBridge(
 
   // Real-time selection outline alignment loop
   var lastSentRect = null;
+  var lastSentStates = null;
+  // A pseudo-class change can publish the starting value of a transition.
+  // Invalidate once for the next frame, even when several properties finish.
+  function invalidateTransitionStyles(event) {
+    if (watchingStates && event.target === selected) lastSentStates = null;
+  }
+  document.addEventListener('transitionend', invalidateTransitionStyles, true);
+  document.addEventListener('transitioncancel', invalidateTransitionStyles, true);
   function updateSelectionLoop() {
-    if (selected && selected.isConnected !== false && !interactionMode && scrollIdle === null) {
-      var r = selected.getBoundingClientRect();
+    if (selected && selected.isConnected !== false && scrollIdle === null) {
+      // Preview mode hides the outline, but open details still follow live states.
+      var r = interactionMode ? null : selected.getBoundingClientRect();
+      var states = liveStates(selected);
       if (
-        !lastSentRect ||
-        lastSentRect.left !== r.left ||
-        lastSentRect.top !== r.top ||
-        lastSentRect.width !== r.width ||
-        lastSentRect.height !== r.height
+        (watchingStates && lastSentStates !== states) ||
+        (r &&
+          (!lastSentRect ||
+            lastSentRect.left !== r.left ||
+            lastSentRect.top !== r.top ||
+            lastSentRect.width !== r.width ||
+            lastSentRect.height !== r.height))
       ) {
-        lastSentRect = { left: r.left, top: r.top, width: r.width, height: r.height };
         sendMsg('tenaoshi:element-selected', selected, false, true);
       }
+      lastSentRect = r;
+      lastSentStates = states;
     } else {
       lastSentRect = null;
+      lastSentStates = null;
     }
     requestAnimationFrame(updateSelectionLoop);
   }

@@ -1,0 +1,200 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { createServer } from 'vite';
+import { TenaoshiServer } from '../dist/index.js';
+import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
+
+const root = await mkdtemp(fileURLToPath(new URL('../.cascade-fixture-', import.meta.url)));
+const source = `import React from 'react'
+import {createRoot} from 'react-dom/client'
+import './app.css'
+const sheet = document.createElement('style')
+sheet.textContent = '@import "empty.css" layer(first); @layer second, first; @layer first { .first { padding-right: 24px } } @layer second { .first { padding-right: 18px } }'
+document.head.append(sheet)
+createRoot(document.querySelector('#app')).render(<main><div className="first last">Sample</div><button className="control" disabled>Unavailable</button></main>)`;
+const css = `@layer defaults, emphasis;
+@layer emphasis { .last { padding-left: 20px !important; } }
+@layer defaults { .first.last { width: 80px; } .first { padding-left: 10px !important; } }
+.first { width: 100px; }
+.last { width: 120px; height: 60px; }
+main .first.last { height: 90px; }
+.first.last { opacity: 0.9; transition: opacity 200ms linear; }
+.last:hover { width: 150px; opacity: 0.5; }
+a:hover:not(.disabled) { width: 42px; }
+@scope (.card) { :scope .first { width: 42px; } }
+@media (max-width: 1px) { .unrelated:hover .descendant { width: 40px; } }
+.other:hover .missing { width: 42px; }
+main:hover .first { max-height: 180px; }
+.first, .last { max-width: 190px; }
+.control { width: 170px; }
+.control:disabled { width: 130px; }
+.first { margin-left: 16px; }
+@scope (main) { :scope .first { margin-left: 15px; } }
+@media (max-width: 480px) { .first { width: 140px !important; } }
+@container (width > 1px) { .first { min-width: 30px; } }`;
+let vite, editor, browser;
+try {
+  await writeFile(
+    join(root, 'index.html'),
+    '<div id="app"></div><script type="module" src="/App.tsx"></script>',
+  );
+  await writeFile(join(root, 'package.json'), '{"type":"module"}');
+  await writeFile(join(root, 'App.tsx'), source);
+  await writeFile(join(root, 'empty.css'), '/* registers a layer without matching rules */');
+  await writeFile(join(root, 'app.css'), css);
+  vite = await createServer({
+    root,
+    configFile: false,
+    plugins: [tenaoshiSourceStamping({ editor: false })],
+    server: { host: '127.0.0.1', port: 0 },
+  });
+  await vite.listen();
+  editor = new TenaoshiServer(0, vite.httpServer.address().port, undefined, root);
+  await editor.start();
+  browser = await chromium.launch({ channel: 'chromium' });
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1500, height: 1000 } });
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('http://127.0.0.1:' + editor.server.address().port);
+  const sample = page.frameLocator('iframe[title="App preview"]').locator('.first');
+  await sample.waitFor();
+  await page.locator('.layer-select').filter({ hasText: 'Sample' }).last().click();
+  const details = page.locator('.property-details');
+  await details.locator('> summary').click();
+  const trace = details.locator('.declaration-trace');
+  const winner = trace.locator('[data-status="Applied"]');
+  async function choose(name, label) {
+    await page.getByRole('combobox', { name, exact: true }).click();
+    await page.getByRole('option', { name: label, exact: true }).click();
+  }
+  async function check(name, value, reason) {
+    await winner.filter({ hasText: value }).waitFor();
+    assert.match(await winner.innerText(), new RegExp(reason));
+    assert.equal(
+      await sample.evaluate((el, key) => getComputedStyle(el).getPropertyValue(key), name),
+      value,
+    );
+  }
+  try {
+    await check('width', '120px', 'Source order');
+    assert.match(await winner.innerText(), /app.css/);
+    assert.match(await winner.innerText(), /Editable/);
+    assert.match(
+      await trace.locator('[data-status="Overridden"]').filter({ hasText: '80px' }).innerText(),
+      /Read-only[\s\S]*Layer order/,
+    );
+    await trace.locator('[data-status="Inactive"]').filter({ hasText: '140px' }).waitFor();
+    const summary = details.locator('> summary');
+    await summary.press('Enter');
+    await sample.hover({ force: true });
+    await page.keyboard.press('Enter');
+    await check('width', '150px', 'Specificity');
+    await page
+      .frameLocator('iframe[title="App preview"]')
+      .locator('.control')
+      .hover({ force: true });
+    await check('width', '120px', 'Source order');
+    await choose('Inspect property', 'opacity');
+    // Switching tools hides the rulers and changes the iframe scale.
+    async function hoverInPreview(selector) {
+      const frame = page.locator('iframe[title="App preview"]');
+      const box = await frame.boundingBox();
+      const point = await frame
+        .contentFrame()
+        .locator(selector)
+        .evaluate((el) => {
+          const rect = el.getBoundingClientRect();
+          return [
+            (rect.left + rect.width / 2) / innerWidth,
+            (rect.top + rect.height / 2) / innerHeight,
+          ];
+        });
+      await page.mouse.move(box.x + box.width * point[0], box.y + box.height * point[1]);
+    }
+    const preview = page
+      .locator('.canvas-tools')
+      .getByRole('button', { name: 'Preview', exact: true });
+    async function checkOpacity(value, reason) {
+      await sample.evaluate(async (el) => {
+        await Promise.all(el.getAnimations().map((animation) => animation.finished));
+      });
+      await check('opacity', value, reason);
+      await details.locator(`dt:text-is("Computed") + dd:text-is("${value}")`).waitFor();
+    }
+    for (const interact of [false, true]) {
+      if (interact) {
+        await preview.click();
+        await page.evaluate(
+          () =>
+            new Promise((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+            ),
+        );
+      }
+      assert.equal(await preview.getAttribute('aria-pressed'), String(interact));
+      await hoverInPreview('.first');
+      assert.equal(await sample.evaluate((el) => el.matches('.first:hover')), true);
+      await checkOpacity('0.5', 'Source order');
+      await hoverInPreview('.control');
+      await checkOpacity('0.9', '');
+    }
+    await page
+      .locator('.canvas-tools')
+      .getByRole('button', { name: 'Select', exact: true })
+      .click();
+    await choose('Inspect property', 'width');
+    await choose('Style state', 'hover');
+    await winner.filter({ hasText: '150px' }).waitFor();
+    await sample.hover({ force: true });
+    await check('width', '150px', 'Specificity');
+    await choose('Inspect property', 'max-height');
+    await trace.locator('[data-status="Unknown"]').filter({ hasText: 'main:hover' }).waitFor();
+    await choose('Style state', 'Default');
+    await choose('Inspect property', 'max-width');
+    await check('max-width', '190px', 'Editable');
+    assert.equal(await trace.locator('li').count(), 1);
+    assert.match(await winner.innerText(), /\.first, \.last/);
+    await choose('Inspect property', 'margin-left');
+    await trace.locator('[data-status="Unknown"]').filter({ hasText: ':scope .first' }).waitFor();
+    assert.equal(await sample.evaluate((el) => getComputedStyle(el).marginLeft), '15px');
+    assert.equal(await winner.count(), 0);
+    await choose('Inspect property', 'padding-right');
+    await check('padding-right', '18px', 'Layer order');
+    await choose('Inspect property', 'width');
+    await choose('Viewport', 'iPhone 14');
+    await check('width', '140px', 'Importance');
+    await choose('Inspect property', 'height');
+    await check('height', '90px', 'Specificity');
+    await choose('Inspect property', 'padding-left');
+    await check('padding-left', '10px', 'Layer order');
+    await choose('Inspect property', 'min-width');
+    await trace.locator('[data-status="Unknown"]').filter({ hasText: '@container' }).waitFor();
+    assert.equal(await winner.count(), 0);
+    assert.match(await details.locator('dt:text-is("Source") + dd').innerText(), /unknown/);
+    await choose('Inspect property', 'width');
+    await page.locator('.layer-select').filter({ hasText: 'Unavailable' }).last().click();
+    if (!(await details.evaluate((el) => el.open))) await details.locator('> summary').click();
+    await winner.filter({ hasText: '.control:disabled' }).waitFor();
+    const button = page.frameLocator('iframe[title="App preview"]').locator('.control');
+    assert.equal(await button.evaluate((el) => getComputedStyle(el).width), '130px');
+    assert.match(await winner.innerText(), /130px/);
+  } catch (e) {
+    console.error(await details.innerText(), errors);
+    throw e;
+  }
+  assert.equal(await readFile(join(root, 'app.css'), 'utf8'), css);
+  assert.equal(await readFile(join(root, 'App.tsx'), 'utf8'), source);
+  assert.deepEqual(errors, []);
+  console.log(
+    'PASS declaration priority, viewport, state, unknown conditions and unchanged source',
+  );
+} finally {
+  await browser?.close();
+  await editor?.stop();
+  await vite?.close();
+  await rm(root, { recursive: true, force: true });
+}
