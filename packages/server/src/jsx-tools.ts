@@ -273,6 +273,17 @@ export function proposedJsx(code: string, input: JsxProposal) {
     if (matches.length !== 1) throw Error('Select one current JSX opening tag.');
     return matches[0];
   }
+  function elementChildren(parent: JSXElement) {
+    // Only formatting across a line break disappears in JSX. Inline spaces
+    // and non-breaking spaces are rendered text, even when trim() is empty.
+    const children = parent.children.filter(
+      (node) =>
+        node.type !== 'JSXText' || !/[\r\n]/.test(node.value) || /[^ \t\r\n]/.test(node.value),
+    );
+    if (children.some((node) => node.type !== 'JSXElement'))
+      throw Error('Choose a parent with only direct elements and formatting newlines.');
+    return children;
+  }
   const target = find(input);
   const destination = parent ? find(parent) : target;
   let child = target;
@@ -290,6 +301,7 @@ export function proposedJsx(code: string, input: JsxProposal) {
     const origin = parents.get(target);
     if (!origin) throw Error('Select a direct HTML child.');
     container(origin, blocks.includes(tag(target)));
+    if (operation === 'move' && origin !== destination) elementChildren(origin);
     if (boundary(parents, origin) !== boundary(parents, destination))
       throw Error('Stay in the same JSX scope.');
     if (destination.start! >= target.start! && destination.end! <= target.end!)
@@ -302,8 +314,8 @@ export function proposedJsx(code: string, input: JsxProposal) {
     if (['svg', 'math', 'template'].includes(tag(up))) throw Error('Choose an HTML container.');
   }
   safe(child, true, inSection);
-  const siblings = destination.children.filter((n) => n.type !== 'JSXText' || n.value.trim());
-  if (siblings.some((n) => n.type !== 'JSXElement') || index > siblings.length)
+  const siblings = elementChildren(destination);
+  if (index > siblings.length)
     throw Error('Choose an unambiguous index among direct element children.');
   const at = siblings[index]?.start ?? destination.closingElement!.start!;
   const text = jsx ?? code.slice(target.start!, target.end!);
