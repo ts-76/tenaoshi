@@ -804,7 +804,8 @@ export function tenaoshiBridge(
     if (!watchingStates || !el.matches) return '';
     return [':hover', ':active', ':focus', ':focus-visible', ':disabled']
       .filter(function (pseudo) {
-        return el.matches(pseudo);
+        // In quirks mode a bare :hover or :active can miss non-link elements.
+        return el.matches(':is(*)' + pseudo);
       })
       .join('');
   }
@@ -1421,6 +1422,12 @@ export function tenaoshiBridge(
     if (!e.data) return;
     if (e.data.type === 'tenaoshi:watch-states') {
       watchingStates = e.data.enabled === true;
+      // Opening details with the keyboard may already be inside a hover.
+      // Publish it before the first trace, even if it ends before the next frame.
+      if (watchingStates && selected && selected.isConnected !== false) {
+        lastSentRect = null;
+        sendMsg('tenaoshi:element-selected', selected, false, true);
+      }
       return;
     }
     if (e.data.type === 'tenaoshi:impact-pages') {
