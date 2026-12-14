@@ -332,7 +332,10 @@ test('keeps a final JSX reset in the request and skips incomplete long groups', 
   expect(main.issues).toEqual([
     { kind: 'repeated', property: 'display', values: ['block', 'flex', ''] },
   ]);
-  expect(other.issues).toEqual([]);
+  expect(other.issues).toEqual([
+    { kind: 'color', property: 'background', value: 'red' },
+    { kind: 'color', property: 'background', value: 'blue' },
+  ]);
   const { file, line, column, digest } = main;
   f.store.submitInlineStyles(
     'feeab37a-d2f0-4a1a-a0ff-a4dcd3cf7ad0',
@@ -955,4 +958,27 @@ test('MCP still indexes direct JSX children across formatting newlines', async (
   ).toBeFalsy();
   expect((await f.ui({ action: 'apply', batchId: f.batchId })).status).toBe(200);
   expect(f.read()).toBe('<p>\r\n  \t<span>B</span>\n<span>A</span></p>');
+});
+
+test('keeps short diagnostics and sends exact JSX custom property whitespace to MCP', async () => {
+  const f = fixture();
+  const long = 'x'.repeat(161);
+  const code = `const view = <p style={{background:'${long}',background:'red',padding:'${long}',padding:12,'--label':'visible','--label':' '}}/>`;
+  fs.writeFileSync(f.filename, code);
+  const [{ file, line, column, digest, issues }] = f.store.scanInlineStyles().items;
+  expect(issues).toEqual([
+    { kind: 'color', property: 'background', value: 'red' },
+    { kind: 'spacing', property: 'padding', value: '12' },
+    { kind: 'repeated', property: '--label', values: ['visible', ' '] },
+  ]);
+  const { batchId } = f.store.submitInlineStyles(
+    'feeab37a-d2f0-4a1a-a0ff-a4dcd3cf7ad0',
+    [{ file, line, column, digest, issue: 2 }],
+    { url: '/', viewportWidth: 390, viewportHeight: 844 },
+  );
+  const { annotations } = (await f.tool('get_annotation_batch', { batchId })).result
+    .structuredContent;
+  expect(annotations[0].text).toContain('["visible"," "]');
+  expect(annotations[0].text).not.toContain(long);
+  expect(fs.readFileSync(f.filename, 'utf8')).toBe(code);
 });
