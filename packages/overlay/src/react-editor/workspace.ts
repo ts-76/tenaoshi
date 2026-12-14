@@ -57,6 +57,31 @@ export function remember(state: Workspace) {
     /* Keep editing in memory. */
   }
 }
+// Other tabs can edit the same project while a size dialog is open.
+export function latestSizes() {
+  return key ? (readWorkspace().sizes ?? []) : (workspace.sizes ?? []);
+}
+
+export function editSize(previous: NamedViewport | undefined, replacement?: NamedViewport) {
+  const sizes = latestSizes();
+  const id = previous?.value ?? replacement?.value;
+  const current = sizes.find((p) => p.value === id);
+  if (
+    current?.label !== previous?.label ||
+    current?.width !== previous?.width ||
+    current?.height !== previous?.height
+  )
+    return;
+  const next = replacement
+    ? previous
+      ? sizes.map((p) => (p.value === id ? replacement : p))
+      : [...sizes, replacement]
+    : sizes.filter((p) => p.value !== id);
+  if (!validViewports(next)) return;
+  remember({ sizes: next });
+  return next;
+}
+
 export function resetWorkspace() {
   try {
     localStorage.removeItem(key);

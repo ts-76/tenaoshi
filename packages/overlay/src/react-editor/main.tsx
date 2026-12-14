@@ -30,7 +30,7 @@ import {
   useSyncExternalStore,
   type CSSProperties,
 } from 'react';
-import { workspace, loadWorkspace, remember, resetWorkspace } from './workspace.js';
+import { workspace, loadWorkspace, remember, resetWorkspace, latestSizes } from './workspace.js';
 import { LocalExport } from './local-export.js';
 import { captureBoard } from './preview-sharing.js';
 import { JsxTools } from './jsx-tools.js';
@@ -641,7 +641,6 @@ function Canvas({
     setManageSizes(false);
     setSizes(nextSizes);
     remember({
-      sizes: nextSizes,
       selectedSize: nextSizes.some((p) => p.value === nextPreset.value) ? nextPreset.value : null,
     });
     if (nextPreset.value === 'custom' && customWidth === null) {
@@ -860,7 +859,14 @@ function Canvas({
               value={preset.value}
               onChange={changePreset}
             />
-            <button type="button" disabled={busy} onClick={() => setManageSizes(true)}>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setSizes(latestSizes());
+                setManageSizes(true);
+              }}
+            >
               {t('Viewport sizes')}
             </button>
             <button

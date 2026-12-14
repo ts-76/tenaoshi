@@ -1,4 +1,6 @@
 export const japanese: Readonly<Record<string, string>> = {
+  'Sizes changed in another tab. Reopen this dialog to review them.':
+    '別のタブでサイズが変更されました。画面サイズを開き直して確認してください。',
   'Viewport sizes': '画面サイズ',
   'Device sizes (CSS px)': '端末サイズ（CSS px）',
   'Choose a device': '端末を選択',

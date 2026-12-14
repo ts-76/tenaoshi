@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { editSize } from './workspace.js';
 import { useMessages } from './language.js';
 import {
   viewportPresets,
@@ -32,6 +33,18 @@ export function ViewportSizes({
     dialog.current?.showModal();
   }, []);
   const [editing, setEditing] = useState(sizes.find((p) => p.value === current.value));
+  const [conflict, setConflict] = useState(false);
+  function commit(replacement?: NamedViewport) {
+    const updated = editSize(editing, replacement);
+    if (!updated) {
+      setConflict(true);
+      return;
+    }
+    apply(
+      updated,
+      replacement ?? (editing?.value === current.value ? viewportPresets[0] : current),
+    );
+  }
   const [name, setName] = useState(editing?.label ?? '');
   const [w, setW] = useState(String(editing?.width ?? width));
   const [h, setH] = useState(String(editing?.height ?? height));
@@ -57,7 +70,7 @@ export function ViewportSizes({
           if (!valid) return;
           if (!editing)
             draft.value = 'saved-' + crypto.getRandomValues(new Uint32Array(3)).join('-');
-          apply(next, draft);
+          commit(draft);
         }}
       >
         <header>
@@ -141,6 +154,11 @@ export function ViewportSizes({
               />
             </label>
           </div>
+          {conflict && (
+            <small role="alert">
+              {t('Sizes changed in another tab. Reopen this dialog to review them.')}
+            </small>
+          )}
           {!valid && (
             <small role="status">
               {t('Use a unique name, width 240–4096 and height 120–4096 in whole CSS pixels.')}
@@ -149,15 +167,7 @@ export function ViewportSizes({
         </section>
         <footer>
           {editing && (
-            <button
-              type="button"
-              onClick={() =>
-                apply(
-                  sizes.filter((p) => p !== editing),
-                  current === editing ? viewportPresets[0] : current,
-                )
-              }
-            >
+            <button type="button" onClick={() => commit()}>
               {t('Delete')}
             </button>
           )}
