@@ -6,6 +6,41 @@ import { previewNames, rankDeclarations } from './style-cascade.js';
 import { useMessages } from './language.js';
 import './element-comparison.css';
 
+// Keep the original CSSOM text for display. Convert in the editor document so
+// measuring colors cannot affect the app's selectors or mutation observers.
+function comparisonColors(samples: ComparisonSample[]) {
+  const colors = new Map<string, string>();
+  const probe = document.createElement('span');
+  probe.hidden = true;
+  document.body.append(probe);
+  try {
+    for (const sample of samples)
+      for (const name of ['color', 'background-color']) {
+        const value = sample.values[name];
+        if (colors.has(value)) continue;
+        // Preserve serialized alpha: resolving legacy rgba() directly can round
+        // 0.5 to 128/255 before conversion to the common color space.
+        const rgb = /^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)$/.exec(value);
+        const input = rgb
+          ? 'color(srgb ' +
+            rgb
+              .slice(1, 4)
+              .map((v) => Number(v) / 255)
+              .join(' ') +
+            ' / ' +
+            (rgb[4] ?? 1) +
+            ')'
+          : value;
+        probe.style.color = '';
+        probe.style.color = 'color(from ' + input + ' srgb r g b / alpha)';
+        colors.set(value, probe.style.color ? getComputedStyle(probe).color : value);
+      }
+  } finally {
+    probe.remove();
+  }
+  return colors;
+}
+
 function source(item: ComparisonSample, name: string) {
   const names = previewNames(name, item);
   const rows = item.trace.rows.filter((row) => names.includes(row.property));
@@ -36,6 +71,7 @@ export function ElementComparison({
   const [result, setResult] = useState<Awaited<
     ReturnType<EditorSession['compareElements']>
   > | null>();
+  const [colors, setColors] = useState(new Map<string, string>());
   const key = JSON.stringify(ids);
   useEffect(() => {
     if (!open) return;
@@ -44,7 +80,9 @@ export function ElementComparison({
       .compareElements(JSON.parse(key), controller.signal)
       .catch(() => undefined)
       .then((value) => {
-        if (!controller.signal.aborted) setResult(value ?? null);
+        if (controller.signal.aborted) return;
+        if (value) setColors(comparisonColors(value.samples));
+        setResult(value ?? null);
       });
     return () => controller.abort();
   }, [editor, key, open, revision]);
@@ -57,9 +95,15 @@ export function ElementComparison({
   const visible = result?.samples.filter((s) => !excluded.includes(s.id)) ?? [];
   const columns = reference ? [reference, ...visible.filter((s) => s !== reference)] : [];
   const names = reference ? Object.keys(reference.values) : [];
-  const changed = names.filter((name) =>
-    columns.some((s) => s.values[name] !== reference?.values[name]),
-  );
+  function differs(sample: ComparisonSample, name: string) {
+    if (!reference) return false;
+    const a = sample.values[name],
+      b = reference.values[name];
+    return name === 'color' || name === 'background-color'
+      ? (colors.get(a) ?? a) !== (colors.get(b) ?? b)
+      : a !== b;
+  }
+  const changed = names.filter((name) => columns.some((s) => differs(s, name)));
   return (
     <>
       <Button
@@ -137,7 +181,7 @@ export function ElementComparison({
                     <tr key={name}>
                       <th scope="row">{name}</th>
                       {columns.map((s) => {
-                        const different = s.values[name] !== reference.values[name];
+                        const different = differs(s, name);
                         return (
                           <td key={s.id} data-different={different}>
                             {different && <b aria-label={t('Different')}>≠ </b>}

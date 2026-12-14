@@ -15,10 +15,10 @@ const sheet = document.createElement('style')
 sheet.textContent = '@import "empty.css" layer(first); @layer second, first; @layer first { .first { padding-right: 24px } } @layer second { .first { padding-right: 18px } }'
 document.head.append(sheet)
 createRoot(document.querySelector('#app')).render(<main><div className="first last">Sample</div><button className="control" disabled>Unavailable</button><button className="base">Baseline</button><button className="same">Equivalent</button><button className="offset">Offset</button><button className="variant">Variant</button></main>)`;
-const css = `.base,.same,.offset,.variant {color:#ff0000; font-size:16px; padding:8px}
-.same {color:rgb(255,0,0);font-size:1rem}
+const css = `.base,.same,.offset,.variant {color:#ff0000; background-color:rgba(0,0,255,.5); font-size:16px; padding:8px}
+.same {color:color(srgb 1 0 0);background-color:color(srgb 0 0 1 / .5);font-size:1rem}
 .offset {padding-left:10px}
-.variant {font-size:20px}
+.variant {font-size:20px;color:color(srgb 0 1 0);background-color:color(srgb 0 0 1 / .6)}
 @media (min-width: 600px) { .offset {padding-left:14px} }
 @layer defaults, emphasis;
 @layer emphasis { .last { padding-left: 20px !important; } }
@@ -198,9 +198,16 @@ try {
   const compare = page.getByRole('button', { name: 'Compare styles', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Compare styles' });
   await compare.click();
-  await dialog.getByText(/2 properties differ/).waitFor();
+  await dialog.getByText(/4 properties differ/).waitFor();
   const different = dialog.locator('td[data-different=true]');
-  assert.equal(await different.count(), 2);
+  assert.equal(await different.count(), 4);
+  for (const name of ['color', 'background-color']) {
+    const row = dialog.getByRole('rowheader', { name, exact: true }).locator('..');
+    assert.equal(await row.locator('td[data-different=true]').count(), 1);
+    assert.equal(await row.locator('td').nth(1).getAttribute('data-different'), 'false');
+    assert.match(await row.locator('td').nth(1).innerText(), /color\(srgb/);
+    assert.equal(await row.locator('td').last().getAttribute('data-different'), 'true');
+  }
   assert.match(await different.filter({ hasText: '10px' }).innerText(), /\.offset.*app.css/);
   await dialog.locator('th').filter({ hasText: 'Variant' }).getByText('Exclude').click();
   assert.equal(await different.count(), 1);
