@@ -171,6 +171,14 @@ function resolveLocal(paths: ProjectPaths, file: string, spec: string) {
   return matches[0];
 }
 
+// Match the pathname only. A query such as ?url is not a file extension.
+function staticAsset(spec: string) {
+  const pathname = spec.split(/[?#]/, 1)[0];
+  return /\.(?:css|scss|sass|less|styl|json|svg|png|jpe?g|webp|avif|gif|ico|bmp|apng|jxl|woff2?|eot|ttf|otf|mp4|webm|ogg|mp3|wav|flac|aac|mov|m4a|pdf|txt|webmanifest)$/i.test(
+    pathname,
+  );
+}
+
 function checkImports(paths: ProjectPaths, file: string, caller: string) {
   const queue = [file],
     seen = new Set<string>();
@@ -193,7 +201,7 @@ function checkImports(paths: ProjectPaths, file: string, caller: string) {
       if (t.isImportDeclaration(node) ? node.importKind === 'type' : node.exportKind === 'type')
         continue;
       const spec = node.source?.value;
-      if (!spec || /\.(?:css|scss|svg|png|jpg|json)$/i.test(spec)) continue;
+      if (!spec || staticAsset(spec)) continue;
       if (spec.startsWith('./') || spec.startsWith('../'))
         queue.push(resolveLocal(paths, next, spec));
       else if (/^[#/~]|^@\//.test(spec)) throw Error('Cannot verify an aliased dependency.');
