@@ -23,7 +23,7 @@ export function inspectorRules(
   stylesheets?: string[],
   limit = 60,
 ): InspectorRule[] {
-  const result: InspectorRule[] = [];
+  let result: InspectorRule[] = [];
   const seen = new Set<string>();
   // This function runs both as a module and as inlined bridge code.
   function matchingArms(selector: string) {
@@ -94,35 +94,48 @@ export function inspectorRules(
     }
   }
 
-  // Probe the actual declaration block so the browser keeps the sheet's
-  // media, nesting, implicit scope root and container context intact.
-  function containerState(style: CSSStyleDeclaration): 'active' | 'inactive' | 'unknown' {
-    const marker = '--tenaoshi-query-' + Math.random().toString(36).slice(2);
+  // Batch writes before reading computed style. Keep the original declaration
+  // blocks so media, nesting, scope and container conditions stay intact.
+  const pending: { rule: InspectorRule; style: CSSStyleDeclaration; uncertain: boolean }[] = [];
+  function flush() {
+    if (!pending.length) return;
+    const inactive = new Set<InspectorRule>();
+    const marked = new Map<string, CSSStyleDeclaration>();
     try {
-      if (style.getPropertyValue(marker)) return 'unknown';
+      const prefix = '--tenaoshi-query-' + Math.random().toString(36).slice(2) + '-';
       const reset = new CSSStyleSheet();
-      // A match on an ancestor must not be inherited by the selected element.
-      reset.insertRule('* { ' + marker + ':0 }');
+      // Reset inherited markers so only a direct match counts.
+      reset.insertRule('* { ' + pending.map((_, i) => prefix + i + ':0').join(';') + ' }');
       const doc = win.document;
       const previous = Array.from(doc.adoptedStyleSheets);
       doc.adoptedStyleSheets = [...previous, reset];
       try {
-        style.setProperty(marker, '1', 'important');
-        if (style.getPropertyValue(marker).trim() !== '1') return 'unknown';
-        const value = win.getComputedStyle(element).getPropertyValue(marker).trim();
-        if (value === '1') return 'active';
-        if (value === '0') return 'inactive';
+        pending.forEach(({ style }, i) => {
+          const marker = prefix + i;
+          if (style.getPropertyValue(marker)) return;
+          style.setProperty(marker, '1', 'important');
+          marked.set(marker, style);
+        });
+        const computed = win.getComputedStyle(element);
+        pending.forEach(({ rule, style, uncertain }, i) => {
+          const marker = prefix + i;
+          if (!marked.has(marker) || style.getPropertyValue(marker).trim() !== '1') return;
+          const value = computed.getPropertyValue(marker).trim();
+          if (value === '0') inactive.add(rule);
+          if (value === '1' && !uncertain) rule.container = 'active';
+        });
       } finally {
         try {
-          style.removeProperty(marker);
+          for (const [marker, style] of marked) style.removeProperty(marker);
         } finally {
           doc.adoptedStyleSheets = previous;
         }
       }
     } catch {
-      // Keep potentially overriding declarations when probing is unavailable.
+      // Unverified declarations remain unknown, never an editable fallback.
     }
-    return 'unknown';
+    pending.length = 0;
+    if (inactive.size) result = result.filter((rule) => !inactive.has(rule));
   }
 
   function add(
@@ -160,7 +173,8 @@ export function inspectorRules(
       );
     }
     for (const rule of Array.from(rules)) {
-      if (result.length >= limit) return;
+      if (pending.length >= 128) flush();
+      if (result.length - pending.length >= limit) return;
       if (rule.type === 3) {
         const imported = (rule as CSSImportRule).styleSheet;
         if (imported) {
@@ -243,8 +257,6 @@ export function inspectorRules(
             continue;
           const probeSelector = scoped || (container && /&|:scope\b/i.test(selector));
           if (probeSelector || element.matches(selector)) {
-            const state = container ? containerState(block.style) : undefined;
-            if (state === 'inactive') continue;
             const key = JSON.stringify([file, selector, media]);
             // The menu needs one lookup per source, but equal-specificity
             // declarations must retain their individual positions.
@@ -253,8 +265,8 @@ export function inspectorRules(
               file,
               selector,
               media,
-              ...(state && {
-                container: probeSelector ? 'unknown' : state,
+              ...(container && {
+                container: 'unknown',
                 ...(layered && { layered: true }),
               }),
               ...((cascadeOnly || seen.has(key)) && { cascadeOnly: true }),
@@ -266,6 +278,7 @@ export function inspectorRules(
             if (!cascadeOnly) seen.add(key);
             result.push(match);
             const style = block.style;
+            if (container) pending.push({ rule: match, style, uncertain: probeSelector });
             if (style && !match.generated) {
               const properties = Array.from(style);
               match.cascade = {
@@ -314,5 +327,6 @@ export function inspectorRules(
       /* Cross-origin or inaccessible stylesheet. */
     }
   }
-  return result;
+  flush();
+  return result.slice(0, limit);
 }

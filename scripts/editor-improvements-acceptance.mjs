@@ -714,13 +714,25 @@ try {
       { file, media },
     );
   }
-  await loadGrid(shell);
+  const inactiveTracks = Array.from(
+    { length: 4 },
+    (_, i) =>
+      '@container (min-width:' +
+      (5000 + i) +
+      'px) {' +
+      '.destination { grid-template-columns:24px 1fr }'.repeat(33) +
+      '}',
+  ).join(' ');
+  await loadGrid(shell + inactiveTracks);
   await linkGridSheet('implicit.css', 'print');
   await editGrid('gridTemplateColumns', '80px 1fr', '96px 1fr', '.destination · Base · app.css');
   for (const rules of [
     'implicit.css',
     'nested.css',
     'linked.css',
+    shell +
+      inactiveTracks +
+      ' @container (min-width:1px) { .destination { grid-template-columns:48px 1fr } }',
     shell + ' @container (min-width:1px) { & .destination { grid-template-columns:48px 1fr } }',
     shell +
       ' @container (min-width:1px) { @scope (.destination) { grid-template-columns:48px 1fr !important } }',
