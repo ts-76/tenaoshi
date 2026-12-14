@@ -15,7 +15,7 @@ import './app.css'
 const sheet = document.createElement('style')
 sheet.textContent = '@import "empty.css" layer(first); @layer second, first; @layer first { .first { padding-right: 24px } } @layer second { .first { padding-right: 18px } }'
 document.head.append(sheet)
-createRoot(document.querySelector('#app')).render(<main><div className="first last">Sample</div><button className="control" disabled>Unavailable</button><button className="base">Baseline</button><button className="same">Equivalent</button><button className="offset">Offset</button><button className="variant">Variant</button>${'<div>'.repeat(14)}<button className="deep">Deep target</button>${'</div>'.repeat(14)}</main>)`;
+createRoot(document.querySelector('#app')).render(<main><div className="first last">Sample</div><button className="control" disabled>Unavailable</button><button className="base">Baseline</button><button className="same">Equivalent</button><button className="offset">Offset</button><button className="variant">Variant</button>${'<div>'.repeat(14)}<button className="deep">Deep target</button>${'</div>'.repeat(14)}{["Twin one","Twin two"].map(label=><button key={label} className="twin">{label}</button>)}</main>)`;
 const css = `.base,.same,.offset,.variant {color:#0f0; background-color:rgba(0,0,255,.5); font-size:16px; padding:8px}
 .same {color:color(srgb 0 1 0);background-color:color(srgb 0 0 1 / .5);font-size:1rem}
 .offset {padding-left:10px;color:oklch(from #0f0 l c h);background-color:oklch(from rgba(0,0,255,.5) l c h)}
@@ -26,7 +26,7 @@ const css = `.base,.same,.offset,.variant {color:#0f0; background-color:rgba(0,0
 @layer defaults { .first.last { width: 80px; } .first { padding-left: 10px !important; } }
 main {color:rgb(10,20,30);transition:color 200ms linear}
 main.changed {color:rgb(110,120,130)}
-.first { width: 100px; }
+.twin { width: 100px; } .first { width: 100px; }
 .last { width: 120px; height: 60px; }
 main .first.last { height: 90px; }
 .first.last { opacity: 0.9; transition: opacity 200ms linear; }
@@ -264,6 +264,22 @@ try {
   await dialog.getByRole('button', { name: /Deep target/ }).click();
   await dialog.waitFor({ state: 'hidden' });
   await page.locator('.selection-heading').filter({ hasText: 'Deep target' }).waitFor();
+  assert.equal(await page.locator('.layer-current').count(), 0);
+  const mode = page.getByLabel('Writeback mode');
+  await mode.selectOption('staged');
+  for (const label of ['Twin one', 'Twin two']) {
+    await layer(label).click();
+    await page.locator('.layer-current').filter({ hasText: label }).press('Enter');
+    await layer(label).and(page.locator(':focus')).waitFor();
+    await page.locator('.property-overview').filter({ hasText: 'Use Instant' }).waitFor();
+    assert.ok(await page.getByRole('textbox', { name: 'Width', exact: true }).isDisabled());
+  }
+  await mode.selectOption('instant');
+  await page
+    .locator('.property-overview')
+    .filter({ hasText: 'Use Instant' })
+    .waitFor({ state: 'hidden' });
+  assert.equal(await page.getByRole('button', { name: 'Review changes', exact: true }).count(), 0);
   console.log('PASS canvas-only element comparison and selection');
   assert.equal(await readFile(join(root, 'app.css'), 'utf8'), css);
   assert.equal(await readFile(join(root, 'App.tsx'), 'utf8'), source);

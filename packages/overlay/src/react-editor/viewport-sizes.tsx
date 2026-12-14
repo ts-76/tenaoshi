@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { editSize } from './workspace.js';
+import { editSize, canPersistSizes } from './workspace.js';
 import { useMessages } from './language.js';
 import {
   viewportPresets,
@@ -32,10 +32,23 @@ export function ViewportSizes({
   useLayoutEffect(() => {
     dialog.current?.showModal();
   }, []);
-  const [editing, setEditing] = useState(sizes.find((p) => p.value === current.value));
+  const [original, setEditing] = useState(sizes.find((p) => p.value === current.value));
+  // Keep the original snapshot for concurrent edits. A removed entry can
+  // only be saved under a fresh ID, with the form fields left intact.
+  const removed = original && !sizes.some((size) => size.value === original.value);
+  const editing = removed ? undefined : original;
   const [conflict, setConflict] = useState(false);
+  const [failed, setFailed] = useState(false);
   function commit(replacement?: NamedViewport) {
-    const updated = editSize(editing, replacement);
+    let updated;
+    setConflict(false);
+    setFailed(false);
+    try {
+      updated = editSize(editing, replacement);
+    } catch {
+      setFailed(true);
+      return;
+    }
     if (!updated) {
       setConflict(true);
       return;
@@ -54,7 +67,9 @@ export function ViewportSizes({
     width: Number(w),
     height: Number(h),
   };
-  const next = editing ? sizes.map((p) => (p === editing ? draft : p)) : [...sizes, draft];
+  const next = editing
+    ? sizes.map((p) => (p.value === editing.value ? draft : p))
+    : [...sizes, draft];
   const valid = validViewports(next);
   const devices = viewportPresets.filter((p) => p.category);
   return (
@@ -105,7 +120,13 @@ export function ViewportSizes({
               ))}
             </select>
           </label>
-          <p>{t('Saved for this project in this browser.')}</p>
+          <p>
+            {t(
+              canPersistSizes()
+                ? 'Saved for this project in this browser.'
+                : 'Sizes are temporary and will be lost on reload.',
+            )}
+          </p>
           <label>
             {t('Project sizes')}
             <select
@@ -113,6 +134,8 @@ export function ViewportSizes({
               onChange={(e) => {
                 const p = sizes.find((p) => p.value === e.target.value);
                 setEditing(p);
+                setConflict(false);
+                setFailed(false);
                 setName(p?.label ?? '');
                 setW(String(p?.width ?? width));
                 setH(String(p?.height ?? height));
@@ -154,7 +177,17 @@ export function ViewportSizes({
               />
             </label>
           </div>
-          {conflict && (
+          {failed && (
+            <small role="alert">
+              {t('Could not save sizes. Check browser storage and try again.')}
+            </small>
+          )}
+          {removed && (
+            <small role="status">
+              {t('This size was deleted in another tab. Save your changes as a new size.')}
+            </small>
+          )}
+          {conflict && !removed && (
             <small role="alert">
               {t('Sizes changed in another tab. Reopen this dialog to review them.')}
             </small>

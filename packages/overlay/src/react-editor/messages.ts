@@ -299,6 +299,8 @@ export const japanese: Readonly<Record<string, string>> = {
   'Media inactive': 'メディア条件外',
   'Partial scan \u00b7 {0} skipped': '一部のみ確認・{0}件をスキップ',
   '\u00b7 scan limit reached': '・検索上限に到達',
+  'This size was deleted in another tab. Save your changes as a new size.':
+    '別のタブでこのサイズが削除されました。入力内容は新しいサイズとして保存できます。',
   'Sizes changed in another tab. Reopen this dialog to review them.':
     '別のタブでサイズが変更されました。画面サイズを開き直して確認してください。',
   'Viewport sizes': '画面サイズ',
@@ -309,6 +311,10 @@ export const japanese: Readonly<Record<string, string>> = {
   'Large phone': '大型スマートフォン',
   Tablet: 'タブレット',
   Laptop: 'ノートPC',
+  'Sizes are temporary and will be lost on reload.':
+    'サイズは一時的な設定です。再読み込みすると失われます。',
+  'Could not save sizes. Check browser storage and try again.':
+    'サイズを保存できませんでした。ブラウザーの空き容量と保存設定を確認して再試行してください。',
   'Saved for this project in this browser.': 'このブラウザーでプロジェクトごとに保存します。',
   'Project sizes': 'プロジェクトの画面サイズ',
   'New size': '新しいサイズ',
@@ -468,6 +474,8 @@ export const japanese: Readonly<Record<string, string>> = {
   'Restore selected point': '選択した時点に戻す',
   'Preparing restore diff…': '復元する差分を準備中…',
   'Writeback mode': '保存方法',
+  'Use Instant to edit layers that share this source.':
+    '同じソースを共有するレイヤーです。編集するには即時保存に切り替えてください。',
   Instant: '即時保存',
   Staged: '確認後に保存',
   'CSS · {0} of {1} applied · {2} rejected': 'CSS 全{1}件 · 適用済み{0}件 · 却下{2}件',

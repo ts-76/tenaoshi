@@ -191,3 +191,27 @@ test('merges size edits against the latest list and rejects stale or conflicting
     loadWorkspace();
   }
 });
+
+test('keeps the last saved list on quota errors during add, update and delete', () => {
+  const stored = JSON.stringify({ sizes: [kiosk] });
+  vi.stubGlobal('localStorage', {
+    getItem: () => stored,
+    setItem: () => {
+      throw new Error('QuotaExceededError');
+    },
+  });
+  try {
+    loadWorkspace('quota');
+    for (const attempt of [
+      () => editSize(undefined, { ...kiosk, value: 'saved-new', label: 'Second' }),
+      () => editSize(kiosk, { ...kiosk, width: 505 }),
+      () => editSize(kiosk),
+    ]) {
+      expect(attempt).toThrow(/save sizes/);
+      expect(workspace.sizes).toEqual([kiosk]);
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    loadWorkspace();
+  }
+});
