@@ -38,16 +38,51 @@ export function inspectConfig(source: string, astro: boolean, target?: ViteTarge
     imported(name, 'defineConfig'),
   );
   const exp = body.find((node) => node.type === 'ExportDefaultDeclaration');
+  const configs = new Set(
+    imports.flatMap((i) =>
+      i.source.value === 'vite' || i.source.value === 'vite-plus'
+        ? i.specifiers.flatMap((s) =>
+            s.type === 'ImportSpecifier' &&
+            s.imported.type === 'Identifier' &&
+            s.imported.name === 'UserConfig'
+              ? [s.local.name]
+              : [],
+          )
+        : [],
+    ),
+  );
+  let safeConstraint = true;
+  function checkConstraint({
+    typeAnnotation: type,
+  }: Pick<
+    Extract<
+      ReturnType<typeof import('@babel/parser').parseExpression>,
+      { type: 'TSSatisfiesExpression' }
+    >,
+    'typeAnnotation'
+  >) {
+    if (
+      type.type !== 'TSTypeReference' ||
+      type.typeName.type !== 'Identifier' ||
+      !configs.has(type.typeName.name)
+    )
+      safeConstraint = false;
+  }
   let expressionRoot = exp?.declaration;
-  while (expressionRoot?.type === 'TSSatisfiesExpression')
+  while (expressionRoot?.type === 'TSSatisfiesExpression') {
+    checkConstraint(expressionRoot);
     expressionRoot = expressionRoot.expression;
+  }
   if (
     expressionRoot?.type === 'CallExpression' &&
     expressionRoot.callee.type === 'Identifier' &&
     definitions.includes(expressionRoot.callee.name)
   ) {
     let arg = expressionRoot.arguments[0];
-    while (arg?.type === 'TSSatisfiesExpression') arg = arg.expression;
+    while (arg?.type === 'TSSatisfiesExpression') {
+      checkConstraint(arg);
+      arg = arg.expression;
+    }
     if (target && expressionRoot.arguments.length !== 1) return 'review';
     if (arg?.type !== 'ObjectExpression') return 'review';
     expressionRoot = arg;
@@ -68,6 +103,7 @@ export function inspectConfig(source: string, astro: boolean, target?: ViteTarge
     // factories. A wrapper or spread could already register the plugin.
     if (
       target &&
+      safeConstraint &&
       exp &&
       imports.length + 1 === body.length &&
       (plugin ||
@@ -107,9 +143,27 @@ export function inspectConfig(source: string, astro: boolean, target?: ViteTarge
         // JSDoc and next-line directives attached to the original statement.
         const comments = body[0].leadingComments ?? [];
         const headerEnd = comments.reduce(
-          (end, comment, index) => (/^\s*@ts-(?:no)?check\b/.test(comment.value) ? index + 1 : end),
+          (end, comment, index) =>
+            /^\s*@ts-(?:no)?check\b/.test(comment.value) ||
+            (comment.type === 'CommentLine' && /^\/\s*<reference\s/i.test(comment.value))
+              ? index + 1
+              : end,
           0,
         );
+        // An import before a reference disables it, and one after it can
+        // detach a contextual type from the statement it describes.
+        if (
+          !plugin &&
+          comments
+            .slice(0, headerEnd)
+            .some(
+              (c) =>
+                c.type === 'CommentBlock' &&
+                c.value.startsWith('*') &&
+                /@(type|satisfies|typedef|template|param|returns?)\b/.test(c.value),
+            )
+        )
+          return 'review';
         const attached = comments
           .slice(headerEnd)
           .find(

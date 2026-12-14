@@ -126,12 +126,12 @@ export const japanese: Readonly<Record<string, string>> = {
   'An image with this name already exists. Rename the local file and try again.':
     '同名の画像がすでにあります。取り込むローカルファイルの名前を変更し、選び直してください。',
   'Use a plain image filename with letters, numbers, spaces, dots, underscores or hyphens.':
-    'ファイル名は拡張子を除いて151文字以内、拡張子を含めて240バイト以内です。先頭は文字・数字・_・- のいずれかにしてください。途中には半角スペース、ピリオド、@ も使えます。CON などの予約名は避けてください。',
+    'ファイル名は拡張子を除いて151文字以内、拡張子を含めて240バイト以内です。先頭は文字・数字・_・- のいずれかにしてください。2文字目以降は半角スペース、ピリオド、@ も使えます。例として a#b.png は a-b.png に変更してください。CON などの予約名は避けてください。',
   'Image data does not match the file extension.':
     '画像の形式と拡張子が一致しません。正しい形式で書き出し直すか、別の画像を選んでください。',
   'Choose an image up to 5 MiB.': '5 MiB以下の画像を選んでください。',
   'Choose a project with a local public/assets directory without links.':
-    '保存先の public/assets にシンボリックリンクが含まれています。プロジェクト内の実フォルダーを使用してください。',
+    '保存先の public と public/assets はどちらもシンボリックリンクを含まない実フォルダーにしてください。同名の通常ファイルがある場合は名前を変更してください。',
   'Too many pending images. Try again in a minute.':
     '取り込み待ちの画像が上限に達しました。1分後にもう一度お試しください。',
   'Image upload expired. Choose the image again.':
