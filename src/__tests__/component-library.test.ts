@@ -1,0 +1,127 @@
+import {
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+  symlinkSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, expect, test } from 'vite-plus/test';
+import { AnnotationStore } from '../../packages/server/src/annotation-store.js';
+import { componentLibrary, insertComponent } from '../../packages/server/src/component-library.js';
+import { contentDigest, MutationService } from '../../packages/server/src/mutation-service.js';
+import { ProjectPaths } from '../../packages/server/src/project-paths.js';
+
+const roots: string[] = [];
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+const app = 'export function App(){return <section>Existing</section>}';
+const card = 'export const Card=()=> <article>Card</article>';
+function setup(code = app, definition = card) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'tenaoshi-library-')));
+  roots.push(root);
+  const write = (name: string, s: string) => writeFileSync(join(root, name), s);
+  const paths = new ProjectPaths(root);
+  write('App.tsx', code);
+  write('Card.tsx', definition);
+  const target = {
+    file: 'App.tsx',
+    expectedDigest: contentDigest(code),
+    line: 1,
+    column: code.indexOf('<section') + 1,
+  };
+  const component = { file: 'Card.tsx', name: 'Card', digest: contentDigest(definition) };
+  const insert = () => insertComponent(paths, target.file, code, target, component).content;
+  return { root, paths, write, target, component, insert };
+}
+
+test('lists top-level local or exported JSX definitions, excluding generated files and links', () => {
+  const { paths, root, write } = setup(
+    app + '; const Local=()=> <span />',
+    card + ';function Private(){return <div/>}',
+  );
+  write('.hidden.tsx', card);
+  write('bad.tsx', 'const X = <bad');
+  symlinkSync(join(root, 'Card.tsx'), join(root, 'Linked.tsx'));
+  const { components, skipped } = componentLibrary(paths, 'App.tsx');
+  expect(components.map((x) => x.name).sort()).toEqual(['App', 'Card', 'Local']);
+  expect(skipped).toBe(1);
+});
+
+test('reuses named and default imports, preserving aliases', () => {
+  for (const [pre, def] of [
+    ["import {Card as Tile} from './Card';", card],
+    ["import Tile from './Card.tsx';", 'export default function Card(){return <span/>}'],
+  ]) {
+    expect(setup(pre + app, def).insert()).toBe(
+      pre + app.replace('</section>', '<Tile /></section>'),
+    );
+  }
+});
+
+test('keeps directives and allows optional props and self-closing containers', () => {
+  const code = "'use client';" + app.replace('<section>Existing</section>', '<section/>');
+  const { insert } = setup(
+    code,
+    'export default function Card({title}:{title?:string}){return <div>{title}</div>}',
+  );
+  expect(insert()).toBe(
+    code
+      .replace('export function', 'import Card from "./Card";\nexport function')
+      .replace('<section/>', '<section><Card /></section>'),
+  );
+});
+
+test('rejects required props, shadowing and invalid parents', () => {
+  expect(
+    setup(app, 'export function Card({title}:{title:string}){return <div>{title}</div>}').insert,
+  ).toThrow(/props/);
+  expect(setup('const Card=1;' + app).insert).toThrow(/already used/);
+  expect(
+    setup("import {Card as Tile} from './Card';" + app.replace('App()', 'App(Tile)')).insert,
+  ).toThrow(/shadowed/);
+  expect(setup(app.replace('<section>', '<section {...props}>')).insert).toThrow(/container/);
+  expect(
+    setup(app.replace('<section>', '<section dangerouslySetInnerHTML={html}>')).insert,
+  ).toThrow(/container/);
+});
+
+test('rejects local recursion and transitive module cycles', () => {
+  const code = app + ';const Child=()=> <App/>';
+  const { paths, target, insert, write } = setup(code, "import './other';" + card);
+  write('other.ts', "export { App } from './App'");
+  expect(insert).toThrow(/circular/);
+  for (const name of ['App', 'Child'])
+    expect(() =>
+      insertComponent(paths, 'App.tsx', code, target, {
+        file: 'App.tsx',
+        name,
+        digest: target.expectedDigest,
+      }),
+    ).toThrow(/recursively/);
+});
+
+test('rejects changes to either file after preview and leaves external edits untouched', async () => {
+  for (const file of ['App.tsx', 'Card.tsx']) {
+    const { root, target, component, write } = setup();
+    const store = new AnnotationStore(root, new MutationService(root));
+    await store.component({ ...target, component, apply: false });
+    const changed = (file === 'App.tsx' ? app : card) + ' // external';
+    write(file, changed);
+    await expect(store.component({ ...target, component, apply: true })).rejects.toThrow(/changed/);
+    expect(readFileSync(join(root, file), 'utf8')).toBe(changed);
+    if (file !== 'App.tsx') expect(readFileSync(join(root, 'App.tsx'), 'utf8')).toBe(app);
+  }
+});
+
+test('uses namespace members and extends existing value imports', () => {
+  const ns = "import * as UI from './Card';";
+  expect(setup(ns + app).insert()).toBe(ns + app.replace('</section>', '<UI.Card /></section>'));
+  const code = "import { Other } from './Card';" + app;
+  expect(setup(code, card + ';export const Other=1').insert()).toBe(
+    code.replace('{ Other }', '{ Card, Other }').replace('</section>', '<Card /></section>'),
+  );
+});
