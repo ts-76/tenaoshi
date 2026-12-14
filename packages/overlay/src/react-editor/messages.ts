@@ -273,6 +273,15 @@ export const japanese: Readonly<Record<string, string>> = {
   'Declarations to move': '移行する宣言',
   Back: '戻る',
   'Apply migration': '移行を適用',
+  'Compare JSX': 'JSXを比較',
+  'Cannot match the live JSX, route or styles. Review the source diff instead.':
+    '表示中の要素、ページまたはスタイルを確認できません。ソース差分を確認してください。',
+  'Source diff only. Preview supports static JSX text and sibling order. Expressions, side effects and import changes are excluded.':
+    'ソース差分で確認してください。プレビュー対象は静的なJSXの文言と兄弟要素の順序です。式、副作用、インポートの変更は対象外です。',
+  'Source diff only. Preview requires one unambiguous CSS value change.':
+    'ソース差分で確認してください。比較できるのは変更箇所を特定できるCSSの値1つです。',
+  'Source diff only. Preview supports one JSX file and one CSS file at most.':
+    'ソース差分で確認してください。比較できるのはJSXとCSS各1ファイルまでです。',
   'Compare CSS': 'CSSを比較',
   'Close comparison': '比較を閉じる',
   'Preview width': '表示幅',

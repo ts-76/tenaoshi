@@ -1308,56 +1308,101 @@ export function tenaoshiBridge(
     if (!trustedWindowMessage(e, window.parent, getEditorUrl())) return;
     if (!e.data) return;
     if (e.data.type === 'tenaoshi:compare-css') {
-      const { patch, after, path } = e.data;
+      const { patch, jsx, after, path, suffix } = e.data;
       let ok = false;
       try {
         const route = location.pathname.replace(/^\/__tenaoshi_proxy__(?=\/|$)/, '') || '/';
-        const sheets = Array.from(document.styleSheets).filter((sheet) => {
-          const vite = sheet.ownerNode?.getAttribute('data-vite-dev-id');
-          if (vite) return vite.replaceAll('\\', '/').endsWith('/' + patch.file);
-          if (!sheet.href) return false;
-          const url = new URL(sheet.href);
-          return (
-            url.origin === location.origin &&
-            decodeURIComponent(url.pathname)
-              .replace(/^\/__tenaoshi_proxy__\//, '/')
-              .slice(1) === patch.file
+        let project;
+        if (jsx) {
+          if (route !== path || location.search + location.hash !== suffix) throw new Error();
+          const roots = Array.from(document.querySelectorAll('[__TENAOSHI_SOURCE_ATTR__]')).filter(
+            (node) => {
+              const stamp = node.getAttribute('__TENAOSHI_SOURCE_ATTR__').replaceAll('\\', '/');
+              return stamp === jsx.source || stamp.endsWith('/' + jsx.source);
+            },
           );
-        });
-        // The app shell can be ready before Vite executes its CSS imports.
-        // Only absence is transient. A loaded but mismatched rule must fail.
-        if (path === route && sheets.length === 0) {
-          window.parent.postMessage({ type: 'tenaoshi:css-pending' }, e.origin);
-          return;
+          if (!roots.length) {
+            window.parent.postMessage({ type: 'tenaoshi:css-pending' }, e.origin);
+            return;
+          }
+          const root = roots[0];
+          const matches = (node, item) =>
+            node instanceof HTMLElement &&
+            node.localName === item.tag &&
+            node.getAttribute('class') === item.className;
+          if (roots.length !== 1 || !matches(root, jsx)) throw new Error();
+          const nodes = jsx.self ? [root] : Array.from(root.childNodes);
+          if (nodes.length !== jsx.items.length) throw new Error();
+          const ordered = jsx.items.map((item) => {
+            const node = nodes[item.index];
+            if (
+              !matches(node, item) ||
+              node.childNodes.length !== 1 ||
+              node.firstChild.nodeType !== Node.TEXT_NODE ||
+              node.textContent !== item.before
+            )
+              throw new Error();
+            return node;
+          });
+          // Keep the original stamped nodes, including the annotation target.
+          // Never parse proposed markup or install handlers or attributes.
+          project = () => {
+            ordered.forEach((node, i) => {
+              node.firstChild.data = jsx.items[i].after;
+            });
+            if (!jsx.self) root.replaceChildren(...ordered);
+          };
         }
-        if (path === route && sheets.length === 1 && !sheets[0].disabled) {
-          // Normalize whitespace and escapes using the same CSS parser as the live sheet.
-          const parsed = new CSSStyleSheet();
-          parsed.insertRule(patch.selector + ' {}');
-          const selector = parsed.cssRules[0].selectorText;
-          const rules = Array.from(sheets[0].cssRules).filter(
-            (rule) => selector && rule.selectorText === selector,
-          );
-          const prop = patch.property;
-          const expected = document.createElement('div').style;
-          expected.setProperty(prop, patch.before);
-          const old = expected.getPropertyValue(prop);
-          expected.removeProperty(prop);
-          expected.setProperty(prop, patch.after);
-          const value = expected.getPropertyValue(prop);
-          const priority = patch.important ? 'important' : '';
-          if (
-            rules.length === 1 &&
-            old &&
-            value &&
-            old !== value &&
-            rules[0].style.getPropertyValue(prop).trim() === old.trim() &&
-            rules[0].style.getPropertyPriority(prop) === priority
-          ) {
-            if (after) rules[0].style.setProperty(prop, value, priority);
-            ok = rules[0].style.getPropertyValue(prop).trim() === (after ? value : old).trim();
+        if (!patch) ok = !!project;
+        else {
+          const sheets = Array.from(document.styleSheets).filter((sheet) => {
+            const vite = sheet.ownerNode?.getAttribute('data-vite-dev-id');
+            if (vite) return vite.replaceAll('\\', '/').endsWith('/' + patch.file);
+            if (!sheet.href) return false;
+            const url = new URL(sheet.href);
+            return (
+              url.origin === location.origin &&
+              decodeURIComponent(url.pathname)
+                .replace(/^\/__tenaoshi_proxy__\//, '/')
+                .slice(1) === patch.file
+            );
+          });
+          // The app shell can be ready before Vite executes its CSS imports.
+          // Only absence is transient. A loaded but mismatched rule must fail.
+          if (path === route && sheets.length === 0) {
+            window.parent.postMessage({ type: 'tenaoshi:css-pending' }, e.origin);
+            return;
+          }
+          if (path === route && sheets.length === 1 && !sheets[0].disabled) {
+            // Normalize whitespace and escapes using the same CSS parser as the live sheet.
+            const parsed = new CSSStyleSheet();
+            parsed.insertRule(patch.selector + ' {}');
+            const selector = parsed.cssRules[0].selectorText;
+            const rules = Array.from(sheets[0].cssRules).filter(
+              (rule) => selector && rule.selectorText === selector,
+            );
+            const prop = patch.property;
+            const expected = document.createElement('div').style;
+            expected.setProperty(prop, patch.before);
+            const old = expected.getPropertyValue(prop);
+            expected.removeProperty(prop);
+            expected.setProperty(prop, patch.after);
+            const value = expected.getPropertyValue(prop);
+            const priority = patch.important ? 'important' : '';
+            if (
+              rules.length === 1 &&
+              old &&
+              value &&
+              old !== value &&
+              rules[0].style.getPropertyValue(prop).trim() === old.trim() &&
+              rules[0].style.getPropertyPriority(prop) === priority
+            ) {
+              if (after) rules[0].style.setProperty(prop, value, priority);
+              ok = rules[0].style.getPropertyValue(prop).trim() === (after ? value : old).trim();
+            }
           }
         }
+        if (ok && after && project) project();
       } catch {
         // Inaccessible or transformed stylesheets cannot be compared reliably.
       }

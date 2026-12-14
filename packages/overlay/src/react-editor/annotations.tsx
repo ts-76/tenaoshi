@@ -264,7 +264,7 @@ export function useAnnotations(config: EditorConfig, visible: boolean) {
     async verifyGroup(batchId: string, group: AnnotationReviewGroup, signal: AbortSignal) {
       const result = await request({ action: 'review', batchId }, signal);
       const fresh = result.groups?.find((item) => item.id === group.id);
-      return !!fresh?.css && JSON.stringify(fresh) === JSON.stringify(group);
+      return !!(fresh?.css || fresh?.jsx) && JSON.stringify(fresh) === JSON.stringify(group);
     },
     toggleGroup(id: string) {
       setReview(
@@ -928,12 +928,28 @@ export function AnnotationReview({
                       <p>{t('These files are linked and must be applied together.')}</p>
                     )}
                     <SourceDiff files={group.files} />
-                    {group.css &&
+                    {group.previewReason && (
+                      <p>
+                        {group.previewReason === 'jsx'
+                          ? t(
+                              'Source diff only. Preview supports static JSX text and sibling order. Expressions, side effects and import changes are excluded.',
+                            )
+                          : group.previewReason === 'css'
+                            ? t(
+                                'Source diff only. Preview requires one unambiguous CSS value change.',
+                              )
+                            : t(
+                                'Source diff only. Preview supports one JSX file and one CSS file at most.',
+                              )}
+                      </p>
+                    )}
+                    {(group.css || group.jsx) &&
                       !pending &&
                       !notes.error &&
                       review.selected.includes(group.id) && (
                         <CssComparison
                           patch={group.css}
+                          jsx={group.jsx}
                           revision={revision}
                           path={path}
                           previewSuffix={previewSuffix}
