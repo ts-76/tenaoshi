@@ -39,12 +39,25 @@ function normalizeLiteral(value: string) {
   return '#' + (hex.length <= 4 ? hex.replace(/./g, '$&$&') : hex);
 }
 
+function cssIdentifier(name: string) {
+  return name.replace(
+    /\\(?:([a-f\d]{1,6})(?:\r\n|[ \t\r\n\f])?|([^\r\n\f]))/gi,
+    (_, hex: string | undefined, char: string) => {
+      if (!hex) return char;
+      const n = Number.parseInt(hex, 16);
+      return n === 0 || n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff)
+        ? '\uFFFD'
+        : String.fromCodePoint(n);
+    },
+  );
+}
+
 // Only exact source spans from a fresh scan can be replaced. Never evaluate a config.
 export function scanDesignTokens(paths: ProjectPaths, className?: string) {
   const definitions: Definition[] = [];
   const references = new Map<string, Location[]>();
   const literals: (Location & { value: string })[] = [];
-  const registered = new Set<string>();
+  const unavailable = new Set<string>();
   const targets = new Map<string, Target>();
   let remaining = 8 * 1024 * 1024,
     entries = 0,
@@ -102,8 +115,9 @@ export function scanDesignTokens(paths: ProjectPaths, className?: string) {
     if (file.endsWith('.css')) {
       const sheet = parseStylesheet(code, file);
       if (!names)
-        sheet.walkAtRules(/^property$/i, (rule) => {
-          registered.add(rule.params.trim());
+        sheet.walkAtRules((rule) => {
+          if (cssIdentifier(rule.name).toLowerCase() === 'property')
+            unavailable.add(cssIdentifier(rule.params.trim()));
         });
       sheet.walkDecls((decl) => {
         if (findings >= 2000) {
@@ -113,6 +127,8 @@ export function scanDesignTokens(paths: ProjectPaths, className?: string) {
         const parent = decl.parent;
         const pos = decl.source?.start;
         if (!pos || !parent) return;
+        // Escaped spellings may shadow a plain token, but are never write targets.
+        if (!names && decl.prop.includes('\\')) unavailable.add(cssIdentifier(decl.prop));
         const line = pos.line;
         const start = pos.offset + decl.prop.length + (decl.raws.between ?? ':').length;
         const raw = decl.value;
@@ -319,7 +335,10 @@ export function scanDesignTokens(paths: ProjectPaths, className?: string) {
             if (code.includes('className')) scan(file, code);
             continue;
           }
-          if (file.startsWith('tailwind.config.') || (file.endsWith('.css') && code.includes('--')))
+          if (
+            file.startsWith('tailwind.config.') ||
+            (file.endsWith('.css') && (code.includes('--') || code.includes('\\')))
+          )
             scan(file, code);
           if (file.endsWith('.css') || (/\.[jt]sx$/.test(file) && code.includes('className')))
             candidates.push([file, code]);
@@ -342,7 +361,7 @@ export function scanDesignTokens(paths: ProjectPaths, className?: string) {
       !d.theme &&
       d.label === ':root' &&
       counts.get(d.name) === 1 &&
-      !registered.has(d.name),
+      !unavailable.has(d.name),
   );
   for (const d of eligible) names.add('literal:' + literalKey(d.file, d.value));
   // Spend the shared findings budget on definitions first, then matching uses.

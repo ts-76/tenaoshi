@@ -184,3 +184,16 @@ test('never offers or accepts a matching token from another page', async () => {
   expect(choices[site.key]).toEqual([definitions.find((d) => d.name === '--local')!.id]);
   expect(f.read('app.css')).toBe(css);
 });
+
+test('excludes escaped CSS redefinitions and registrations without hiding unrelated tokens', () => {
+  const f = fixture();
+  f.write('app.css', ':root{--space:12px;--safe:8px}.a{padding:12px;margin:8px}');
+  for (const css of [
+    '.a{--sp\\61 ce:24px}',
+    '.a{\\2d\\2d space:24px}',
+    '@property --sp\\000061ce{syntax:"<length>";inherits:false;initial-value:4px}',
+  ]) {
+    f.write('extra.css', css);
+    expect(f.store.designTokens().migrations.map((m) => m.value)).toEqual(['8px']);
+  }
+});
