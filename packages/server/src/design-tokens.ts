@@ -136,7 +136,10 @@ export function scanDesignTokens(paths: ProjectPaths, className?: string) {
         const selector =
           parent.type === 'rule' ? parent.selector.slice(0, 100) : theme ? '@theme' : 'CSS';
         if (!names && /^--[\w-]+$/.test(decl.prop)) {
-          const kind = kindOf(raw);
+          // PostCSS includes trailing whitespace in unterminated custom properties.
+          // Keep it outside the editable value span.
+          const value = raw.replace(/[ \t\r\n\f]+$/, '');
+          const kind = kindOf(value);
           const global =
             parent.parent?.type === 'root' &&
             (theme || (parent.type === 'rule' && parent.selector === ':root'));
@@ -146,9 +149,9 @@ export function scanDesignTokens(paths: ProjectPaths, className?: string) {
               ? decl.prop.startsWith('--color-')
               : /^--spacing(?:-|$)/.test(decl.prop));
           definitions.push({
-            ...location(line, selector, start, raw, global && valid ? kind : undefined),
+            ...location(line, selector, start, value, global && valid ? kind : undefined),
             name: decl.prop,
-            value: raw.slice(0, 120),
+            value: value.slice(0, 120),
             kind,
             theme,
           });

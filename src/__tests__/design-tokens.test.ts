@@ -197,3 +197,16 @@ test('excludes escaped CSS redefinitions and registrations without hiding unrela
     expect(f.store.designTokens().migrations.map((m) => m.value)).toEqual(['8px']);
   }
 });
+
+test('matches a final token before whitespace without changing its formatting', async () => {
+  const f = fixture();
+  const css = ':root { --space: 12px \t\n} .a { padding: 12px }';
+  f.write('app.css', css);
+  const { migrations, definitions } = f.store.designTokens();
+  expect(migrations).toHaveLength(1);
+  await f.store.migrateToken(migrations[0].id!, definitions[0].id!, true);
+  expect(f.read('app.css')).toBe(css.replace('padding: 12px', 'padding: var(--space)'));
+  await f.undo();
+  await f.store.editToken(definitions[0].id!, '16px', true);
+  expect(f.read('app.css')).toBe(css.replace('12px', '16px'));
+});
