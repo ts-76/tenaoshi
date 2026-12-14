@@ -104,7 +104,12 @@ export function inspectDeclarations(
           // A state on an ancestor or inside a function cannot be simulated
           // reliably. First exclude unrelated simple selectors.
           const relaxed = arm.replace(new RegExp(pseudo.source, 'gi'), ':is(*)');
-          if (live || arm.includes('(') || element.matches(relaxed)) {
+          // Replacing a state inside :not() or another function may narrow
+          // the match. A state outside functions can safely be relaxed.
+          const nestedState = Array.from(arm.matchAll(new RegExp(pseudo.source, 'gi'))).some((m) =>
+            arm.slice(0, m.index).includes('('),
+          );
+          if (live || nestedState || element.matches(relaxed)) {
             uncertain = true;
             active.push(arm);
           }
@@ -212,6 +217,16 @@ export function inspectDeclarations(
         rule instanceof CSSGroupingRule &&
         !(rule instanceof CSSKeyframesRule)
       ) {
+        // Only exclude a scope when its explicit root is independent of
+        // state and nesting. Keep implicit roots and limits unresolved.
+        if (
+          typeof CSSScopeRule !== 'undefined' &&
+          rule instanceof CSSScopeRule &&
+          rule.start &&
+          !/[:&\\|]/.test(rule.start) &&
+          !element.closest(rule.start)
+        )
+          continue;
         walk(
           rule.cssRules,
           {
