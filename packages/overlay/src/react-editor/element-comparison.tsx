@@ -1,0 +1,188 @@
+import { useEffect, useRef, useState } from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import { layerPath } from './editor-model.js';
+import type { EditorSession, ComparisonSample } from './session.js';
+import { previewNames, rankDeclarations } from './style-cascade.js';
+import { useMessages } from './language.js';
+import './element-comparison.css';
+
+function source(item: ComparisonSample, name: string) {
+  const names = previewNames(name, item);
+  const rows = item.trace.rows.filter((row) => names.includes(row.property));
+  const winner = rankDeclarations({ ...item.trace, rows }).find((r) => r.status === 'Applied')?.row;
+  if (!winner) return;
+  return winner.inline
+    ? 'style'
+    : [winner.selector, winner.file.split(/[\\/]/).pop(), ...winner.conditions]
+        .filter(Boolean)
+        .join(' · ');
+}
+
+export function ElementComparison({
+  editor,
+  ids,
+  disabled,
+}: {
+  editor: EditorSession;
+  ids: string[];
+  disabled: boolean;
+}) {
+  const t = useMessages();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [base, setBase] = useState(ids[0]);
+  const [excluded, setExcluded] = useState<string[]>([]);
+  const [result, setResult] = useState<Awaited<
+    ReturnType<EditorSession['compareElements']>
+  > | null>();
+  const key = JSON.stringify(ids);
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    void editor
+      .compareElements(JSON.parse(key), controller.signal)
+      .catch(() => undefined)
+      .then((value) => {
+        if (!controller.signal.aborted) setResult(value ?? null);
+      });
+    return () => controller.abort();
+  }, [editor, key, open, revision]);
+  const layers = editor.getSnapshot().layers;
+  function label(id: string) {
+    const layer = layerPath(layers, id)?.at(-1);
+    return ids.indexOf(id) + 1 + ' · ' + (layer?.text || layer?.name || id).slice(0, 60);
+  }
+  const reference = result?.samples.find((s) => s.id === base);
+  const visible = result?.samples.filter((s) => !excluded.includes(s.id)) ?? [];
+  const columns = reference ? [reference, ...visible.filter((s) => s !== reference)] : [];
+  const names = reference ? Object.keys(reference.values) : [];
+  const changed = names.filter((name) =>
+    columns.some((s) => s.values[name] !== reference?.values[name]),
+  );
+  return (
+    <>
+      <Button
+        label={t('Compare styles')}
+        size="sm"
+        variant="secondary"
+        isDisabled={disabled || ids.length > 20}
+        onClick={() => {
+          setResult(undefined);
+          setOpen(true);
+          dialog.current?.showModal();
+        }}
+      />
+      {ids.length > 20 && <p>{t('Select up to 20 layers to compare.')}</p>}
+      <dialog
+        ref={dialog}
+        className="staged-dialog element-comparison"
+        aria-label={t('Compare styles')}
+        onClose={() => setOpen(false)}
+      >
+        <div className="staged-dialog-body">
+          <header>
+            <div>
+              <h2>{t('Compare styles')}</h2>
+              <p>
+                {result
+                  ? t('Snapshot at {0}px · {1} properties differ', result.width, changed.length)
+                  : result === null
+                    ? t('Selection unavailable. Refresh or select again.')
+                    : t('Reading computed styles…')}
+              </p>
+            </div>
+            <Button
+              label={t('Close')}
+              size="sm"
+              variant="ghost"
+              onClick={() => dialog.current?.close()}
+            />
+          </header>
+          <div className="staged-review">
+            {reference && (
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">{t('Property')}</th>
+                    {columns.map((s) => (
+                      <th key={s.id} scope="col">
+                        <button
+                          type="button"
+                          title={t('Select layer')}
+                          onClick={() => {
+                            const layer = layerPath(editor.getSnapshot().layers, s.id)?.at(-1);
+                            if (layer) {
+                              dialog.current?.close();
+                              editor.select(layer);
+                            }
+                          }}
+                        >
+                          {label(s.id)}
+                        </button>
+                        <small>{s.states || t('Default')}</small>
+                        {s === reference ? (
+                          <strong>{t('Reference layer')}</strong>
+                        ) : (
+                          <button type="button" onClick={() => setExcluded([...excluded, s.id])}>
+                            {t('Exclude')}
+                          </button>
+                        )}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...changed, ...names.filter((n) => !changed.includes(n))].map((name) => (
+                    <tr key={name}>
+                      <th scope="row">{name}</th>
+                      {columns.map((s) => {
+                        const different = s.values[name] !== reference.values[name];
+                        return (
+                          <td key={s.id} data-different={different}>
+                            {different && <b aria-label={t('Different')}>≠ </b>}
+                            {s.values[name]}
+                            <small>{source(s, name)}</small>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+          <footer>
+            <label>
+              {t('Reference layer')}{' '}
+              <select value={base} onChange={(e) => setBase(e.target.value)}>
+                {visible.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {label(s.id)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {excluded.length > 0 && (
+              <Button
+                label={t('Restore excluded ({0})', excluded.length)}
+                size="sm"
+                variant="ghost"
+                onClick={() => setExcluded([])}
+              />
+            )}
+            <Button
+              label={t('Refresh comparison')}
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                setResult(undefined);
+                setRevision(revision + 1);
+              }}
+            />
+          </footer>
+        </div>
+      </dialog>
+    </>
+  );
+}

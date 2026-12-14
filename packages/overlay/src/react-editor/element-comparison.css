@@ -1,0 +1,64 @@
+.element-comparison {
+  width: min(1000px, calc(100% - 24px));
+}
+.element-comparison table {
+  border-spacing: 0;
+  width: 100%;
+  font-size: 12px;
+  text-align: left;
+}
+.element-comparison :is(th, td) {
+  min-width: 148px;
+  max-width: 220px;
+  padding: 9px;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--editor-border);
+}
+.element-comparison th {
+  background: var(--editor-panel);
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  text-align: left;
+}
+.element-comparison thead th {
+  top: -12px;
+  left: auto;
+  z-index: 2;
+}
+.element-comparison thead th:first-child {
+  left: 0;
+  z-index: 3;
+}
+.element-comparison small {
+  display: block;
+  color: var(--editor-muted);
+  margin: 4px 0;
+  font-weight: 400;
+}
+.element-comparison td[data-different='true'] {
+  background: var(--editor-hover);
+  font-weight: 600;
+}
+.element-comparison th button,
+.element-comparison select {
+  background: var(--editor-panel);
+  color: inherit;
+  border: 1px solid var(--editor-border);
+  border-radius: 5px;
+  font: inherit;
+  cursor: pointer;
+  padding: 4px 6px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.element-comparison th button:hover {
+  background: var(--editor-hover);
+}
+.element-comparison footer {
+  flex-wrap: wrap;
+}
+.element-comparison label {
+  max-width: 100%;
+}
