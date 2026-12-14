@@ -218,7 +218,7 @@ function* dependencies(program: t.Program) {
 
 // Read static JSONC paths without executing project code or following external configs.
 function projectAliases(paths: ProjectPaths) {
-  const aliases: { pattern: string; target: string }[] = [];
+  const aliases = new Map<string, string[]>();
   const file = ['tsconfig.json', 'jsconfig.json'].find((name) =>
     fs.existsSync(path.join(paths.root, name)),
   );
@@ -251,15 +251,39 @@ function projectAliases(paths: ProjectPaths) {
         !t.isArrayExpression(prop.value)
       )
         continue;
-      for (const target of prop.value.elements)
-        if (t.isStringLiteral(target)) {
-          aliases.push({
-            pattern: prop.key.value,
-            target: path.posix.join(t.isStringLiteral(base) ? base.value : '.', target.value),
-          });
-        }
+      aliases.set(
+        prop.key.value,
+        prop.value.elements.flatMap((target) =>
+          t.isStringLiteral(target)
+            ? [path.posix.join(t.isStringLiteral(base) ? base.value : '.', target.value)]
+            : [],
+        ),
+      );
     }
   return aliases;
+}
+
+// Choose one paths entry before trying its fallback files in declaration order.
+function aliasCandidates(aliases: Map<string, string[]>, spec: string) {
+  const exact = aliases.get(spec);
+  if (exact) return exact;
+  let longest = -1;
+  let matched: string[] = [];
+  for (const [pattern, targets] of aliases) {
+    const star = pattern.indexOf('*');
+    if (star <= longest) continue;
+    const suffix = pattern.slice(star + 1);
+    if (
+      spec.length < star + suffix.length ||
+      !spec.startsWith(pattern.slice(0, star)) ||
+      !spec.endsWith(suffix)
+    )
+      continue;
+    longest = star;
+    const value = spec.slice(star, spec.length - suffix.length);
+    matched = targets.map((target) => target.replace('*', () => value));
+  }
+  return matched;
 }
 
 // Only build the reverse graph when a server-only import needs a boundary check.
@@ -295,27 +319,9 @@ function hasClientParent(paths: ProjectPaths, caller: string) {
         if (isServerActionModule(program)) continue;
         if (isClient(program)) clients.add(file);
         for (const spec of dependencies(program)) {
-          const candidates: [string, string][] = [];
-          if (spec.startsWith('./') || spec.startsWith('../')) candidates.push([file, spec]);
-          else
-            for (const { pattern, target } of aliases) {
-              const star = pattern.indexOf('*');
-              if (star < 0) {
-                if (spec === pattern) candidates.push(['', target]);
-                continue;
-              }
-              const suffix = pattern.slice(star + 1);
-              if (
-                spec.startsWith(pattern.slice(0, star)) &&
-                spec.endsWith(suffix) &&
-                spec.length >= star + suffix.length
-              )
-                candidates.push([
-                  '',
-                  target.replace('*', () => spec.slice(star, spec.length - suffix.length)),
-                ]);
-            }
-          for (const [from, relative] of candidates) {
+          const local = spec.startsWith('./') || spec.startsWith('../');
+          const from = local ? file : '';
+          for (const relative of local ? [spec] : aliasCandidates(aliases, spec)) {
             let child: string;
             try {
               child = resolveLocal(paths, from, relative);
@@ -325,6 +331,7 @@ function hasClientParent(paths: ProjectPaths, caller: string) {
             const list = parents.get(child) ?? [];
             list.push(file);
             parents.set(child, list);
+            break;
           }
         }
       }
