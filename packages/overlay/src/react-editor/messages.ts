@@ -277,6 +277,8 @@ export const japanese: Readonly<Record<string, string>> = {
   'Edit {0}': '{0}を編集',
   Ellipse: '楕円',
   Circle: '円',
+  Polygon: '多角形',
+  Star: '星形',
   Line: '直線',
   Pen: 'ペン',
   'Click to add points.': 'クリックで頂点を追加します。',

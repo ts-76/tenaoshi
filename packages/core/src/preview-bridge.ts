@@ -737,7 +737,7 @@ export function tenaoshiBridge(
       (root !== el &&
         (el.parentElement !== root ||
           el.hasAttribute('transform') ||
-          !['rect', 'ellipse', 'circle', 'line', 'path'].includes(el.localName)))
+          !['rect', 'ellipse', 'circle', 'line', 'path', 'polygon'].includes(el.localName)))
     )
       return;
     var box = root.viewBox.baseVal;
@@ -760,6 +760,7 @@ export function tenaoshiBridge(
       'x2',
       'y1',
       'y2',
+      'points',
       'd',
     ]) {
       if (el.hasAttribute(key)) attrs[key] = el.getAttribute(key);
