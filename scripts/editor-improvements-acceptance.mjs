@@ -33,7 +33,20 @@ try {
   vite = await createServer({
     root,
     configFile: false,
-    plugins: [tenaoshiSourceStamping({ editor: false })],
+    plugins: [
+      tenaoshiSourceStamping({ editor: false }),
+      {
+        name: 'error-with-shared-styles',
+        configureServer(server) {
+          server.middlewares.use('/unavailable', (_req, res) => {
+            res.writeHead(503, { 'Content-Type': 'text/html' });
+            res.end(
+              '<!doctype html><html><head><link rel="stylesheet" href="/app.css"></head><body><span class="chip">Unavailable</span></body></html>',
+            );
+          });
+        },
+      },
+    ],
     server: { host: '127.0.0.1', port: 0, watch: { usePolling: true } },
   });
   await vite.listen();
@@ -238,11 +251,15 @@ try {
         }
         assert.match(await picker.innerText(), /Not visited.*untouched/);
         assert.equal(await read('app.css'), css);
-        await page.route('**/unavailable', (route) =>
-          route.fulfill({ status: 503, contentType: 'text/html', body: 'Unavailable' }),
+        const failedPage = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname.endsWith('/unavailable') && response.status() === 503,
         );
         await picker.getByLabel('Page path').fill('/unavailable');
         await compare.click();
+        assert.match(await (await failedPage).text(), /class="chip"/);
+        await pairs.nth(2).locator('[role=alert], .css-pair:visible').first().waitFor();
+        assert.equal(await pairs.nth(2).locator('.css-pair:visible').count(), 0);
         await pairs
           .nth(2)
           .getByRole('alert')
@@ -250,7 +267,6 @@ try {
           .waitFor({ timeout: 20000 });
         assert.doesNotMatch(await pairs.nth(2).innerText(), /0 changed/);
         assert.equal(await read('app.css'), css);
-        await page.unroute('**/unavailable');
         await page.unroute('**/pricing');
         console.log('PASS isolated multi-page impact with a local override');
       }

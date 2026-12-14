@@ -1418,6 +1418,12 @@ export function tenaoshiBridge(
       let ok = false;
       try {
         const route = location.pathname.replace(/^\/__tenaoshi_proxy__(?=\/|$)/, '') || '/';
+        if (
+          measure &&
+          (window.performance?.getEntriesByType?.('navigation')[0]?.responseStatus >= 400 ||
+            document.querySelector('meta[name="tenaoshi-http-error"][content="1"]'))
+        )
+          throw new Error();
         if (measure && (location.search + location.hash !== suffix || innerWidth !== e.data.width))
           throw new Error();
         let project;

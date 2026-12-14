@@ -171,17 +171,23 @@ function proxyToDevServer(
           /new WebSocket\(['"]ws:\/\/(?:localhost|127\.0\.0\.1):\d+/g,
           `new WebSocket('ws://localhost:${targetPort}`,
         );
+        // An error document may load the same app styles as a valid route.
+        // Mark it for browsers without Navigation Timing responseStatus.
+        const injected =
+          (proxyRes.statusCode ?? 200) >= 400 && bridgeScript
+            ? '<meta name="tenaoshi-http-error" content="1">' + bridgeScript
+            : bridgeScript;
         // Inject bridge before </head> (or at top of <body> as fallback)
         // Replacer functions insert the script literally; a replacement string would expand `$&` and `$'`.
         if (html.includes('</head>')) {
-          html = html.replace('</head>', () => bridgeScript + '</head>');
+          html = html.replace('</head>', () => injected + '</head>');
         } else if (html.includes('<body')) {
           html = html.replace(
             /<body([^>]*)>/,
-            (_tag, attributes) => `<body${attributes}>${bridgeScript}`,
+            (_tag, attributes) => `<body${attributes}>${injected}`,
           );
         } else {
-          html = bridgeScript + html;
+          html = injected + html;
         }
         outHeaders['content-type'] = 'text/html; charset=utf-8';
         res.writeHead(proxyRes.statusCode || 200, outHeaders);
