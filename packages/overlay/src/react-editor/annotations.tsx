@@ -616,7 +616,9 @@ export function InlineStyleReview({
     return item.issues.map((finding, issue) => {
       const { kind, property } = finding;
       const displayValue = (entry: string) =>
-        !entry || entry.trim() !== entry ? JSON.stringify(entry) : entry;
+        property.startsWith('--') || !entry || entry.trim() !== entry
+          ? JSON.stringify(entry)
+          : entry;
       const value =
         finding.kind === 'repeated'
           ? finding.values.map(displayValue).join(' → ')

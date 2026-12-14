@@ -236,13 +236,9 @@ export async function captureBoard(
       timeout = setTimeout(() => reject(new Error('Capture timed out while ' + phase + '.')), 8000);
     });
     try {
-      await Promise.race([
-        crop.fromElement(frame).then((region) => {
-          phase = 'cropping the tab';
-          return track.cropTo(region);
-        }),
-        deadline,
-      ]);
+      const region = await Promise.race([crop.fromElement(frame), deadline]);
+      phase = 'cropping the tab';
+      await Promise.race([track.cropTo(region), deadline]);
       phase = 'starting cropped video playback';
       const video = document.createElement('video');
       video.muted = true;

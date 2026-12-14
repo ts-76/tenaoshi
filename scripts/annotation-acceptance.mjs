@@ -769,14 +769,17 @@ try {
   assert.deepEqual(await heading.evaluate(inspectHeading), beforeHeading);
   console.log('PASS: static JSX order, text and CSS comparison, close, apply and Undo');
   const extra = join(root, 'Whitespace.tsx');
-  const jsx = `const view = <p style={{background:'${'x'.repeat(161)}',background:'red','--label':'visible','--label':' ','--label':''}} />`;
+  const jsx = `const view = <p style={{background:'${'x'.repeat(161)}',background:'red','--label':'visible','--label':' ','--label':'" "','--label':''}} />`;
   await writeFile(extra, jsx);
   await page.getByRole('button', { name: 'Find inline styles…', exact: true }).click();
   const inline = page.getByRole('dialog', { name: 'Inline styles', exact: true });
   await inline.getByRole('button', { name: 'Diagnostics (4)' }).click();
   await inline.getByText('Hardcoded color · background: red', { exact: true }).waitFor();
   await inline
-    .getByText('Repeated property (source order) · --label: visible → " " → ""', { exact: true })
+    .getByText(
+      String.raw`Repeated property (source order) · --label: "visible" → " " → "\" \"" → ""`,
+      { exact: true },
+    )
     .waitFor();
   await inline.getByRole('button', { name: 'Close', exact: true }).click();
   await inline.waitFor({ state: 'hidden' });
