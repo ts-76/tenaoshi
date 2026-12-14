@@ -739,3 +739,42 @@ test('only the editor can stage a bounded image and staging writes nothing', asy
   expect((await send(editorToken, image)).status).toBe(200);
   expect(fs.existsSync(path.join(path.dirname(f.filename), 'public'))).toBe(false);
 });
+
+test('isolates JSX and CSS by approval group and refuses stale mixed writes', async () => {
+  const f = fixture();
+  const root = path.dirname(f.filename);
+  const sheet = path.join(root, 'site.css');
+  fs.writeFileSync(sheet, 'header { color: red }');
+  fs.writeFileSync(path.join(root, 'Other.tsx'), source);
+  fs.writeFileSync(path.join(root, 'other.css'), 'header { color: red }');
+  const ids = ['Title', 'Other'].map((t) => f.store.create(t, pin).id);
+  const { batchId } = f.store.submit(ids);
+  const edit = (file: string, index: number, content: string) => ({
+    ...f.store.readSource(batchId, file),
+    annotationId: ids[index],
+    content,
+  });
+  f.store.report(
+    batchId,
+    ids.map((id) => ({ id, status: 'done', message: 'Changed' })),
+    [
+      edit('App.tsx', 0, source.replace('Hero', 'Title')),
+      edit('site.css', 0, 'header { color: blue }'),
+      edit('Other.tsx', 1, source.replace('Hero', '{run()}')),
+      edit('other.css', 1, 'header { color: green }'),
+    ],
+  );
+  const groups = await f.store.reviewGroups(batchId);
+  expect(groups.find((g) => g.id === ids[0])).toMatchObject({
+    jsx: { items: [{ after: 'Title' }] },
+    css: { after: 'blue' },
+  });
+  const other = groups.find((g) => g.id === ids[1]);
+  expect(other?.previewReason).toBe('jsx');
+  expect(other?.css).toBeUndefined();
+  expect(other?.jsx).toBeUndefined();
+  fs.appendFileSync(sheet, '/* external */');
+  await expect(f.store.apply(batchId, [ids[0]])).rejects.toThrow(/STALE_DIGEST/);
+  expect(fs.readFileSync(f.filename, 'utf8')).toBe(source);
+  expect(fs.readFileSync(sheet, 'utf8')).toBe('header { color: red }/* external */');
+});
