@@ -1222,13 +1222,10 @@ export function mutateStructure(
   }
   if (change.type === 'image') {
     const { src, alt } = change;
+    const embedded = /^data:image\/(png|jpeg|gif|webp|avif);base64,[a-zA-Z0-9+/]+={0,2}$/;
     if (
       typeof src !== 'string' ||
-      (!/^\/(?!\/)/.test(src) &&
-        !(
-          change.embed === true &&
-          /^data:image\/(png|jpeg|gif|webp|avif);base64,[a-zA-Z0-9+/]+=*$/.test(src)
-        ))
+      (!/^\/(?!\/)/.test(src) && !(change.embed === true && embedded.test(src)))
     )
       throw new Error('INVALID_TARGET: Choose a public image.');
     const { name, attributes } = target.openingElement;
@@ -1256,7 +1253,7 @@ export function mutateStructure(
         picture ||
         sources.length !== 1 ||
         !t.isStringLiteral(old) ||
-        !/^\/(?!\/)/.test(old.value) ||
+        (!/^\/(?!\/)/.test(old.value) && !embedded.test(old.value)) ||
         attributes.some(
           (a) =>
             t.isJSXSpreadAttribute(a) ||
@@ -1264,7 +1261,7 @@ export function mutateStructure(
         )
       )
         throw new Error(
-          'UNSUPPORTED_OPERATION: Replace a plain img with a literal /path and no spread, srcSet or picture.',
+          'UNSUPPORTED_OPERATION: Replace a plain img with a literal /path or embedded raster and no spread, srcSet or picture.',
         );
       sources[0].value = t.stringLiteral(src);
       return;
