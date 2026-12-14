@@ -54,7 +54,9 @@ export function ViewportSizes({
     width: Number(w),
     height: Number(h),
   };
-  const next = editing ? sizes.map((p) => (p === editing ? draft : p)) : [...sizes, draft];
+  const next = editing
+    ? sizes.map((p) => (p.value === editing.value ? draft : p))
+    : [...sizes, draft];
   const valid = validViewports(next);
   const devices = viewportPresets.filter((p) => p.category);
   return (

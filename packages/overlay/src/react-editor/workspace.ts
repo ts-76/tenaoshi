@@ -62,6 +62,13 @@ export function latestSizes() {
   return key ? (readWorkspace().sizes ?? []) : (workspace.sizes ?? []);
 }
 
+export function observeSizes(refresh: () => void) {
+  function handle(event: StorageEvent) {
+    if (key && (event.key === key || event.key === null)) refresh();
+  }
+  window.addEventListener('storage', handle);
+  return () => window.removeEventListener('storage', handle);
+}
 export function editSize(previous: NamedViewport | undefined, replacement?: NamedViewport) {
   const sizes = latestSizes();
   const id = previous?.value ?? replacement?.value;

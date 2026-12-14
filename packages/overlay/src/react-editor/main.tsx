@@ -30,7 +30,14 @@ import {
   useSyncExternalStore,
   type CSSProperties,
 } from 'react';
-import { workspace, loadWorkspace, remember, resetWorkspace, latestSizes } from './workspace.js';
+import {
+  workspace,
+  loadWorkspace,
+  remember,
+  resetWorkspace,
+  observeSizes,
+  latestSizes,
+} from './workspace.js';
 import { LocalExport } from './local-export.js';
 import { captureBoard } from './preview-sharing.js';
 import { JsxTools } from './jsx-tools.js';
@@ -517,6 +524,24 @@ function Canvas({
   const [guides, setGuides] = useState<Guide[]>([]);
   const showRulers = rulers && !snapshot.interacting;
   const [rotated, rotate] = useState(false);
+  function syncSizes() {
+    const latest = latestSizes();
+    setSizes(latest);
+    if (!preset.value.startsWith('saved-')) return;
+    const next = latest.find((p) => p.value === preset.value) ?? viewportPresets[0];
+    if (
+      next.width === preset.width &&
+      next.height === preset.height &&
+      next.label === preset.label &&
+      next.value === preset.value
+    )
+      return;
+    setPreset(next);
+    if (next.value !== preset.value) rotate(false);
+    setWidthDraft(null);
+    setWidthError(false);
+  }
+  useEffect(() => observeSizes(syncSizes), [preset]);
   const baseWidth =
     preset.width ?? (preset.value === 'custom' ? (customWidth ?? viewport.width) : viewport.width);
   const baseHeight = preset.height ?? viewport.height;
@@ -865,7 +890,7 @@ function Canvas({
               type="button"
               disabled={busy}
               onClick={() => {
-                setSizes(latestSizes());
+                syncSizes();
                 setManageSizes(true);
               }}
             >
