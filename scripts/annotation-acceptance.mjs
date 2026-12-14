@@ -761,6 +761,7 @@ try {
   await page.reload();
   await heading.waitFor();
   await page.getByRole('tab', { name: 'Properties', exact: true }).click();
+  await heading.evaluate(() => history.replaceState({}, '', '?item=detail#section'));
   await heading.click();
   await page.getByRole('tab', { name: 'Annotations', exact: true }).click();
   await page.getByRole('button', { name: 'Annotate layer', exact: true }).click();
@@ -773,6 +774,8 @@ try {
     annotations: [stalePin],
   } = await tool('get_annotation_batch', { batchId: stale.batchId });
   assert.equal(stalePin.sourceDigest, source.expectedDigest);
+  assert.equal(stalePin.anchor.url, '/');
+  assert.doesNotMatch(JSON.stringify(stalePin), /item=detail|#section/);
   const lookup = await rpc(
     'tools/call',
     {
@@ -806,6 +809,9 @@ try {
   // Simulate a delayed app mount deterministically. The heading is absent
   // during the first centering request and appears on the next frame.
   await page.addInitScript(() => {
+    document.addEventListener('DOMContentLoaded', () => {
+      document.body.dataset.view = new URLSearchParams(location.search).get('item') ?? 'index';
+    });
     function delayHeading(event) {
       if (event.source !== parent || event.data?.type !== 'tenaoshi:comparison-scroll') return;
       window.removeEventListener('message', delayHeading, true);
@@ -840,6 +846,12 @@ try {
   for (const w of [390, 768, 1280]) {
     await review.getByLabel('Preview width').selectOption(String(w));
     await review.locator('.css-pair').waitFor({ timeout: 6000 });
+    for (const label of ['Before', 'After']) {
+      assert.deepEqual(
+        await cssView(label).evaluate(() => [document.body.dataset.view, location.hash]),
+        ['detail', '#section'],
+      );
+    }
     assert.deepEqual(await cssView('Before').evaluate(paint), [w, 'rgb(18, 52, 86)']);
     assert.deepEqual(await cssView('After').evaluate(paint), [w, 'rgb(171, 205, 239)']);
     for (const label of ['Before', 'After']) {
@@ -877,10 +889,108 @@ try {
       true,
     );
     await expectVisibleControls();
+    // Move the annotation outside both axes. The panel must stay put even
+    // when the frame's own scroll container clips or scales the heading.
+    for (const [overflow, transform] of [
+      ['hidden', 'none'],
+      ['auto', 'scale(.5)'],
+      ['hidden', 'scale(.75,.5)'],
+    ]) {
+      for (const label of ['Before', 'After']) {
+        await cssView(label).evaluate(
+          (el, [overflow, transform]) => {
+            document.documentElement.style.overflow = 'hidden';
+            const pane = document.body;
+            Object.assign(pane.style, {
+              overflow,
+              transform,
+              transformOrigin: 'top left',
+              height: '300px',
+              width: '300px',
+              margin: '0',
+              border: '4px solid',
+            });
+            el.style.marginLeft = '1250px';
+            el.style.width = '180px';
+            const spacer = document.createElement('div');
+            spacer.style.width = '2200px';
+            pane.append(spacer);
+            pane.scrollTo(0, 0);
+          },
+          [overflow, transform],
+        );
+      }
+      const show = review.getByRole('button', { name: 'Show annotation' });
+      const position = await show.boundingBox();
+      await show.click();
+      for (const label of ['Before', 'After']) {
+        assert.equal(
+          await pollPreview(
+            () =>
+              cssView(label).evaluate((el) => {
+                const box = el.getBoundingClientRect();
+                const pane = document.body.getBoundingClientRect();
+                return (
+                  box.top >= pane.top &&
+                  box.bottom <= pane.bottom &&
+                  box.left >= pane.left &&
+                  box.right <= pane.right &&
+                  document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) ===
+                    el
+                );
+              }),
+            Boolean,
+            { timeout: 3000 },
+          ),
+          true,
+          [w, label, overflow, transform].join(' '),
+        );
+      }
+      assert.deepEqual(await show.boundingBox(), position);
+      await expectVisibleControls();
+      if (overflow === 'hidden' && transform === 'none') {
+        // Paging should bypass the clipped pane, even when it has room to scroll.
+        for (const label of ['Before', 'After']) {
+          await cssView(label).evaluate(() => {
+            document.documentElement.style.minHeight = '3000px';
+            window.scrollTo(0, 0);
+            document.body.scrollTop = 0;
+          });
+        }
+        await review.getByRole('button', { name: 'Page down', exact: true }).click();
+        for (const label of ['Before', 'After']) {
+          assert.equal(
+            await pollPreview(() => cssView(label).evaluate(() => window.scrollY > 0), Boolean, {
+              timeout: 2000,
+            }),
+            true,
+            `Page down should move the ${label} page at ${w}px`,
+          );
+          await cssView(label).evaluate(() => {
+            if (document.body.scrollTop !== 0) throw new Error('Page down moved the clipped pane');
+            window.scrollTo(0, 0);
+            document.documentElement.style.minHeight = '';
+          });
+        }
+      }
+    }
     assert.equal(await readFile(tokensFile, 'utf8'), comparisonCss);
   }
+  // Changing the active route must reload both frames at the annotation's
+  // original path, without forwarding the other page's query or fragment.
+  await heading.evaluate(() => history.replaceState({}, '', 'other?item=private#other'));
+  for (const label of ['Before', 'After']) {
+    const preview = page.frameLocator('iframe[title="' + label + ' CSS"]');
+    await preview.locator('body[data-view=index] h1').waitFor();
+    assert.equal(await cssView(label).evaluate(() => location.search + location.hash), '');
+  }
+  assert.deepEqual(await cssView('After').evaluate(paint), [1280, 'rgb(171, 205, 239)']);
   await review.getByRole('button', { name: 'Close comparison' }).click();
   assert.equal(await review.locator('iframe').count(), 0);
+  await heading.evaluate((url) => history.replaceState({}, '', url), appURL);
+  console.log(
+    'PASS: same-path query, cross-path isolation and clipped or scaled annotation centering',
+  );
   // Start with a bare shell. Hold the Vite entry until the bridge has
   // actually requested comparison, without depending on machine speed.
   await page.route(appURL, async (route) => {

@@ -1677,6 +1677,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                     revision={snapshot.styleRulesRevision}
                     previewUrl={editor.previewUrl}
                     path={snapshot.previewPath}
+                    previewSuffix={snapshot.previewSuffix ?? ''}
                     notes={annotations}
                     isStaged={snapshot.hasDraft}
                   />

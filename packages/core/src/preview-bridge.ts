@@ -1237,6 +1237,8 @@ export function tenaoshiBridge(
         const target = targets[0];
         // scrollIntoView can move the embedding approval dialog. Scroll
         // each inner pane directly, then center within this window only.
+        // Reveal clipped targets without letting hidden panes consume page commands.
+        const scrollable = paging ? /^(auto|scroll|overlay)$/ : /^(auto|scroll|overlay|hidden)$/;
         for (
           let pane = target.parentElement;
           pane && pane !== document.scrollingElement;
@@ -1244,9 +1246,9 @@ export function tenaoshiBridge(
         ) {
           const style = getComputedStyle(pane);
           const vertical =
-            /(auto|scroll|overlay)/.test(style.overflowY) && pane.scrollHeight > pane.clientHeight;
+            scrollable.test(style.overflowY) && pane.scrollHeight > pane.clientHeight;
           const horizontal =
-            /(auto|scroll|overlay)/.test(style.overflowX) && pane.scrollWidth > pane.clientWidth;
+            scrollable.test(style.overflowX) && pane.scrollWidth > pane.clientWidth;
           if (paging) {
             if (!vertical) continue;
             const previous = pane.scrollTop;
@@ -1257,13 +1259,23 @@ export function tenaoshiBridge(
           if (!vertical && !horizontal) continue;
           const box = pane.getBoundingClientRect();
           const rect = target.getBoundingClientRect();
+          // DOMRects include ancestor transforms. Scroll offsets and borders
+          // are in the pane's local CSS pixels, independently on each axis.
+          const scaleX = box.width / pane.offsetWidth;
+          const scaleY = box.height / pane.offsetHeight;
           pane.scrollBy({
-            left: horizontal
-              ? rect.left + rect.width / 2 - box.left - pane.clientLeft - pane.clientWidth / 2
-              : 0,
-            top: vertical
-              ? rect.top + rect.height / 2 - box.top - pane.clientTop - pane.clientHeight / 2
-              : 0,
+            left:
+              horizontal && scaleX > 0 && Number.isFinite(scaleX)
+                ? (rect.left + rect.width / 2 - box.left) / scaleX -
+                  pane.clientLeft -
+                  pane.clientWidth / 2
+                : 0,
+            top:
+              vertical && scaleY > 0 && Number.isFinite(scaleY)
+                ? (rect.top + rect.height / 2 - box.top) / scaleY -
+                  pane.clientTop -
+                  pane.clientHeight / 2
+                : 0,
             behavior: 'instant',
           });
         }
