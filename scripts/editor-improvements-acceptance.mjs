@@ -831,6 +831,27 @@ try {
   await viewport('iPhone 14');
   const grid = frame.locator('.destination');
   const gridEditor = page.getByRole('dialog', { name: 'Edit grid' });
+  await select('Receiver');
+  await language.selectOption('ja');
+  await btn('1列目を調整').press('Enter');
+  const localizedGrid = page.getByRole('dialog', { name: 'グリッドを編集' });
+  await localizedGrid.getByLabel('グリッドの値').fill('91px 1fr');
+  await page.setViewportSize({ width: 390, height: 760 });
+  assert.ok(await localizedGrid.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+  assert.equal(
+    await localizedGrid.getByLabel('グリッドのプロパティ').inputValue(),
+    'gridTemplateColumns',
+  );
+  // A native modal makes the toolbar inert. Dispatch the same language change
+  // without dismissing it to exercise a live draft across locale changes.
+  await page.locator('select[aria-label="表示言語"]').selectOption('en', { force: true });
+  assert.equal(await gridEditor.getByLabel('Grid value').inputValue(), '91px 1fr');
+  assert.equal(await gridEditor.getByLabel('Grid property').inputValue(), 'gridTemplateColumns');
+  await page.keyboard.press('Escape');
+  await gridEditor.waitFor({ state: 'hidden' });
+  await page.setViewportSize(fullSize);
+  await expectFile(gridCss, 'app.css');
+  console.log('PASS Japanese grid keyboard controls and live draft across languages');
   async function dragTrack(label, property, before, after, delta, cancel = false) {
     await select('Receiver');
     const grip = btn('Adjust ' + label);
