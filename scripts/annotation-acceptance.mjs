@@ -102,6 +102,10 @@ try {
         : body,
     );
     assert.equal(message.error, undefined, JSON.stringify(message.error));
+    if (typeof expectError === 'string') {
+      if (message.result?.isError && message.result.content[0]?.text === expectError) return null;
+      expectError = false;
+    }
     assert.equal(!!message.result?.isError, expectError, JSON.stringify(message.result));
     return message.result;
   }
@@ -434,8 +438,16 @@ try {
       document.head.append(style);
     }, color);
     const next = await pollPreview(
-      () => tool('get_selection', {}),
-      (current) => current.revision !== previous,
+      // The style change can invalidate the revision during document verification.
+      async () =>
+        (
+          await rpc(
+            'tools/call',
+            { name: 'get_selection', arguments: {} },
+            'Preview disconnected or changed. Retry with the current selection.',
+          )
+        )?.structuredContent,
+      (current) => current && current.revision !== previous,
     );
     assert.notEqual(next.revision, previous);
     assert.equal(next.instanceId, instanceId);
