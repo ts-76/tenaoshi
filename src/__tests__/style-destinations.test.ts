@@ -2314,6 +2314,12 @@ test('mixed Auto respects a narrower override and explicit choices when the prev
     kind: 'css',
     destination: override,
   });
+  expect(
+    resolveStyleDestination({ ...context, rules: [override, base], mixedRoutes }, 'width'),
+  ).toEqual({
+    kind: 'css',
+    destination: base,
+  });
   for (const result of [
     undefined,
     { ...trace, incomplete: true },

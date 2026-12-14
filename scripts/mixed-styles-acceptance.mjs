@@ -17,13 +17,33 @@ import './app.css'
 const styles = stylex.create({ card: { width: 180 } })
 createRoot(document.querySelector('#app')).render(<main>
   <div className="card w-12 hover:w-16">Utility</div>
+  <div className="early w-12">Earlier</div>
   <div {...stylex.props(styles.card)} className={moduleStyles.card}>Module</div>
 </main>)`;
-const css = '.card { width: 120px; }\n@media (max-width: 480px) { .card { width: 96px; } }\n';
+const css =
+  '@media (max-width: 480px) { .early { height: 30px; } }\n.early { width: 120px; }\n.card { width: 120px; }\n@media (max-width: 480px) { .card { width: 96px; } }\n';
 const moduleCss = '.card { width: 140px; }\n';
 // Use fixed compiler output so the order can be reversed without installing a toolchain.
 const generated =
   '.w-12 { width: 48px } .hover\\:w-16:hover { width: 64px } .x123 { width: 180px }';
+// Generated with tailwindcss@4.1.18 compile() for w-12 and hover:w-16.
+const utilities = String.raw`/*! tailwindcss v4.1.18 | MIT License | https://tailwindcss.com */
+:root, :host {
+  --spacing: 0.25rem;
+}
+@layer utilities {
+  .w-12 {
+    width: calc(var(--spacing) * 12);
+  }
+  .hover\:w-16 {
+    &:hover {
+      @media (hover: hover) {
+        width: calc(var(--spacing) * 16);
+      }
+    }
+  }
+}
+`;
 const write = (name, contents) => writeFile(join(root, name), contents);
 const read = (name) => readFile(join(root, name), 'utf8');
 let vite, editor, browser;
@@ -113,6 +133,48 @@ try {
     await button('Resize from the right edge').press('Shift+ArrowRight');
     await files(css.replace('96px', '106px'));
     await rendered(106);
+    await button('Undo').click();
+    await files();
+    await select('Earlier');
+    await saveTo('app.css');
+    await width.fill('110');
+    await width.press('Enter');
+    await files(css.replace('.early { width: 120px', '.early { width: 110px'));
+    assert.equal(
+      await pollPreview(
+        () => frame.locator('.early').evaluate((el) => el.offsetWidth),
+        (n) => n === 110,
+      ),
+      110,
+    );
+    await button('Undo').click();
+    await files();
+    await page.reload();
+    await sample.waitFor();
+    await frame.locator('#generated').evaluate((el, text) => {
+      el.textContent = text;
+    }, utilities);
+    await select('Utility');
+    await choose('Style state', 'hover');
+    await details.locator('[data-status="Overridden"]').filter({ hasText: 'w-16' }).waitFor();
+    await saveTo('app.css');
+    await details.locator('[data-status="Applied"]').filter({ hasText: 'Editable' }).waitFor();
+    await width.fill('115');
+    await width.press('Enter');
+    await files(css.replace('.card { width: 120px', '.card { width: 115px'));
+    await rendered(115);
+    // Translate the card center through the scaled canvas iframe.
+    const box = await page.locator('iframe[title="App preview"]').boundingBox();
+    const [x, y] = await sample.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      return [
+        (rect.left + rect.width / 2) / innerWidth,
+        (rect.top + rect.height / 2) / innerHeight,
+      ];
+    });
+    await page.mouse.move(box.x + x * box.width, box.y + y * box.height);
+    assert.equal(await sample.evaluate((el) => el.matches('.card:hover')), true);
+    await rendered(115);
     await button('Undo').click();
     await files();
     await page.reload();
