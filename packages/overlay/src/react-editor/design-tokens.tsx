@@ -1,5 +1,5 @@
 import { PageImpact, type ImpactContext } from './page-impact.js';
-import { useMessages } from './language.js';
+import { useMessages, detailError } from './language.js';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
@@ -157,7 +157,7 @@ export function DesignTokens({
                   ? t('Only adjacent identical declarations can be removed.')
                   : token
                     ? location(token)
-                    : 'CSS variables and Tailwind theme values'}
+                    : t('CSS variables and Tailwind theme values')}
               </p>
             </div>
             <Button
@@ -169,7 +169,7 @@ export function DesignTokens({
             />
           </header>
           <div className="staged-review" aria-busy={pending}>
-            {pending && <p role="status">Reading source…</p>}
+            {pending && <p role="status">{t('Reading source…')}</p>}
             {scan && migrating && (
               <>
                 <label>
@@ -281,18 +281,18 @@ export function DesignTokens({
                 )}
                 <input
                   type="search"
-                  aria-label="Filter tokens"
-                  placeholder="Search by token, value or file"
+                  aria-label={t('Filter tokens')}
+                  placeholder={t('Search by token, value or file')}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
                 {(scan.limited || scan.skipped > 0) && (
                   <p>
-                    Partial scan · {scan.skipped} skipped{' '}
-                    {scan.limited ? '· scan limit reached' : ''}
+                    {t('Partial scan · {0} skipped', scan.skipped)}{' '}
+                    {scan.limited ? t('· scan limit reached') : ''}
                   </p>
                 )}
-                {!filtered?.length && <p>No matching definitions.</p>}
+                {!filtered?.length && <p>{t('No matching definitions.')}</p>}
                 {filtered?.map((item, index) => (
                   <button
                     type="button"
@@ -316,8 +316,8 @@ export function DesignTokens({
                     <span>
                       {item.value}
                       <small>
-                        {item.id ? '' : 'Read-only · '}
-                        {uses(item).length} references
+                        {item.id ? '' : t('Read-only · ')}
+                        {t('{0} references', uses(item).length)}
                       </small>
                     </span>
                   </button>
@@ -326,15 +326,16 @@ export function DesignTokens({
             )}
             {token && (
               <>
-                <p>Current value · {token.value}</p>
+                <p>
+                  {t('Current value')} · {token.value}
+                </p>
                 {token.id && target === token.id && (
                   <details>
-                    <summary>MCP permission · proposals by default</summary>
+                    <summary>{t('MCP permission · proposals by default')}</summary>
                     <p>
-                      Allow one direct change to this definition and all its uses. Give the agent
-                      the exact label below for apply_permitted_token. The permission ends after one
-                      attempt, after 60 seconds or on disconnect. Independent of preview sharing.
-                      External agents retain their own filesystem permissions.
+                      {t(
+                        'Allow one direct change to this definition and all its uses. Give the agent the exact label below for apply_permitted_token. The permission ends after one attempt, after 60 seconds or on disconnect. Independent of preview sharing. External agents retain their own filesystem permissions.',
+                      )}
                     </p>
                     <button
                       disabled={disabled}
@@ -343,18 +344,19 @@ export function DesignTokens({
                         dialog.current?.close();
                       }}
                     >
-                      Allow for 60 seconds · {token.name} · {token.file}:{token.line}
+                      {t('Allow for 60 seconds')} · {token.name} · {token.file}:{token.line}
                     </button>
                   </details>
                 )}
                 {!token.id && (
                   <p>
-                    This definition is read-only. Dynamic or scoped definitions must be edited in
-                    source.
+                    {t(
+                      'This definition is read-only. Dynamic or scoped definitions must be edited in source.',
+                    )}
                   </p>
                 )}
                 <label>
-                  Apply to
+                  {t('Apply to')}
                   <select
                     disabled={pending}
                     value={target}
@@ -364,7 +366,7 @@ export function DesignTokens({
                     }}
                   >
                     <option value={token.id ?? ''} disabled={!token.id}>
-                      Shared definition · {location(token)}
+                      {t('Shared definition')} · {location(token)}
                     </option>
                     {uses(token).map((site, index) => (
                       <option
@@ -372,22 +374,26 @@ export function DesignTokens({
                         disabled={!site.id}
                         value={site.id ?? 'readonly-' + index}
                       >
-                        One reference · {location(site)}
-                        {site.id ? '' : ' (read-only)'}
+                        {t('One reference')} · {location(site)}
+                        {site.id ? '' : t(' (read-only)')}
                       </option>
                     ))}
                   </select>
                 </label>
                 <p>
                   {target === token.id
-                    ? 'Changes the definition for all consumers, including uses outside this scan.'
-                    : 'Replaces only this source reference with a literal. Repeated instances share that source.'}
+                    ? t(
+                        'Changes the definition for all consumers, including uses outside this scan.',
+                      )
+                    : t(
+                        'Replaces only this source reference with a literal. Repeated instances share that source.',
+                      )}
                 </p>
                 <label>
-                  New value
+                  {t('New value')}
                   <input
                     value={value}
-                    placeholder="#2563eb or 1rem"
+                    placeholder={t('#2563eb or 1rem')}
                     disabled={!target || pending}
                     onChange={(e) => {
                       reset();
@@ -397,14 +403,15 @@ export function DesignTokens({
                 </label>
                 {(!files || target !== token.id) && (
                   <p>
-                    Preview impact unverified · Inheritance and overrides may change which
-                    definition applies. Other routes and dynamic uses may be missing.
+                    {t(
+                      'Preview impact unverified · Inheritance and overrides may change which definition applies. Other routes and dynamic uses may be missing.',
+                    )}
                   </p>
                 )}
                 {scan && (scan.limited || scan.skipped > 0) && (
                   <p>
-                    Partial scan · {scan.skipped} skipped{' '}
-                    {scan.limited ? '· scan limit reached' : ''}
+                    {t('Partial scan · {0} skipped', scan.skipped)}{' '}
+                    {scan.limited ? t('· scan limit reached') : ''}
                   </p>
                 )}
                 {files && target === token.id && (
@@ -412,8 +419,12 @@ export function DesignTokens({
                 )}
                 {files && <SourceDiff files={files} />}
                 <p>
-                  Source candidates at scan time · {uses(token).length} name{' '}
-                  {uses(token).length === 1 ? 'match' : 'matches'} across all definitions
+                  {t(
+                    uses(token).length === 1
+                      ? 'Source candidates at scan time · {0} name match across all definitions'
+                      : 'Source candidates at scan time · {0} name matches across all definitions',
+                    uses(token).length,
+                  )}
                 </p>
                 {uses(token).map((site, index) => (
                   <p key={index}>{location(site)}</p>
@@ -422,7 +433,7 @@ export function DesignTokens({
             )}
             {error && (
               <p className="staged-error" role="alert">
-                {t(error)}
+                {detailError(error)}
               </p>
             )}
           </div>
@@ -449,7 +460,7 @@ export function DesignTokens({
                 />
               </>
             ) : (
-              <p>Static hex colors and lengths · select a token to see its scope</p>
+              <p>{t('Static hex colors and lengths · select a token to see its scope')}</p>
             )}
           </footer>
         </div>

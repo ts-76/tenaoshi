@@ -1,3 +1,4 @@
+import { useMessages, detailError } from './language.js';
 import { useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
@@ -14,6 +15,7 @@ type Status = {
   managed?: { base: string; start: string; pushed?: string; url?: string };
 };
 export function GitReview({ config, disabled }: { config: EditorConfig; disabled: boolean }) {
+  const t = useMessages();
   const dialog = useRef<HTMLDialogElement>(null);
   const [state, setState] = useState<Status>();
   const [paths, select] = useState<string[]>([]);
@@ -65,8 +67,8 @@ export function GitReview({ config, disabled }: { config: EditorConfig; disabled
   return (
     <>
       <IconButton
-        label="Git changes"
-        tooltip="Git changes"
+        label={t('Git changes')}
+        tooltip={t('Git changes')}
         size="sm"
         variant="ghost"
         icon={<Icon icon={GitBranch} size="sm" />}
@@ -79,7 +81,7 @@ export function GitReview({ config, disabled }: { config: EditorConfig; disabled
       <dialog
         ref={dialog}
         className="staged-dialog git-review"
-        aria-label="Git changes"
+        aria-label={t('Git changes')}
         onCancel={(e) => {
           if (busy) e.preventDefault();
         }}
@@ -87,7 +89,7 @@ export function GitReview({ config, disabled }: { config: EditorConfig; disabled
         <div className="staged-dialog-body">
           <header>
             <div>
-              <h2>Git changes</h2>
+              <h2>{t('Git changes')}</h2>
               {state && (
                 <p>
                   {state.branch} · {state.head.slice(0, 8)}
@@ -96,7 +98,7 @@ export function GitReview({ config, disabled }: { config: EditorConfig; disabled
             </div>
             <Button
               size="sm"
-              label="Refresh"
+              label={t('Refresh')}
               isDisabled={locked}
               onClick={() => void request('status')}
             />
@@ -106,24 +108,26 @@ export function GitReview({ config, disabled }: { config: EditorConfig; disabled
               <>
                 <div className="git-row">
                   <input
-                    aria-label="New branch name"
-                    placeholder="New branch from current HEAD"
+                    aria-label={t('New branch name')}
+                    placeholder={t('New branch from current HEAD')}
                     disabled={locked}
                     value={branch}
                     onChange={(e) => setBranch(e.target.value)}
                   />
                   <Button
                     size="sm"
-                    label="Create branch"
+                    label={t('Create branch')}
                     isDisabled={locked || !branch.trim()}
                     onClick={() => void request('branch', branch)}
                   />
                 </div>
                 <p>
-                  Commit whole files on {state.branch}. Staged files stay in Git and cannot be
-                  selected.
+                  {t(
+                    'Commit whole files on {0}. Staged files stay in Git and cannot be selected.',
+                    state.branch,
+                  )}
                 </p>
-                {state.files.length === 0 && <p>Working tree clean</p>}
+                {state.files.length === 0 && <p>{t('Working tree clean')}</p>}
                 {state.files.map(({ path, status }) => (
                   <label key={path}>
                     <input
@@ -143,7 +147,7 @@ export function GitReview({ config, disabled }: { config: EditorConfig; disabled
                 ))}
                 <Button
                   size="sm"
-                  label={'Review diff (' + paths.length + ')'}
+                  label={t('Review diff ({0})', paths.length)}
                   isDisabled={locked || !paths.length}
                   onClick={() => void request('preview')}
                 />
@@ -152,15 +156,15 @@ export function GitReview({ config, disabled }: { config: EditorConfig; disabled
                     <pre tabIndex={0}>{preview.diff}</pre>
                     <div className="git-row">
                       <input
-                        aria-label="Commit message"
-                        placeholder="Commit message"
+                        aria-label={t('Commit message')}
+                        placeholder={t('Commit message')}
                         disabled={locked}
                         value={message}
                         onChange={(e) => setMessage(e.target.value)}
                       />
                       <Button
                         size="sm"
-                        label="Commit selected"
+                        label={t('Commit selected')}
                         isDisabled={locked || !message.trim()}
                         onClick={() => void request('commit', message)}
                       />
@@ -168,7 +172,7 @@ export function GitReview({ config, disabled }: { config: EditorConfig; disabled
                   </>
                 )}
                 {!flow ? (
-                  <p>To push and open a PR, create a new branch here before committing.</p>
+                  <p>{t('To push and open a PR, create a new branch here before committing.')}</p>
                 ) : (
                   <>
                     <div className="git-row">
@@ -177,20 +181,19 @@ export function GitReview({ config, disabled }: { config: EditorConfig; disabled
                       </span>
                       <Button
                         size="sm"
-                        label="Push branch"
+                        label={t('Push branch')}
                         isDisabled={
                           locked || state.head === flow.start || flow.pushed === state.head
                         }
                         onClick={() => {
                           if (
                             window.confirm(
-                              'Push commits ' +
-                                flow.start.slice(0, 8) +
-                                '…' +
-                                state.head.slice(0, 8) +
-                                ' to origin/' +
-                                state.branch +
-                                '?',
+                              t(
+                                'Push commits {0}…{1} to origin/{2}?',
+                                flow.start.slice(0, 8),
+                                state.head.slice(0, 8),
+                                state.branch,
+                              ),
                             )
                           )
                             void request('push');
@@ -199,29 +202,25 @@ export function GitReview({ config, disabled }: { config: EditorConfig; disabled
                     </div>
                     {flow.url ? (
                       <a href={flow.url} target="_blank" rel="noreferrer">
-                        View pull request
+                        {t('View pull request')}
                       </a>
                     ) : (
                       <div className="git-row">
                         <input
-                          aria-label="Pull request title"
-                          placeholder="Pull request title"
+                          aria-label={t('Pull request title')}
+                          placeholder={t('Pull request title')}
                           disabled={locked}
                           value={title}
                           onChange={(e) => setTitle(e.target.value)}
                         />
                         <Button
                           size="sm"
-                          label="Create PR"
+                          label={t('Create PR')}
                           isDisabled={locked || flow.pushed !== state.head || !title.trim()}
                           onClick={() => {
                             if (
                               window.confirm(
-                                'Open a GitHub PR from ' +
-                                  state.branch +
-                                  ' into ' +
-                                  flow.base +
-                                  '?',
+                                t('Open a GitHub PR from {0} into {1}?', state.branch, flow.base),
                               )
                             )
                               void request('pr', title);
@@ -236,11 +235,11 @@ export function GitReview({ config, disabled }: { config: EditorConfig; disabled
           </div>
           <footer>
             <div aria-live="polite">
-              {busy ? 'Working…' : error && <p className="staged-error">{error}</p>}
+              {busy ? t('Working…') : error && <p className="staged-error">{detailError(error)}</p>}
             </div>
             <Button
               size="sm"
-              label="Close"
+              label={t('Close')}
               isDisabled={busy}
               onClick={() => dialog.current?.close()}
             />

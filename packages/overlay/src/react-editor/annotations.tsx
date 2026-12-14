@@ -1,4 +1,4 @@
-import { useMessages, notice } from './language.js';
+import { useMessages, detailError } from './language.js';
 import { CssComparison } from './css-comparison.js';
 import {
   startTransition,
@@ -570,7 +570,7 @@ export function AnnotationPanel({
       </div>
       {notes.error && (
         <p className="annotation-error" role="alert">
-          {notice(notes.error)}
+          {detailError(notes.error)}
         </p>
       )}
       <footer className="annotation-footer">
@@ -621,12 +621,12 @@ export function InlineStyleReview({
           : finding.value;
       const label =
         kind === 'repeated'
-          ? 'Repeated property (source order)'
+          ? t('Repeated property (source order)')
           : kind === 'duplicate'
-            ? 'Duplicate declaration'
+            ? t('Duplicate declaration')
             : kind === 'color'
-              ? 'Hardcoded color'
-              : 'Hardcoded spacing';
+              ? t('Hardcoded color')
+              : t('Hardcoded spacing');
       return {
         item,
         key: source + '#' + issue,
@@ -668,7 +668,10 @@ export function InlineStyleReview({
             <h2 id="inline-style-review-title">{t('Inline styles')}</h2>
             {inlineScan && (
               <p>
-                {items.length} source {items.length === 1 ? 'location' : 'locations'}
+                {t(
+                  items.length === 1 ? '{0} source location' : '{0} source locations',
+                  items.length,
+                )}
               </p>
             )}
           </div>
@@ -686,7 +689,7 @@ export function InlineStyleReview({
             <p>{t('The scan reached its limit. The list shows partial results.')}</p>
           )}
           {!!inlineScan?.skipped && (
-            <p>{inlineScan.skipped} files or folders could not be scanned.</p>
+            <p>{t('{0} files or folders could not be scanned.', inlineScan.skipped)}</p>
           )}
           {inlineScan && !items.length && (
             <p>{t('No explicit style attributes found in scanned JSX source.')}</p>
@@ -710,8 +713,10 @@ export function InlineStyleReview({
           {diagnostics && (
             <p>
               {issueCount
-                ? 'Select individual issues. Duplicates include repeated properties on one element and identical declarations within the same file.'
-                : 'No hardcoded colors, spacing or duplicates detected in static values.'}
+                ? t(
+                    'Select individual issues. Duplicates include repeated properties on one element and identical declarations within the same file.',
+                  )
+                : t('No hardcoded colors, spacing or duplicates detected in static values.')}
             </p>
           )}
           {!!rows.length && (
@@ -734,13 +739,18 @@ export function InlineStyleReview({
           )}
           {overLimit && (
             <p role="status">
-              Select up to {maxInlineBatchSize} {diagnostics ? 'issues' : 'locations'} per request.
+              {t(
+                diagnostics
+                  ? 'Select up to {0} issues per request.'
+                  : 'Select up to {0} locations per request.',
+                maxInlineBatchSize,
+              )}
             </p>
           )}
           {!!rows.length && (
             <fieldset
               className="inline-style-findings"
-              aria-label={diagnostics ? 'Style diagnostics' : 'Inline style locations'}
+              aria-label={diagnostics ? t('Style diagnostics') : t('Inline style locations')}
               disabled={pending}
             >
               {rows.map(({ item, key, description }) => {
@@ -771,7 +781,7 @@ export function InlineStyleReview({
           )}
           {!pending && notes.error && (
             <p className="staged-error" role="alert">
-              {notice(notes.error)}
+              {detailError(notes.error)}
             </p>
           )}
         </div>
@@ -820,6 +830,7 @@ function ApprovalLabel({
   group: AnnotationReviewGroup;
   children: ReactNode;
 }) {
+  const t = useMessages();
   const Container = children ? 'label' : 'div';
   const index = annotations.findIndex((note) => note.id === (group.cssPart?.owner ?? group.id));
   const note = annotations[index];
@@ -863,7 +874,7 @@ function ApprovalLabel({
           aria-controls={'approval-' + group.id}
           onClick={() => setExpanded(!expanded)}
         >
-          {expanded ? 'Collapse request' : 'Show full request'} #{index + 1}
+          {expanded ? t('Collapse request') : t('Show full request')} #{index + 1}
         </button>
       )}
     </>
@@ -972,7 +983,7 @@ export function AnnotationReview({
                 )}
                 {group.error ? (
                   <p role="alert" className="staged-error">
-                    {notice(group.error)}
+                    {detailError(group.error)}
                   </p>
                 ) : (
                   <>
@@ -1029,7 +1040,7 @@ export function AnnotationReview({
             {!review.groups.length && <p>{t('No source changes.')}</p>}
             {notes.error && (
               <p className="staged-error" role="alert">
-                {notice(notes.error)}
+                {detailError(notes.error)}
               </p>
             )}
             {isStaged && <p>{t('Apply or discard your staged editor changes first.')}</p>}

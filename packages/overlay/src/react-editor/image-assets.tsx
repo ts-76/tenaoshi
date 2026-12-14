@@ -1,4 +1,4 @@
-import { useMessages } from './language.js';
+import { useMessages, detailError } from './language.js';
 import { createPortal } from 'react-dom';
 import { canContainImage } from '@tenaoshi/core';
 import { useEffect, useRef, useState } from 'react';
@@ -175,10 +175,10 @@ export function ImageAssets({
                 />
               </header>
               <div className="staged-review" aria-busy={pending}>
-                {pending && <p role="status">Working…</p>}
+                {pending && <p role="status">{t('Working…')}</p>}
                 <div className="image-upload">
                   <label>
-                    Choose or drop an image · up to 5 MiB
+                    {t('Choose or drop an image · up to 5 MiB')}
                     <input
                       type="file"
                       accept=".png,.jpg,.jpeg,.gif,.webp,.avif"
@@ -194,22 +194,27 @@ export function ImageAssets({
                     <>
                       <img
                         src={local.url}
-                        alt="Local preview"
+                        alt={t('Local preview')}
                         onError={() => {
                           setError('Cannot decode this image. Choose another file.');
                           setLocal(undefined);
                         }}
                       />
-                      <p>Save to public/assets/{local.file.name}</p>
+                      <p>{t('Save to {0}', 'public/assets/' + local.file.name)}</p>
                       <p>
-                        {replace ? 'Replace' : 'Insert into'} selected {target?.tag} ·{' '}
-                        {target?.source}
+                        {t(
+                          replace ? 'Replace selected {0}' : 'Insert into selected {0}',
+                          target?.tag ?? '',
+                        )}{' '}
+                        · {target?.source}
                       </p>
-                      <p>Undo restores the JSX and keeps the imported file.</p>
+                      <p>{t('Undo restores the JSX and keeps the imported file.')}</p>
                     </>
                   )}
                 </div>
-                {scan?.limited && <p>Only part of public/ is shown. The scan reached its limit.</p>}
+                {scan?.limited && (
+                  <p>{t('Only part of public/ is shown. The scan reached its limit.')}</p>
+                )}
                 <div className="image-grid">
                   {scan?.images.map((url) => (
                     <button
@@ -231,7 +236,7 @@ export function ImageAssets({
                         src={new URL(url.slice(1), editor.previewUrl).href}
                       />
                       {decodeURIComponent(url.slice(1))}
-                      {failed.includes(url) && ' (unavailable)'}
+                      {failed.includes(url) && t(' (unavailable)')}
                     </button>
                   ))}
                 </div>
@@ -241,13 +246,13 @@ export function ImageAssets({
                   {target && !supported ? (
                     <span>
                       {replace
-                        ? 'Edit picture or srcSet sources in code.'
-                        : 'Choose an HTML container that accepts images.'}
+                        ? t('Edit picture or srcSet sources in code.')
+                        : t('Choose an HTML container that accepts images.')}
                     </span>
                   ) : !ready ? (
-                    <span>Select a single editable JSX container or image first.</span>
+                    <span>{t('Select a single editable JSX container or image first.')}</span>
                   ) : replace ? (
-                    <span>Keep the current alternative text and other attributes.</span>
+                    <span>{t('Keep the current alternative text and other attributes.')}</span>
                   ) : (
                     <>
                       <label>
@@ -269,7 +274,7 @@ export function ImageAssets({
                       </label>
                     </>
                   )}
-                  {error && <span role="alert">{error}</span>}
+                  {error && <span role="alert">{detailError(error)}</span>}
                 </div>
                 <Button
                   size="sm"

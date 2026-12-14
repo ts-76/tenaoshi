@@ -1600,8 +1600,11 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
               )}
               {snapshot.direct && (
                 <button className="revoke-direct" onClick={() => editor.allowToken()}>
-                  Revoke MCP · {snapshot.direct.label} · until{' '}
-                  {new Date(snapshot.direct.expires).toLocaleTimeString()}
+                  {t(
+                    'Revoke MCP · {0} · until {1}',
+                    snapshot.direct.label,
+                    new Date(snapshot.direct.expires).toLocaleTimeString(),
+                  )}
                 </button>
               )}
               {config.annotationsUrl &&
