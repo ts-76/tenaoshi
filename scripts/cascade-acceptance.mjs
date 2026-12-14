@@ -21,7 +21,7 @@ const css = `@layer defaults, emphasis;
 .first { width: 100px; }
 .last { width: 120px; height: 60px; }
 main .first.last { height: 90px; }
-.first.last { opacity: 0.9; }
+.first.last { opacity: 0.9; transition: opacity 200ms linear; }
 .last:hover { width: 150px; opacity: 0.5; }
 a:hover:not(.disabled) { width: 42px; }
 @scope (.card) { :scope .first { width: 42px; } }
@@ -118,6 +118,13 @@ try {
     const preview = page
       .locator('.canvas-tools')
       .getByRole('button', { name: 'Preview', exact: true });
+    async function checkOpacity(value, reason) {
+      await sample.evaluate(async (el) => {
+        await Promise.all(el.getAnimations().map((animation) => animation.finished));
+      });
+      await check('opacity', value, reason);
+      await details.locator(`dt:text-is("Computed") + dd:text-is("${value}")`).waitFor();
+    }
     for (const interact of [false, true]) {
       if (interact) {
         await preview.click();
@@ -131,9 +138,9 @@ try {
       assert.equal(await preview.getAttribute('aria-pressed'), String(interact));
       await hoverInPreview('.first');
       assert.equal(await sample.evaluate((el) => el.matches('.first:hover')), true);
-      await check('opacity', '0.5', 'Source order');
+      await checkOpacity('0.5', 'Source order');
       await hoverInPreview('.control');
-      await check('opacity', '0.9', '');
+      await checkOpacity('0.9', '');
     }
     await page
       .locator('.canvas-tools')
