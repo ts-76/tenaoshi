@@ -1,4 +1,5 @@
-import { afterEach, expect, test } from 'vite-plus/test';
+import { detailError, setLanguage } from '../../packages/overlay/src/react-editor/language.js';
+import { afterEach, expect, test, vi } from 'vite-plus/test';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -188,4 +189,39 @@ test('a newly imported file can be placed even when the picker is full', async (
   expect(result.success).toBe(true);
   expect(code).toContain('/assets/' + name);
   expect(fs.readFileSync(path.join(assets, name))).toEqual(png);
+});
+
+test('shows specific Japanese recovery steps for server image errors and preserves English', async () => {
+  const { service, dir, edit } = project();
+  const file = path.join(dir, 'assets', 'logo.png');
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, 'existing');
+  const collision = await edit('const App = <main />', service.stageImage('logo.png', png), 'Logo');
+  expect(collision.result.error).toMatch(/Rename the local file/);
+  expect(fs.readFileSync(file, 'utf8')).toBe('existing');
+
+  vi.stubGlobal('document', { documentElement: { lang: 'en' } });
+  vi.stubGlobal('localStorage', { setItem: vi.fn() });
+  try {
+    setLanguage('ja');
+    // The dialog stringifies both the rejected mutation and errors from PUT.
+    const diagnostic = String(new Error(collision.result.error));
+    expect(detailError(diagnostic)).toContain('ローカルファイルの名前を変更');
+    for (const [name, data, action] of [
+      ['a#b.png', png, 'ファイル名は'],
+      ['logo.jpg', png, '正しい形式で書き出し直す'],
+      ['large.png', Buffer.alloc(5242881), '5 MiB以下の画像を選んでください'],
+    ] as const) {
+      const error = await Promise.resolve()
+        .then(() => service.stageImage(name, data))
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(Error);
+      expect(detailError(String(error))).toContain(action);
+    }
+    setLanguage('en');
+    expect(detailError(diagnostic)).toBe(diagnostic);
+  } finally {
+    setLanguage('en');
+    vi.unstubAllGlobals();
+  }
 });

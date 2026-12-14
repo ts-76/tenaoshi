@@ -59,3 +59,15 @@ export function notice(text: string) {
     );
   return translate(text);
 }
+
+// Keep the original diagnostic (including paths and error codes) when it
+// isn't a known UI message.
+export function detailError(error: string) {
+  if (current === 'en') return error;
+  const key = error.replace(/^Error: /, '');
+  if (Object.hasOwn(japanese, key)) return translate(key);
+  const localized = notice(error);
+  return localized === error
+    ? translate('Check the selection and source, then try again. {0}', error)
+    : localized;
+}

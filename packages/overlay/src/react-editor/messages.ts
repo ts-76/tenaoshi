@@ -1,4 +1,302 @@
 export const japanese: Readonly<Record<string, string>> = {
+  Selection: '選択範囲',
+  Board: 'ボード',
+  Format: '形式',
+  'Export preview': '書き出しプレビュー',
+  'Save {0}': '{0}で保存',
+  'SVG embeds the PNG capture. Shapes and text are rasterized.':
+    'SVGに撮影したPNGを埋め込みます。図形と文字は画像になります。',
+  'One page with a JPEG image at 96 pixels per inch.': '96ppiのJPEG画像を1ページに配置します。',
+  'Lossy JPEG on white.': '白い背景のJPEG画像です。非可逆圧縮で保存します。',
+  'Lossless capture at the displayed resolution.': '表示解像度のまま可逆圧縮で保存します。',
+  'Could not decode the preview.': 'プレビューを読み込めません。撮影し直してください。',
+  'This format could not be encoded. Choose another format.':
+    'この形式では書き出せません。別の形式を選んでください。',
+  'Fit the board in the canvas first.': 'ボード全体がキャンバスに収まるように表示してください。',
+  'Preview changed. Capture again.': 'プレビューが変わりました。撮影し直してください。',
+  'Use Chromium with tab region capture.':
+    'タブの領域キャプチャに対応したChromiumを使用してください。',
+  'Choose this editor tab.': 'このエディターのタブを選んでください。',
+  'Fit the whole board and target in view first.':
+    'ボードと対象の全体が見えるように表示してください。',
+  'PNG encoding failed.': 'PNGを作成できません。撮影し直してください。',
+  'Image too large.': '画像が大きすぎます。表示サイズを小さくしてください。',
+  'Rows, dense': '行の隙間を詰める',
+  'Columns, dense': '列の隙間を詰める',
+  '3 or 1fr 2fr': '3 または 1fr 2fr',
+  '2 or auto 1fr': '2 または auto 1fr',
+  ' (read-only)': '（読み取り専用）',
+  'Could not update annotations.': '注釈を更新できません。接続を確認して再試行してください。',
+  'Could not load annotations.': '注釈を読み込めません。接続を確認して再試行してください。',
+  'Annotations are unavailable in this editor.':
+    'このエディターでは注釈を利用できません。接続先を確認してください。',
+  'Tenaoshi could not read the inline styles.':
+    'インラインスタイルを読み込めません。対象を選び直してください。',
+  'Tenaoshi could not prepare the source diff.':
+    '差分を作成できません。ソースを確認し、再試行してください。',
+  'Tenaoshi could not move the styles.': 'スタイルを移動できません。移動先を確認してください。',
+  'Git changed. Refresh and review again.':
+    'Gitの状態が変わりました。更新して差分を確認し直してください。',
+  'Finish or abort the merge, rebase or cherry-pick in your terminal, then refresh.':
+    'ターミナルでマージ、リベース、またはチェリーピックを完了するか中止し、更新してください。',
+  'Check origin and Git authentication in your terminal. Fetch and reconcile divergent branches before retrying.':
+    'ターミナルで origin とGit認証を確認し、フェッチしてブランチの分岐を解消してから再試行してください。',
+  'Open the Git repository root with Git installed.':
+    'Gitをインストールし、リポジトリのルートを開いてください。',
+  'Check out a branch with an initial commit, then refresh.':
+    '最初のコミットがあるブランチに切り替え、更新してください。',
+  'Another Git action is running. Refresh shortly.':
+    '別のGit操作が実行中です。しばらく待って更新してください。',
+  'Git failed. Check git status, hooks and author identity in your terminal. Keep the diff under 1 MiB.':
+    'Git操作に失敗しました。ターミナルで git status、フック、作成者情報を確認し、差分を1 MiB未満にしてください。',
+  'Use a branch name starting with a letter and containing letters, numbers, /, -, _ or .':
+    'ブランチ名は英字で始め、英数字と /、-、_、. のみを使ってください。',
+  'Cannot create branch. Choose an unused valid name and refresh.':
+    'ブランチを作成できません。未使用の有効な名前を選んで更新してください。',
+  'Select unstaged files only. Review existing staged changes in your terminal.':
+    '未ステージのファイルのみ選択できます。ステージ済みの変更はターミナルで確認してください。',
+  'Review submodules in your terminal.': 'サブモジュールはターミナルで確認してください。',
+  'Cannot display this diff as UTF-8. Review and commit it in your terminal.':
+    '差分をUTF-8で表示できません。ターミナルで確認してコミットしてください。',
+  'Select changed text files. Review binary files and submodules in your terminal.':
+    '変更したテキストファイルを選択してください。バイナリとサブモジュールはターミナルで確認してください。',
+  'A Git hook changed the selected files. Refresh and review the formatted changes before committing again.':
+    'Gitフックが選択中のファイルを変更しました。更新して整形後の差分を確認し、再度コミットしてください。',
+  'The commit message is empty or invalid after Git hooks. Check commit-msg and retry.':
+    'フック実行後のコミットメッセージが空か無効です。commit-msg を確認して再試行してください。',
+  'Create a branch here and commit selected files first.':
+    'ここでブランチを作成し、選択したファイルを先にコミットしてください。',
+  'Configure one matching fetch and push URL for origin.':
+    'origin のフェッチ先とプッシュ先に同じURLを1つだけ設定してください。',
+  'The origin base differs from the branch starting point. Sync and review in your terminal.':
+    'origin の基点がブランチの開始時点と異なります。ターミナルで同期して確認してください。',
+  'Remote branch changed or already exists. Fetch and inspect it in your terminal.':
+    'リモートブランチは変更されたか、すでに存在します。ターミナルでフェッチして確認してください。',
+  'Push the reviewed branch first and supply a PR title.':
+    '確認済みのブランチをプッシュし、PRのタイトルを入力してください。',
+  'PR creation requires a github.com origin.':
+    'PRを作成するには origin を github.com に設定してください。',
+  'Check gh auth status, permissions and existing PRs in your terminal. Sign in with gh auth login if needed.':
+    'ターミナルで gh auth status、権限、既存PRを確認してください。必要に応じて gh auth login でログインしてください。',
+  'Check GitHub for the created PR.': '作成したPRをGitHubで確認してください。',
+  'Git changes': 'Gitの変更',
+  Refresh: '更新',
+  'New branch name': '新しいブランチ名',
+  'New branch from current HEAD': '現在のHEADから新しいブランチを作成',
+  'Create branch': 'ブランチを作成',
+  'Commit whole files on {0}. Staged files stay in Git and cannot be selected.':
+    '{0} にファイル単位でコミットします。ステージ済みのファイルは選択できません。ステージの状態は維持されます。',
+  'Working tree clean': '作業ツリーに変更はありません',
+  'Review diff ({0})': '差分を確認（{0}件）',
+  'Commit message': 'コミットメッセージ',
+  'Commit selected': '選択したファイルをコミット',
+  'To push and open a PR, create a new branch here before committing.':
+    'プッシュしてPRを作成するには、コミット前にここで新しいブランチを作成してください。',
+  'Push branch': 'ブランチをプッシュ',
+  'Push commits {0}\u2026{1} to origin/{2}?': 'コミット {0}…{1} を origin/{2} にプッシュしますか？',
+  'View pull request': 'PRを表示',
+  'Pull request title': 'PRのタイトル',
+  'Create PR': 'PRを作成',
+  'Open a GitHub PR from {0} into {1}?': 'GitHubで {0} から {1} へのPRを作成しますか？',
+  'Refresh Git status and retry.': 'Gitの状態を更新して、もう一度お試しください。',
+  'Refresh and retry.': '更新して、もう一度お試しください。',
+  'Working\u2026': '処理中…',
+  'Choose or drop an image \u00b7 up to 5 MiB': '画像を選択またはドロップ（最大5 MiB）',
+  'Local preview': '取り込み前のプレビュー',
+  'Save to {0}': '保存先：{0}',
+  'Replace selected {0}': '選択中の {0} を置換',
+  'Insert into selected {0}': '選択中の {0} に挿入',
+  'Undo restores the JSX and keeps the imported file.':
+    '元に戻すとJSXは復元され、取り込んだファイルは残ります。',
+  'Only part of public/ is shown. The scan reached its limit.':
+    '検索上限に達したため public/ の一部のみ表示しています。',
+  ' (unavailable)': '（利用不可）',
+  'Edit picture or srcSet sources in code.':
+    'picture や srcSet の参照先はコードで編集してください。',
+  'Choose an HTML container that accepts images.': '画像を挿入できるHTML要素を選んでください。',
+  'Select a single editable JSX container or image first.':
+    '編集可能なJSXコンテナまたは画像を1つ選んでください。',
+  'Keep the current alternative text and other attributes.':
+    '現在の代替テキストとその他の属性を維持します。',
+  'Choose one PNG, JPEG, WebP, GIF or AVIF image up to 5 MiB.':
+    '5 MiB以下のPNG、JPEG、WebP、GIFまたはAVIF画像を1つ選んでください。',
+  'Cannot decode this image. Choose another file.':
+    '画像を読み取れません。別のファイルを選んでください。',
+  'Could not load images.': '画像を取得できません。public/ の内容を確認してください。',
+  'An image with this name already exists. Rename the local file and try again.':
+    '同名の画像がすでにあります。取り込むローカルファイルの名前を変更し、選び直してください。',
+  'Use a plain image filename with letters, numbers, spaces, dots, underscores or hyphens.':
+    'ファイル名は拡張子を除いて151文字以内、拡張子を含めて240バイト以内です。先頭は文字・数字・_・- のいずれかにしてください。途中には半角スペース、ピリオド、@ も使えます。CON などの予約名は避けてください。',
+  'Image data does not match the file extension.':
+    '画像の形式と拡張子が一致しません。正しい形式で書き出し直すか、別の画像を選んでください。',
+  'Choose an image up to 5 MiB.': '5 MiB以下の画像を選んでください。',
+  'Choose a project with a local public/assets directory without links.':
+    '保存先の public/assets にシンボリックリンクが含まれています。プロジェクト内の実フォルダーを使用してください。',
+  'Too many pending images. Try again in a minute.':
+    '取り込み待ちの画像が上限に達しました。1分後にもう一度お試しください。',
+  'Image upload expired. Choose the image again.':
+    'アップロードの有効期限が切れました。画像を選び直してください。',
+  'No image placement was saved.': '画像を配置できませんでした。挿入先を選び直してください。',
+  'Could not read image.': '画像を読み込めません。別の画像を選んでください。',
+  'Select a current image outside picture with no srcSet.':
+    'picture の外にある srcSet 未指定の画像を選んでください。',
+  'Select one editable JSX layer and finish any pending edits.':
+    '保留中の編集を完了し、編集可能なJSXレイヤーを1つ選んでください。',
+  'Choose an existing image from public/.': 'public/ にある既存の画像を選んでください。',
+  'INVALID_TARGET: Choose an existing image from public/.':
+    'INVALID_TARGET: public/ にある既存の画像を選んでください。',
+  'Could not import image.': '画像を取り込めません。形式とサイズを確認してください。',
+  'New base CSS rule\u2026': '基本のCSS規則を新規作成…',
+  'New class for this layer': 'このレイヤーに新しいクラスを作成',
+  'Reuse {0}': '{0} を再利用',
+  'This layer has no authored inline declarations to move.':
+    '移動できるインライン宣言がありません。別のレイヤーを選んでください。',
+  'Collapse request': '依頼を折りたたむ',
+  'Show full request': '依頼全文を表示',
+  'Repeated property (source order)': '同じプロパティの繰り返し（記述順）',
+  'Duplicate declaration': '重複した宣言',
+  'Hardcoded color': '直接指定された色',
+  'Hardcoded spacing': '直接指定された余白',
+  'Style diagnostics': 'スタイル診断',
+  'Inline style locations': 'インラインスタイルの位置',
+  'Select individual issues. Duplicates include repeated properties on one element and identical declarations within the same file.':
+    '問題を個別に選択してください。同じ要素内で繰り返されたプロパティと、同じファイル内の同一宣言を重複として表示します。',
+  'No hardcoded colors, spacing or duplicates detected in static values.':
+    '静的な値に色や余白の直接指定、重複は見つかりませんでした。',
+  '{0} source location': 'ソース内の{0}か所',
+  '{0} source locations': 'ソース内の{0}か所',
+  '{0} files or folders could not be scanned.':
+    'ファイルまたはフォルダー{0}件を確認できませんでした。',
+  'Select up to {0} issues per request.': '1回の依頼で選択できる問題は{0}件までです。',
+  'Select up to {0} locations per request.': '1回の依頼で選択できるのは{0}か所までです。',
+  'Reading source\u2026': 'ソースを読み込み中…',
+  'No matching definitions.': '一致する定義はありません。',
+  'Current value': '現在の値',
+  'MCP permission \u00b7 proposals by default': 'MCPの権限・既定では提案のみ',
+  'Allow one direct change to this definition and all its uses. Give the agent the exact label below for apply_permitted_token. The permission ends after one attempt, after 60 seconds or on disconnect. Independent of preview sharing. External agents retain their own filesystem permissions.':
+    'この定義とすべての使用箇所への直接変更を1回許可します。apply_permitted_token で使うため、下のラベルをそのままエージェントに渡してください。1回の試行、60秒の経過、接続の切断のいずれかで許可は終了します。プレビュー共有とは独立しています。外部エージェント自身のファイル操作権限は変わりません。',
+  'Allow for 60 seconds': '60秒間許可',
+  'Revoke MCP \u00b7 {0} \u00b7 until {1}': 'MCPの許可を取り消す・{0}・期限 {1}',
+  'This definition is read-only. Dynamic or scoped definitions must be edited in source.':
+    'この定義は読み取り専用です。動的な定義やスコープ付きの定義はソースで編集してください。',
+  'Shared definition': '共有定義',
+  'One reference': 'この参照のみ',
+  'New value': '新しい値',
+  'Preview impact unverified \u00b7 Inheritance and overrides may change which definition applies. Other routes and dynamic uses may be missing.':
+    'プレビューへの影響は未確認です。継承や上書きで適用される定義が変わる場合があります。他のページや動的な使用箇所は一覧に含まれないことがあります。',
+  'Static hex colors and lengths \u00b7 select a token to see its scope':
+    '静的な16進カラーと長さが対象です。トークンを選ぶと影響範囲を確認できます。',
+  'CSS variables and Tailwind theme values': 'CSS変数とTailwindのテーマ値',
+  'Read-only \u00b7 ': '読み取り専用・',
+  'Changes the definition for all consumers, including uses outside this scan.':
+    '検索範囲外も含め、すべての使用箇所に適用される定義を変更します。',
+  'Replaces only this source reference with a literal. Repeated instances share that source.':
+    'この参照のみを固定値に置換します。同じソースから生成された要素には共通で反映されます。',
+  '{0} references': '参照{0}件',
+  'Source candidates at scan time \u00b7 {0} name match across all definitions':
+    '検索時点の候補・すべての定義で名前の一致{0}件',
+  'Source candidates at scan time \u00b7 {0} name matches across all definitions':
+    '検索時点の候補・すべての定義で名前の一致{0}件',
+  'Filter tokens': 'トークンを絞り込む',
+  'Search by token, value or file': 'トークン名・値・ファイル名で検索',
+  '#2563eb or 1rem': '例：#2563eb または 1rem',
+  'Could not load tokens.': 'トークンを取得できません。スタイルシートを確認してください。',
+  'Check the selection and source, then try again. {0}':
+    '選択対象とソースを確認し、もう一度お試しください。{0}',
+  'Rendered columns': '表示中の列幅',
+  'Rendered rows': '表示中の行の高さ',
+  'Row gap': '行間隔',
+  'Column gap': '列間隔',
+  Grid: 'グリッド',
+  'Edit grid': 'グリッドを編集',
+  'Grid property': 'グリッドのプロパティ',
+  'Grid value': 'グリッドの値',
+  'Save grid': 'グリッドを保存',
+  'Column {0}': '{0}列目',
+  'Row {0}': '{0}行目',
+  'Adjust {0}': '{0}を調整',
+  Base: '基本',
+  'Read-only because an @container rule may override the saved value. Edit the rule in code.':
+    '@container 規則が保存値を上書きする可能性があるため読み取り専用です。コードで規則を編集してください。',
+  'Too many matching CSS rules to verify the grid source. Edit the grid in code.':
+    '一致するCSS規則が多く、保存先を確認できません。コードでグリッドを編集してください。',
+  'Choose an existing static CSS grid declaration in Properties. Dynamic values are read-only.':
+    'プロパティで既存の静的なグリッド宣言を選んでください。動的な値は読み取り専用です。',
+  'Applies to all matching elements.': '一致するすべての要素に適用します。',
+  'Enter a static CSS size or track list.':
+    '固定のCSSサイズまたはトラックの一覧を入力してください。',
+  'Cannot verify the grid source. Check @container rules and reselect the grid.':
+    '保存先を確認できません。@container 規則を確認し、グリッドを選び直してください。',
+  'The grid source changed. Select the grid again.':
+    'ソースが変更されました。グリッドを選び直してください。',
+  'Could not save this grid.': 'グリッドを保存できません。保存先を確認してください。',
+  Animation: 'アニメーション',
+  'CSS animation': 'CSSアニメーション',
+  'Reading animation sources\u2026': 'アニメーションの定義を読み込み中…',
+  'Apply to': '適用先',
+  Keyframes: 'キーフレーム',
+  'Fade in': 'フェードイン',
+  'Rise in': '下から表示',
+  Pulse: '脈動',
+  'Duration (ms)': '再生時間（ミリ秒）',
+  Easing: 'イージング',
+  'Scroll into view': 'スクロールに連動',
+  'Entry start (%)': '開始位置（%）',
+  'Entry end (%)': '終了位置（%）',
+  Loop: '繰り返し',
+  'Enter whole percentages from 0 to 100. The start must be earlier than the end.':
+    '0〜100の整数を入力してください。開始位置は終了位置より小さくします。',
+  'Use Preview in the toolbar to play. Motion stays off while editing and when reduced motion is requested.':
+    'ツールバーのプレビューで再生できます。編集中や「視差効果を減らす」設定が有効な場合は停止します。',
+  'Save and scroll in Preview to scrub the animation in either direction.':
+    '保存後、プレビューを上下にスクロールして動きを確認してください。',
+  'Scroll animations are unavailable in this browser. Content stays visible.':
+    'このブラウザーはスクロール連動に対応していません。内容は表示されたままです。',
+  '{0} matching element on this page.': 'このページで{0}要素が一致します。',
+  '{0} matching elements on this page.': 'このページで{0}要素が一致します。',
+  'Other pages using this class also change.': '同じクラスを使う他のページも変わります。',
+  'Save animation': 'アニメーションを保存',
+  'Choose a layer with a simple class in an imported plain CSS file.':
+    '読み込んだ通常のCSSで単一クラスが指定されたレイヤーを選んでください。',
+  'No editable CSS animation target.':
+    '編集できるアニメーションがありません。別のレイヤーを選んでください。',
+  'JavaScript controls an animation on this class. Edit it in code.':
+    'JavaScriptで動きを制御しています。コードで編集してください。',
+  'An inline animation controls this class. Edit it in code.':
+    'インラインで動きを指定しています。コードで編集してください。',
+  'An existing CSS animation controls this layer. Its rules are read-only.':
+    '既存のCSSアニメーションが適用されています。読み取り専用のためコードで編集してください。',
+  'Keyframes are missing or ambiguous on this page.':
+    'キーフレームを特定できません。定義名と読み込み先を確認してください。',
+  'The class or selection changed. Reopen Animation.':
+    'クラスまたは選択が変わりました。アニメーションを開き直してください。',
+  'Draw SVG': 'SVGを描く',
+  'Edit SVG shape': 'SVG図形を編集',
+  'SVG geometry': 'SVGの形状',
+  'SVG drawing area': 'SVG描画領域',
+  'Edit {0}': '{0}を編集',
+  Ellipse: '楕円',
+  Circle: '円',
+  Line: '直線',
+  Pen: 'ペン',
+  'Click to add points.': 'クリックで頂点を追加します。',
+  'Drag to draw.': 'ドラッグして描きます。',
+  'Drag handles to adjust. Only the current shape is shown.':
+    'ハンドルをドラッグして調整します。編集中の図形だけを表示しています。',
+  Remove: '削除',
+  'Save shape': '図形を保存',
+  'Unverified \u00b7 Only simple global classes can be checked. Review this selector in source.':
+    '未確認です。単一のグローバルクラスのみ確認できます。ソースでセレクターを確認してください。',
+  'Checking preview and source\u2026': 'プレビューとソースを確認中…',
+  'Preview snapshot': 'プレビューの状態',
+  'Source candidates': 'ソースの候補',
+  '{0} class match': 'クラスの一致{0}件',
+  '{0} class matches': 'クラスの一致{0}件',
+  '{0} literal JSX use': 'JSXでの直接指定{0}件',
+  '{0} literal JSX uses': 'JSXでの直接指定{0}件',
+  'Media inactive': 'メディア条件外',
+  'Partial scan \u00b7 {0} skipped': '一部のみ確認・{0}件をスキップ',
+  '\u00b7 scan limit reached': '・検索上限に到達',
   'Sizes changed in another tab. Reopen this dialog to review them.':
     '別のタブでサイズが変更されました。画面サイズを開き直して確認してください。',
   'Viewport sizes': '画面サイズ',

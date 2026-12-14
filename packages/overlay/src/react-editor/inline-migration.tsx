@@ -1,4 +1,4 @@
-import { useMessages } from './language.js';
+import { useMessages, detailError } from './language.js';
 import { useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Selector } from '@astryxdesign/core/Selector';
@@ -190,7 +190,9 @@ export function InlineMigration({
                     value: ruleKey(rule),
                     label: `${rule.selector} · ${rule.file.split(/[\\/]/).at(-1)}`,
                   })),
-                  ...(stylesheets.length ? [{ value: newRule, label: 'New base CSS rule…' }] : []),
+                  ...(stylesheets.length
+                    ? [{ value: newRule, label: t('New base CSS rule…') }]
+                    : []),
                 ]}
                 onChange={(value) => setChoice(value ?? '')}
               />
@@ -217,8 +219,8 @@ export function InlineMigration({
                     value={selector}
                     isDisabled={busy}
                     options={[
-                      { value: newClass, label: 'New class for this layer' },
-                      ...mediaClasses.map((value) => ({ value, label: `Reuse ${value}` })),
+                      { value: newClass, label: t('New class for this layer') },
+                      ...mediaClasses.map((value) => ({ value, label: t('Reuse {0}', value) })),
                     ]}
                     onChange={(value) => setClassChoice(value ?? '')}
                   />
@@ -256,7 +258,7 @@ export function InlineMigration({
             )}
             {error && (
               <p className="staged-error" role="alert">
-                {error}
+                {detailError(error)}
               </p>
             )}
           </div>
