@@ -38,16 +38,48 @@ export function inspectConfig(source: string, astro: boolean, target?: ViteTarge
     imported(name, 'defineConfig'),
   );
   const exp = body.find((node) => node.type === 'ExportDefaultDeclaration');
+  const configs = new Set(
+    imports.flatMap((i) =>
+      i.source.value === 'vite'
+        ? i.specifiers.flatMap((s) =>
+            s.type === 'ImportSpecifier' &&
+            s.imported.type === 'Identifier' &&
+            s.imported.name === 'UserConfig'
+              ? [s.local.name]
+              : [],
+          )
+        : [],
+    ),
+  );
+  let safeConstraint = true;
+  function checkConstraint({
+    typeAnnotation: type,
+  }: Extract<
+    ReturnType<typeof import('@babel/parser').parseExpression>,
+    { type: 'TSSatisfiesExpression' }
+  >) {
+    if (
+      type.type !== 'TSTypeReference' ||
+      type.typeName.type !== 'Identifier' ||
+      !configs.has(type.typeName.name)
+    )
+      safeConstraint = false;
+  }
   let expressionRoot = exp?.declaration;
-  while (expressionRoot?.type === 'TSSatisfiesExpression')
+  while (expressionRoot?.type === 'TSSatisfiesExpression') {
+    checkConstraint(expressionRoot);
     expressionRoot = expressionRoot.expression;
+  }
   if (
     expressionRoot?.type === 'CallExpression' &&
     expressionRoot.callee.type === 'Identifier' &&
     definitions.includes(expressionRoot.callee.name)
   ) {
     let arg = expressionRoot.arguments[0];
-    while (arg?.type === 'TSSatisfiesExpression') arg = arg.expression;
+    while (arg?.type === 'TSSatisfiesExpression') {
+      checkConstraint(arg);
+      arg = arg.expression;
+    }
     if (target && expressionRoot.arguments.length !== 1) return 'review';
     if (arg?.type !== 'ObjectExpression') return 'review';
     expressionRoot = arg;
@@ -68,6 +100,7 @@ export function inspectConfig(source: string, astro: boolean, target?: ViteTarge
     // factories. A wrapper or spread could already register the plugin.
     if (
       target &&
+      safeConstraint &&
       exp &&
       imports.length + 1 === body.length &&
       (plugin ||
