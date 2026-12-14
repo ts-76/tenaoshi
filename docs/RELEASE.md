@@ -63,15 +63,19 @@ sample=$(mktemp -d)
 cp -R examples/first-edit/. "$sample/"
 cd "$sample"
 pnpm add -D -E "tenaoshi@$version" --registry=https://registry.npmjs.org/
+pnpm exec tenaoshi doctor
 pnpm run dev
 ```
 
 Use a fresh sample without a lockfile or node_modules. Follow the
-[first edit](INSTALL.md#try-a-first-edit) through reload and stop the server.
+[first edit](INSTALL.md#try-a-first-edit) to change the button width to `240px`.
+Reload the separate **Live Preview** tab and verify the width persists. In the
+original editor tab, click **Undo**. Check that both previews and `card.css`
+return to `180px` and that `App.jsx` is unchanged. Stop the server.
 Confirm the installed version and registry integrity in the new lockfile.
 
-Repeat in another fresh sample with `pnpm add -D tenaoshi`. Confirm that
-`latest` installs the intended version and the first edit still works.
+Repeat the edit, reload and Undo checks in another fresh sample with
+`pnpm add -D tenaoshi`. Confirm that `latest` installs the intended version.
 
 When setup changes, update the [README](../README.md), [日本語 README](../README.ja.md),
 [Install](INSTALL.md), [日本語の導入手順](INSTALL.ja.md) and [setup skill](../skills/tenaoshi-setup/SKILL.md)

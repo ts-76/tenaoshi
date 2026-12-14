@@ -26,7 +26,11 @@ pnpm run dev
 
 Installing agent skills is optional.
 
-Open the URL after `[Tenaoshi] Editor:`. In **Desktop** and **Instant**, click **First edit** in the preview, set **Width** to `240` and press Enter. Check that `card.css` changes from `180px` to `240px` and `App.jsx` stays unchanged. Reload and select the button again to verify the width. Stop the server with Ctrl+C.
+1. Open the URL after `[Tenaoshi] Editor:`. Choose **Desktop** and **Instant**.
+2. Click **First edit** in the preview, set **Width** to `240` and press Enter.
+3. Check that `card.css` changes from `180px` to `240px` and `App.jsx` stays unchanged.
+4. Choose **Open Live Preview**. Reload only the new tab and verify the button is still 240px wide.
+5. Return to the original editor tab and click **Undo**. Verify that the button in both tabs and the width in `card.css` return to `180px`. Stop the server with Ctrl+C.
 
 See [framework support](../README.md#edit-the-canvas) and [contributing](../CONTRIBUTING.md#verify-a-change).
 
