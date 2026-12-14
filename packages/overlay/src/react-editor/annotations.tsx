@@ -615,10 +615,12 @@ export function InlineStyleReview({
     if (!diagnostics) return [{ item, key: source, issue: undefined, description: item.preview }];
     return item.issues.map((finding, issue) => {
       const { kind, property } = finding;
+      const displayValue = (entry: string) =>
+        !entry || entry.trim() !== entry ? JSON.stringify(entry) : entry;
       const value =
         finding.kind === 'repeated'
-          ? finding.values.map((entry) => entry || '""').join(' → ')
-          : finding.value;
+          ? finding.values.map(displayValue).join(' → ')
+          : displayValue(finding.value);
       const label =
         kind === 'repeated'
           ? t('Repeated property (source order)')
