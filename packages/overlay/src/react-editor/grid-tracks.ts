@@ -49,6 +49,12 @@ export function gridContainerBlocked(rules: DestinationContext['matchedRules'], 
     return !!rules?.some(
       (rule) =>
         rule.container === 'unknown' &&
+        !(
+          rule.layered &&
+          typeof winner === 'object' &&
+          !winner.layered &&
+          !rule.cascade?.important.some((name) => name === key || name === 'all')
+        ) &&
         (!important || rule.cascade?.important.some((name) => name === key || name === 'all')) &&
         previewOrigin([rule], undefined, property),
     );
