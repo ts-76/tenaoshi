@@ -191,3 +191,35 @@
 .canvas-stage:has([data-moving='true']) iframe {
   pointer-events: none;
 }
+
+.staged-dialog.viewport-sizes {
+  width: min(420px, 94vw);
+}
+.viewport-sizes section,
+.viewport-sizes label,
+.viewport-sizes .size-fields {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.viewport-sizes label {
+  gap: 4px;
+}
+.viewport-sizes .size-fields {
+  grid-template-columns: 1fr 1fr;
+}
+.viewport-sizes select,
+.viewport-sizes input {
+  border: 1px solid var(--editor-border);
+  border-radius: 6px;
+  background: var(--editor-panel);
+  color: inherit;
+  padding: 7px;
+  min-width: 0;
+  font: inherit;
+}
+.viewport-sizes p {
+  margin: 4px 0 0;
+  border-top: 1px solid var(--editor-border);
+  padding-top: 12px;
+}

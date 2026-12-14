@@ -74,11 +74,12 @@ try {
       '--auto-accept-this-tab-capture',
     ],
   });
-  const page = await browser.newPage({
+  const context = await browser.newContext({
     locale: 'en-US',
     colorScheme: null,
     viewport: { width: 1500, height: 1000 },
   });
+  const page = await context.newPage();
   const firstVisit = await browser.newPage({ locale: 'ja-JP' });
   await firstVisit.goto('http://127.0.0.1:' + editor.server.address().port);
   await firstVisit.getByRole('combobox', { name: '表示言語', exact: true }).waitFor();
@@ -470,9 +471,52 @@ try {
     await page.getByRole('option', { name, exact: true }).click();
   };
   const width = page.getByRole('textbox', { name: 'Width', exact: true });
-  await viewport('iPhone 14');
   const dimensions = () => frame.locator('html').evaluate(() => [innerWidth, innerHeight]);
-  assert.deepEqual(await dimensions(), [390, 844]);
+  const sizesDialog = page.getByRole('dialog', { name: 'Viewport sizes' });
+  const openSizes = () => btn('Viewport sizes').click();
+  const sizeName = sizesDialog.getByLabel('Size name');
+  const beforeSizes = await read();
+  const otherTab = await context.newPage();
+  otherTab.setDefaultTimeout(10000);
+  await otherTab.goto(page.url());
+  const otherViewport = otherTab.getByRole('combobox', { name: 'Viewport', exact: true });
+  await otherViewport.waitFor();
+  await page.bringToFront();
+  await openSizes();
+  await sizeName.fill('Desktop');
+  assert.ok(await btn('Save and use').isDisabled());
+  await sizeName.fill('Counter');
+  await sizesDialog.getByLabel('Width (px)').fill('239');
+  assert.ok(await btn('Save and use').isDisabled());
+  await sizesDialog.getByLabel('Width (px)').fill('410');
+  await sizesDialog.getByLabel('Height (px)').fill('710');
+  await btn('Save and use').click();
+  assert.deepEqual(await dimensions(), [410, 710]);
+  await page.reload();
+  await select('Static child');
+  assert.deepEqual(await dimensions(), [410, 710]);
+  await openSizes();
+  await sizeName.fill('Kiosk');
+  await sizesDialog.getByLabel('Width (px)').fill('400');
+  await btn('Update and use').click();
+  await otherTab.bringToFront();
+  await otherViewport.click();
+  await otherTab.getByRole('option', { name: 'Tablet', exact: true }).click();
+  await otherTab.getByRole('button', { name: 'Viewport sizes', exact: true }).click();
+  const otherDialog = otherTab.getByRole('dialog', { name: 'Viewport sizes' });
+  await otherDialog.getByRole('option', { name: /Kiosk/ }).waitFor({ state: 'attached' });
+  await otherDialog.getByLabel('Size name').fill('Counter');
+  await otherDialog.getByRole('button', { name: 'Save and use' }).click();
+  await otherDialog.waitFor({ state: 'detached' });
+  await otherTab.close();
+  await page.bringToFront();
+  await page.reload();
+  await select('Static child');
+  await viewport('Desktop');
+  await viewport('Kiosk');
+  assert.deepEqual(await dimensions(), [400, 710]);
+  assert.equal(await read(), beforeSizes);
+  await expectFile(css, 'app.css');
   const writeWidth = async (value) => {
     await width.fill(String(value));
     await width.press('Enter');
@@ -485,6 +529,33 @@ try {
     );
     assert.equal(await layer('Static child').getAttribute('aria-pressed'), 'true');
   };
+  await writeWidth(153);
+  assert.match(await read('app.css'), /max-width:480px[\s\S]*153px/);
+  await btn('Undo').click();
+  await expectFile(css, 'app.css');
+  await btn('Rotate viewport').click();
+  assert.deepEqual(await dimensions(), [710, 400]);
+  await openSizes();
+  await sizesDialog.getByLabel('Project sizes').selectOption({ index: 2 });
+  assert.equal(await sizeName.inputValue(), 'Counter');
+  await sizesDialog.getByRole('button', { name: 'Delete', exact: true }).click();
+  assert.deepEqual(await dimensions(), [710, 400]);
+  await openSizes();
+  assert.equal(await sizeName.inputValue(), 'Kiosk');
+  assert.equal(await sizesDialog.locator('option').filter({ hasText: 'Counter' }).count(), 0);
+  await sizesDialog.getByRole('button', { name: 'Delete', exact: true }).click();
+  await openSizes();
+  assert.equal(await sizesDialog.locator('option').filter({ hasText: 'Kiosk' }).count(), 0);
+  await sizesDialog.getByLabel('Device sizes (CSS px)').selectOption('compact');
+  assert.deepEqual(await dimensions(), [320, 568]);
+  assert.equal(await read(), beforeSizes);
+  await expectFile(css, 'app.css');
+  await viewport('iPhone 14');
+  await select('Static child');
+  assert.deepEqual(await dimensions(), [390, 844]);
+  console.log(
+    'PASS named viewport validation, restore, update, CSS override, rotation and deletion',
+  );
   await child.evaluate((el) => {
     const extra = document.createElement('aside');
     extra.hidden = true;

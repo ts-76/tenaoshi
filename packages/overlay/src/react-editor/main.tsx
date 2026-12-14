@@ -6,6 +6,7 @@ import { ImageAssets } from './image-assets.js';
 import { DesignTokens } from './design-tokens.js';
 import { PreviewAccess } from './preview-access.js';
 import { BoardMove } from './board-move.js';
+import { ViewportSizes } from './viewport-sizes.js';
 import { PageBoards } from './page-boards.js';
 import {
   minCustomWidth,
@@ -29,7 +30,7 @@ import {
   useSyncExternalStore,
   type CSSProperties,
 } from 'react';
-import { workspace, loadWorkspace, remember, resetWorkspace } from './workspace.js';
+import { workspace, loadWorkspace, remember, resetWorkspace, latestSizes } from './workspace.js';
 import { LocalExport } from './local-export.js';
 import { captureBoard } from './preview-sharing.js';
 import { JsxTools } from './jsx-tools.js';
@@ -502,7 +503,12 @@ function Canvas({
   const [configure, setConfigure] = useState(false);
   const comparing = !!layout || compareWidths;
   const activePage = layout?.pages[layout.active];
-  const [preset, setPreset] = useState(viewportPresets[0]);
+  const [sizes, setSizes] = useState(() => workspace.sizes ?? []);
+  const [manageSizes, setManageSizes] = useState(false);
+  const presets = useMemo(() => [...viewportPresets, ...sizes], [sizes]);
+  const [preset, setPreset] = useState(
+    () => sizes.find((p) => p.value === workspace.selectedSize) ?? viewportPresets[0],
+  );
   const [customWidth, setCustomWidth] = useState<number | null>(null);
   const [widthDraft, setWidthDraft] = useState<string | null>(null);
   const [widthError, setWidthError] = useState(false);
@@ -530,7 +536,7 @@ function Canvas({
         url: comparisonUrl(editor.previewUrl, page.path),
       }))
     : comparing
-      ? responsiveBoards(viewport.width, preset.value, width).map((board) => ({
+      ? responsiveBoards(viewport.width, preset.value, width, presets).map((board) => ({
           ...board,
           height,
           scheme: undefined,
@@ -626,8 +632,19 @@ function Canvas({
   }, []);
 
   function changePreset(value: string) {
-    const nextPreset = viewportPresets.find((option) => option.value === value);
+    const nextPreset = presets.find((option) => option.value === value);
     if (!nextPreset || nextPreset === preset) return;
+    activatePreset(nextPreset, sizes);
+  }
+
+  function activatePreset(nextPreset: typeof preset, nextSizes: typeof sizes) {
+    setManageSizes(false);
+    setSizes(nextSizes);
+    // Removing a different size should leave the live canvas untouched.
+    if (nextPreset === preset) return;
+    remember({
+      selectedSize: nextSizes.some((p) => p.value === nextPreset.value) ? nextPreset.value : null,
+    });
     if (nextPreset.value === 'custom' && customWidth === null) {
       setCustomWidth(Math.max(minCustomWidth, Math.min(maxCustomWidth, width)));
     }
@@ -775,6 +792,16 @@ function Canvas({
           </header>
         )}
       </dialog>
+      {manageSizes && (
+        <ViewportSizes
+          sizes={sizes}
+          current={preset}
+          width={width}
+          height={height}
+          close={() => setManageSizes(false)}
+          apply={(next, selected) => activatePreset(selected, next)}
+        />
+      )}
       {configure && (
         <PageBoards
           layout={layout}
@@ -830,10 +857,20 @@ function Canvas({
               isLabelHidden
               size="sm"
               width={104}
-              options={viewportPresets}
+              options={presets}
               value={preset.value}
               onChange={changePreset}
             />
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setSizes(latestSizes());
+                setManageSizes(true);
+              }}
+            >
+              {t('Viewport sizes')}
+            </button>
             <button
               type="button"
               aria-label={t('Rotate viewport')}

@@ -1,18 +1,78 @@
-export const viewportPresets = [
+export type ViewportPreset = {
+  value: string;
+  label: string;
+  width?: number;
+  height?: number;
+  category?: string;
+};
+export type NamedViewport = ViewportPreset & { width: number; height: number };
+export const viewportPresets: ViewportPreset[] = [
   { value: 'desktop', label: 'Desktop' },
   { value: 'tablet', label: 'Tablet', width: 768 },
   { value: 'mobile', label: 'Mobile', width: 390 },
   { value: 'custom', label: 'Custom' },
-  { value: 'phone', label: 'iPhone 14', width: 390, height: 844 },
-  { value: 'pixel', label: 'Pixel 7', width: 412, height: 915 },
-  { value: 'ipad', label: 'iPad Air', width: 820, height: 1180 },
-  { value: 'laptop', label: 'Laptop', width: 1440, height: 900 },
-] satisfies { value: string; label: string; width?: number; height?: number }[];
+  { value: 'phone', category: 'Phone', label: 'iPhone 14', width: 390, height: 844 },
+  { value: 'pixel', category: 'Large phone', label: 'Pixel 7', width: 412, height: 915 },
+  { value: 'ipad', category: 'Tablet', label: 'iPad Air', width: 820, height: 1180 },
+  { value: 'laptop', category: 'Laptop', label: 'Laptop', width: 1440, height: 900 },
+  { value: 'compact', category: 'Small phone', label: 'Compact 320', width: 320, height: 568 },
+  { value: 'se', category: 'Small phone', label: 'iPhone SE', width: 375, height: 667 },
+  { value: 'plus', category: 'Large phone', label: 'iPhone 14 Plus', width: 428, height: 926 },
+  { value: 'mini', category: 'Tablet', label: 'iPad mini', width: 768, height: 1024 },
+  { value: 'pro', category: 'Tablet', label: 'iPad Pro 12.9', width: 1024, height: 1366 },
+  { value: 'notebook', category: 'Laptop', label: 'Notebook 1366', width: 1366, height: 768 },
+  { value: 'compact-laptop', category: 'Laptop', label: 'Notebook 1280', width: 1280, height: 800 },
+];
+
+export function validViewports(items: unknown): items is NamedViewport[] {
+  if (!Array.isArray(items)) return false;
+  const names = new Set(viewportPresets.map((p) => p.label.toLowerCase()));
+  const ids = new Set<string>();
+  for (const item of items) {
+    if (
+      typeof item?.label !== 'string' ||
+      !item.label ||
+      item.label.trim() !== item.label ||
+      item.label.length > 48 ||
+      typeof item.value !== 'string' ||
+      !/^saved-[a-z0-9-]+$/.test(item.value) ||
+      ids.has(item.value) ||
+      !Number.isInteger(item.width) ||
+      !inRange(item.width, minCustomWidth, maxCustomWidth) ||
+      !Number.isInteger(item.height) ||
+      !inRange(item.height, minBoardHeight, maxBoardHeight)
+    )
+      return false;
+    const name = item.label.normalize('NFKC').toLowerCase();
+    if (names.has(name)) return false;
+    names.add(name);
+    ids.add(item.value);
+  }
+  return true;
+}
+
+export function matchingWidths(
+  desktop: number,
+  saved: NamedViewport[],
+  matches: (size: number) => boolean,
+) {
+  const groups = new Map<number, string[]>();
+  for (const preset of [...viewportPresets, ...saved]) {
+    const size = preset.value === 'desktop' ? desktop : preset.width;
+    if (size && matches(size)) groups.set(size, [...(groups.get(size) ?? []), preset.label]);
+  }
+  return Array.from(groups, ([size, names]) => ({ size, label: names.join(' / ') }));
+}
 
 export const boardGap = 16;
 
-export function responsiveBoards(desktop: number, active: string, width: number) {
-  return viewportPresets.flatMap((preset, order) => {
+export function responsiveBoards(
+  desktop: number,
+  active: string,
+  width: number,
+  presets = viewportPresets,
+) {
+  return presets.flatMap((preset, order) => {
     if ((preset.value === 'custom' || preset.height) && active !== preset.value) return [];
     return [
       { ...preset, order, width: preset.value === active ? width : (preset.width ?? desktop) },

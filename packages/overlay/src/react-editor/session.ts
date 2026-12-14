@@ -21,7 +21,8 @@ import {
   type StyleState,
 } from '@tenaoshi/core';
 import { arrangement, type Arrangement, type LayerBox } from './arrange.js';
-import { viewportPresets } from './responsive-boards.js';
+import { workspace } from './workspace.js';
+import { matchingWidths } from './responsive-boards.js';
 import { createMutationTransport } from '../mutation-transport.js';
 import { createSourceMapping, type SelectionRemap } from '../source-mapping.js';
 import {
@@ -1871,10 +1872,9 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   }
 
   function sharedOverrideWidths(media: string, width: number) {
-    const matches = viewportPresets.flatMap(({ value, label, width: preset }) => {
-      const size = value === 'desktop' ? config.viewport.width : preset;
-      return size && matchesStyleWidth(media, size) ? [{ label, size }] : [];
-    });
+    const matches = matchingWidths(config.viewport.width, workspace.sizes ?? [], (size) =>
+      matchesStyleWidth(media, size),
+    );
     if (!matches.some((item) => item.size === width))
       matches.push({ label: 'Custom', size: width });
     return matches.length > 1
