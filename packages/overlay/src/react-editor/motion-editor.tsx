@@ -151,7 +151,7 @@ export function MotionEditor({
                     : '@theme'}{' '}
                   · {option.source}
                   <br />
-                  motion-safe:animate-{name} · {target?.source}
+                  {t('Add {0} to {1}', 'motion-safe:animate-' + name, target?.source ?? '')}
                 </small>
               ) : (
                 <small>

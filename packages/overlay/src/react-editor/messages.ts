@@ -478,6 +478,9 @@ export const japanese: Readonly<Record<string, string>> = {
     '独立した静的なCSSの値だけを分割できます。この提案は一括で適用してください。',
   'Overlapping declarations or dependencies require approval together.':
     '重複する宣言や依存関係があるため、一括で適用してください。',
+  'Add {0} to {1}': '{1} に {0} を追加します',
+  'Choose an element with static classes and no animation utility.':
+    'アニメーション用クラスがなく、クラス名を静的に指定した要素を選んでください。',
   'Review changes': '変更を確認',
   'Source changes': 'ソースの変更',
   Close: '閉じる',
