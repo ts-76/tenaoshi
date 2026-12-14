@@ -639,6 +639,76 @@ try {
   await viewport('iPhone 14');
   const grid = frame.locator('.destination');
   const gridEditor = page.getByRole('dialog', { name: 'Edit grid' });
+  async function dragTrack(label, property, before, after, delta, cancel = false) {
+    await select('Receiver');
+    const grip = btn('Adjust ' + label);
+    await grip.waitFor();
+    await grip.scrollIntoViewIfNeeded();
+    const box = await grip.boundingBox();
+    const scale = await board.evaluate((el) => el.getBoundingClientRect().width / el.offsetWidth);
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    const horizontal = label.startsWith('Column');
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(
+      x + (horizontal ? delta * scale : 0),
+      y + (horizontal ? 0 : delta * scale),
+      { steps: 5 },
+    );
+    await page
+      .locator('.grid-guide')
+      .getByText(label + ' · ' + after.split(' ')[label === 'Column gap' ? 1 : 0], { exact: true })
+      .waitFor({ timeout: 2000 });
+    await expectFile(gridCss, 'app.css');
+    if (cancel) await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await page.locator('.grid-guide').waitFor({ state: 'detached' });
+    if (cancel) {
+      assert.ok(!(await gridEditor.isVisible()));
+      await expectFile(gridCss, 'app.css');
+      return;
+    }
+    await gridEditor.waitFor();
+    assert.equal(await gridEditor.getByLabel('Grid property').inputValue(), property);
+    assert.equal(await gridEditor.getByLabel('Grid value').inputValue(), after);
+    await gridEditor.locator('.shared-impact summary').waitFor();
+    await btn('Save grid').click();
+    await gridEditor.waitFor({ state: 'hidden' });
+    await expectFile(gridCss.replace(before, after), 'app.css');
+    if (property === 'gap') {
+      assert.equal(
+        await pollPreview(
+          () =>
+            grid.evaluate((el) => {
+              const style = getComputedStyle(el);
+              return style.rowGap + ' ' + style.columnGap;
+            }),
+          (value) => value === after,
+        ),
+        after,
+      );
+    }
+    await btn('Undo').click();
+    await expectFile(gridCss, 'app.css');
+    await page.reload();
+    await grid.waitFor();
+  }
+  await dragTrack('Column 1', 'gridTemplateColumns', '80px 1fr', '96px 1fr', 16, true);
+  assert.equal(await btn('Adjust Column 2').count(), 0);
+  await dragTrack('Column 1', 'gridTemplateColumns', '80px 1fr', '96px 1fr', 16);
+  await viewport('iPhone 14');
+  await btn('Zoom in').click();
+  await dragTrack('Row 1', 'gridTemplateRows', '50px 30px', '56px 30px', 6);
+  await viewport('iPhone 14');
+  await dragTrack('Column gap', 'gap', '6px', '6px 8px', 2);
+  await viewport('iPhone 14');
+  await dragTrack('Row gap', 'gap', '6px', '8px 6px', 2);
+  await viewport('Desktop');
+  await btn('Zoom out').click();
+  await dragTrack('Column 1', 'gridTemplateColumns', '140px 1fr', '156px 1fr', 16);
+  await viewport('iPhone 14');
+  console.log('PASS grid drag, cancel, viewport, zoom, shared impact and single Undo');
   const editGrid = async (property, before, after, label) => {
     await select('Receiver');
     await btn('Edit grid').click();
@@ -698,6 +768,60 @@ try {
   }
   const baseGrid =
     '.destination { display:grid; grid-template-columns: 80px 1fr; grid-template-rows: 50px; gap: 12px }';
+  await loadGrid(
+    baseGrid.replace('80px 1fr', 'repeat(2, 100px)').replace('50px;', 'repeat(2, 50px);'),
+  );
+  await dragTrack('Column gap', 'gap', '12px', '12px 20px', 8);
+  await viewport('iPhone 14');
+  await dragTrack('Row gap', 'gap', '12px', '20px 12px', 8);
+  await loadGrid(
+    baseGrid
+      .replace('80px 1fr', '100px 100px')
+      .replace('display:grid', 'display:grid; width:324px; grid-auto-columns:1fr') +
+      ' .destination::before { content:""; grid-column:-4 }',
+  );
+  assert.equal(
+    await pollPreview(
+      () => grid.evaluate((el) => getComputedStyle(el).gridTemplateColumns),
+      (value) => value === '100px 100px 100px',
+    ),
+    '100px 100px 100px',
+  );
+  await select('Receiver');
+  await btn('Adjust Row 1').waitFor();
+  assert.equal(await btn('Adjust Column 1').count(), 0);
+  assert.equal(await btn('Adjust Column gap').count(), 0);
+  await btn('Edit grid').click();
+  await gridEditor.getByLabel('Grid property').selectOption('gap');
+  assert.equal(await gridEditor.getByLabel('Grid value').inputValue(), '12px');
+  await gridEditor.getByRole('button', { name: 'Close' }).click();
+  await expectFile(gridCss, 'app.css');
+  for (const columns of ['1fr 150px', '1fr 1fr', 'repeat(2, 1fr)']) {
+    await loadGrid(
+      baseGrid.replace('80px 1fr', columns).replace('display:grid', 'display:grid; width:320px'),
+    );
+    await select('Receiver');
+    await btn('Adjust Row 1').waitFor();
+    assert.equal(await btn('Adjust Column 2').count(), 0);
+    assert.equal(await btn('Adjust Column gap').count(), 0);
+    await btn('Edit grid').click();
+    assert.equal(await gridEditor.getByLabel('Grid value').inputValue(), columns);
+    await gridEditor.getByRole('button', { name: 'Close' }).click();
+    await expectFile(gridCss, 'app.css');
+  }
+  for (const transform of [
+    'transform:scale(0.5); transform-origin:top left',
+    'offset-path:path("M 0 0 L 100 100"); offset-distance: 50%; offset-anchor: top left',
+  ]) {
+    await loadGrid('main { ' + transform + ' } ' + baseGrid);
+    await select('Receiver');
+    await btn('Edit grid').click({ trial: true });
+    assert.equal(await page.locator('.grid-grip').count(), 0);
+    await btn('Edit grid').click();
+    assert.equal(await gridEditor.getByLabel('Grid value').inputValue(), '80px 1fr');
+    await gridEditor.getByRole('button', { name: 'Close' }).click();
+    await expectFile(gridCss, 'app.css');
+  }
   const shell = 'main { container: shell / inline-size } ' + baseGrid.replace('50px', '51px');
   async function linkGridSheet(file, media = 'all') {
     await grid.evaluate(

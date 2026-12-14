@@ -781,6 +781,22 @@ export function tenaoshiBridge(
       transparentColor: transparent(style.color),
     };
   }
+  // Grid guides use layout pixels relative to the selected border box.
+  // Preview zoom is outside this document and is handled by the editor.
+  function hasGridTransform(el) {
+    for (var node = el; node; node = node.parentElement) {
+      var style = window.getComputedStyle(node);
+      if (
+        style.transform !== 'none' ||
+        (style.scale && style.scale !== 'none') ||
+        (style.rotate && style.rotate !== 'none') ||
+        (style.offsetPath && style.offsetPath !== 'none') ||
+        (style.zoom && Number(style.zoom) !== 1)
+      )
+        return true;
+    }
+    return false;
+  }
   function sendMsg(type, el, isShift, refresh, selectedDisplays) {
     if (type === 'tenaoshi:element-selected') rememberSlot(el);
     var r = el.getBoundingClientRect();
@@ -788,6 +804,7 @@ export function tenaoshiBridge(
     var computedStyles = {
       writingMode: cs.writingMode,
       direction: cs.direction,
+      gridTransformed: cs.display?.includes('grid') && hasGridTransform(el) ? 'yes' : 'no',
       gridTemplateColumns: cs.gridTemplateColumns,
       gridTemplateRows: cs.gridTemplateRows,
       gridAutoFlow: cs.gridAutoFlow,
@@ -809,6 +826,7 @@ export function tenaoshiBridge(
       display: cs.display,
       flexDirection: cs.flexDirection,
       justifyContent: cs.justifyContent,
+      alignContent: cs.alignContent,
       alignItems: cs.alignItems,
       flexWrap: cs.flexWrap,
       gap: cs.gap,

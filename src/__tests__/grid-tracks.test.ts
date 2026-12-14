@@ -1,6 +1,8 @@
+import { gridHandles, gridDelta } from '../../packages/overlay/src/react-editor/grid-drag.js';
 import { inspectCssRule } from '../../packages/server/src/css-rule-mutations.js';
 import { test, expect } from 'vite-plus/test';
 import {
+  explicitTrackCount,
   staticGridValue,
   gridSource,
 } from '../../packages/overlay/src/react-editor/grid-tracks.js';
@@ -49,7 +51,11 @@ test('reads only static declarations from the active grid rule', () => {
     cssHas: (d, k) => !!d.source.declarations[k],
     inlineHas: () => false,
   };
-  expect(gridSource(ctx, 'gridTemplateColumns')).toEqual({ rule: mobile.rule, value: '1fr' });
+  expect(gridSource(ctx, 'gridTemplateColumns')).toEqual({
+    rule: mobile.rule,
+    value: '1fr',
+    digest: 'a',
+  });
   expect(gridSource(ctx, 'gap')).toBeUndefined();
   expect(gridSource(ctx, 'gridTemplateRows')).toBeUndefined();
   expect(gridSource({ ...ctx, rules: [base], matchedRules: [rule] }, 'gap')?.value).toBe('12px');
@@ -175,4 +181,85 @@ test('grid editing respects same-rule shorthand order and priority', () => {
   expect(columns(col + ' !important;' + shorthand)).toBe('80px 1fr');
   expect(columns(shorthand + ' !important;' + col)).toBeUndefined();
   expect(columns(col + ';' + shorthand + ';' + shorthand)).toBeUndefined();
+});
+
+test('grid drag preserves flexible siblings and splits a two-value gap by axis', () => {
+  const rule = {
+    file: 'app.css',
+    selector: '.cards',
+    media: null,
+    cascade: {
+      properties: ['grid-template-columns', 'grid-template-rows', 'row-gap', 'column-gap'],
+      important: [],
+    },
+  };
+  const source = {
+    file: rule.file,
+    digest: 'test',
+    declarations: {
+      'grid-template-rows': '30px 1fr',
+      'grid-template-columns': '80px 1fr',
+      gap: '6px 12px',
+    },
+  };
+  const context: DestinationContext = {
+    preferred: 'auto',
+    width: 390,
+    rules: [{ rule, source }],
+    matchedRules: [rule],
+    cssHas: (d, k) => !!d.source.declarations[k],
+    inlineHas: () => false,
+  };
+  const styles = {
+    writingMode: 'horizontal-tb',
+    transform: 'none',
+    justifyContent: 'normal',
+    alignContent: 'normal',
+    paddingLeft: '10px',
+    borderWidth: '1px 2px',
+    gridTemplateColumns: '80px 200px',
+    gridTemplateRows: '30px 40px',
+    columnGap: '12px',
+    rowGap: '6px',
+  };
+  const handles = gridHandles(context, styles);
+  expect(handles.map(({ label, position }) => [label, position])).toEqual([
+    ['Column gap', 104],
+    ['Column 1', 92],
+    ['Row gap', 37],
+    ['Row 1', 31],
+  ]);
+  expect(gridDelta(handles[1], 8, 0.5).value).toBe('96px 1fr');
+  expect(gridDelta(handles[0], 8, 2).value).toBe('6px 16px');
+  expect(gridDelta(handles[2], -20, 1).value).toBe('0px 12px');
+  const shared = { ...handles[0], value: '12px', index: 0 };
+  expect(gridDelta(shared, 8, 1).value).toBe('12px 20px');
+  expect(gridDelta({ ...shared, axis: 'y' }, 8, 1).value).toBe('20px 12px');
+  expect(gridDelta(shared, 0, 1).value).toBe('12px');
+  expect(gridHandles({ ...context, cascadeIncomplete: true }, styles)).toEqual([]);
+  expect(gridHandles(context, { ...styles, direction: 'rtl' })).toEqual([]);
+  expect(
+    gridHandles(context, { ...styles, gridTemplateColumns: '48px 200px' }).some(
+      (h) => h.field === 'gridTemplateColumns',
+    ),
+  ).toBe(false);
+  source.declarations['grid-template-columns'] = 'repeat(2, 80px)';
+  const repeated = gridHandles(context, { ...styles, gridTemplateColumns: '80px 80px' }).filter(
+    (h) => h.axis === 'x',
+  );
+  expect(repeated.map((h) => [h.label, h.position])).toEqual([['Column gap', 104]]);
+  expect(gridDelta(repeated[0], 8, 1).value).toBe('6px 20px');
+  expect(explicitTrackCount('repeat(3, minmax(10px, 1fr)) 12px')).toBe(4);
+  for (const template of ['80px 80px', 'repeat(2, 80px)', 'repeat(2,  80px)']) {
+    source.declarations['grid-template-columns'] = template;
+    const implicit = gridHandles(context, { ...styles, gridTemplateColumns: '80px 80px 80px' });
+    expect(implicit.filter((h) => h.axis === 'x')).toEqual([]);
+    expect(implicit.some((h) => h.axis === 'y')).toBe(true);
+  }
+  source.declarations['grid-template-columns'] = 'repeat(2, 1fr)';
+  expect(gridHandles(context, styles).filter((h) => h.axis === 'x')).toEqual([]);
+  source.declarations['grid-template-columns'] = '1fr 200px';
+  expect(gridHandles(context, styles).filter((h) => h.axis === 'x')).toEqual([]);
+  source.declarations['grid-template-columns'] = '1fr 1fr';
+  expect(gridHandles(context, styles).filter((h) => h.axis === 'x')).toEqual([]);
 });

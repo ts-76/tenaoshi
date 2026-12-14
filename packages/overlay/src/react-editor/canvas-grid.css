@@ -49,3 +49,62 @@
 .canvas-grid-dialog footer button {
   flex: none;
 }
+.grid-grip {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  width: 10px;
+  height: 24px;
+  background: var(--canvas-selection);
+  border: 2px solid var(--editor-panel);
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--canvas-selection);
+  cursor: ew-resize;
+}
+.grid-grip[data-axis='y'] {
+  width: 24px;
+  height: 10px;
+  cursor: ns-resize;
+}
+.grid-grip[data-gap='true'] {
+  background: var(--editor-panel);
+  border: 2px dashed var(--canvas-selection);
+}
+.grid-grip:is(:hover, :focus-visible) {
+  outline: 3px solid color-mix(in srgb, var(--canvas-selection) 40%, transparent);
+}
+.grid-guide {
+  position: absolute;
+  pointer-events: none;
+  background: var(--canvas-selection);
+  z-index: 2;
+  top: 0;
+  left: 0;
+  height: 100%;
+  width: 1px;
+}
+.grid-guide[data-axis='y'] {
+  height: 1px;
+  width: 100%;
+}
+.grid-guide output {
+  position: absolute;
+  left: 8px;
+  top: 6px;
+  border-radius: 4px;
+  padding: 4px 7px;
+  background: var(--editor-panel);
+  border: 1px solid var(--canvas-selection);
+  color: var(--color-text-primary);
+  white-space: nowrap;
+  font: 600 12px/1.4 system-ui;
+}
+/* Keep pointer movement in the editor when the grip crosses the preview iframe. */
+.tenaoshi-canvas-resize:has(.grid-guide) {
+  pointer-events: auto;
+}
+.artboard:has(.grid-guide) iframe {
+  pointer-events: none;
+}

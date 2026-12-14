@@ -12,6 +12,8 @@ import {
   type GridField,
 } from './grid-tracks.js';
 import { ruleKey } from './style-destinations.js';
+import { gridHandles, gridIdentity } from './grid-drag.js';
+import { GridHandles } from './grid-handles.js';
 import './canvas-grid.css';
 
 function axis(value?: string, gap?: string) {
@@ -58,11 +60,13 @@ function GridDiagram({ styles }: Pick<Selection, 'styles'>) {
 }
 
 export function CanvasGrid({
+  scale,
   selection,
   scope,
   editor,
   enabled,
 }: {
+  scale: number;
   selection: Selection;
   scope: StyleScope;
   editor: EditorSession;
@@ -71,6 +75,7 @@ export function CanvasGrid({
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const [field, setField] = useState<GridField>('gridTemplateColumns');
+  const [origin, setOrigin] = useState<string>();
   const [draft, setDraft] = useState<string>();
   const [error, setError] = useState('');
   const context = { ...scope, rules: scope.destinations, cssHas: editor.cssHas };
@@ -81,6 +86,7 @@ export function CanvasGrid({
   const value = draft ?? target?.value ?? '';
   const valid = staticGridValue(field, value) && CSS.supports(camelToKebab(field), value);
   function choose(next: GridField) {
+    setOrigin(undefined);
     setField(next);
     setDraft(undefined);
     setError('');
@@ -94,6 +100,13 @@ export function CanvasGrid({
         setError('Cannot verify the grid source. Check @container rules and reselect the grid.');
         return;
       }
+      if (origin) {
+        const live = gridSource({ ...context, matchedRules: current.rules }, field);
+        if (!live || gridIdentity(live) !== origin || !dialog.current?.open) {
+          setError('The grid source changed. Select the grid again.');
+          return;
+        }
+      }
       await editor.writeDestinationStyles(
         selection,
         { ...context, preferred: ruleKey(target.rule) },
@@ -106,6 +119,20 @@ export function CanvasGrid({
   }
   return (
     <>
+      {enabled && !open && (
+        <GridHandles
+          key={scale}
+          scale={scale}
+          handles={gridHandles(context, selection.styles)}
+          review={(handle, next) => {
+            choose(handle.field);
+            setOrigin(handle.identity);
+            setDraft(next);
+            setOpen(true);
+            dialog.current?.showModal();
+          }}
+        />
+      )}
       <button
         type="button"
         className="canvas-grid-toggle"
