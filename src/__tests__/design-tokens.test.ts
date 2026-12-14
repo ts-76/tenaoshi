@@ -122,3 +122,91 @@ test('finds literal class candidates across routes and reports incomplete scans'
   f.write('many.jsx', '<>' + '<p className="card"/>'.repeat(2001) + '</>');
   expect(f.store.classImpact('card')).toMatchObject({ limited: true, sites: { length: 2000 } });
 });
+
+test('requires matching root definitions and replaces exactly one literal with Undo', async () => {
+  const f = fixture();
+  const root = ':root{--a:#ABC;--b:#aabbcc;--pad:12px}';
+  const css = '.a{color: /* keep */ #abc !important; padding:12px} .b{color:#abc; width:12px}';
+  f.write('app.css', root + css);
+  const { migrations, choices, definitions } = f.store.designTokens();
+  expect(migrations.map((m) => m.value)).toEqual(['#abc', '12px', '#abc']);
+  const [a, b, pad] = definitions.map((d) => d.id!);
+  expect(choices[migrations[0].key]).toEqual([a, b]);
+  const migrate = (apply: boolean) => f.store.migrateToken(migrations[0].id!, b, apply);
+  await expect(f.store.migrateToken(migrations[0].id!, pad, true)).rejects.toThrow(/changed/);
+  expect((await migrate(false))[0].file).toBe('app.css');
+  expect(f.read('app.css')).toBe(root + css);
+  await migrate(true);
+  expect(f.read('app.css')).toBe(root + css.replace('#abc', 'var(--b)'));
+  expect((await f.undo()).success).toBe(true);
+  expect(f.read('app.css')).toBe(root + css);
+  await f.store.migrateToken(migrations[1].id!, pad, true);
+  expect(f.read('app.css')).toBe(root + css.replace('12px', 'var(--pad)'));
+});
+test('excludes ambiguous definitions and refuses drift on either side of a migration', async () => {
+  const f = fixture();
+  const root = ':root{--pad:1rem}';
+  const css = '.a{margin:1rem}';
+  f.write('app.css', root + css);
+  const { migrations, definitions } = f.store.designTokens();
+  const migrate = (apply: boolean) =>
+    f.store.migrateToken(migrations[0].id!, definitions[0].id!, apply);
+  await migrate(false);
+  for (const extra of [
+    '.dark{--pad:2rem}',
+    ':root{--pad:1rem}',
+    '@property --pad{syntax:"*";inherits:false}',
+    '@media print{:root{--pad:3rem}}',
+  ]) {
+    f.write('other.css', extra);
+    expect(f.store.designTokens().migrations).toEqual([]);
+    await expect(migrate(true)).rejects.toThrow(/changed/);
+  }
+  f.write('other.css', '');
+  f.write('app.css', root + '/* edit */' + css);
+  await expect(migrate(true)).rejects.toThrow(/changed/);
+  f.write('app.css', root + css + '/* edit */');
+  await expect(migrate(true)).rejects.toThrow(/changed/);
+  expect(f.read('app.css')).toBe(root + css + '/* edit */');
+});
+
+test('never offers or accepts a matching token from another page', async () => {
+  const f = fixture();
+  const css = ':root{--local:12px}.a{padding:12px;margin:16px}';
+  f.write('app.css', css);
+  f.write('other.css', ':root{--other:12px;--margin:16px}');
+  const { migrations, choices, definitions } = f.store.designTokens();
+  const other = definitions.find((d) => d.name === '--other')!.id!;
+  const [site] = migrations;
+  for (const apply of [false, true])
+    await expect(f.store.migrateToken(site.id!, other, apply)).rejects.toThrow(/changed/);
+  expect(migrations).toHaveLength(1);
+  expect(choices[site.key]).toEqual([definitions.find((d) => d.name === '--local')!.id]);
+  expect(f.read('app.css')).toBe(css);
+});
+
+test('excludes escaped CSS redefinitions and registrations without hiding unrelated tokens', () => {
+  const f = fixture();
+  f.write('app.css', ':root{--space:12px;--safe:8px}.a{padding:12px;margin:8px}');
+  for (const css of [
+    '.a{--sp\\61 ce:24px}',
+    '.a{\\2d\\2d space:24px}',
+    '@property --sp\\000061ce{syntax:"<length>";inherits:false;initial-value:4px}',
+  ]) {
+    f.write('extra.css', css);
+    expect(f.store.designTokens().migrations.map((m) => m.value)).toEqual(['8px']);
+  }
+});
+
+test('matches a final token before whitespace without changing its formatting', async () => {
+  const f = fixture();
+  const css = ':root { --space: 12px \t\n} .a { padding: 12px }';
+  f.write('app.css', css);
+  const { migrations, definitions } = f.store.designTokens();
+  expect(migrations).toHaveLength(1);
+  await f.store.migrateToken(migrations[0].id!, definitions[0].id!, true);
+  expect(f.read('app.css')).toBe(css.replace('padding: 12px', 'padding: var(--space)'));
+  await f.undo();
+  await f.store.editToken(definitions[0].id!, '16px', true);
+  expect(f.read('app.css')).toBe(css.replace('12px', '16px'));
+});

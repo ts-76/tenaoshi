@@ -14,6 +14,8 @@ type Site = { file: string; line: number; label: string; id: string | null };
 type Token = Site & { name: string; value: string; theme: boolean; kind?: string };
 type Scan = {
   definitions: Token[];
+  migrations: (Site & { value: string; key: string })[];
+  choices: Record<string, string[]>;
   uses: Record<string, Site[]>;
   limited: boolean;
   skipped: number;
@@ -37,6 +39,7 @@ export function DesignTokens({
   const [scan, setScan] = useState<Scan>();
   const [query, setQuery] = useState('');
   const [token, setToken] = useState<Token>();
+  const [migrating, setMigrating] = useState(false);
   const [target, setTarget] = useState('');
   const [value, setValue] = useState('');
   const [files, setFiles] = useState<SourcePreviewFile[]>();
@@ -57,7 +60,9 @@ export function DesignTokens({
         body: JSON.stringify(
           mode === 'scan'
             ? { action: 'scan-tokens' }
-            : { action: 'edit-token', target, value, apply: mode === 'apply' },
+            : migrating
+              ? { action: 'migrate-token', target, definition: value, apply: mode === 'apply' }
+              : { action: 'edit-token', target, value, apply: mode === 'apply' },
         ),
       });
       const result = await response.json();
@@ -80,6 +85,11 @@ export function DesignTokens({
       ...(item.theme ? (scan?.uses['utility:' + item.name] ?? []) : []),
     ];
   }
+  const literal = scan?.migrations.find((item) => item.id === target);
+  const choices =
+    scan && literal
+      ? scan.definitions.filter((d) => d.id && scan.choices[literal.key].includes(d.id))
+      : [];
   const filtered = scan?.definitions.filter((item) =>
     (item.name + ' ' + item.file + ' ' + item.value).toLowerCase().includes(query.toLowerCase()),
   );
@@ -95,6 +105,7 @@ export function DesignTokens({
         isDisabled={disabled || pending}
         onClick={() => {
           setToken(undefined);
+          setMigrating(false);
           setScan(undefined);
           setQuery('');
           reset();
@@ -127,8 +138,72 @@ export function DesignTokens({
           </header>
           <div className="staged-review" aria-busy={pending}>
             {pending && <p role="status">Reading source…</p>}
-            {scan && !token && (
+            {scan && migrating && (
               <>
+                <label>
+                  {t('CSS declaration')}
+                  <select
+                    disabled={pending}
+                    value={target}
+                    onChange={(e) => {
+                      reset();
+                      setTarget(e.target.value);
+                      setValue('');
+                    }}
+                  >
+                    <option value="" disabled>
+                      {t('Choose a declaration')}
+                    </option>
+                    {scan.migrations.map((site) => (
+                      <option key={site.id} value={site.id!}>
+                        {location(site)} · {site.value}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  {t('Existing token')}
+                  <select
+                    disabled={!literal || pending}
+                    value={value}
+                    onChange={(e) => {
+                      reset();
+                      setValue(e.target.value);
+                    }}
+                  >
+                    <option value="" disabled>
+                      {t('Choose a token')}
+                    </option>
+                    {choices.map((d) => (
+                      <option key={d.id} value={d.id!}>
+                        var({d.name}) · {d.value} · {location(d)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p>
+                  {t(
+                    'Only tokens in the same stylesheet are shown. Check for runtime overrides before applying.',
+                  )}
+                </p>
+                {files && <SourceDiff files={files} />}
+              </>
+            )}
+            {scan && !token && !migrating && (
+              <>
+                {scan.migrations.length > 0 && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    label={t('Replace CSS literals ({0})', scan.migrations.length)}
+                    onClick={() => {
+                      reset();
+                      setTarget('');
+                      setValue('');
+                      setMigrating(true);
+                    }}
+                  />
+                )}
                 <input
                   type="search"
                   aria-label="Filter tokens"
@@ -272,20 +347,21 @@ export function DesignTokens({
             )}
             {error && (
               <p className="staged-error" role="alert">
-                {error}
+                {t(error)}
               </p>
             )}
           </div>
           <footer>
-            {token ? (
+            {token || migrating ? (
               <>
                 <Button
                   variant="secondary"
                   size="sm"
-                  label="All tokens"
+                  label={t('All tokens')}
                   isDisabled={pending}
                   onClick={() => {
                     setToken(undefined);
+                    setMigrating(false);
                     reset();
                   }}
                 />

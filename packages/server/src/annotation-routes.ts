@@ -68,6 +68,12 @@ const action = z.discriminatedUnion('action', [
   }),
   z.strictObject({ action: z.literal('scan-tokens') }),
   z.strictObject({
+    action: z.literal('migrate-token'),
+    target: z.string().regex(/^[a-f0-9]{64}$/),
+    definition: z.string().regex(/^[a-f0-9]{64}$/),
+    apply: z.boolean(),
+  }),
+  z.strictObject({
     action: z.literal('edit-token'),
     target: z.string().regex(/^[a-f0-9]{64}$/),
     value: z.string().trim().min(1).max(50),
@@ -203,6 +209,10 @@ export function createAnnotationRoutes(options: {
             return c.json(store.classImpact(command.name));
           case 'scan-tokens':
             return c.json(store.designTokens());
+          case 'migrate-token':
+            return c.json({
+              files: await store.migrateToken(command.target, command.definition, command.apply),
+            });
           case 'edit-token':
             return c.json({
               files: await store.editToken(command.target, command.value, command.apply),
