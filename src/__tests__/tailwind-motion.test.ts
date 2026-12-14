@@ -1,3 +1,7 @@
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { contentDigest, MutationService } from '../../packages/server/src/mutation-service.js';
 import { expect, test } from 'vite-plus/test';
 import {
   motionPresets,
@@ -25,7 +29,7 @@ test.each([
   const saved = writeTailwindMotion(source, 3, settings);
   expect(saved).toContain('tenaoshi-pulse 850ms ease-in infinite');
   expect(saved).toContain('"50%":{"opacity":"0.55"}');
-  expect(motionPresets(saved, 3)).not.toContain(settings.name);
+  expect(motionPresets(saved, 3)).toContain(settings.name);
   expect(motionPresets(saved, 3)).toContain('tenaoshi-rise-in');
   if (source.includes('other')) expect(saved).toContain('other:"spin 1s"');
 });
@@ -42,10 +46,77 @@ test('v4 appends definitions without replacing existing keyframes or tokens', ()
   const saved = writeTailwindMotion(css + ' @theme { --color-brand:red }', 4, settings);
   expect(saved).toContain('--color-brand:red');
   expect(saved).toContain('--animate-tenaoshi-pulse: tenaoshi-pulse 850ms ease-in infinite');
-  expect(() => writeTailwindMotion(saved, 4, settings)).toThrow();
+  expect(writeTailwindMotion(saved, 4, settings)).toBe(saved);
   for (const extra of ['@theme inline {}', '@theme {} @theme {}', '@keyframes tenaoshi-pulse {}'])
     expect(() => writeTailwindMotion(css + extra, 4, settings)).toThrow();
   expect(() =>
     writeTailwindMotion(css, 4, { ...settings, range: { start: 0, end: 90 } }),
   ).toThrow();
+});
+
+test.each([3, 4] as const)(
+  'v%i reuses identical settings and preserves previous timings',
+  (version) => {
+    const first = writeTailwindMotion(
+      version === 3 ? 'module.exports = {}' : css,
+      version,
+      settings,
+    );
+    expect(writeTailwindMotion(first, version, settings)).toBe(first);
+    const other = { ...settings, duration: 1400 };
+    const second = writeTailwindMotion(first, version, other);
+    expect(second).toContain('tenaoshi-pulse 850ms ease-in infinite');
+    expect(second).toContain('tenaoshi-pulse-1400ms-ease-in-infinite 1400ms ease-in infinite');
+    expect(writeTailwindMotion(second, version, other)).toBe(second);
+    expect(() => writeTailwindMotion(first.replace('0.55', '0.25'), version, settings)).toThrow();
+  },
+);
+test('inspect webpack root layout and recheck nested imports on save', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'motion-next-'));
+  try {
+    mkdirSync(join(root, 'app'));
+    const put = (name: string, code: string) => writeFileSync(join(root, 'app', name), code);
+    put('layout.tsx', "import './globals.css'; export default function Layout(){return <html/>}");
+    put('globals.css', css + ' @import "./theme.css";');
+    put('theme.css', '@import "./tokens.css";');
+    put('tokens.css', '@theme { --color-example: red; }');
+    put('page.tsx', 'const a=<div/>;');
+    const entry = '_next/static/css/app/layout.css';
+    const service = new MutationService(root);
+    const first = service.inspectTailwindMotion(entry);
+    expect(first.file).toBe(join(service.projectRoot, 'app', 'globals.css'));
+    const edits = [
+      {
+        operationId: 'definition',
+        filePath: first.file,
+        expectedDigest: first.digest,
+        line: 1,
+        column: 1,
+        change: { type: 'motion-definition', value: { entry, settings } },
+      },
+      {
+        operationId: 'utility',
+        filePath: 'app/page.tsx',
+        expectedDigest: contentDigest('const a=<div/>;'),
+        line: 1,
+        column: 9,
+        change: { type: 'motion-class', value: settings.name },
+      },
+    ];
+    expect((await service.preview(edits)).success).toBe(true);
+    expect(first.motion.available).toContain(settings.name);
+    put(
+      'tokens.css',
+      '@theme { --animate-tenaoshi-pulse: tenaoshi-pulse 1234ms; @keyframes tenaoshi-pulse {to {opacity:0.1}} }',
+    );
+    expect(service.inspectTailwindMotion(entry).motion.available).not.toContain(settings.name);
+    const failed = await service.execute('stale-import', edits);
+    expect(failed.success).toBe(false);
+    expect(service.inspectTailwindMotion(entry).digest).toBe(first.digest);
+    put('layout.tsx', "import './globals.css'; import './second.css'");
+    put('second.css', css);
+    expect(() => service.inspectTailwindMotion(entry)).toThrow();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

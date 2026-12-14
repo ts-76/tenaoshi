@@ -57,7 +57,7 @@ try {
     recursive: true,
     filter: (file) => !['.next', 'node_modules', 'pnpm-lock.yaml'].includes(path.basename(file)),
   });
-  execFileSync('pnpm', ['add', '-D', path.resolve(temp, packed.filename)], {
+  execFileSync('pnpm', ['add', '-D', 'tailwindcss@4.1.18', path.resolve(temp, packed.filename)], {
     cwd: app,
     stdio: 'inherit',
     timeout: 180000,
@@ -69,6 +69,12 @@ try {
   fs.writeFileSync(
     pageFile,
     "import { count } from '../count';\n" + source().replace('<h1>', '<h1 data-count={count}>'),
+  );
+  const layout = path.join(app, 'app/layout.jsx');
+  fs.writeFileSync(layout, "import './globals.css';\n" + fs.readFileSync(layout, 'utf8'));
+  fs.writeFileSync(
+    path.join(app, 'app/globals.css'),
+    '@import "tailwindcss";\n@theme { --color-brand: red; }',
   );
   const port = await start('next/dist/bin/next', ['dev', '--webpack', '-H', '127.0.0.1']);
   const editor = await start('tenaoshi/dist/cli.js', [String(port), '--no-skills']);
@@ -93,6 +99,14 @@ try {
     .locator('html[data-tenaoshi-design-mode]')
     .waitFor({ state: 'attached', timeout: 15000 });
   await heading.click();
+  await page.getByRole('button', { name: 'Animation', exact: true }).click();
+  const motion = page.getByRole('dialog', { name: 'CSS animation' });
+  await motion.getByRole('button', { name: 'Review changes' }).click();
+  await motion.locator('pre').nth(1).waitFor();
+  assert.match(await motion.innerText(), /app[/]globals.css/);
+  assert.match(await motion.innerText(), /app[/]page.jsx/);
+  await motion.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(source(), before);
   const opened = page.context().waitForEvent('page');
   await page.getByRole('button', { name: 'Open Live Preview' }).click();
   const live = await opened;

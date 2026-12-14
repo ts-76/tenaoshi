@@ -14,7 +14,7 @@ import { pollPreview } from './acceptance-poll.mjs';
 const source = `import React from 'react'
 import {createRoot} from 'react-dom/client'
 import './app.css'
-createRoot(document.querySelector('#app')).render(<main><div className="card">Example</div></main>)`;
+createRoot(document.querySelector('#app')).render(<main><div className="card">Example</div><div className={"second"}>Second</div></main>)`;
 
 for (const version of [3, 4]) {
   const root = await mkdtemp(fileURLToPath(new URL('../.motion-fixture-', import.meta.url)));
@@ -53,8 +53,11 @@ for (const version of [3, 4]) {
             const compiler = await compile(
               code.replace('@import "tailwindcss";', '@tailwind utilities;'),
             );
-            const classes = (await read('App.tsx')).match(/className="([^"]+)"/)[1];
-            return compiler.build(classes.split(' '));
+            const classes = Array.from(
+              (await read('App.tsx')).matchAll(/className=\{?"([^"]+)"/g),
+              (m) => m[1],
+            );
+            return compiler.build(classes.flatMap((value) => value.split(' ')));
           },
         },
       ],
@@ -112,6 +115,33 @@ for (const version of [3, 4]) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     assert.equal(await pollPreview(animation, (v) => v === 'none'), 'none');
     await btn('Select').click();
+    const first = await read('App.tsx');
+    for (const duration of ['600', '900']) {
+      await page.locator('.layer-select').filter({ hasText: 'Second' }).click();
+      await btn('Animation').click();
+      await dialog.getByLabel('Duration (ms)').fill(duration);
+      await dialog.getByRole('button', { name: 'Review changes' }).click();
+      await dialog.getByRole('button', { name: 'Save animation' }).click();
+      await dialog.waitFor({ state: 'hidden' });
+      const saved = await read(file);
+      if (duration === '600') assert.equal(saved, updated);
+      else assert.match(saved, /tenaoshi-fade-in-900ms-ease-out 900ms ease-out/);
+      assert.equal(
+        ((await read('App.tsx')).match(/motion-safe:animate-tenaoshi-fade-in/g) ?? []).length,
+        2,
+      );
+      await btn('Undo').click();
+      assert.equal(
+        await pollPreview(
+          () => read('App.tsx'),
+          (s) => s === first,
+        ),
+        first,
+      );
+      assert.equal(await read(file), updated);
+      await page.reload();
+      await target.waitFor();
+    }
     await btn('Undo').click();
     for (const [name, before] of [
       [file, initial],
