@@ -108,6 +108,34 @@ export default defineConfig({
 
 ソースの変更は従来どおり注釈を送信し、返された差分を確認して適用します。
 
+### JSX の構造変更を提案する
+
+対象レイヤーを選び、**Annotate layer** で注釈を付けて **Copy agent prompt** で送信します。次の例では、4行5列にある要素を同じファイルの6行3列にある親要素の先頭に移します。`tool` は指定した MCP ツールを呼び出して構造化された結果を返す関数です。行と列には実際の開始タグの位置を1から数えて指定してください。
+
+```js
+const { annotations } = await tool('get_annotation_batch', { batchId });
+const note = annotations.find((item) => item.id === annotationId);
+if (note?.anchor.source?.split(':').slice(0, 3).join(':') !== 'src/App.tsx:4:5')
+  throw Error('Check the pin');
+const file = 'src/App.tsx';
+const { expectedDigest } = await tool('read_annotation_source', { batchId, file });
+const target = { batchId, annotationId, file, expectedDigest, line: 4, column: 5 };
+const { files } = await tool('propose_jsx_edit', {
+  ...target,
+  operation: 'move',
+  parent: { line: 6, column: 3 },
+  index: 0,
+});
+```
+
+- **移動・複製**では `move` または `duplicate` に移動先・複製先の `parent` と `index` を渡します。`index` は変更前の直下の要素を0から数えた位置です。末尾に追加する場合は要素数を指定します。
+- **挿入**では親に注釈を付け、`{ ...target, operation: 'insert', index: 0, jsx: '<span>New</span>' }` を渡します。
+- **抽出**では対象の要素に注釈を付け、`{ ...target, operation: 'extract', name: 'Badge' }` を渡します。
+
+対象は JSX・TSX 内の静的な HTML 要素です。挿入先の直下に式や本文が混在する場合、不正な入れ子になる場合、移動で JSX のスコープをまたぐ場合は拒否します。注釈時と現在のファイルのダイジェストが異なる場合は、再読み込みして注釈を付け直します。
+
+成功すると `files` に差分が返り、注釈に結果が登録されます。同じ注釈への再報告は不要です。ほかの注釈の処理が終わったら、エディターの **Review changes** から却下または適用します。適用するまでソースは変わりません。適用後は **Undo** で元に戻せます。
+
 ### デザイントークンの変更を1回だけ許可する
 
 **Design tokens** で編集可能な共通定義を選び、**MCP permission** で60秒間の許可を与えます。表示されたラベルをエージェントに渡してください。MCP の認証情報を持つクライアントが `apply_permitted_token` にその `label` と同じ種類の新しい値 `value` を指定すると、共通定義とその利用箇所に反映されます。**Revoke MCP** で解除でき、切断や再起動でも失効します。保存結果は **History** から確認・取り消しできます。画面共有とは別の許可で、エージェント自身が持つファイル操作権限には影響しません。
