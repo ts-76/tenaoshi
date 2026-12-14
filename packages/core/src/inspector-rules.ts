@@ -253,7 +253,10 @@ export function inspectorRules(
         }
         if (!selector || selector.length > 1024) continue;
         try {
-          if ((parent || layered || scoped || rule.parentStyleSheet?.ownerRule) && !container)
+          if (
+            (!file || parent || layered || scoped || rule.parentStyleSheet?.ownerRule) &&
+            !container
+          )
             continue;
           const probeSelector = scoped || (container && /&|:scope\b/i.test(selector));
           if (probeSelector || element.matches(selector)) {
@@ -298,24 +301,32 @@ export function inspectorRules(
     }
   }
 
-  for (const sheet of Array.from(win.document.styleSheets)) {
+  for (const sheet of [
+    ...Array.from(win.document.styleSheets),
+    ...(win.document.adoptedStyleSheets ?? []),
+  ]) {
     const owner = sheet.ownerNode;
     const viteId = owner instanceof Element ? owner.getAttribute('data-vite-dev-id') : null;
-    let file: string;
+    let file = '';
     if (viteId) file = viteId;
     else if (sheet.href) {
       const url = new URL(sheet.href, win.location.href);
-      if (url.origin !== win.location.origin) continue;
-      try {
-        const pathname = decodeURIComponent(url.pathname).replace(/^\/__tenaoshi_proxy__/, '');
-        file = pathname.startsWith('/@fs/') ? pathname.slice(5) : pathname.replace(/^\//, '');
-      } catch {
-        continue;
-      }
-    } else continue;
-    if (!/\.(?:css|scss)$/i.test(file) || file.length > 2048) continue;
+      if (url.origin === win.location.origin)
+        try {
+          const pathname = decodeURIComponent(url.pathname).replace(/^\/__tenaoshi_proxy__/, '');
+          file = pathname.startsWith('/@fs/') ? pathname.slice(5) : pathname.replace(/^\//, '');
+        } catch {
+          // A malformed path cannot be a workspace destination.
+        }
+    }
     try {
       const rules = sheet.cssRules;
+      // Inline and constructed stylesheets can override workspace CSS, but
+      // must never appear as writable files or contribute to the source menu.
+      if (!/\.(?:css|scss)$/i.test(file) || file.length > 2048) {
+        add(rules, '', null, undefined, false, false, true);
+        continue;
+      }
       if (stylesheets && stylesheets.length < 60 && !stylesheets.includes(file))
         stylesheets.push(file);
       const authored =

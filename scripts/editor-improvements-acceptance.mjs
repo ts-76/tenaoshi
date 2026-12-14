@@ -730,6 +730,8 @@ try {
     'implicit.css',
     'nested.css',
     'linked.css',
+    'inline',
+    'adopted',
     shell +
       inactiveTracks +
       ' @container (min-width:1px) { .destination { grid-template-columns:48px 1fr } }',
@@ -753,8 +755,25 @@ try {
       shell.replace('80px 1fr', '80px 1fr !important'),
     shell + ' @container (min-width:1px) { .destination { grid-template-columns:48px 1fr } }',
   ]) {
-    await loadGrid(rules.endsWith('.css') ? shell : rules);
+    const runtimeSheet = rules === 'inline' || rules === 'adopted';
+    await loadGrid(runtimeSheet || rules.endsWith('.css') ? shell : rules);
     if (rules.endsWith('.css')) await linkGridSheet(rules);
+    if (runtimeSheet) {
+      await grid.evaluate((el, kind) => {
+        const css =
+          '@container (min-width:1px) { .destination { grid-template-columns:48px 1fr } }';
+        const doc = el.ownerDocument;
+        if (kind === 'inline') {
+          const style = doc.createElement('style');
+          style.textContent = css;
+          doc.head.append(style);
+        } else {
+          const sheet = new CSSStyleSheet();
+          sheet.replaceSync(css);
+          doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, sheet];
+        }
+      }, rules);
+    }
     assert.equal(
       await pollPreview(
         () => grid.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ')[0]),
