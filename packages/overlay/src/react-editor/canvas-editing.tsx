@@ -756,6 +756,7 @@ export function CanvasEditing({
             selection.inlineStyle ?? '',
           ) && (
             <CanvasGrid
+              scale={scale}
               key={JSON.stringify([selection.instanceId, styleScope.request, styleScope.preferred])}
               editor={editor}
               selection={selection}

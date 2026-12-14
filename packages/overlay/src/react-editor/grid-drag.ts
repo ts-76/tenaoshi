@@ -42,6 +42,7 @@ export function gridHandles(context: DestinationContext, styles: Selection['styl
     const gap = x ? 'columnGap' : 'rowGap';
     const rendered = styles[field]?.split(/\s+/);
     if (!rendered || rendered.length > 24 || !rendered.every((part) => pixels.test(part))) continue;
+    if (styles[gap] !== 'normal' && !pixels.test(styles[gap] ?? '')) continue;
     const spacing = styles[gap] === 'normal' ? 0 : parseFloat(styles[gap] ?? '');
     if (!Number.isFinite(spacing)) continue;
     const tracks = gridSource(context, field);
