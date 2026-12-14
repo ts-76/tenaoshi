@@ -240,6 +240,7 @@ test.each(['tsconfig.json', 'jsconfig.json'])(
 );
 
 test.each([
+  { '@/App': ['./app-types.d.ts', './Alternate', './App'] },
   { '@/App': ['./Alternate', './App'] },
   { '@/*': ['./*'], '@/App': ['./Alternate'] },
   { '@*': ['.*'], '@/*': ['./Alternate'] },
@@ -248,6 +249,7 @@ test.each([
   const { root, write, component, target } = setup(app, "import 'server-only';" + card);
   write('tsconfig.json', JSON.stringify({ compilerOptions: { paths } }));
   write('Client.tsx', "'use client';import {App} from '@/App';");
+  write('app-types.d.ts', 'export declare function App(): unknown;');
   write('Alternate.tsx', app);
   const store = new AnnotationStore(root, new MutationService(root));
   for (const apply of [false, true]) {

@@ -328,6 +328,7 @@ function hasClientParent(paths: ProjectPaths, caller: string) {
             } catch {
               continue;
             }
+            if (child.endsWith('.d.ts')) continue;
             const list = parents.get(child) ?? [];
             list.push(file);
             parents.set(child, list);
