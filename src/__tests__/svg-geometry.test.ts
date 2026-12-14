@@ -1,5 +1,5 @@
 import { expect, test } from 'vite-plus/test';
-import { svgGeometry, type SvgTool } from '@tenaoshi/core';
+import { starVertices, polygonVertices, svgGeometry, type SvgTool } from '@tenaoshi/core';
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -112,3 +112,14 @@ test.each(['rect', 'circle', 'ellipse'] as const)(
     }
   },
 );
+
+test('stars round trip as editable polygons and malformed lists are not partially parsed', () => {
+  const vertices = starVertices([10, 20, 200, 100]);
+  expect(vertices).toHaveLength(10);
+  expect(polygonVertices(svgGeometry({ tool: 'polygon', points: vertices }).points)).toEqual(
+    vertices,
+  );
+  expect(polygonVertices('1,2 3,4 5,6 7')).toBeUndefined();
+  expect(polygonVertices('1,2 3,4 5,6px')).toBeUndefined();
+  expect(() => svgGeometry({ tool: 'polygon', points })).toThrow();
+});

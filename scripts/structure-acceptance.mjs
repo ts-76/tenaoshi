@@ -13,7 +13,7 @@ const filename = join(root, 'App.tsx');
 const stylesheet = join(root, 'fixture.css');
 const original = `import './fixture.css';
 function h(tag, attributes, ...children) {
-  const element = ['svg','rect','path'].includes(tag) ? document.createElementNS('http://www.w3.org/2000/svg',tag) : document.createElement(tag);
+  const element = ['svg','rect','path','polygon'].includes(tag) ? document.createElementNS('http://www.w3.org/2000/svg',tag) : document.createElement(tag);
   for (const [name, value] of Object.entries(attributes || {})) {
     if (name === "style") Object.assign(element.style, value);
     else element.setAttribute(name === 'className' ? 'class' : name === 'fillOpacity' ? 'fill-opacity' : name, value);
@@ -194,6 +194,42 @@ try {
   await geometry.getByRole('button', { name: 'Cancel' }).click();
   await undoOnce();
   await map.locator('path').waitFor({ state: 'detached' });
+  for (const shape of ['Polygon', 'Star']) {
+    await map.click();
+    await draw.click();
+    await geometry.getByRole('button', { name: shape, exact: true }).click();
+    if (shape === 'Polygon') {
+      const box = await area.boundingBox();
+      for (const [x, y] of [
+        [-40, -40],
+        [40, -40],
+        [40, 40],
+        [-40, 40],
+      ])
+        await page.mouse.click(box.x + box.width / 2 + x, box.y + box.height / 2 + y);
+    }
+    const polygon = map.locator('polygon');
+    const before = await area.locator('polygon').getAttribute('points');
+    assert.equal(before.split(' ').length, shape === 'Star' ? 10 : 4);
+    assert.equal(await readFile(filename, 'utf8'), original);
+    await save.click();
+    await polygon.waitFor();
+    await page.reload();
+    assert.equal(await polygon.getAttribute('points'), before);
+    await polygon.click();
+    await editShape.click();
+    await xs.first().fill('96');
+    await geometry.getByRole('button', { name: 'Cancel' }).click();
+    assert.equal(await polygon.getAttribute('points'), before);
+    await editShape.click();
+    await xs.first().fill('95');
+    await save.click();
+    await map.locator('polygon[points^="95,"]').waitFor();
+    await undo.click();
+    await map.locator('polygon[points="' + before + '"]').waitFor();
+    await undoOnce();
+    await polygon.waitFor({ state: 'detached' });
+  }
   for (const name of [
     'Map',
     'Painted',
