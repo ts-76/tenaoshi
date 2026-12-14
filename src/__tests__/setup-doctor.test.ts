@@ -303,3 +303,19 @@ test('recognizes the Vite Plus config type inside defineConfig', () => {
   expect(read()).toContain('plugins: [tenaoshiSourceStamping()]');
   expect(diagnose(root).status).toBe('configured');
 });
+
+test.each(['@ts-expect-error', '@ts-ignore'])(
+  'does not split %s from its export across references',
+  (directive) => {
+    const source =
+      '// ' +
+      directive +
+      '\n/// <reference types="vite/client" />\nexport default {server:{proxy:{"/api":{rewrite:path=>path.slice(4)}}}}';
+    reactProject(source);
+    rmSync(join(root, 'vite.config.ts'));
+    write('vite.config.mjs', source);
+    expect(setup(root).message).toContain('manually');
+    expect(setup(root, '0'.repeat(64)).ok).toBe(false);
+    expect(readFileSync(join(root, 'vite.config.mjs'), 'utf8')).toBe(source);
+  },
+);
