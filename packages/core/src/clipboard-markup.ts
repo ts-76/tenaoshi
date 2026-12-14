@@ -13,6 +13,7 @@ export function clipboardMarkup(input: string): ClipboardNode {
   if (
     typeof input !== 'string' ||
     input.length > 32768 ||
+    new TextEncoder().encode(input).length > 32768 ||
     input.includes('\0') ||
     /[{}]/.test(input)
   )

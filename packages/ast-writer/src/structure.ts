@@ -949,7 +949,9 @@ export function mutateStructure(
   function checkPlacement(parent: t.JSXElement, child: string | t.JSXElement) {
     const name = typeof child === 'string' ? child : child.openingElement.name;
     const tag = typeof name === 'string' ? name : t.isJSXIdentifier(name) ? name.name : '';
-    const frame = sectioningTags.includes(tag);
+    const frame =
+      sectioningTags.includes(tag) ||
+      (change.type === 'clipboard-markup' && /^(p|h[1-6])$/.test(tag));
     const descendants = new Set([tag]);
     if (typeof child !== 'string') {
       function collect(node: t.Node): void | typeof t.traverseFast.skip {
@@ -986,7 +988,9 @@ export function mutateStructure(
           const phrasing =
             textTags.includes(outer.name) ||
             (inlineTags.has(outer.name) && outer.name !== 'a') ||
-            outer.name === 'button';
+            outer.name === 'button' ||
+            (change.type === 'clipboard-markup' &&
+              ['label', 'pre', 'summary', 'legend'].includes(outer.name));
           if (
             forbidden ||
             (frame && phrasing) ||
