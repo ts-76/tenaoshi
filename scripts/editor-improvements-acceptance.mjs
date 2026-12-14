@@ -577,6 +577,18 @@ try {
   assert.ok(await btn('Save and use').isDisabled());
   await sizesDialog.getByLabel('Width (px)').fill('410');
   await sizesDialog.getByLabel('Height (px)').fill('710');
+  await page.evaluate(() => {
+    window.originalSet = Storage.prototype.setItem;
+    Storage.prototype.setItem = function () {
+      throw new DOMException('Quota', 'QuotaExceededError');
+    };
+  });
+  await btn('Save and use').click();
+  await sizesDialog.getByRole('alert').filter({ hasText: 'Could not save' }).waitFor();
+  assert.equal(await sizeName.inputValue(), 'Counter');
+  await page.evaluate(() => {
+    Storage.prototype.setItem = window.originalSet;
+  });
   await btn('Save and use').click();
   assert.deepEqual(await dimensions(), [410, 710]);
   await page.reload();
@@ -595,7 +607,17 @@ try {
   await otherDialog.getByLabel('Size name').fill('Counter');
   await otherDialog.getByRole('button', { name: 'Save and use' }).click();
   await otherDialog.waitFor({ state: 'detached' });
-  await otherTab.close();
+  await otherTab.getByRole('button', { name: 'Viewport sizes', exact: true }).click();
+  await otherDialog.getByLabel('Project sizes').selectOption({ index: 1 });
+  await otherDialog.getByLabel('Width (px)').fill('401');
+  await otherDialog.getByRole('button', { name: 'Update and use' }).click();
+  await page.bringToFront();
+  assert.deepEqual(await pollPreview(dimensions, (d) => d[0] === 401), [401, 710]);
+  await otherTab.bringToFront();
+  await otherTab.getByRole('button', { name: 'Viewport sizes', exact: true }).click();
+  await otherDialog.getByLabel('Width (px)').fill('400');
+  await otherDialog.getByRole('button', { name: 'Update and use' }).click();
+  await otherDialog.waitFor({ state: 'detached' });
   await page.bringToFront();
   await page.reload();
   await select('Static child');
@@ -631,6 +653,10 @@ try {
   assert.equal(await sizeName.inputValue(), 'Kiosk');
   assert.equal(await sizesDialog.locator('option').filter({ hasText: 'Counter' }).count(), 0);
   await sizesDialog.getByRole('button', { name: 'Delete', exact: true }).click();
+  await otherTab.bringToFront();
+  await otherViewport.filter({ hasText: 'Desktop' }).waitFor();
+  await otherTab.close();
+  await page.bringToFront();
   await openSizes();
   assert.equal(await sizesDialog.locator('option').filter({ hasText: 'Kiosk' }).count(), 0);
   await sizesDialog.getByLabel('Device sizes (CSS px)').selectOption('compact');
