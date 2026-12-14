@@ -210,3 +210,21 @@ test('matches a final token before whitespace without changing its formatting', 
   await f.store.editToken(definitions[0].id!, '16px', true);
   expect(f.read('app.css')).toBe(css.replace('12px', '16px'));
 });
+
+test('rejects previously valid migration IDs after escaped registration', async () => {
+  const f = fixture();
+  const css = ':root{--space:12px;--safe:8px}.a{padding:12px;margin:8px}';
+  f.write('app.css', css);
+  const { migrations, choices } = f.store.designTokens();
+  const site = migrations[0];
+  const registration =
+    '@pr\\6f perty --space { syntax: "<length>"; inherits:false; initial-value:4px }';
+  f.write('other.css', registration);
+  for (const apply of [false, true])
+    await expect(f.store.migrateToken(site.id!, choices[site.key][0], apply)).rejects.toThrow(
+      /changed/,
+    );
+  f.write('app.css', registration + css);
+  expect(f.store.designTokens().migrations.map((m) => m.value)).toEqual(['8px']);
+  expect(f.read('app.css')).toBe(registration + css);
+});

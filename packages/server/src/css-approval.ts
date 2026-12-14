@@ -59,20 +59,29 @@ export function cssApproval(
             .replace(/^line-height$/, 'font')
             .replace(/^(inline|block)-size$/, 'size')
             .replace(/^(width|height)$/, 'size');
-        const name = family(d.prop);
+        const affected = (prop: string) => {
+          const name = family(prop);
+          if (name !== 'padding' && name !== 'margin') return [name];
+          if (/^(?:padding|margin)-(?:top|right|bottom|left)$/.test(prop.toLowerCase()))
+            return [prop.toLowerCase()];
+          return ['top', 'right', 'bottom', 'left'].map((side) => name + '-' + side);
+        };
+        const names = affected(d.prop);
         // Different selectors can match the same element. Check all changed declarations together.
         if (
-          families.has(name) ||
+          names.some((name) => families.has(name)) ||
           rule.nodes.some(
             (x) =>
               x !== d &&
               x.type === 'decl' &&
-              (x.prop === 'all' || x.prop.includes('\\') || family(x.prop) === name),
+              (x.prop === 'all' ||
+                x.prop.includes('\\') ||
+                affected(x.prop).some((name) => names.includes(name))),
           ) ||
           root.nodes.some((x) => x !== rule && x.type === 'rule' && x.selector === rule.selector)
         )
           return { reason: dependent };
-        families.add(name);
+        for (const name of names) families.add(name);
         const start = bom + d.source.start.offset + d.prop.length + (d.raws.between ?? ':').length;
         if (original.slice(start, start + d.value.length) !== d.value || parts.length >= 32)
           return { reason: unsupported };
