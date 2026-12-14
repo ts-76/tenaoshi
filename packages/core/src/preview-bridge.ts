@@ -814,21 +814,21 @@ export function tenaoshiBridge(
       })
       .join('');
   }
-  // The client box ends at the padding edge. Only overflow:clip can
-  // extend the visible track area by overflow-clip-margin.
-  function gridClipExtent(cs, horizontal, size) {
+  // Chromium applies clip margins only when both axes clip. Measure
+  // both edges from the padding box so negative margins inset the start too.
+  function gridClipExtent(cs, horizontal, size, start) {
     var overflow = horizontal ? cs.overflowX : cs.overflowY;
     if (overflow === 'visible') return undefined;
-    if (overflow === 'clip' && cs.overflowClipMargin) {
+    var offset = 0;
+    if (cs.overflowX === 'clip' && cs.overflowY === 'clip' && cs.overflowClipMargin) {
       var margin = cs.overflowClipMargin;
-      var pixels = margin.match(/[0-9.]+px/);
-      if (pixels) size += parseFloat(pixels[0]);
-      if (margin.includes('content-box'))
-        size -= parseFloat(horizontal ? cs.paddingRight : cs.paddingBottom);
-      if (margin.includes('border-box'))
-        size += parseFloat(horizontal ? cs.borderRightWidth : cs.borderBottomWidth);
+      var pixels = margin.match(/-?[0-9.]+px/);
+      if (pixels) offset = parseFloat(pixels[0]);
+      var side = horizontal ? (start ? 'Left' : 'Right') : start ? 'Top' : 'Bottom';
+      if (margin.includes('content-box')) offset -= parseFloat(cs['padding' + side]);
+      if (margin.includes('border-box')) offset += parseFloat(cs['border' + side + 'Width']);
     }
-    return String(size);
+    return String(start ? -offset : size + offset);
   }
   function sendMsg(type, el, isShift, refresh, selectedDisplays) {
     if (type === 'tenaoshi:element-selected') rememberSlot(el);
@@ -839,6 +839,8 @@ export function tenaoshiBridge(
       direction: cs.direction,
       gridScrollLeft: String(el.scrollLeft),
       gridScrollTop: String(el.scrollTop),
+      gridClipLeft: gridClipExtent(cs, true, 0, true),
+      gridClipTop: gridClipExtent(cs, false, 0, true),
       gridClientWidth: gridClipExtent(cs, true, el.clientWidth),
       gridClientHeight: gridClipExtent(cs, false, el.clientHeight),
       gridTransformed: cs.display?.includes('grid') && hasGridTransform(el) ? 'yes' : 'no',
