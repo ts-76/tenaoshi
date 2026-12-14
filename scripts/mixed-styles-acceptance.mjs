@@ -1,0 +1,193 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { createServer } from 'vite';
+import { TenaoshiServer } from '../dist/index.js';
+import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
+import { pollPreview } from './acceptance-poll.mjs';
+
+const root = await mkdtemp(fileURLToPath(new URL('../.mixed-fixture-', import.meta.url)));
+const source = `import React from 'react'
+import {createRoot} from 'react-dom/client'
+import stylex from '@stylexjs/stylex'
+import moduleStyles from './Card.module.css'
+import './app.css'
+const styles = stylex.create({ card: { width: 180 } })
+createRoot(document.querySelector('#app')).render(<main>
+  <div className="card w-12 hover:w-16">Utility</div>
+  <div {...stylex.props(styles.card)} className={moduleStyles.card}>Module</div>
+</main>)`;
+const css = '.card { width: 120px; }\n@media (max-width: 480px) { .card { width: 96px; } }\n';
+const moduleCss = '.card { width: 140px; }\n';
+// Use fixed compiler output so the order can be reversed without installing a toolchain.
+const generated =
+  '.w-12 { width: 48px } .hover\\:w-16:hover { width: 64px } .x123 { width: 180px }';
+const write = (name, contents) => writeFile(join(root, name), contents);
+const read = (name) => readFile(join(root, name), 'utf8');
+let vite, editor, browser;
+try {
+  await write(
+    'index.html',
+    `<!doctype html><style id="generated">${generated}</style><div id="app"></div><script type="module" src="/App.tsx"></script>`,
+  );
+  await write('package.json', '{"type":"module"}');
+  await write('tailwind.config.js', 'export default {}');
+  await write(
+    'stylex.js',
+    "export default {create: x=>x, props: () => ({ref: el => { el?.classList.add('x123') }})}",
+  );
+  await write('App.tsx', source);
+  await write('Card.module.css', moduleCss);
+  await write('app.css', css);
+  vite = await createServer({
+    root,
+    configFile: false,
+    resolve: { alias: { '@stylexjs/stylex': join(root, 'stylex.js') } },
+    plugins: [tenaoshiSourceStamping({ editor: false })],
+    server: { host: '127.0.0.1', port: 0 },
+  });
+  await vite.listen();
+  editor = new TenaoshiServer(0, vite.httpServer.address().port, undefined, root);
+  await editor.start();
+  browser = await chromium.launch({ channel: 'chromium' });
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1500, height: 1000 } });
+  page.setDefaultTimeout(7000);
+  await page.goto('http://127.0.0.1:' + editor.server.address().port);
+  const frame = page.frameLocator('iframe[title="App preview"]');
+  const sample = frame.locator('.card');
+  const details = page.locator('.property-details');
+  const width = page.getByRole('textbox', { name: 'Width', exact: true });
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const select = async (text) => {
+    await page.locator('.layer-select').filter({ hasText: text }).last().click();
+    if (!(await details.evaluate((el) => el.open))) await details.locator('> summary').click();
+  };
+  const saveTo = (text) =>
+    details.locator('dt:text-is("Save to") + dd').filter({ hasText: text }).waitFor();
+  async function choose(name, label) {
+    await page.getByRole('combobox', { name, exact: true }).click();
+    await page.getByRole('option', { name: label, exact: true }).click();
+  }
+  async function files(expected = css) {
+    assert.equal(
+      await pollPreview(
+        () => read('app.css'),
+        (v) => v === expected,
+      ),
+      expected,
+    );
+    assert.equal(await read('App.tsx'), source);
+    assert.equal(await read('Card.module.css'), moduleCss);
+  }
+  async function rendered(n) {
+    assert.equal(
+      await pollPreview(
+        () => sample.evaluate((el) => el.offsetWidth),
+        (v) => v === n,
+      ),
+      n,
+    );
+  }
+  try {
+    await select('Utility');
+    await saveTo('app.css');
+    await choose('Style state', 'hover');
+    await saveTo('Tailwind');
+    await choose('Style state', 'Default');
+    await choose('Viewport', 'iPhone 14');
+    await saveTo('max-width');
+    await rendered(96);
+    await width.fill('110');
+    await width.press('Enter');
+    await files(css.replace('96px', '110px'));
+    await rendered(110);
+    await sample.evaluate((el) => el.ownerDocument.defaultView.location.reload());
+    await rendered(110);
+    await button('Undo').click();
+    await files();
+    await rendered(96);
+    await select('Utility');
+    await saveTo('max-width');
+    await button('Resize from the right edge').press('Shift+ArrowRight');
+    await files(css.replace('96px', '106px'));
+    await rendered(106);
+    await button('Undo').click();
+    await files();
+    await page.reload();
+    await select('Utility');
+    await saveTo('app.css');
+    // A CSSOM change between inspection and save doesn't trigger a DOM mutation.
+    await frame
+      .locator('#generated')
+      .evaluate((el) => el.sheet.insertRule('main .card { width: 77px !important }', 0));
+    await rendered(77);
+    await button('Resize from the right edge').press('Shift+ArrowRight');
+    await page
+      .locator('[role="alert"]')
+      .filter({ hasText: /Auto cannot verify/ })
+      .first()
+      .waitFor({ state: 'attached' });
+    await files();
+    await page.reload();
+    await select('Module');
+    await saveTo('Card.module.css');
+    const moduleWidth = async (n) =>
+      assert.equal(
+        await pollPreview(
+          () => frame.getByText('Module', { exact: true }).evaluate((el) => el.offsetWidth),
+          (v) => v === n,
+        ),
+        n,
+      );
+    await width.fill('154');
+    await width.press('Enter');
+    assert.equal(
+      await pollPreview(
+        () => read('Card.module.css'),
+        (text) => text.includes('154px'),
+      ),
+      moduleCss.replace('140px', '154px'),
+    );
+    assert.equal(await read('App.tsx'), source);
+    assert.equal(await read('app.css'), css);
+    await moduleWidth(154);
+    await button('Undo').click();
+    assert.equal(
+      await pollPreview(
+        () => read('Card.module.css'),
+        (text) => text === moduleCss,
+      ),
+      moduleCss,
+    );
+    await moduleWidth(140);
+    await frame.locator('#generated').evaluate((el) => document.head.append(el));
+    await select('Utility');
+    await saveTo('Tailwind');
+    await rendered(48);
+    await select('Module');
+    await details.getByText(/Auto cannot verify/).waitFor();
+    await button('Resize from the right edge').press('Shift+ArrowRight');
+    await page
+      .locator('[role="alert"]')
+      .filter({ hasText: /Auto cannot verify/ })
+      .first()
+      .waitFor({ state: 'attached' });
+    await files();
+    await choose('Edit styles in', 'StyleX · styles.card');
+    await saveTo('StyleX');
+    await files();
+    console.log(
+      'PASS mixed Auto routing, viewport, state, numeric input, resize, Undo and rejection',
+    );
+  } catch (e) {
+    console.error(await details.allInnerTexts(), await read('app.css'), await read('App.tsx'));
+    throw e;
+  }
+} finally {
+  await browser?.close();
+  await editor?.stop();
+  await vite?.close();
+  await rm(root, { recursive: true, force: true });
+}

@@ -11,6 +11,7 @@ import {
   assertMigrationCascade,
   previewOrigin,
 } from '../../packages/overlay/src/react-editor/style-cascade.js';
+import { mixedStyleRoutes } from '../../packages/overlay/src/react-editor/mixed-styles.js';
 import { createEditorSession } from '../../packages/overlay/src/react-editor/session.js';
 import type { CssDestination } from '../../packages/overlay/src/react-editor/editor-model.js';
 import {
@@ -2294,3 +2295,42 @@ test.each(['before', 'after'] as const)(
     }
   },
 );
+
+test('mixed Auto respects a narrower override and explicit choices when the preview is uncertain', async () => {
+  const base = { ...css, source: { ...css.source, declarations: { width: '120px' } } };
+  const override = {
+    ...css,
+    rule: { ...css.rule, media: '(min-width: 768px)', matchesViewport: true as const },
+  };
+  const context = routing({ rules: [base, override] });
+  const trace = {
+    incomplete: false,
+    rows: [{ ...base.rule, property: 'width', value: '120px', important: false, conditions: [] }],
+  };
+  const read = vi.fn(async () => trace);
+  const mixedRoutes = await mixedStyleRoutes(context, {}, read, ['width', 'height']);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(resolveStyleDestination({ ...context, mixedRoutes }, 'width')).toEqual({
+    kind: 'css',
+    destination: override,
+  });
+  for (const result of [
+    undefined,
+    { ...trace, incomplete: true },
+    { ...trace, rows: [{ ...trace.rows[0], readOnly: true }] },
+  ]) {
+    const blocked = {
+      ...context,
+      mixedRoutes: await mixedStyleRoutes(context, {}, async () => result, ['width']),
+    };
+    expect(resolveStyleDestination(blocked, 'width')).toBeUndefined();
+    expect(unresolvedDestination(blocked, 'width')).toContain('Edit in');
+    expect(resolveStyleDestination({ ...blocked, preferred: 'tailwind' }, 'width')).toMatchObject({
+      kind: 'tailwind',
+      breakpoint: 'md',
+    });
+    expect(resolveStyleDestination({ ...blocked, preferred: ruleKey(base.rule) }, 'width')).toEqual(
+      { kind: 'css', destination: base },
+    );
+  }
+});
