@@ -693,6 +693,8 @@ try {
       ' #app { @scope (& > main) { @container (min-width:1px) { :scope > .destination { grid-template-columns:48px 1fr } } } }',
     shell +
       ' #app { @scope (& > main) { @container (min-width:1px) { & > .destination { grid-template-columns:48px 1fr } } } }',
+    shell +
+      ' @container (min-width:1px) { :scope .destination { grid-template-columns:48px 1fr } }',
     shell.slice(0, -1) + '; @container (min-width:1px) { grid-template-columns:48px 1fr } }',
     shell +
       ' main { @container shell (min-width:1px) { & > .destination { grid-template-columns:48px 1fr } } }',
@@ -719,6 +721,7 @@ try {
       ' @scope (main) to (.destination) { @container (min-width:1px) { .destination { grid-template-columns:32px 1fr } } }' +
       ' @layer layout { @container (min-width:1px) { main .destination { grid-template-columns:48px 1fr } } }' +
       ' .missing { @scope (& > main) { @container (min-width:1px) { & > .destination { grid-template-columns:32px 1fr } } } }' +
+      ' @container (min-width:1px) { .destination:scope { grid-template-columns:32px 1fr } }' +
       ' .other { @container (min-width:1px) { grid-template-columns:32px 1fr } }' +
       ' @container shell (min-width:900px) { .destination { grid-template-columns:48px 1fr } }',
   );

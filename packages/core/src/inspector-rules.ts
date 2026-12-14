@@ -229,22 +229,24 @@ export function inspectorRules(
             !conditions.some((header) => header.startsWith('@container'))
           )
             continue;
-          // Only the browser can bind :scope to the correct root and honor scope limits.
-          if (scoped || element.matches(selector)) {
+          // matches() binds :scope to the selected element. Stylesheets bind
+          // it to the document root or the nearest enclosing @scope instead.
+          const probeSelector = scoped || (conditions.length > 0 && /:scope\b/i.test(selector));
+          if (probeSelector || element.matches(selector)) {
             const state = conditions.length
-              ? containerState(conditions, scoped ? selector : '*')
+              ? containerState(conditions, probeSelector ? selector : '*')
               : undefined;
             if (state === 'inactive') continue;
             const key = JSON.stringify([file, selector, media]);
             // The menu needs one lookup per source, but equal-specificity
             // declarations must retain their individual positions.
-            const matchedSelectors = matchingArms(selector);
+            const matchedSelectors = probeSelector ? undefined : matchingArms(selector);
             const match: InspectorRule = {
               file,
               selector,
               media,
               ...(state && {
-                container: scoped ? 'unknown' : state,
+                container: probeSelector ? 'unknown' : state,
                 ...(layered && { layered: true }),
               }),
               ...((cascadeOnly || seen.has(key)) && { cascadeOnly: true }),
