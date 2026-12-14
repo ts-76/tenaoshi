@@ -120,3 +120,32 @@ test('inspect webpack root layout and recheck nested imports on save', async () 
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('reuses formatted v3 frames only when the static values still match', () => {
+  const fade = { name: 'tenaoshi-fade-in', duration: 600, easing: 'ease', loop: false };
+  const formatted = `module.exports = {
+  theme: {
+    extend: {
+      animation: { 'tenaoshi-fade-in': 'tenaoshi-fade-in 600ms ease' },
+      keyframes: { 'tenaoshi-fade-in': { from: { opacity: '0' }, to: { opacity: '1' } } },
+    },
+  },
+};`;
+  expect(motionPresets(formatted, 3)).toContain(fade.name);
+  expect(writeTailwindMotion(formatted, 3, fade)).toBe(formatted);
+  const other = { ...fade, duration: 900 };
+  const second = writeTailwindMotion(formatted, 3, other);
+  expect(second).toContain('tenaoshi-fade-in-900ms-ease');
+  expect(writeTailwindMotion(second, 3, fade)).toBe(second);
+  for (const change of [
+    "opacity: '0.5'",
+    'opacity: getOpacity()',
+    "opacity: '0', color: 'red'",
+    '...other',
+    "opacity: '0', opacity: '0'",
+  ]) {
+    const edited = formatted.replace("opacity: '0'", change);
+    expect(motionPresets(edited, 3)).not.toContain(fade.name);
+    expect(() => writeTailwindMotion(edited, 3, other)).toThrow();
+  }
+});
