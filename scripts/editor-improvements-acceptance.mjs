@@ -1094,6 +1094,19 @@ try {
   }
   const baseGrid =
     '.destination { display:grid; grid-template-columns: 80px 1fr; grid-template-rows: 50px; gap: 12px }';
+  await loadGrid(
+    baseGrid.replace('80px 1fr', '120px 120px').replace('display:grid', 'display:grid;width:100px'),
+  );
+  await select('Receiver');
+  await btn('Adjust Column 2').waitFor();
+  await dragTrack('Column 1', 'gridTemplateColumns', '120px 120px', '136px 120px', 16);
+  await loadGrid(
+    baseGrid
+      .replace('80px 1fr', '80px 100.25px')
+      .replace('display:grid', 'display:grid;width:fit-content;overflow:hidden'),
+  );
+  await select('Receiver');
+  await btn('Adjust Column 2').waitFor();
   await loadGrid(baseGrid.replace('80px 1fr', '0.5px 100px'));
   await select('Receiver');
   await btn('Adjust Column gap').waitFor();
@@ -1125,6 +1138,7 @@ try {
     };
     assert.equal(await pollPreview(offset, (n) => n === pos), pos);
   }
+  assert.equal(await btn('Adjust Column 2').count(), 0);
   await dragTrack('Column 1', 'gridTemplateColumns', '160px 160px', '176px 160px', 16);
   await loadGrid(
     baseGrid.replace('80px 1fr', 'repeat(2, 100px)').replace('50px;', 'repeat(2, 50px);'),
