@@ -1304,16 +1304,122 @@ export function tenaoshiBridge(
       });
   }
 
+  // Sample both states synchronously in the After frame so unrelated differences
+  // between app startups do not count as CSS changes. Exclude inherited custom
+  // properties themselves: only their effect on rendered properties counts.
+  function measureImpact(patch) {
+    const token = patch.property.startsWith('--');
+    const nodes = document.querySelectorAll(token ? 'body, body *' : patch.selector);
+    const properties = token
+      ? [
+          'color',
+          'background-color',
+          'font-size',
+          'font-weight',
+          'line-height',
+          'letter-spacing',
+          'opacity',
+          'width',
+          'height',
+          'margin',
+          'padding',
+          'gap',
+          'border-color',
+          'border-radius',
+          'box-shadow',
+          'transform',
+          'fill',
+          'stroke',
+        ]
+      : [patch.property];
+    const samples = [];
+    let skipped = 0;
+    for (let i = 0; i < Math.min(500, nodes.length); i++) {
+      const node = nodes[i];
+      const style = getComputedStyle(node);
+      if (!node.getClientRects().length || style.visibility !== 'visible') {
+        skipped++;
+        continue;
+      }
+      const label =
+        node.localName +
+        (node.id
+          ? '#' + node.id
+          : Array.from(node.classList)
+              .slice(0, 2)
+              .map((name) => '.' + name)
+              .join(''));
+      samples.push({
+        node,
+        label: label.slice(0, 100) + ' [' + (i + 1) + ']',
+        before: properties.map((prop) => style.getPropertyValue(prop)),
+      });
+    }
+    return () => {
+      const changes = [];
+      for (const { node, label, before } of samples) {
+        const style = getComputedStyle(node);
+        for (let i = 0; i < properties.length; i++) {
+          const value = style.getPropertyValue(properties[i]);
+          if (value !== before[i]) {
+            changes.push(
+              label +
+                ' · ' +
+                properties[i] +
+                ' · ' +
+                before[i].slice(0, 80) +
+                ' → ' +
+                value.slice(0, 80),
+            );
+            break;
+          }
+        }
+      }
+      return {
+        checked: samples.length,
+        skipped: skipped + Math.max(0, nodes.length - 500),
+        count: changes.length,
+        examples: changes.slice(0, 50),
+      };
+    };
+  }
+
   window.addEventListener('message', async function (e) {
     // The editor may have another origin than this page. The referrer names it only until
     // the page navigates; ancestorOrigins names the embedding page for the whole session.
     if (!trustedWindowMessage(e, window.parent, getEditorUrl())) return;
     if (!e.data) return;
+    if (e.data.type === 'tenaoshi:impact-pages') {
+      const paths = new Set();
+      for (const link of Array.from(document.links).slice(0, 200)) {
+        if (
+          link.origin !== location.origin ||
+          link.hasAttribute('download') ||
+          link.search ||
+          link.hash
+        )
+          continue;
+        paths.add(link.pathname.replace(/^\/__tenaoshi_proxy__(?=\/|$)/, '') || '/');
+        if (paths.size >= 30) break;
+      }
+      window.parent.postMessage(
+        { type: 'tenaoshi:impact-pages-result', requestId: e.data.requestId, paths: [...paths] },
+        e.origin,
+      );
+      return;
+    }
     if (e.data.type === 'tenaoshi:compare-css') {
-      const { patch, jsx, after, path, suffix } = e.data;
+      const { patch, jsx, after, path, suffix, measure } = e.data;
+      let impact;
+      if (measure && document.readyState !== 'complete') {
+        window.parent.postMessage({ type: 'tenaoshi:css-pending' }, e.origin);
+        return;
+      }
       let ok = false;
       try {
         const route = location.pathname.replace(/^\/__tenaoshi_proxy__(?=\/|$)/, '') || '/';
+        if (measure && (location.search + location.hash !== suffix || innerWidth !== e.data.width))
+          throw new Error();
         let project;
         if (jsx) {
           if (route !== path || location.search + location.hash !== suffix) throw new Error();
@@ -1406,7 +1512,9 @@ export function tenaoshiBridge(
               rules[0].style.getPropertyValue(prop).trim() === old.trim() &&
               rules[0].style.getPropertyPriority(prop) === priority
             ) {
+              const finish = measure && after ? measureImpact(patch) : undefined;
               if (after) rules[0].style.setProperty(prop, value, priority);
+              impact = finish?.();
               ok = rules[0].style.getPropertyValue(prop).trim() === (after ? value : old).trim();
             }
           }
@@ -1415,7 +1523,7 @@ export function tenaoshiBridge(
       } catch {
         // Inaccessible or transformed stylesheets cannot be compared reliably.
       }
-      window.parent.postMessage({ type: 'tenaoshi:css-result', ok }, e.origin);
+      window.parent.postMessage({ type: 'tenaoshi:css-result', ok, impact }, e.origin);
       return;
     }
     if (e.data.type === 'tenaoshi:verify-document' && readyStateSent) {

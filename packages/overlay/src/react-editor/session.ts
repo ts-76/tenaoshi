@@ -118,6 +118,7 @@ type MotionSettings = {
 };
 type MotionSource = { current?: MotionSettings; available: string[]; authored: string[] };
 type InspectorResponse = {
+  paths?: string[];
   impact?: { count: number; examples: string[]; width: number; path: string; active: boolean };
   boxes?: LayerBox[];
   motion?: MotionTarget[];
@@ -696,6 +697,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       return;
     }
     if (
+      data.type === 'tenaoshi:impact-pages-result' ||
       data.type === 'tenaoshi:class-impact-result' ||
       data.type === 'tenaoshi:inspector-rules-result' ||
       data.type === 'tenaoshi:measure-layers-result' ||
@@ -3359,6 +3361,10 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     },
     writeAutoStyles,
     writeText,
+    async impactPages(signal: AbortSignal) {
+      const { paths } = await readInspector('preview', { type: 'tenaoshi:impact-pages' }, signal);
+      return Array.isArray(paths) ? paths.slice(0, 30) : [];
+    },
     async classImpact(name: string, media: string | null, signal: AbortSignal) {
       type Scan = { sites: { file: string; line: number }[]; skipped: number; limited: boolean };
       const [live, scan] = await Promise.all([
