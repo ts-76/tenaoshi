@@ -159,7 +159,10 @@ session, English labels and a 1500 × 1000 editor window.
    footer. Reload the editor, check both files and switch back to Mobile.
    Undo once to restore the JSX, then again to restore the original CSS.
 4. Repeat the mobile resize in Staged mode. Review the 42px diff and discard.
-   Repeat and apply. Verify both files and rendered widths after each action.
+   Before resizing again, verify that **Review changes** disappears and
+   **Writeback mode** becomes available. Closing the dialog alone leaves
+   the draft intact. Repeat and apply. Check the same controls, both files
+   and the rendered widths after each action.
 5. Append a CSS comment outside the editor in the temporary copy. Undo
    must report a conflict and preserve the complete external edit.
 
@@ -171,6 +174,12 @@ with its existing `cloud-workshop-blue.webp`. The fixture uses a one-pixel
 PNG. Both runs passed all five checkpoints. An initial fixture assumed a
 width-only change. Matching the guide's flex parent reproduced the extra
 sizing declarations and the test now checks all four explicitly.
+
+The draft-clear check also passed on guide revision `d215301` and the fixed
+sample. As a negative control, substitute **Close** for **Discard changes**
+in a temporary copy of the sample test. The earlier test passed all five
+checkpoints. The current test stops before the second resize because
+**Review changes** remains present.
 
 On failure, record the last PASS line, failing assertion, both revisions
 and which run failed. Repeat that command in a fresh copy. A missing app

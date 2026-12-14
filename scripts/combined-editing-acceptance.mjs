@@ -199,15 +199,19 @@ try {
   console.log('PASS inserted image and resize survive reload and undo separately');
   await select();
   const mode = page.getByLabel('Writeback mode');
+  const review = button('Review changes');
   await mode.selectOption('staged');
   for (const action of ['Discard changes', 'Apply changes']) {
     await resize();
-    await button('Review changes').click();
+    await review.click();
     const dialog = page.getByRole('dialog', { name: 'Source changes' });
     await dialog.locator('pre').filter({ hasText: '42px' }).waitFor();
     await files(css);
     await dialog.getByRole('button', { name: action, exact: true }).click();
     await dialog.waitFor({ state: 'hidden' });
+    // Closing the dialog alone leaves a shared CSS draft invisible in both the file and preview.
+    await review.waitFor({ state: 'detached' });
+    await mode.and(page.locator(':enabled')).waitFor();
     const applied = action === 'Apply changes';
     await files(applied ? resized : css);
     await widths(applied ? 42 : 32);
