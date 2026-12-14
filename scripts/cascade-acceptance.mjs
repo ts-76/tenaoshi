@@ -21,7 +21,10 @@ const css = `@layer defaults, emphasis;
 .first { width: 100px; }
 .last { width: 120px; height: 60px; }
 main .first.last { height: 90px; }
-.last:hover { width: 150px; }
+.first.last { opacity: 0.9; }
+.last:hover { width: 150px; opacity: 0.5; }
+a:hover:not(.disabled) { width: 42px; }
+@scope (.card) { :scope .first { width: 42px; } }
 @media (max-width: 1px) { .unrelated:hover .descendant { width: 40px; } }
 .other:hover .missing { width: 42px; }
 main:hover .first { max-height: 180px; }
@@ -85,6 +88,25 @@ try {
       /Read-only[\s\S]*Layer order/,
     );
     await trace.locator('[data-status="Inactive"]').filter({ hasText: '140px' }).waitFor();
+    const summary = details.locator('> summary');
+    await summary.press('Enter');
+    await sample.hover({ force: true });
+    await page.keyboard.press('Enter');
+    await check('width', '150px', 'Specificity');
+    await page
+      .frameLocator('iframe[title="App preview"]')
+      .locator('.control')
+      .hover({ force: true });
+    await check('width', '120px', 'Source order');
+    await choose('Inspect property', 'opacity');
+    await sample.hover({ force: true });
+    await check('opacity', '0.5', 'Source order');
+    await page
+      .frameLocator('iframe[title="App preview"]')
+      .locator('.control')
+      .hover({ force: true });
+    await check('opacity', '0.9', '');
+    await choose('Inspect property', 'width');
     await choose('Style state', 'hover');
     await winner.filter({ hasText: '150px' }).waitFor();
     await sample.hover({ force: true });
