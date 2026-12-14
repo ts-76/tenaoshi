@@ -2,8 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { camelToKebab, type DeclarationTrace } from '@tenaoshi/core';
 import type { EditorSession } from './session.js';
 import type { Selection } from './editor-model.js';
-import { destinationReadOnly, ruleKey, type DestinationContext } from './style-destinations.js';
-import { previewLonghands, previewNames, rankDeclarations } from './style-cascade.js';
+import {
+  destinationReadOnly,
+  resolveStyleDestination,
+  ruleKey,
+  type DestinationContext,
+} from './style-destinations.js';
+import { kebabToCamel, previewLonghands, previewNames, rankDeclarations } from './style-cascade.js';
 import { useMessages } from './language.js';
 
 type TraceResult = {
@@ -102,6 +107,7 @@ export function DeclarationList({
   const t = useMessages();
   const { state } = context;
   const { name, trace, rows } = item;
+  const resolved = state && resolveStyleDestination(context, kebabToCamel(name));
   if (!trace) return <p>{t('Unable to read declarations.')}</p>;
   return (
     <section className="declaration-trace" aria-label={t('CSS cascade') + ' · ' + name}>
@@ -125,7 +131,13 @@ export function DeclarationList({
             : !row.readOnly &&
               target &&
               target.source.declarations[row.property] != null &&
-              !destinationReadOnly({ kind: 'css', destination: target }, row.property, state) &&
+              !destinationReadOnly(
+                resolved?.kind === 'css' && resolved.destination === target
+                  ? resolved
+                  : { kind: 'css', destination: target },
+                row.property,
+                state,
+              ) &&
               rows.filter((other) => ruleKey(other.row) === ruleKey(row)).length === 1;
           return (
             <li key={index} data-status={status}>

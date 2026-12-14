@@ -23,7 +23,7 @@ export type StyleDestination =
     }
   | { kind: 'tailwind'; breakpoint?: string; state?: StyleState }
   | { kind: 'stylex'; source: StylexStyleSource; condition: { pseudo?: string; media?: string } }
-  | { kind: 'css'; destination: CssDestination };
+  | { kind: 'css'; destination: CssDestination; appliedState?: StyleState };
 
 export interface DestinationContext {
   preferred: string;
@@ -566,6 +566,12 @@ export function resolveStyleDestination(
   if (route !== undefined) {
     const winner = context.rules.find(({ rule }) => ruleKey(rule) === route);
     if (!winner) return;
+    // In a simulated state, an unlayered base declaration can still win
+    // over a layered state utility. Only Auto has verified that exact source.
+    if (state && !selectorStates(winner.rule.selector).length) {
+      const applied = { kind: 'css' as const, destination: winner, appliedState: state };
+      return destinationReadOnly(applied, property, state) ? undefined : applied;
+    }
     const target = cssTarget(winner, rules, state);
     if (!target || destinationReadOnly(css(target), property, state)) return;
     // An equally specific media rule can override the winner only if it
@@ -693,7 +699,7 @@ export function destinationReadOnly(
   if (!destination) return 'Choose an available editing source.';
   if (destination.kind === 'css') {
     const { rule, source } = destination.destination;
-    if (state && !targetsState(rule.selector, state))
+    if (state && destination.appliedState !== state && !targetsState(rule.selector, state))
       return 'No authored :' + state + ' rule is available for this source.';
     if (!state && selectorStates(rule.selector).length)
       return 'Select the state for this authored rule.';
