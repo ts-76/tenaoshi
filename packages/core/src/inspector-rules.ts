@@ -170,7 +170,13 @@ export function inspectorRules(
       } else if (typeof CSSScopeRule !== 'undefined' && rule instanceof CSSScopeRule) {
         const start = rule.start ? ' (' + rule.start + ')' : '';
         const end = rule.end ? ' to (' + rule.end + ')' : '';
-        descend(rule.cssRules, parent, layered, [...conditions, '@scope' + start + end]);
+        // In the scope prelude & refers to the enclosing style rule. Inside
+        // the scope the browser must bind it to the new scope root instead.
+        descend(rule.cssRules, '', layered, [
+          ...conditions,
+          ...(parent ? [parent] : []),
+          '@scope' + start + end,
+        ]);
       } else if (typeof CSSLayerBlockRule !== 'undefined' && rule instanceof CSSLayerBlockRule) {
         descend(rule.cssRules, parent, true);
       } else if (rule.type === 12) {
