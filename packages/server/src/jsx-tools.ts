@@ -274,12 +274,13 @@ export function proposedJsx(code: string, input: JsxProposal) {
     return matches[0];
   }
   function elementChildren(parent: JSXElement) {
-    // Only formatting across a line break disappears in JSX. Inline spaces
-    // and non-breaking spaces are rendered text, even when trim() is empty.
-    const children = parent.children.filter(
-      (node) =>
-        node.type !== 'JSXText' || !/[\r\n]/.test(node.value) || /[^ \t\r\n]/.test(node.value),
-    );
+    const children = parent.children.filter((node) => {
+      if (node.type !== 'JSXText') return true;
+      // Babel decodes references like &#10; in node.value. Only ignore
+      // literal formatting whitespace spanning a source line break.
+      const raw = code.slice(node.start!, node.end!);
+      return !/[\r\n]/.test(raw) || /[^ \t\r\n]/.test(raw);
+    });
     if (children.some((node) => node.type !== 'JSXElement'))
       throw Error('Choose a parent with only direct elements and formatting newlines.');
     return children;
