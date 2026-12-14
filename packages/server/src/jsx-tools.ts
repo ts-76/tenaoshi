@@ -44,7 +44,15 @@ function staticAttribute(attribute: JSXElement['openingElement']['attributes'][n
     value?.type === 'StringLiteral'
   );
 }
-function safe(el: JSXElement, allowBlocks = false) {
+function safe(el: JSXElement, allowBlocks = false, inSection = false) {
+  if (
+    el.openingElement.typeParameters ||
+    el.openingElement.typeArguments ||
+    (tag(el) === 'br' && !el.openingElement.selfClosing)
+  )
+    throw Error('Choose static HTML without type arguments or invalid void elements.');
+  const section = ['header', 'footer'].includes(tag(el));
+  if (section && inSection) throw Error('Nested header or footer is not valid here.');
   if (
     ![
       ...(allowBlocks ? blocks : []),
@@ -67,6 +75,7 @@ function safe(el: JSXElement, allowBlocks = false) {
       safe(
         child,
         allowBlocks && ['div', 'section', 'article', 'aside', 'header', 'footer'].includes(tag(el)),
+        section || inSection,
       );
     else if (child.type !== 'JSXText') throw Error('JSX expressions may depend on local scope.');
   }
@@ -85,22 +94,22 @@ function container(el: JSXElement, block = false) {
   )
     throw Error('Select an explicit HTML container that accepts inline children.');
 }
+function boundary(parents: Map<JSXElement, JSXElement>, node: JSXElement) {
+  let parent = parents.get(node);
+  while (
+    parent &&
+    /^[a-z]+$/.test(tag(parent)) &&
+    !['svg', 'math', 'template'].includes(tag(parent))
+  ) {
+    node = parent;
+    parent = parents.get(node);
+  }
+  return node;
+}
 export function transformJsx(code: string, input: z.infer<typeof jsxAction>) {
   const ast = tree(code),
     elements: JSXElement[] = [];
   const parents = new Map<JSXElement, JSXElement>();
-  function boundary(node: JSXElement) {
-    let parent = parents.get(node);
-    while (
-      parent &&
-      /^[a-z]+$/.test(tag(parent)) &&
-      !['svg', 'math', 'template'].includes(tag(parent))
-    ) {
-      node = parent;
-      parent = parents.get(node);
-    }
-    return node;
-  }
   const slots: { start: number; end: number; line: number; source: string; parent: JSXElement }[] =
     [];
   traverseFast(ast, (n) => {
@@ -191,7 +200,7 @@ export function transformJsx(code: string, input: z.infer<typeof jsxAction>) {
       container(el, block);
       // Crossing a conditional, callback or component boundary changes when or
       // how often a child renders, even if all its own values are literals.
-      if (boundary(el) !== boundary(slot.parent))
+      if (boundary(parents, el) !== boundary(parents, slot.parent))
         throw Error(
           'Move within the same JSX scope. Crossing a component, loop or expression can change rendering.',
         );
@@ -218,4 +227,96 @@ export function transformJsx(code: string, input: z.infer<typeof jsxAction>) {
       ? input.file + ':' + parent.loc!.start.line + ':' + (parent.loc!.start.column + 1)
       : undefined,
   };
+}
+
+const location = z.strictObject({
+  line: z.number().int().positive(),
+  column: z.number().int().positive(),
+});
+export const jsxProposal = location.extend({
+  file: jsxAction.shape.file,
+  expectedDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  operation: z.enum(['insert', 'duplicate', 'move', 'extract']),
+  parent: location.optional(),
+  index: z.number().int().nonnegative().optional(),
+  jsx: z.string().min(1).max(16384).optional(),
+  name: jsxAction.shape.name.optional(),
+});
+export type JsxProposal = z.infer<typeof jsxProposal>;
+
+export function proposedJsx(code: string, input: JsxProposal) {
+  const { operation, parent, index, jsx, name } = input;
+  if (operation === 'extract') {
+    if (parent || index !== undefined || jsx !== undefined)
+      throw Error('Only supply a component name for extraction.');
+    return transformJsx(code, { ...input, action: 'jsx', mode: 'extract', apply: false }).content;
+  }
+  if (
+    name !== undefined ||
+    index === undefined ||
+    (operation === 'insert' ? !jsx || parent : !parent || jsx !== undefined)
+  )
+    throw Error(
+      'Specify an index and either JSX for insertion or a destination parent for move and duplicate.',
+    );
+  const elements: JSXElement[] = [];
+  const parents = new Map<JSXElement, JSXElement>();
+  traverseFast(tree(code), (n) => {
+    if (n.type !== 'JSXElement') return;
+    elements.push(n);
+    for (const child of n.children) if (child.type === 'JSXElement') parents.set(child, n);
+  });
+  function find(at: z.infer<typeof location>) {
+    const matches = elements.filter(
+      (e) => e.loc?.start.line === at.line && e.loc.start.column + 1 === at.column,
+    );
+    if (matches.length !== 1) throw Error('Select one current JSX opening tag.');
+    return matches[0];
+  }
+  const target = find(input);
+  const destination = parent ? find(parent) : target;
+  let child = target;
+  if (jsx !== undefined) {
+    const statement = tree(jsx).program.body[0];
+    if (
+      statement?.type !== 'ExpressionStatement' ||
+      statement.expression.type !== 'JSXElement' ||
+      statement.expression.start !== 0 ||
+      statement.expression.end !== jsx.length
+    )
+      throw Error('Insert exactly one static JSX element.');
+    child = statement.expression;
+  } else {
+    const origin = parents.get(target);
+    if (!origin) throw Error('Select a direct HTML child.');
+    container(origin, blocks.includes(tag(target)));
+    if (boundary(parents, origin) !== boundary(parents, destination))
+      throw Error('Stay in the same JSX scope.');
+    if (destination.start! >= target.start! && destination.end! <= target.end!)
+      throw Error('Cannot place a node inside itself.');
+  }
+  container(destination, blocks.includes(tag(child)));
+  let inSection = false;
+  for (let up: JSXElement | undefined = destination; up; up = parents.get(up)) {
+    if (['header', 'footer'].includes(tag(up))) inSection = true;
+    if (['svg', 'math', 'template'].includes(tag(up))) throw Error('Choose an HTML container.');
+  }
+  safe(child, true, inSection);
+  const siblings = destination.children.filter((n) => n.type !== 'JSXText' || n.value.trim());
+  if (siblings.some((n) => n.type !== 'JSXElement') || index > siblings.length)
+    throw Error('Choose an unambiguous index among direct element children.');
+  const at = siblings[index]?.start ?? destination.closingElement!.start!;
+  const text = jsx ?? code.slice(target.start!, target.end!);
+  const start = target.start!,
+    end = target.end!;
+  if (operation === 'move' && (at === start || at === end))
+    throw Error('Choose a different position.');
+  const result =
+    operation !== 'move'
+      ? code.slice(0, at) + text + code.slice(at)
+      : at < start
+        ? code.slice(0, at) + text + code.slice(at, start) + code.slice(end)
+        : code.slice(0, start) + code.slice(end, at) + text + code.slice(at);
+  tree(result);
+  return result;
 }
