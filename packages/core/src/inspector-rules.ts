@@ -161,7 +161,35 @@ export function inspectorRules(
     }
     for (const rule of Array.from(rules)) {
       if (result.length >= limit) return;
-      if (typeof CSSContainerRule !== 'undefined' && rule instanceof CSSContainerRule) {
+      if (rule.type === 3) {
+        const imported = (rule as CSSImportRule).styleSheet;
+        if (imported) {
+          try {
+            // Imported declarations affect the cascade but cannot be edited
+            // through the importing file. Keep their original source order.
+            const url = new URL(imported.href!, win.location.href);
+            if (url.origin !== win.location.origin) continue;
+            const path = decodeURIComponent(url.pathname)
+              .replace(/^\/__tenaoshi_proxy__\//, '')
+              .replace(/^\//, '');
+            add(
+              imported.cssRules,
+              path,
+              null,
+              undefined,
+              false,
+              false,
+              true,
+              false,
+              false,
+              '',
+              layered || (rule as CSSImportRule).layerName != null,
+            );
+          } catch {
+            // An inaccessible import must not hide subsequent local rules.
+          }
+        }
+      } else if (typeof CSSContainerRule !== 'undefined' && rule instanceof CSSContainerRule) {
         descend(rule.cssRules, parent, layered, true);
       } else if (typeof CSSScopeRule !== 'undefined' && rule instanceof CSSScopeRule) {
         descend(rule.cssRules, '', layered, container, true);
@@ -211,8 +239,9 @@ export function inspectorRules(
         }
         if (!selector || selector.length > 1024) continue;
         try {
-          if ((parent || layered || scoped) && !container) continue;
-          const probeSelector = scoped || (container && /:scope\b/i.test(selector));
+          if ((parent || layered || scoped || rule.parentStyleSheet?.ownerRule) && !container)
+            continue;
+          const probeSelector = scoped || (container && /&|:scope\b/i.test(selector));
           if (probeSelector || element.matches(selector)) {
             const state = container ? containerState(block.style) : undefined;
             if (state === 'inactive') continue;

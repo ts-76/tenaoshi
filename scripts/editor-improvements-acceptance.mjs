@@ -42,6 +42,17 @@ try {
       {
         name: 'error-with-shared-styles',
         configureServer(server) {
+          // Serve a native import without Vite inlining the imported rule.
+          server.middlewares.use('/linked.css', (_req, res) => {
+            res.writeHead(200, { 'Content-Type': 'text/css' });
+            res.end('@import "./tracks.css";');
+          });
+          server.middlewares.use('/tracks.css', (_req, res) => {
+            res.writeHead(200, { 'Content-Type': 'text/css' });
+            res.end(
+              '@container (min-width:1px) { .destination { grid-template-columns:48px 1fr } }',
+            );
+          });
           server.middlewares.use('/unavailable', (_req, res) => {
             res.writeHead(503, { 'Content-Type': 'text/html' });
             res.end(
@@ -709,6 +720,8 @@ try {
   for (const rules of [
     'implicit.css',
     'nested.css',
+    'linked.css',
+    shell + ' @container (min-width:1px) { & .destination { grid-template-columns:48px 1fr } }',
     shell +
       ' @container (min-width:1px) { @scope (.destination) { grid-template-columns:48px 1fr !important } }',
     shell +
