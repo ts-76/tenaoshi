@@ -44,10 +44,13 @@ export interface Annotation {
   batchId?: string;
   message?: string;
   hasProposal?: boolean;
+  cssApproval?: { applied: number; total: number; rejected: number };
   sourceDigest?: string;
 }
 
 export interface AnnotationReviewGroup {
+  cssPart?: { label: string; owner: string; canReject: boolean };
+  together?: string;
   canReject?: boolean;
   previewReason?: 'jsx' | 'css' | 'files';
   jsx?: {

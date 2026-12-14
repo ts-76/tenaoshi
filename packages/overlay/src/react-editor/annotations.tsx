@@ -36,6 +36,7 @@ type Command =
       items: InlineStyleReference[];
       viewport: AnnotationViewport;
     }
+  | { action: 'reject-css'; batchId: string; part: string }
   | { action: 'reject-jsx'; batchId: string; annotationId: string }
   | { action: 'review'; batchId: string }
   | { action: 'apply'; batchId: string; groups: string[] };
@@ -166,7 +167,11 @@ export function useAnnotations(config: EditorConfig, visible: boolean) {
             .filter((group) => group.files.length && !group.error)
             .map((group) => group.id),
         });
-      } else if (command.action === 'apply' || command.action === 'reject-jsx') {
+      } else if (
+        command.action === 'apply' ||
+        command.action === 'reject-css' ||
+        command.action === 'reject-jsx'
+      ) {
         setReview(undefined);
       } else if (command.action === 'delete' && command.id === focus) {
         setFocus(undefined);
@@ -499,6 +504,16 @@ export function AnnotationPanel({
                 {note.text}
               </span>
             </button>
+            {note.cssApproval && (
+              <p className="annotation-result">
+                {t(
+                  'CSS · {0} of {1} applied · {2} rejected',
+                  note.cssApproval.applied,
+                  note.cssApproval.total,
+                  note.cssApproval.rejected,
+                )}
+              </p>
+            )}
             {note.message && <p className="annotation-result">{note.message}</p>}
             {note.status === 'draft' && (
               <div className="annotation-actions">
@@ -806,7 +821,7 @@ function ApprovalLabel({
   children: ReactNode;
 }) {
   const Container = children ? 'label' : 'div';
-  const index = annotations.findIndex((note) => note.id === group.id);
+  const index = annotations.findIndex((note) => note.id === (group.cssPart?.owner ?? group.id));
   const note = annotations[index];
   const text = useRef<HTMLSpanElement>(null);
   const [expanded, setExpanded] = useState(false);
@@ -831,7 +846,11 @@ function ApprovalLabel({
           id={'approval-' + group.id}
         >
           <span>
-            {note ? `#${index + 1} ${note.text}` : group.files.map((file) => file.file).join(', ')}
+            {group.cssPart
+              ? group.cssPart.label
+              : note
+                ? `#${index + 1} ${note.text}`
+                : group.files.map((file) => file.file).join(', ')}
           </span>
           {note?.message && <span>{note.message}</span>}
         </span>
@@ -919,6 +938,23 @@ export function AnnotationReview({
                     )}
                   </ApprovalLabel>
                 )}
+                {group.together && <p>{t(group.together)}</p>}
+                {group.cssPart?.canReject && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    label={t('Reject this CSS change')}
+                    isDisabled={pending}
+                    onClick={() => {
+                      if (window.confirm(t('Reject this change and keep applied CSS?')))
+                        notes.send({
+                          action: 'reject-css',
+                          batchId: review.batchId,
+                          part: group.id,
+                        });
+                    }}
+                  />
+                )}
                 {group.canReject && (
                   <Button
                     size="sm"
@@ -943,7 +979,11 @@ export function AnnotationReview({
                     {group.files.length > 1 && (
                       <p>{t('These files are linked and must be applied together.')}</p>
                     )}
-                    <SourceDiff files={group.files} />
+                    {group.cssPart && !review.selected.includes(group.id) ? (
+                      <p>{t('Pending · excluded from this approval')}</p>
+                    ) : (
+                      <SourceDiff files={group.files} />
+                    )}
                     {group.previewReason && (
                       <p>
                         {group.previewReason === 'jsx'
@@ -972,8 +1012,8 @@ export function AnnotationReview({
                           anchor={
                             notes.annotations.find(
                               (n) =>
-                                n.id === group.id ||
-                                (group.id === review.batchId &&
+                                n.id === (group.cssPart?.owner ?? group.id) ||
+                                ((group.cssPart?.owner ?? group.id) === review.batchId &&
                                   n.batchId === review.batchId &&
                                   n.hasProposal),
                             )?.anchor

@@ -1,3 +1,4 @@
+import { cssApproval, type CssProgress } from './css-approval.js';
 import { scanDuplicates } from './css-duplicates.js';
 import { componentLibrary, insertComponent } from './component-library.js';
 import { annotationJsx } from './annotation-jsx.js';
@@ -58,6 +59,7 @@ type BatchRecord = Omit<AnnotationBatch, 'annotations'> & {
   approved?: boolean | string[];
   inlineSelection?: string;
   pendingJsx?: string[];
+  cssProgress?: CssProgress[];
 };
 interface WorkspaceAnnotations {
   version: 1;
@@ -65,6 +67,20 @@ interface WorkspaceAnnotations {
   batches: BatchRecord[];
 }
 
+function syncCss(state: WorkspaceAnnotations, progress: CssProgress) {
+  const complete = progress.ids.every(
+    (id) => progress.applied.includes(id) || progress.rejected.includes(id),
+  );
+  for (const note of state.annotations)
+    if (progress.notes.includes(note.id)) {
+      note.status = complete ? 'applied' : 'done';
+      note.cssApproval = {
+        applied: progress.applied.length,
+        rejected: progress.rejected.length,
+        total: progress.ids.length,
+      };
+    }
+}
 const maxSourceBytes = 512 * 1024;
 const maxStorageBytes = 32 * 1024 * 1024;
 const digestPattern = /^[0-9a-f]{64}$/;
@@ -87,6 +103,20 @@ export class AnnotationStore {
     mutations.restoreApprovals = (ids, applied) => {
       const restored = new Set(ids);
       this.change((state) => {
+        for (const batch of state.batches)
+          for (const progress of batch.cssProgress ?? []) {
+            const ids = progress.ids.filter((key) => restored.has(key));
+            if (!ids.length) continue;
+            delete batch.approved;
+            for (const key of ids) {
+              if (progress.applied.includes(key) === applied || progress.rejected.includes(key))
+                throw Error('HISTORY_CONFLICT: CSS approvals changed.');
+              restored.delete(key);
+              if (applied) progress.applied.push(key);
+              else progress.applied = progress.applied.filter((value) => value !== key);
+            }
+            syncCss(state, progress);
+          }
         const affected = state.annotations.filter((note) => restored.has(note.id));
         if (
           affected.length !== restored.size ||
@@ -510,6 +540,7 @@ export class AnnotationStore {
       approved: _approved,
       inlineSelection: _selection,
       pendingJsx: _pendingJsx,
+      cssProgress: _progress,
       ...batch
     }: BatchRecord,
   ): AnnotationBatch {
@@ -863,6 +894,51 @@ export class AnnotationStore {
       batch.annotations.filter((note) => note.status === 'applied').map((note) => note.id),
     );
     const changes = batch.changes;
+    const parts = new Map<
+      string,
+      { progress: CssProgress; label: string; render: (ids: Set<string>) => string }
+    >();
+    const reasons = new Map<string, string>();
+    for (const [key, items] of new Map(groups)) {
+      const change = items[0];
+      if (
+        items.length !== 1 ||
+        !change.file.endsWith('.css') ||
+        changes.some((c) => c !== change && c.file === change.file)
+      )
+        continue;
+      const stored = record.cssProgress?.find((p) => p.key === key);
+      let original = stored?.original;
+      if (original === undefined) {
+        try {
+          original = this.source(change.file).content;
+        } catch {
+          continue;
+        }
+      }
+      const plan = cssApproval(id, key, original, change);
+      if (!plan.parts) {
+        if (stored) throw Error('CSS selection changed. Review again.');
+        if (plan.reason) reasons.set(key, plan.reason);
+        continue;
+      }
+      const progress: CssProgress = stored ?? {
+        key,
+        original,
+        ids: plan.parts.map((p) => p.id),
+        notes: batch.annotations
+          .filter((n) => n.hasProposal && (!change.annotationId || n.id === key))
+          .map((n) => n.id),
+        applied: [],
+        rejected: [],
+      };
+      groups.delete(key);
+      for (const part of plan.parts) {
+        if (progress.applied.includes(part.id) || progress.rejected.includes(part.id)) continue;
+        parts.set(part.id, { progress, label: part.label, render: plan.render });
+        groups.set(part.id, items);
+      }
+    }
     function replacements(keys: string[]) {
       const selected = new Set(keys);
       const files = new Map<string, AnnotationFileChange>();
@@ -870,6 +946,14 @@ export class AnnotationStore {
         if (!selected.has(key)) continue;
         for (const change of items) {
           if (files.has(change.file)) continue;
+          const part = parts.get(key);
+          if (part) {
+            const current = new Set(part.progress.applied);
+            const expectedDigest = contentDigest(part.render(current));
+            for (const k of selected) if (parts.get(k)?.progress === part.progress) current.add(k);
+            files.set(change.file, { ...change, expectedDigest, content: part.render(current) });
+            continue;
+          }
           const base = record.sharedBases?.find((item) => item.file === change.file);
           files.set(
             change.file,
@@ -888,6 +972,8 @@ export class AnnotationStore {
     }
     return {
       groups,
+      parts,
+      reasons,
       pendingJsx: record.pendingJsx,
       replacements,
       approvalIds: (keys: string[]) =>
@@ -903,7 +989,7 @@ export class AnnotationStore {
   }
 
   async reviewGroups(id: string): Promise<AnnotationReviewGroup[]> {
-    const { groups, replacements, pendingJsx } = this.proposal(id);
+    const { groups, replacements, pendingJsx, parts, reasons } = this.proposal(id);
     return Promise.all(
       [...groups.keys()].map(async (key) => {
         const canReject = pendingJsx?.includes(key);
@@ -921,6 +1007,14 @@ export class AnnotationStore {
               ' Request an updated proposal before applying this group.',
           };
         const group: AnnotationReviewGroup = { id: key, canReject, files: result.files };
+        const part = parts.get(key);
+        if (part)
+          group.cssPart = {
+            label: part.label,
+            owner: part.progress.key,
+            canReject: part.progress.applied.length > 0,
+          };
+        if (reasons.has(key)) group.together = reasons.get(key);
         const jsx = changes.filter((change) => /\.[jt]sx$/i.test(change.file));
         const css = changes.filter((change) => /\.css$/i.test(change.file));
         if (
@@ -954,20 +1048,45 @@ export class AnnotationStore {
     return groups.flatMap((group) => group.files);
   }
 
+  rejectCss(id: string, key: string) {
+    if (this.applying.has(id)) throw Error('This proposal is already being applied.');
+    this.change((state) => {
+      const progress = this.record(state, id).cssProgress?.find((p) => p.ids.includes(key));
+      if (
+        !progress?.applied.length ||
+        progress.applied.includes(key) ||
+        progress.rejected.includes(key)
+      )
+        throw Error('CSS selection changed. Review again.');
+      progress.rejected.push(key);
+      syncCss(state, progress);
+    });
+  }
+
   async apply(id: string, selected?: string[]) {
     if (this.applying.has(id)) throw new Error('This proposal is already being applied.');
-    const { groups, replacements, approvalIds } = this.proposal(id);
+    const { groups, replacements, approvalIds, parts } = this.proposal(id);
     if (!groups.size) return;
-    if (!selected && groups.size > 1) throw new Error('Select the independent changes to apply.');
+    if (
+      !selected &&
+      new Set([...groups.keys()].map((k) => parts.get(k)?.progress.key ?? k)).size > 1
+    )
+      throw new Error('Select the independent changes to apply.');
     const keys = selected ?? [...groups.keys()];
     if (!keys.length || new Set(keys).size !== keys.length || keys.some((key) => !groups.has(key)))
       throw new Error('Selection changed. Review the remaining groups again.');
     const proposal = replacements(keys);
     const ids = approvalIds(keys);
+    const selectedParts = keys.filter((key) => parts.has(key));
+    const progressList = new Set(selectedParts.map((k) => parts.get(k)!.progress));
     this.applying.add(id);
     try {
       const alreadyApproved = this.change((state) => {
         const batch = this.record(state, id);
+        for (const progress of progressList) {
+          const entries = (batch.cssProgress ??= []);
+          if (!entries.some((p) => p.key === progress.key)) entries.push(progress);
+        }
         const approved = batch.approved;
         batch.approved = keys;
         return (
@@ -985,12 +1104,21 @@ export class AnnotationStore {
       if (!alreadyWritten) {
         // Re-approving after Undo is a new write, not a replay of the cached result.
         const transaction = 'annotation:' + id + ':' + randomUUID();
-        const result = await this.mutations.applyReplacements(transaction, proposal, ids);
+        const result = await this.mutations.applyReplacements(transaction, proposal, [
+          ...ids,
+          ...selectedParts,
+        ]);
         if (!result.success) throw new Error(result.error);
       }
       this.change((state) => {
         // After Undo the proposal must remain available to Redo.
         const batch = this.record(state, id);
+        for (const progress of batch.cssProgress ?? []) {
+          const added = selectedParts.filter((k) => progress.ids.includes(k));
+          if (!added.length) continue;
+          progress.applied.push(...added);
+          syncCss(state, progress);
+        }
         batch.pendingJsx = batch.pendingJsx?.filter((key) => !ids.includes(key));
         for (const note of state.annotations) {
           if (ids.includes(note.id)) note.status = 'applied';

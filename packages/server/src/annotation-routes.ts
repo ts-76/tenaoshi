@@ -12,6 +12,7 @@ import type { AnnotationBatch, AnnotationStore } from './annotation-store.js';
 const editorPath = '/__tenaoshi/api/annotations';
 const mcpPath = '/__tenaoshi/mcp';
 const id = z.uuid();
+const cssPart = z.string().regex(/^css-[a-f0-9]{64}$/);
 const text = z.string().trim().min(1).max(4000);
 const file = z.string().min(1).max(2048);
 const batchId = z.object({ batchId: id }).strict();
@@ -93,11 +94,16 @@ const action = z.discriminatedUnion('action', [
     viewport,
   }),
   z.strictObject({ action: z.literal('reject-jsx'), batchId: id, annotationId: id }),
+  z.strictObject({ action: z.literal('reject-css'), batchId: id, part: cssPart }),
   z.strictObject({ action: z.literal('review'), batchId: id }),
   z.strictObject({
     action: z.literal('apply'),
     batchId: id,
-    groups: z.array(id).min(1).max(8).optional(),
+    groups: z
+      .array(z.union([id, cssPart]))
+      .min(1)
+      .max(256)
+      .optional(),
   }),
 ]);
 const result = z.strictObject({ id, status: z.enum(['done', 'needs_review']), message: text });
@@ -245,6 +251,9 @@ export function createAnnotationRoutes(options: {
               files: groups.flatMap((group) => group.files),
             });
           }
+          case 'reject-css':
+            store.rejectCss(command.batchId, command.part);
+            break;
           case 'reject-jsx':
             store.rejectJsx(command.batchId, command.annotationId);
             break;

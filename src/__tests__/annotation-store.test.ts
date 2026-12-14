@@ -175,3 +175,109 @@ test('history restores same-file approvals and reapplication writes a new revisi
   expect(f.read()).toBe(changes[1].content);
   expect(statuses()).toEqual(['done', 'applied']);
 });
+
+function cssFixture(
+  before = '.card { color: red; /* keep */ padding: 8px; }',
+  after = before.replace('red', 'blue').replace('8px', '12px'),
+) {
+  const f = fixture();
+  const sheet = join(f.root, 'app.css');
+  writeFileSync(sheet, before);
+  const note = f.store.create('Change color and spacing', f.anchor);
+  const { batchId } = f.store.submit([note.id]);
+  const source = f.store.readSource(batchId, 'app.css');
+  f.store.report(
+    batchId,
+    [{ id: note.id, status: 'done', message: 'Updated' }],
+    [{ ...source, content: after }],
+  );
+  return {
+    ...f,
+    batchId,
+    sheet,
+    before,
+    after,
+    css: () => readFileSync(sheet, 'utf8'),
+    groups: () => f.store.reviewGroups(batchId),
+    restore: async (direction: 'undo' | 'redo') =>
+      expect(
+        (await f.mutations.restoreHistory(crypto.randomUUID(), f.history, direction)).success,
+      ).toBe(true),
+  };
+}
+test('applies selected CSS only and restores the original proposal through Undo and Redo', async () => {
+  const f = cssFixture();
+  const [color, space] = await f.groups();
+  expect(color.cssPart?.label).toContain('color');
+  expect(color.files[0].hunks[0].lines.find((l) => l.kind === 'add')?.text).toBe(
+    f.before.replace('red', 'blue'),
+  );
+  await f.store.apply(f.batchId, [color.id]);
+  expect(f.css()).toBe(f.before.replace('red', 'blue'));
+  expect(f.store.list()[0].status).toBe('done');
+  expect(f.store.getBatch(f.batchId).changes?.[0].content).toBe(f.after);
+  expect((await f.groups()).map((g) => g.id)).toEqual([space.id]);
+  await expect(f.store.apply(f.batchId, [color.id])).rejects.toThrow(/Selection changed/);
+  const reopened = new AnnotationStore(f.root, f.mutations);
+  await reopened.apply(f.batchId, [space.id]);
+  expect(f.css()).toBe(f.after);
+  expect(f.store.list()[0].status).toBe('applied');
+  await f.restore('undo');
+  expect(f.css()).toBe(f.before.replace('red', 'blue'));
+  expect((await f.groups()).map((g) => g.id)).toEqual([space.id]);
+  await f.restore('undo');
+  expect(f.css()).toBe(f.before);
+  expect(await f.groups()).toHaveLength(2);
+  await f.restore('redo');
+  expect(f.store.list()[0].cssApproval?.applied).toBe(1);
+  await f.restore('redo');
+  expect(f.css()).toBe(f.after);
+  expect(await f.groups()).toHaveLength(0);
+});
+test('rejects stale partial approvals and keeps dismissed changes out of Redo', async () => {
+  const f = cssFixture();
+  const [color, space] = await f.groups();
+  await f.store.apply(f.batchId, [space.id]);
+  const partial = f.css();
+  writeFileSync(f.sheet, partial + '/* external */');
+  await expect(f.store.apply(f.batchId, [color.id])).rejects.toThrow(/STALE_DIGEST/);
+  expect(f.css()).toBe(partial + '/* external */');
+  writeFileSync(f.sheet, partial);
+  f.store.rejectCss(f.batchId, color.id);
+  expect(await f.groups()).toHaveLength(0);
+  expect(f.css()).toBe(partial);
+  await f.restore('undo');
+  expect(f.css()).toBe(f.before);
+  expect((await f.groups()).map((g) => g.id)).toEqual([space.id]);
+  await f.restore('redo');
+  expect(f.css()).toBe(partial);
+  expect(f.store.list()[0].cssApproval).toEqual({ applied: 1, total: 2, rejected: 1 });
+});
+test('allows independent changes across selectors that may match the same element', async () => {
+  const f = cssFixture('.card{color:red}.card.featured{padding-left:8px}');
+  const groups = await f.groups();
+  expect(groups).toHaveLength(2);
+  await f.store.apply(f.batchId, [groups[0].id]);
+  expect(f.css()).toBe('.card{color:blue}.card.featured{padding-left:8px}');
+});
+test('keeps dependent proposals atomic and gives a reason', async () => {
+  for (const css of [
+    '.a{padding:8px;padding-left:8px}',
+    '.card{padding:8px}.card.featured{padding-left:12px}',
+    '.featured{column-gap:8px}.card{gap:8px}',
+    '.card{color:red}.featured{color:red}',
+    '.a{--x:8px;padding:var(--x);color:red}',
+    '.a{color:red;color:red}',
+    '.a{color:red;margin:calc(8px + 1em)}',
+  ]) {
+    const f = cssFixture(
+      css,
+      css.replaceAll('12px', '16px').replaceAll('8px', '9px').replaceAll('red', 'blue'),
+    );
+    const groups = await f.groups();
+    expect(groups).toHaveLength(1);
+    expect(groups[0].together).toBeTruthy();
+    await f.store.apply(f.batchId, [groups[0].id]);
+    expect(f.css()).toBe(f.after);
+  }
+});
