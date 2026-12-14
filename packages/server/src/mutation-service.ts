@@ -1,3 +1,4 @@
+import { tailwindEntry, motionPresets, writeTailwindMotion } from './tailwind-motion.js';
 import { inspectMotion, writeMotion } from './css-motion.js';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -248,6 +249,8 @@ export class MutationService {
                 'text',
                 'remove-style',
                 'append-class',
+                'motion-definition',
+                'motion-class',
                 'append-module-class',
                 'css-rule',
                 'stylex',
@@ -605,6 +608,41 @@ export class MutationService {
     return this.inspectSource(file, editableStylesheet, (code, _digest, canonical) => {
       this.assertAuthoredStylesheet(canonical);
       return inspectCssRule(code, target, canonical);
+    });
+  }
+
+  inspectTailwindMotion(entry: string) {
+    const css = this.resolveFile(entry);
+    if (
+      !/\.css$/i.test(css) ||
+      /\.module\.css$/i.test(css) ||
+      fs.statSync(css).size > PREVIEW_SOURCE_BYTES
+    )
+      throw Error('Choose a Tailwind entry.');
+    this.assertAuthoredStylesheet(css);
+    const version = tailwindEntry(fs.readFileSync(css, 'utf8'));
+    if (!version) throw Error('Choose a Tailwind entry.');
+    const configs = ['js', 'ts', 'mjs', 'cjs', 'mts', 'cts']
+      .map((ext) => 'tailwind.config.' + ext)
+      .filter((name) => fs.existsSync(path.join(this.projectRoot, name)));
+    const file = version === 4 ? entry : configs[0];
+    if (
+      version === 3 &&
+      (configs.length !== 1 ||
+        !/\.(js|ts)$/.test(file) ||
+        this.resolveFile(file) !== path.join(this.projectRoot, file))
+    )
+      throw Error('Choose one static Tailwind configuration.');
+    return this.inspectSource(file, /\.(css|js|ts)$/, (code, _digest, canonical) => {
+      this.assertWritableStylesheet(canonical);
+      return {
+        motion: {
+          version,
+          entry,
+          available: motionPresets(code, version),
+          authored: [] as string[],
+        } as const,
+      };
     });
   }
 
@@ -990,6 +1028,23 @@ export class MutationService {
         continue;
       }
       const edits = operations.filter((_, index) => targets[index] === buffer);
+      if (edits[0]?.change.type === 'motion-definition') {
+        const { entry, settings } = edits[0].change.value;
+        const target = this.inspectTailwindMotion(entry);
+        if (
+          operations.length !== 2 ||
+          edits.length !== 1 ||
+          this.resolveFile(target.file) !== buffer.file ||
+          !operations.some(
+            (op) => op.change.type === 'motion-class' && op.change.value === settings.name,
+          )
+        )
+          throw Error('Invalid animation destination or utility.');
+        buffer.after = writeTailwindMotion(buffer.before, target.motion.version, settings);
+        if (Buffer.byteLength(buffer.after) > PREVIEW_SOURCE_BYTES)
+          throw Error('The animation definition exceeds the source limit.');
+        continue;
+      }
       if (styleSheet) {
         if (!edits.length) continue;
         if (edits.length === 1 && edits[0].change?.type === 'css-motion') {

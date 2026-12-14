@@ -1702,6 +1702,22 @@ export function transformJSXBatch(
           change.removeEmptyAttribute === true,
         );
         break;
+      case 'motion-class': {
+        const opening = targets[index].openingElement;
+        if (
+          typeof change.value !== 'string' ||
+          !/^tenaoshi-(fade-in|rise-in|pulse)$/.test(change.value) ||
+          opening.attributes.some(
+            (attr) =>
+              t.isJSXSpreadAttribute(attr) ||
+              (t.isJSXIdentifier(attr.name, { name: 'className' }) &&
+                (!t.isStringLiteral(attr.value) || /(?:^|[:\s])!?animate-/.test(attr.value.value))),
+          )
+        )
+          throw Error('Choose an element with static classes and no animation utility.');
+        appendLayerClasses(targets[index], 'motion-safe:animate-' + change.value, scope);
+        break;
+      }
       case 'append-class':
         appendLayerClass(targets[index], change.value, scope);
         break;
