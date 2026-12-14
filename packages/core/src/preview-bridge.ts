@@ -2305,7 +2305,13 @@ export function tenaoshiBridge(
   // A pseudo-class change can publish the starting value of a transition.
   // Invalidate once for the next frame, even when several properties finish.
   function invalidateTransitionStyles(event) {
-    if (watchingStates && event.target === selected) lastSentStates = null;
+    if (
+      watchingStates &&
+      selected &&
+      event.target instanceof Element &&
+      event.target.contains(selected)
+    )
+      lastSentStates = null;
   }
   document.addEventListener('transitionend', invalidateTransitionStyles, true);
   document.addEventListener('transitioncancel', invalidateTransitionStyles, true);
