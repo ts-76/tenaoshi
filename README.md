@@ -64,6 +64,8 @@ Use **Find selected layer** to return to a filtered or collapsed row. **Layer op
 
 Zoom, pan, panel visibility and layer expansion are stored per project in this browser. **History → Reset workspace and reload** restores the defaults. Choose **Light**, **Dark** or **System** for the editor. Select a named **Viewport** and click its dimensions to rotate it. This changes the CSS pixel dimensions only. Device input and browser behavior are unchanged.
 
+Open **Viewport sizes** to choose a device by category and CSS pixel dimensions. Under **Project sizes**, choose **New size**, enter a name, width and height, then click **Save and use**. Select it again from **Viewport**. To rename, resize or delete it, open **Viewport sizes** and select the saved entry. Sizes stay in this browser for the current project. Resetting the workspace removes them.
+
 ### Local image and PDF export
 
 Fit the board in Chromium, choose **Export board** or **Export selection** and select this editor tab. Review the crop, dimensions and any visible private data before saving. PNG captures the displayed resolution. JPEG uses lossy compression. SVG embeds a PNG and PDF places a JPEG on one page. Text and shapes remain raster images. Export does not start MCP sharing.
