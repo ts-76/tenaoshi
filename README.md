@@ -58,6 +58,8 @@ Templates also support drag and resize with eligible Tailwind classes. Use `Shif
 
 ### History and workspace
 
+Use **Find selected layer** to return to a filtered or collapsed row. **Layer options** can keep lock and visibility controls visible. Check the property name, source and save destination in the Properties summary. Expand it for shared CSS impact. The header groups **Undo**, **Redo**, **History** and draft review.
+
 **History** shows saved operations from the running server. Compare the last saved diff with unapplied **Staged** edits and use **Copy diff** per file. Select a checkpoint, review the changes and choose **Restore selected point**. If the source changed externally, reconcile the named file in your code editor first.
 
 Zoom, pan, panel visibility and layer expansion are stored per project in this browser. **History → Reset workspace and reload** restores the defaults. Choose **Light**, **Dark** or **System** for the editor. Select a named **Viewport** and click its dimensions to rotate it. This changes the CSS pixel dimensions only. Device input and browser behavior are unchanged.
