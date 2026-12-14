@@ -254,6 +254,7 @@ try {
     ['color(srgb 0 0 0)', 'oklch(0 0 0 / .999)', 2],
     ['#0f2', 'oklch(from #0f2 l c h)', 0],
     ['#0f2', '#0f3', 2],
+    ['oklch(0.6 0.00004 none)', 'oklch(0.6 0.00004 180)', 2],
     ['#fff', 'oklch(from #fff l c h)', 0],
     ['#888', 'oklch(from #888 l c h)', 0],
     ['#888', 'oklch(from #898989 l c h)', 2],
