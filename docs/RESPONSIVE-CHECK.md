@@ -116,3 +116,64 @@ Both the guide and the React sample above produced the following results in Chro
 This checks one plain CSS layout. It does not establish that a change is
 isolated across routes or that dynamic styles and other frameworks behave
 the same way. Record those separately when extending coverage.
+
+## Combined editing regression (#115)
+
+Run the following from a checkout with Node.js 24 and the repository's pnpm
+version. The fixed React fixture runs in CI before the separate capture suite.
+
+```sh
+vp install --frozen-lockfile
+vp exec playwright install chromium
+vp run build
+vp run test:combined
+```
+
+For the external site, use a trusted local copy of the Cloudflare guide from
+the original check with its dependencies installed. This is an optional
+integration check for that specific project. The automated sample requires
+no access to the external repository.
+
+```sh
+node scripts/combined-editing-acceptance.mjs /path/to/cloudflare-guide
+```
+
+The script exports the guide's committed HEAD into a temporary directory,
+copies its installed dependencies and switches the Vite adapter in the copy
+to the local Tenaoshi build. It runs the project's development configuration.
+Uncommitted edits, server state and the original working tree stay outside
+the test. Both modes use a separate app and editor on loopback, one Chromium
+session, English labels and a 1500 × 1000 editor window.
+
+### Reproduction and expected checkpoints
+
+1. Select the header's first `.brand-mark` in Layers. Both marks start at
+   37px. Switch to Mobile (390px). The same row stays selected, both marks
+   measure 32px and Check impact reports two matches. Neither file changes.
+2. Press Shift+Right on the right resize handle. Both mobile marks reach
+   42px. Compare the entire stylesheet. Only the mobile rule changes, with
+   width 42px and fixed flex sizing (grow 0, basis auto, shrink 0). On
+   Desktop both marks remain 37px and Properties returns to Base.
+3. Without reselecting, insert an existing public image with alt text
+   `Inserted mark`. Verify it decodes in the header and is absent from the
+   footer. Reload the editor, check both files and switch back to Mobile.
+   Undo once to restore the JSX, then again to restore the original CSS.
+4. Repeat the mobile resize in Staged mode. Review the 42px diff and discard.
+   Repeat and apply. Verify both files and rendered widths after each action.
+5. Append a CSS comment outside the editor in the temporary copy. Undo
+   must report a conflict and preserve the complete external edit.
+
+### Recorded run
+
+Tenaoshi base `0afacd6`, Node.js 24.24.0, Chromium, React 19.3.1.
+The guide used Void 1.12.0 at `f2f7c692aca7032719694a72d171d5dcfe246c6a`
+with its existing `cloud-workshop-blue.webp`. The fixture uses a one-pixel
+PNG. Both runs passed all five checkpoints. An initial fixture assumed a
+width-only change. Matching the guide's flex parent reproduced the extra
+sizing declarations and the test now checks all four explicitly.
+
+On failure, record the last PASS line, failing assertion, both revisions
+and which run failed. Repeat that command in a fresh copy. A missing app
+dependency is a setup failure. A wrong rule, unexpected file change or
+lost selection is an editing regression. Track capture timeouts separately
+under #103. This check never captures the screen.
