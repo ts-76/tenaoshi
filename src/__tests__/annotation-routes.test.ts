@@ -924,3 +924,35 @@ test('MCP refuses cycles, invalid block placement, ambiguous children and cross-
   }
   expect(f.read()).toBe(code);
 });
+
+test.each([' ', '&nbsp;', '\t', '\n  &nbsp;\n'])(
+  'MCP preserves rendered JSX separators %j by refusing ambiguous edits',
+  async (separator) => {
+    const code =
+      '<main><section></section><p><span>A</span>' + separator + '<span>B</span></p></main>';
+    const f = await pinnedJsx('<span>', code);
+    for (const edit of [
+      { operation: 'move', parent: f.at('<p>'), index: 2 },
+      { operation: 'move', parent: f.at('<section>'), index: 0 },
+      { operation: 'duplicate', parent: f.at('<p>'), index: 1 },
+    ]) {
+      expect((await f.propose(edit)).isError).toBe(true);
+    }
+    const g = await pinnedJsx('<p>', code);
+    expect((await g.propose({ operation: 'insert', jsx: '<em>C</em>', index: 1 })).isError).toBe(
+      true,
+    );
+    expect(f.store.getBatch(f.batchId).changes).toBeUndefined();
+    expect(f.read()).toBe(code);
+  },
+);
+
+test('MCP still indexes direct JSX children across formatting newlines', async () => {
+  const code = '<p><span>A</span>\r\n  \t<span>B</span>\n</p>';
+  const f = await pinnedJsx('<span>', code);
+  expect(
+    (await f.propose({ operation: 'move', parent: f.at('<p>'), index: 2 })).isError,
+  ).toBeFalsy();
+  expect((await f.ui({ action: 'apply', batchId: f.batchId })).status).toBe(200);
+  expect(f.read()).toBe('<p>\r\n  \t<span>B</span>\n<span>A</span></p>');
+});
