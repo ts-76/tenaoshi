@@ -151,6 +151,14 @@ export const japanese: Readonly<Record<string, string>> = {
   'Writeback mode': '保存方法',
   Instant: '即時保存',
   Staged: '確認後に保存',
+  'CSS · {0} of {1} applied · {2} rejected': 'CSS 全{1}件 · 適用済み{0}件 · 却下{2}件',
+  'Reject this CSS change': 'このCSS変更を却下',
+  'Reject this change and keep applied CSS?': '適用済みのCSSを残して、この変更を却下しますか？',
+  'Pending · excluded from this approval': '保留 · 今回の承認対象外',
+  'Only independent static CSS values can be separated. Apply this proposal together.':
+    '独立した静的なCSSの値だけを分割できます。この提案は一括で適用してください。',
+  'Overlapping declarations or dependencies require approval together.':
+    '重複する宣言や依存関係があるため、一括で適用してください。',
   'Review changes': '変更を確認',
   'Source changes': 'ソースの変更',
   Close: '閉じる',
