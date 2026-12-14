@@ -1,6 +1,6 @@
 import { PageImpact, type ImpactContext } from './page-impact.js';
 import { useMessages } from './language.js';
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
 import { IconButton } from '@astryxdesign/core/IconButton';
@@ -58,6 +58,13 @@ export function DesignTokens({
   const [files, setFiles] = useState<SourcePreviewFile[]>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  useLayoutEffect(() => {
+    if (!duplicates || !files) return;
+    const diff = dialog.current?.querySelector<HTMLElement>('.source-diff-file pre');
+    diff?.focus({ preventScroll: true });
+    diff?.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' });
+  }, [duplicates, files]);
+
   function reset() {
     setFiles(undefined);
     setError('');

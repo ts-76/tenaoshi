@@ -53,7 +53,8 @@ try {
   );
   const tokensFile = join(root, 'tokens.css');
   const tokenCss =
-    ':root { --accent: #123456; --canvas: #112233; --space:12px;--inset:12px; background-color: var(--canvas); } h1 { color: var(--accent); } small{padding:12px;margin:7px;margin:7px} .unused{color:red}.unused{color:red}';
+    ':root { --accent: #123456; --canvas: #112233; --space:12px;--inset:12px; background-color: var(--canvas); } h1 { color: var(--accent); } small{padding:12px;margin:7px;margin:7px} .unused{color:red}.unused{color:red}' +
+    Array.from({ length: 20 }, (_, i) => '\n.extra' + i + '{opacity:1;opacity:1}').join('');
   await writeFile(tokensFile, tokenCss);
   await writeFile(join(root, 'other-page.css'), ':root{--other-page:12px}');
   await writeFile(filename, original);
@@ -348,9 +349,23 @@ try {
     await tokens.getByRole('button', { name: 'Find duplicate CSS' }).click();
     await tokens.getByText(/Read only ·/).waitFor();
     assert.ok(await tokens.getByRole('radio', { name: /unused/ }).isDisabled());
-    await tokens.getByRole('radio', { name: /small/ }).check();
+    const candidates = tokens.getByRole('radio');
+    assert.equal(await candidates.count(), 22);
+    assert.ok(
+      await tokens.locator('.staged-review').evaluate((el) => el.scrollHeight > el.clientHeight),
+    );
+    await candidates.first().check();
     await tokens.getByRole('button', { name: 'Review change' }).click();
-    await tokens.getByLabel('Diff for tokens.css').waitFor();
+    const diff = tokens.getByLabel('Diff for tokens.css');
+    await diff.waitFor();
+    assert.ok(
+      await diff.evaluate((el) => {
+        const panel = el.closest('.staged-review').getBoundingClientRect();
+        const rect = el.getBoundingClientRect();
+        return rect.top >= panel.top && rect.top < Math.min(panel.bottom, innerHeight);
+      }),
+      'The selected diff should be visible without scrolling',
+    );
     assert.equal(await readFile(tokensFile, 'utf8'), tokenCss);
     await tokens
       .getByRole('button', { name: apply ? 'Apply change' : 'Close', exact: true })
