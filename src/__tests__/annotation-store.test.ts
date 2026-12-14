@@ -281,3 +281,18 @@ test('keeps dependent proposals atomic and gives a reason', async () => {
     expect(f.css()).toBe(f.after);
   }
 });
+
+test('previews and applies physical padding sides independently', async () => {
+  const before = '.card{color:red;padding-left:8px}.card.featured{padding-right:8px}';
+  const f = cssFixture(
+    before,
+    '.card{color:blue;padding-left:12px}.card.featured{padding-right:16px}',
+  );
+  const groups = await f.groups();
+  expect(groups).toHaveLength(3);
+  const expected = before.replace('left:8', 'left:12');
+  expect(groups[1].files[0].hunks[0].lines.find((l) => l.kind === 'add')?.text).toBe(expected);
+  await f.store.apply(f.batchId, [groups[1].id]);
+  expect(f.css()).toBe(expected);
+  expect((await f.groups()).map((g) => g.id)).toEqual([groups[0].id, groups[2].id]);
+});
