@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { afterEach, expect, test } from 'vite-plus/test';
 import { createAnnotationRoutes } from '../../packages/server/src/annotation-routes.js';
 import { AnnotationStore } from '../../packages/server/src/annotation-store.js';
+import { HistoryStore } from '../../packages/server/src/history-manager.js';
 import { MutationService, contentDigest } from '../../packages/server/src/mutation-service.js';
 
 const editorToken = 'editor-test';
@@ -21,7 +22,12 @@ function fixture() {
   disposals.push(() => fs.rmSync(root, { force: true, recursive: true }));
   const filename = path.join(root, 'App.tsx');
   fs.writeFileSync(filename, source);
-  const store = new AnnotationStore(root, new MutationService(root));
+  const history = new HistoryStore();
+  const service = new MutationService(root, {
+    onPersist: (diffs, _operations, ids) =>
+      history.push({ description: 'Apply source', diffs }, ids),
+  });
+  const store = new AnnotationStore(root, service);
   let app: ReturnType<typeof createAnnotationRoutes>;
   function restart() {
     app = createAnnotationRoutes({ store, editorToken, mcpToken });
@@ -59,6 +65,8 @@ function fixture() {
   }
   return {
     store,
+    history,
+    service,
     restart,
     filename,
     rpc,
@@ -778,4 +786,141 @@ test('isolates JSX and CSS by approval group and refuses stale mixed writes', as
   await expect(f.store.apply(batchId, [ids[0]])).rejects.toThrow(/STALE_DIGEST/);
   expect(fs.readFileSync(f.filename, 'utf8')).toBe(source);
   expect(fs.readFileSync(sheet, 'utf8')).toBe('header { color: red }/* external */');
+});
+
+const markup =
+  'export const App = () => <main><div><span>A</span></div><section><b>B</b></section></main>;\n';
+async function pinnedJsx(marker: string, code = markup) {
+  const f = fixture();
+  fs.writeFileSync(f.filename, code);
+  const at = (token: string) => ({ line: 1, column: code.indexOf(token) + 1 });
+  const point = at(marker);
+  const anchor = { ...pin, source: 'App.tsx:1:' + point.column + ':abcd' };
+  const annotationId = (
+    await (
+      await f.ui({ action: 'create', text: 'Edit JSX', anchor, sourceDigest: contentDigest(code) })
+    ).json()
+  ).annotation.id;
+  const { batchId } = await (await f.ui({ action: 'submit', ids: [annotationId] })).json();
+  const file = 'App.tsx';
+  const { expectedDigest } = (await f.tool('read_annotation_source', { batchId, file })).result
+    .structuredContent;
+  const propose = async (args: Record<string, unknown>) =>
+    (
+      await f.tool('propose_jsx_edit', {
+        batchId,
+        annotationId,
+        file,
+        expectedDigest,
+        ...point,
+        ...args,
+      })
+    ).result;
+  return {
+    ...f,
+    at,
+    batchId,
+    annotationId,
+    propose,
+    read: () => fs.readFileSync(f.filename, 'utf8'),
+  };
+}
+
+test.each(['insert', 'duplicate', 'move', 'extract'])(
+  'MCP %s returns the reviewed diff and requires approval before a reversible write',
+  async (operation) => {
+    const f = await pinnedJsx(operation === 'insert' ? '<section>' : '<span>');
+    const { batchId, annotationId } = f;
+    const args =
+      operation === 'extract'
+        ? { name: 'Badge' }
+        : operation === 'insert'
+          ? { index: 1, jsx: '<em>C</em>' }
+          : { index: 0, parent: f.at('<section>') };
+    const result = await f.propose({ operation, ...args });
+    expect(result.isError, JSON.stringify(result.content)).toBeFalsy();
+    expect(f.read()).toBe(markup);
+    const review = await (await f.ui({ action: 'review', batchId })).json();
+    expect(review.groups[0].canReject).toBe(true);
+    expect(result.structuredContent.files).toEqual(review.files);
+    expect(review.files[0].hunks.length).toBeGreaterThan(0);
+    const apply = { action: 'apply', batchId, groups: [annotationId] };
+    expect((await f.ui(apply, mcpToken)).status).toBe(401);
+    expect(f.read()).toBe(markup);
+    expect((await f.ui(apply)).status).toBe(200);
+    const changed = f.read();
+    if (operation === 'extract') {
+      expect(changed).toContain('<div><Badge /></div>');
+      expect(changed).toContain('function Badge()');
+      expect(changed).toContain('<span>A</span>');
+    } else if (operation === 'insert')
+      expect(changed).toBe(markup.replace('</section>', '<em>C</em></section>'));
+    else
+      expect(changed).toBe(
+        (operation === 'move' ? markup.replace('<span>A</span>', '') : markup).replace(
+          '<b>',
+          '<span>A</span><b>',
+        ),
+      );
+    expect((await f.service.restoreHistory('undo', f.history, 'undo')).success).toBe(true);
+    expect(f.read()).toBe(markup);
+    expect((await f.ui({ action: 'reject-jsx', batchId, annotationId })).status).toBe(409);
+    expect((await f.service.restoreHistory('redo', f.history, 'redo')).success).toBe(true);
+    expect(f.read()).toBe(changed);
+  },
+);
+
+test('rejecting a pending JSX proposal prevents stale approval and MCP replay', async () => {
+  const f = await pinnedJsx('<div>');
+  const { batchId, annotationId } = f;
+  const args = { operation: 'insert', index: 0, jsx: '<em>New</em>' };
+  expect((await f.propose(args)).isError).toBeFalsy();
+  const reject = { action: 'reject-jsx', batchId, annotationId };
+  expect((await f.ui(reject, mcpToken)).status).toBe(401);
+  expect((await f.ui(reject)).status).toBe(200);
+  expect((await f.ui({ action: 'apply', batchId, groups: [annotationId] })).status).toBe(409);
+  expect((await f.propose(args)).isError).toBe(true);
+  expect(f.read()).toBe(markup);
+});
+
+test('JSX proposals reject unpinned targets, dynamic markup and stale revisions at both stages', async () => {
+  const f = await pinnedJsx('<section>');
+  const args = { operation: 'insert', index: 0, jsx: '<em>C</em>' };
+  for (const invalid of [
+    { apply: true },
+    { file: 'other.tsx' },
+    f.at('<div>'),
+    { expectedDigest: 'a'.repeat(64) },
+    { index: 5 },
+    { jsx: '<b>{x}</b>' },
+    { jsx: '<b/>; run()' },
+    { jsx: '<Widget />' },
+    { jsx: '<div><header><footer/></header></div>' },
+    { jsx: '<span onClick={fn}/>' },
+  ])
+    expect((await f.propose({ ...args, ...invalid })).isError, JSON.stringify(invalid)).toBe(true);
+  const external = markup.replace('A</', 'changed</');
+  fs.writeFileSync(f.filename, external);
+  expect((await f.propose(args)).isError).toBe(true);
+  expect((await f.propose({ ...args, expectedDigest: contentDigest(external) })).isError).toBe(
+    true,
+  );
+  fs.writeFileSync(f.filename, markup);
+  expect((await f.propose(args)).isError).toBeFalsy();
+  fs.writeFileSync(f.filename, external);
+  expect((await f.ui({ action: 'apply', batchId: f.batchId })).status).toBe(409);
+  expect(f.read()).toBe(external);
+});
+
+test('MCP refuses cycles, invalid block placement, ambiguous children and cross-scope moves', async () => {
+  const code = markup.replace(
+    '</main>',
+    '<p></p><aside>{items}</aside>{ok && <article></article>}</main>',
+  );
+  const f = await pinnedJsx('<div>', code);
+  for (const marker of ['<div>', '<span>', '<p>', '<aside>', '<article>']) {
+    const result = await f.propose({ operation: 'move', parent: f.at(marker), index: 0 });
+    expect(result.isError, marker).toBe(true);
+  }
+  expect(f.read()).toBe(code);
 });

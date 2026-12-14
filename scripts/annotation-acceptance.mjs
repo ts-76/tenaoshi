@@ -875,6 +875,61 @@ try {
   console.log(
     'PASS: JSX style list, opt-in selection, selected locations via MCP, and proposal review',
   );
+  const beforeJsx = await readFile(filename, 'utf8');
+  for (const decision of ['reject', 'approve']) {
+    await page.getByRole('tab', { name: 'Properties', exact: true }).click();
+    await page.getByRole('button', { name: 'Fixture heading', exact: true }).click();
+    await frame.locator('h1[data-tenaoshi-selected]').waitFor();
+    await page.getByRole('tab', { name: 'Annotations', exact: true }).click();
+    await page.getByRole('button', { name: 'Annotate layer', exact: true }).click();
+    const request = 'Duplicate this heading for ' + decision;
+    await page.getByRole('textbox', { name: /^Annotation/ }).fill(request);
+    await page.getByRole('button', { name: 'Add annotation', exact: true }).click();
+    await page.getByRole('button', { name: 'Copy agent prompt (1)', exact: true }).click();
+    await page.getByRole('status').filter({ hasText: 'Prompt copied.' }).waitFor();
+    const [job] = (await tool('list_annotation_batches', {})).batches;
+    const {
+      annotations: [note],
+    } = await tool('get_annotation_batch', { batchId: job.batchId });
+    const [, line, column] = note.anchor.source.split(':');
+    const diff = await tool('propose_jsx_edit', {
+      batchId: job.batchId,
+      annotationId: note.id,
+      file: 'App.tsx',
+      line: Number(line),
+      column: Number(column),
+      expectedDigest: note.sourceDigest,
+      operation: 'duplicate',
+      parent: { line: Number(line), column: Number(column) - '<section>'.length },
+      index: 1,
+    });
+    assert.ok(diff.files[0].hunks.length);
+    const openReview = page
+      .getByRole('article')
+      .filter({ hasText: request })
+      .getByRole('button', { name: 'Review changes' });
+    await openReview.click();
+    await review.getByLabel('Diff for App.tsx').waitFor();
+    assert.equal(await readFile(filename, 'utf8'), beforeJsx);
+    if (decision === 'reject') {
+      page.once('dialog', (d) => d.accept());
+      await review.getByRole('button', { name: 'Reject JSX proposal' }).click();
+      await openReview.waitFor({ state: 'hidden' });
+    } else {
+      await review.getByRole('button', { name: 'Apply changes' }).click();
+      await frame.locator('h1').nth(1).waitFor();
+      assert.equal(
+        await readFile(filename, 'utf8'),
+        beforeJsx.replace('</h1>', '</h1><h1>Fixture heading</h1>'),
+      );
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await frame.locator('h1').nth(1).waitFor({ state: 'detached' });
+    }
+    await review.waitFor({ state: 'hidden' });
+    await heading.waitFor();
+    assert.equal(await readFile(filename, 'utf8'), beforeJsx);
+  }
+  console.log('PASS: pinned MCP JSX diff, reject, approve and Undo');
   // Serve the previous JSX revision to a new preview while the editor sees
   // the replacement at the same source coordinates, as with disconnected HMR.
   await writeFile(join(root, 'heading.css'), '.second {color:blue}');
