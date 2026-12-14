@@ -6,7 +6,7 @@ import { previewNames, rankDeclarations } from './style-cascade.js';
 import { useMessages } from './language.js';
 import './element-comparison.css';
 
-function sameColor(a: string, b: string) {
+function sameColor(a: string, b: string, legacyA: boolean, legacyB: boolean) {
   if (a === b) return true;
   function channels(value: string) {
     const m = /^color\(srgb ([^ ]+) ([^ ]+) ([^ )]+)(?: \/ ([^ )]+))?\)$/.exec(value);
@@ -14,7 +14,15 @@ function sameColor(a: string, b: string) {
   }
   const x = channels(a),
     y = channels(b);
-  return x && y && x[3] === y[3] && x.slice(0, 3).every((v, i) => Math.abs(v - y[i]) <= 1e-5);
+  if (!x || !y) return false;
+  // CSSOM can serialize a legacy rgba alpha in byte precision when
+  // resolving relative colors. Keep distinct modern alpha values separate.
+  if (x[3] !== y[3]) {
+    if (legacyA === legacyB) return false;
+    const [legacy, modern] = legacyA ? [x, y] : [y, x];
+    if (Math.abs(Math.round(legacy[3] * 255) / 255 - modern[3]) > 1e-6) return false;
+  }
+  return x.slice(0, 3).every((v, i) => Math.abs(v - y[i]) <= 1e-4);
 }
 
 // Keep the original CSSOM text for display. Convert in the editor document so
@@ -119,7 +127,12 @@ export function ElementComparison({
     const a = sample.values[name],
       b = reference.values[name];
     return name === 'color' || name === 'background-color'
-      ? !sameColor(colors.get(a) ?? a, colors.get(b) ?? b)
+      ? !sameColor(
+          colors.get(a) ?? a,
+          colors.get(b) ?? b,
+          a.startsWith('rgba('),
+          b.startsWith('rgba('),
+        )
       : a !== b;
   }
   const changed = names.filter((name) => columns.some((s) => differs(s, name)));
