@@ -821,6 +821,10 @@ export function tenaoshiBridge(
     var computedStyles = {
       writingMode: cs.writingMode,
       direction: cs.direction,
+      gridScrollLeft: String(el.scrollLeft),
+      gridScrollTop: String(el.scrollTop),
+      gridClientWidth: String(el.clientWidth),
+      gridClientHeight: String(el.clientHeight),
       gridTransformed: cs.display?.includes('grid') && hasGridTransform(el) ? 'yes' : 'no',
       gridTemplateColumns: cs.gridTemplateColumns,
       gridTemplateRows: cs.gridTemplateRows,

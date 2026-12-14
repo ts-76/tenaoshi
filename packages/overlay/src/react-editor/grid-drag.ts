@@ -60,6 +60,7 @@ export function gridHandles(context: DestinationContext, styles: Selection['styl
     const border = x ? (borders[3] ?? borders[1] ?? borders[0]) : borders[0];
     let position =
       parseFloat(border ?? '0') + parseFloat((x ? styles.paddingLeft : styles.paddingTop) ?? '0');
+    position -= Number((x ? styles.gridScrollLeft : styles.gridScrollTop) ?? 0);
     if (!Number.isFinite(position)) continue;
     // Computed tracks include implicit tracks, which can precede the first
     // explicit line even when both happen to have the same pixel size.
@@ -109,5 +110,11 @@ export function gridHandles(context: DestinationContext, styles: Selection['styl
       position += spacing;
     }
   }
-  return handles;
+  return handles.filter((h) => {
+    const extent = h.axis === 'x' ? styles.gridClientWidth : styles.gridClientHeight;
+    const start = parseFloat(
+      (h.axis === 'x' ? (borders[3] ?? borders[1]) : borders[0]) ?? borders[0] ?? '0',
+    );
+    return extent === undefined || (h.position >= start && h.position <= start + Number(extent));
+  });
 }
