@@ -922,6 +922,17 @@ export function tenaoshiBridge(
     );
   }
 
+  // The bounded layer tree omits deep canvas selections. Resolve those only
+  // while marked, without making them available to unrelated edit commands.
+  function comparisonElement(id) {
+    return (
+      elementInstances.find(id) ||
+      Array.from(document.querySelectorAll('[__TENAOSHI_SELECTED_ATTR__]')).find(
+        (node) => elementInstances.identify(node) === id,
+      )
+    );
+  }
+
   function selectPointerElement(target, isShift) {
     if (!isShift) {
       var old = document.querySelectorAll('[__TENAOSHI_SELECTED_ATTR__]');
@@ -1652,13 +1663,18 @@ export function tenaoshiBridge(
           traceNames.push(prefix + '-' + edge);
       }
       const samples = ids.map(function (id) {
-        const element = elementInstances.find(id);
+        const element = comparisonElement(id);
         if (!element || !element.isConnected) return null;
         const computed = window.getComputedStyle(element);
         const values = {};
         for (const name of names) values[name] = computed.getPropertyValue(name);
         return {
           id,
+          label: (
+            directLayerText(element) ||
+            element.getAttribute('aria-label') ||
+            element.localName
+          ).slice(0, 60),
           values,
           writingMode: computed.writingMode,
           direction: computed.direction,
@@ -2119,6 +2135,18 @@ export function tenaoshiBridge(
       return null;
     }
 
+    if (e.data.type === 'tenaoshi:select-compared') {
+      const node = comparisonElement(e.data.instanceId);
+      if (
+        node &&
+        node.hasAttribute('__TENAOSHI_SELECTED_ATTR__') &&
+        !blockedLayers.has(e.data.instanceId)
+      ) {
+        node.scrollIntoView({ behavior: 'instant', block: 'nearest' });
+        selectPointerElement(node, false);
+      }
+      return;
+    }
     if (e.data.type === 'tenaoshi:select-element-by-id') {
       var el = e.data.instanceId
         ? elementInstances.find(e.data.instanceId)

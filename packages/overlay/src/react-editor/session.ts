@@ -121,6 +121,7 @@ type MotionSettings = {
 };
 type MotionSource = { current?: MotionSettings; available: string[]; authored: string[] };
 export type ComparisonSample = {
+  label: string;
   id: string;
   values: Record<string, string>;
   writingMode: string;
@@ -3446,6 +3447,13 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     styleRules,
     watchStates(enabled: boolean) {
       sendToPreview({ type: 'tenaoshi:watch-states', enabled });
+    },
+    selectCompared(instanceId: string) {
+      if (
+        snapshot.selectedIds.includes(instanceId) &&
+        !snapshot.protection.invisible.has(instanceId)
+      )
+        sendToPreview({ type: 'tenaoshi:select-compared', instanceId });
     },
     async compareElements(ids: string[], signal: AbortSignal) {
       const { comparison } = await readInspector(

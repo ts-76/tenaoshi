@@ -14,7 +14,7 @@ import './app.css'
 const sheet = document.createElement('style')
 sheet.textContent = '@import "empty.css" layer(first); @layer second, first; @layer first { .first { padding-right: 24px } } @layer second { .first { padding-right: 18px } }'
 document.head.append(sheet)
-createRoot(document.querySelector('#app')).render(<main><div className="first last">Sample</div><button className="control" disabled>Unavailable</button><button className="base">Baseline</button><button className="same">Equivalent</button><button className="offset">Offset</button><button className="variant">Variant</button></main>)`;
+createRoot(document.querySelector('#app')).render(<main><div className="first last">Sample</div><button className="control" disabled>Unavailable</button><button className="base">Baseline</button><button className="same">Equivalent</button><button className="offset">Offset</button><button className="variant">Variant</button>${'<div>'.repeat(14)}<button className="deep">Deep target</button>${'</div>'.repeat(14)}</main>)`;
 const css = `.base,.same,.offset,.variant {color:#ff0000; background-color:rgba(0,0,255,.5); font-size:16px; padding:8px}
 .same {color:color(srgb 1 0 0);background-color:color(srgb 0 0 1 / .5);font-size:1rem}
 .offset {padding-left:10px}
@@ -223,6 +223,21 @@ try {
   console.log(
     'PASS comparison: equivalent colors, one spacing change, excluded variant, new baseline, viewport and selection',
   );
+  assert.equal(await layer('Deep target').count(), 0);
+  const deep = page.frameLocator('iframe[title="App preview"]').locator('.deep');
+  const frameBox = await page.locator('iframe[title="App preview"]').boundingBox();
+  const [x, y] = await deep.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return [(r.left + r.width / 2) / innerWidth, (r.top + r.height / 2) / innerHeight];
+  });
+  await page.keyboard.down('Shift');
+  await page.mouse.click(frameBox.x + x * frameBox.width, frameBox.y + y * frameBox.height);
+  await page.keyboard.up('Shift');
+  await compare.click();
+  await dialog.getByRole('button', { name: /Deep target/ }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await page.locator('.selection-heading').filter({ hasText: 'Deep target' }).waitFor();
+  console.log('PASS canvas-only element comparison and selection');
   assert.equal(await readFile(join(root, 'app.css'), 'utf8'), css);
   assert.equal(await readFile(join(root, 'App.tsx'), 'utf8'), source);
   assert.deepEqual(errors, []);

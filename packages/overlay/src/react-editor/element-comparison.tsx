@@ -89,7 +89,15 @@ export function ElementComparison({
   const layers = editor.getSnapshot().layers;
   function label(id: string) {
     const layer = layerPath(layers, id)?.at(-1);
-    return ids.indexOf(id) + 1 + ' · ' + (layer?.text || layer?.name || id).slice(0, 60);
+    return (
+      ids.indexOf(id) +
+      1 +
+      ' · ' +
+      (layer?.text || layer?.name || result?.samples.find((s) => s.id === id)?.label || id).slice(
+        0,
+        60,
+      )
+    );
   }
   const reference = result?.samples.find((s) => s.id === base);
   const visible = result?.samples.filter((s) => !excluded.includes(s.id)) ?? [];
@@ -156,10 +164,9 @@ export function ElementComparison({
                           title={t('Select layer')}
                           onClick={() => {
                             const layer = layerPath(editor.getSnapshot().layers, s.id)?.at(-1);
-                            if (layer) {
-                              dialog.current?.close();
-                              editor.select(layer);
-                            }
+                            dialog.current?.close();
+                            if (layer) editor.select(layer);
+                            else editor.selectCompared(s.id);
                           }}
                         >
                           {label(s.id)}
