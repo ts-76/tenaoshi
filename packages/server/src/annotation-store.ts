@@ -4,7 +4,7 @@ import { annotationCss } from './annotation-css.js';
 import { sourcePreview } from './source-preview.js';
 import { proposedJsx, type JsxProposal, transformJsx } from './jsx-tools.js';
 import { scanImages } from './image-assets.js';
-import { scanDesignTokens, tokenChange } from './design-tokens.js';
+import { migrationChange, scanDesignTokens, tokenChange } from './design-tokens.js';
 import { sharedReplacement } from './annotation-edits.js';
 import {
   editableStylesheet,
@@ -297,6 +297,27 @@ export class AnnotationStore {
   }
   designTokens() {
     return scanDesignTokens(this.paths).result;
+  }
+
+  async migrateToken(id: string, definition: string, apply: boolean) {
+    const changes = [migrationChange(this.paths, id, definition)];
+    if (!apply) {
+      const preview = await this.mutations.previewReplacements(changes);
+      if (!preview.success) throw new Error(preview.error);
+      return preview.files;
+    }
+    const result = await this.mutations.applyReplacements(
+      randomUUID(),
+      changes,
+      [],
+      () => {
+        // The definition can live in another file and change while the write is queued.
+        migrationChange(this.paths, id, definition);
+      },
+      'Use existing token',
+    );
+    if (!result.success) throw new Error(result.error);
+    return [];
   }
 
   async editToken(id: string, value: string, apply: boolean, authorize?: () => void) {

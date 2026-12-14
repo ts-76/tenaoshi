@@ -28,10 +28,18 @@ const length = /^(?:0|(?:\d+(?:\.\d+)?|\.\d+)(?:px|rem|em|%|vh|vw))$/;
 const kindOf = (value: string): Kind | undefined =>
   color.test(value) ? 'color' : length.test(value) ? 'length' : undefined;
 
+function literalKey(value: string) {
+  if (!color.test(value)) return value;
+  const hex = value.slice(1).toLowerCase();
+  return '#' + (hex.length <= 4 ? hex.replace(/./g, '$&$&') : hex);
+}
+
 // Only exact source spans from a fresh scan can be replaced. Never evaluate a config.
 export function scanDesignTokens(paths: ProjectPaths, className?: string) {
   const definitions: Definition[] = [];
   const references = new Map<string, Location[]>();
+  const literals: (Location & { value: string })[] = [];
+  const registered = new Set<string>();
   const targets = new Map<string, Target>();
   let remaining = 8 * 1024 * 1024,
     entries = 0,
@@ -87,7 +95,12 @@ export function scanDesignTokens(paths: ProjectPaths, className?: string) {
       return;
     }
     if (file.endsWith('.css')) {
-      parseStylesheet(code, file).walkDecls((decl) => {
+      const sheet = parseStylesheet(code, file);
+      if (!names)
+        sheet.walkAtRules(/^property$/i, (rule) => {
+          registered.add(rule.params.trim());
+        });
+      sheet.walkDecls((decl) => {
         if (findings >= 2000) {
           limited = true;
           return false;
@@ -120,6 +133,22 @@ export function scanDesignTokens(paths: ProjectPaths, className?: string) {
           });
           findings++;
           return;
+        }
+        if (
+          names &&
+          parent.type === 'rule' &&
+          parent.parent?.type === 'root' &&
+          literals.length < 2000
+        ) {
+          const kind = kindOf(raw);
+          const matches =
+            kind === 'color'
+              ? /^(?:color|background-color|border(?:-(?:top|bottom|left|right))?-color|outline-color|fill|stroke)$/
+              : /^(?:(?:padding|margin)(?:-(?:top|bottom|left|right|inline|block)(?:-start|-end)?)?|(?:row-|column-)?gap)$/;
+          if (kind && matches.test(decl.prop) && names.has('literal:' + literalKey(raw))) {
+            const site = location(line, selector + ' · ' + decl.prop, start, raw, kind);
+            if (site.id) literals.push({ ...site, value: raw });
+          }
         }
         const ref = /^var\(\s*(--[\w-]+)\s*\)$/.exec(raw);
         if (!ref || !names?.has(ref[1])) return;
@@ -287,11 +316,7 @@ export function scanDesignTokens(paths: ProjectPaths, className?: string) {
           }
           if (file.startsWith('tailwind.config.') || (file.endsWith('.css') && code.includes('--')))
             scan(file, code);
-          if (
-            file.endsWith('.css')
-              ? code.includes('var(')
-              : /\.[jt]sx$/.test(file) && code.includes('className')
-          )
+          if (file.endsWith('.css') || (/\.[jt]sx$/.test(file) && code.includes('className')))
             candidates.push([file, code]);
         } catch {
           skipped++;
@@ -304,6 +329,17 @@ export function scanDesignTokens(paths: ProjectPaths, className?: string) {
   const names = new Set(
     definitions.flatMap((d) => (d.theme ? [d.name, 'utility:' + d.name] : [d.name])),
   );
+  const counts = new Map<string, number>();
+  for (const d of definitions) counts.set(d.name, (counts.get(d.name) ?? 0) + 1);
+  const eligible = definitions.filter(
+    (d) =>
+      d.id &&
+      !d.theme &&
+      d.label === ':root' &&
+      counts.get(d.name) === 1 &&
+      !registered.has(d.name),
+  );
+  for (const d of eligible) names.add('literal:' + literalKey(d.value));
   // Spend the shared findings budget on definitions first, then matching uses.
   for (const [file, code] of candidates) {
     if (!names.size) break;
@@ -318,7 +354,13 @@ export function scanDesignTokens(paths: ProjectPaths, className?: string) {
     }
   }
   const uses = Object.fromEntries(references);
-  return { result: { definitions, uses, limited, skipped }, targets };
+  // Group by value instead of returning a quadratic list of location/token pairs.
+  const choices: Record<string, string[]> = {};
+  if (!limited && !skipped)
+    for (const d of eligible) (choices[literalKey(d.value)] ??= []).push(d.id!);
+  const migrations =
+    limited || skipped ? [] : literals.map((site) => ({ ...site, key: literalKey(site.value) }));
+  return { result: { definitions, uses, limited, skipped, migrations, choices }, targets };
 }
 
 export function tokenChange(paths: ProjectPaths, id: string, value: string) {
@@ -348,4 +390,22 @@ export function tokenChange(paths: ProjectPaths, id: string, value: string) {
     value = '0px';
   const replacement = prefix ? prefix + '-[' + value + ']' : value;
   return { file, expectedDigest, content: code.slice(0, start) + replacement + code.slice(end) };
+}
+
+export function migrationChange(paths: ProjectPaths, id: string, definition: string) {
+  const { result, targets } = scanDesignTokens(paths);
+  const site = result.migrations.find((item) => item.id === id);
+  const token = result.definitions.find((item) => item.id === definition);
+  const target = targets.get(id);
+  if (!site || !target || !token || !result.choices[site.key]?.includes(definition))
+    throw new Error('Token changed. Reopen Design tokens.');
+  const { file, expectedDigest, start, end } = target;
+  const code = fs.readFileSync(paths.sourceFile(file), 'utf8');
+  if (contentDigest(code) !== expectedDigest)
+    throw new Error('Source changed. Reopen Design tokens.');
+  return {
+    file,
+    expectedDigest,
+    content: code.slice(0, start) + 'var(' + token.name + ')' + code.slice(end),
+  };
 }
