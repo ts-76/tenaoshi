@@ -6,6 +6,17 @@ import { previewNames, rankDeclarations } from './style-cascade.js';
 import { useMessages } from './language.js';
 import './element-comparison.css';
 
+function sameColor(a: string, b: string) {
+  if (a === b) return true;
+  function channels(value: string) {
+    const m = /^color\(srgb ([^ ]+) ([^ ]+) ([^ )]+)(?: \/ ([^ )]+))?\)$/.exec(value);
+    return m ? [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4] ?? 1)] : undefined;
+  }
+  const x = channels(a),
+    y = channels(b);
+  return x && y && x[3] === y[3] && x.slice(0, 3).every((v, i) => Math.abs(v - y[i]) <= 1e-5);
+}
+
 // Keep the original CSSOM text for display. Convert in the editor document so
 // measuring colors cannot affect the app's selectors or mutation observers.
 function comparisonColors(samples: ComparisonSample[]) {
@@ -108,7 +119,7 @@ export function ElementComparison({
     const a = sample.values[name],
       b = reference.values[name];
     return name === 'color' || name === 'background-color'
-      ? (colors.get(a) ?? a) !== (colors.get(b) ?? b)
+      ? !sameColor(colors.get(a) ?? a, colors.get(b) ?? b)
       : a !== b;
   }
   const changed = names.filter((name) => columns.some((s) => differs(s, name)));
