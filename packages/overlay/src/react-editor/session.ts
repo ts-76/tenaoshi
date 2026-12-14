@@ -967,6 +967,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           instanceId: data.instanceId,
           source,
           previewSource: data.source,
+          liveStates: typeof data.liveStates === 'string' ? data.liveStates : undefined,
           svg: data.svg,
           plainImage: data.plainImage === true,
           styles: data.computedStyles,
@@ -3392,6 +3393,9 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       return { live, scan };
     },
     styleRules,
+    watchStates(enabled: boolean) {
+      sendToPreview({ type: 'tenaoshi:watch-states', enabled });
+    },
     async declarationTrace(
       instanceId: string,
       traceNames: string[],

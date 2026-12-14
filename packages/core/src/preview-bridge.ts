@@ -799,6 +799,15 @@ export function tenaoshiBridge(
     }
     return false;
   }
+  var watchingStates = false;
+  function liveStates(el) {
+    if (!watchingStates || !el.matches) return '';
+    return [':hover', ':active', ':focus', ':focus-visible', ':disabled']
+      .filter(function (pseudo) {
+        return el.matches(pseudo);
+      })
+      .join('');
+  }
   function sendMsg(type, el, isShift, refresh, selectedDisplays) {
     if (type === 'tenaoshi:element-selected') rememberSlot(el);
     var r = el.getBoundingClientRect();
@@ -875,6 +884,7 @@ export function tenaoshiBridge(
     window.parent.postMessage(
       {
         type: 'tenaoshi:overlay',
+        liveStates: liveStates(el),
         source: getElId(el),
         instanceId: elementInstances.identify(el),
         isUnstamped: !el.hasAttribute('__TENAOSHI_SOURCE_ATTR__'),
@@ -1409,6 +1419,10 @@ export function tenaoshiBridge(
     // the page navigates; ancestorOrigins names the embedding page for the whole session.
     if (!trustedWindowMessage(e, window.parent, getEditorUrl())) return;
     if (!e.data) return;
+    if (e.data.type === 'tenaoshi:watch-states') {
+      watchingStates = e.data.enabled === true;
+      return;
+    }
     if (e.data.type === 'tenaoshi:impact-pages') {
       const paths = new Set();
       for (const link of Array.from(document.links).slice(0, 200)) {
@@ -2188,14 +2202,16 @@ export function tenaoshiBridge(
   function updateSelectionLoop() {
     if (selected && selected.isConnected !== false && !interactionMode && scrollIdle === null) {
       var r = selected.getBoundingClientRect();
+      var states = liveStates(selected);
       if (
         !lastSentRect ||
+        (watchingStates && lastSentRect.states !== states) ||
         lastSentRect.left !== r.left ||
         lastSentRect.top !== r.top ||
         lastSentRect.width !== r.width ||
         lastSentRect.height !== r.height
       ) {
-        lastSentRect = { left: r.left, top: r.top, width: r.width, height: r.height };
+        lastSentRect = { states, left: r.left, top: r.top, width: r.width, height: r.height };
         sendMsg('tenaoshi:element-selected', selected, false, true);
       }
     } else {

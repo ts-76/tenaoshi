@@ -25,13 +25,30 @@ export function useDeclarationTrace(
     inlineStyle,
     styles: { direction, writingMode },
   } = selection;
+  useEffect(() => {
+    if (!enabled) return;
+    editor.watchStates(true);
+    return () => editor.watchStates(false);
+  }, [editor, enabled, instanceId]);
+  const { liveStates } = selection;
   const request = useMemo(
     () =>
       enabled
-        ? { instanceId, property, direction, writingMode, state, width, inlineStyle, matchedRules }
+        ? {
+            liveStates,
+            instanceId,
+            property,
+            direction,
+            writingMode,
+            state,
+            width,
+            inlineStyle,
+            matchedRules,
+          }
         : undefined,
     [
       enabled,
+      liveStates,
       instanceId,
       property,
       direction,
