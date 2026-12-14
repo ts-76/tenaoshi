@@ -99,13 +99,46 @@ try {
       .hover({ force: true });
     await check('width', '120px', 'Source order');
     await choose('Inspect property', 'opacity');
-    await sample.hover({ force: true });
-    await check('opacity', '0.5', 'Source order');
+    // Switching tools hides the rulers and changes the iframe scale.
+    async function hoverInPreview(selector) {
+      const frame = page.locator('iframe[title="App preview"]');
+      const box = await frame.boundingBox();
+      const point = await frame
+        .contentFrame()
+        .locator(selector)
+        .evaluate((el) => {
+          const rect = el.getBoundingClientRect();
+          return [
+            (rect.left + rect.width / 2) / innerWidth,
+            (rect.top + rect.height / 2) / innerHeight,
+          ];
+        });
+      await page.mouse.move(box.x + box.width * point[0], box.y + box.height * point[1]);
+    }
+    const preview = page
+      .locator('.canvas-tools')
+      .getByRole('button', { name: 'Preview', exact: true });
+    for (const interact of [false, true]) {
+      if (interact) {
+        await preview.click();
+        await page.evaluate(
+          () =>
+            new Promise((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+            ),
+        );
+      }
+      assert.equal(await preview.getAttribute('aria-pressed'), String(interact));
+      await hoverInPreview('.first');
+      assert.equal(await sample.evaluate((el) => el.matches('.first:hover')), true);
+      await check('opacity', '0.5', 'Source order');
+      await hoverInPreview('.control');
+      await check('opacity', '0.9', '');
+    }
     await page
-      .frameLocator('iframe[title="App preview"]')
-      .locator('.control')
-      .hover({ force: true });
-    await check('opacity', '0.9', '');
+      .locator('.canvas-tools')
+      .getByRole('button', { name: 'Select', exact: true })
+      .click();
     await choose('Inspect property', 'width');
     await choose('Style state', 'hover');
     await winner.filter({ hasText: '150px' }).waitFor();
