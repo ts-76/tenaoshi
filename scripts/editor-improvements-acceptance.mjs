@@ -774,6 +774,28 @@ try {
   await dragTrack('Column gap', 'gap', '12px', '12px 20px', 8);
   await viewport('iPhone 14');
   await dragTrack('Row gap', 'gap', '12px', '20px 12px', 8);
+  await loadGrid(
+    baseGrid
+      .replace('80px 1fr', '100px 100px')
+      .replace('display:grid', 'display:grid; width:324px; grid-auto-columns:1fr') +
+      ' .destination::before { content:""; grid-column:-4 }',
+  );
+  assert.equal(
+    await pollPreview(
+      () => grid.evaluate((el) => getComputedStyle(el).gridTemplateColumns),
+      (value) => value === '100px 100px 100px',
+    ),
+    '100px 100px 100px',
+  );
+  await select('Receiver');
+  await btn('Adjust Row 1').waitFor();
+  assert.equal(await btn('Adjust Column 1').count(), 0);
+  assert.equal(await btn('Adjust Column gap').count(), 0);
+  await btn('Edit grid').click();
+  await gridEditor.getByLabel('Grid property').selectOption('gap');
+  assert.equal(await gridEditor.getByLabel('Grid value').inputValue(), '12px');
+  await gridEditor.getByRole('button', { name: 'Close' }).click();
+  await expectFile(gridCss, 'app.css');
   for (const columns of ['1fr 150px', '1fr 1fr', 'repeat(2, 1fr)']) {
     await loadGrid(
       baseGrid.replace('80px 1fr', columns).replace('display:grid', 'display:grid; width:320px'),

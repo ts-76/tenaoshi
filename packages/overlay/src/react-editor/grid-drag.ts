@@ -1,5 +1,5 @@
 import type { Selection } from './editor-model.js';
-import { gridSource, type GridField } from './grid-tracks.js';
+import { explicitTrackCount, gridSource, type GridField } from './grid-tracks.js';
 import { ruleKey, type DestinationContext } from './style-destinations.js';
 
 export type GridHandle = {
@@ -61,7 +61,9 @@ export function gridHandles(context: DestinationContext, styles: Selection['styl
     let position =
       parseFloat(border ?? '0') + parseFloat((x ? styles.paddingLeft : styles.paddingTop) ?? '0');
     if (!Number.isFinite(position)) continue;
-    if (!tracks || !tokens) continue;
+    // Computed tracks include implicit tracks, which can precede the first
+    // explicit line even when both happen to have the same pixel size.
+    if (!tracks || !tokens || explicitTrackCount(tracks.value) !== rendered.length) continue;
     // The first gap needs only the leading track's size. A repeated track
     // can anchor a gap without exposing its shared size as an editable token.
     const first =

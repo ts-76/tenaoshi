@@ -26,6 +26,17 @@ export function staticGridValue(field: GridField, value: string) {
   return value.length <= 256 && pattern.test(value.trim());
 }
 
+// Count authored tracks using the same grammar as staticGridValue. Spaces
+// inside repeat() and minmax() do not delimit tracks.
+export function explicitTrackCount(value: string) {
+  if (!tracks.test(value.trim())) return;
+  let count = 0;
+  for (const [item] of value.matchAll(new RegExp(slot, 'gi'))) {
+    count += Number(item.match(/^repeat\(\s*(\d+)/i)?.[1] ?? 1);
+  }
+  return count;
+}
+
 export function gridContainerBlocked(rules: DestinationContext['matchedRules'], field: GridField) {
   const properties = field === 'gap' ? ['rowGap', 'columnGap'] : [field];
   return properties.some((property) => {

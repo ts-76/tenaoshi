@@ -2,6 +2,7 @@ import { gridHandles, gridDelta } from '../../packages/overlay/src/react-editor/
 import { inspectCssRule } from '../../packages/server/src/css-rule-mutations.js';
 import { test, expect } from 'vite-plus/test';
 import {
+  explicitTrackCount,
   staticGridValue,
   gridSource,
 } from '../../packages/overlay/src/react-editor/grid-tracks.js';
@@ -248,6 +249,13 @@ test('grid drag preserves flexible siblings and splits a two-value gap by axis',
   );
   expect(repeated.map((h) => [h.label, h.position])).toEqual([['Column gap', 104]]);
   expect(gridDelta(repeated[0], 8, 1).value).toBe('6px 20px');
+  expect(explicitTrackCount('repeat(3, minmax(10px, 1fr)) 12px')).toBe(4);
+  for (const template of ['80px 80px', 'repeat(2, 80px)', 'repeat(2,  80px)']) {
+    source.declarations['grid-template-columns'] = template;
+    const implicit = gridHandles(context, { ...styles, gridTemplateColumns: '80px 80px 80px' });
+    expect(implicit.filter((h) => h.axis === 'x')).toEqual([]);
+    expect(implicit.some((h) => h.axis === 'y')).toBe(true);
+  }
   source.declarations['grid-template-columns'] = 'repeat(2, 1fr)';
   expect(gridHandles(context, styles).filter((h) => h.axis === 'x')).toEqual([]);
   source.declarations['grid-template-columns'] = '1fr 200px';
