@@ -685,6 +685,10 @@ try {
     '.destination { display:grid; grid-template-columns: 80px 1fr; grid-template-rows: 50px; gap: 12px }';
   const shell = 'main { container: shell / inline-size } ' + baseGrid.replace('50px', '51px');
   for (const rules of [
+    shell +
+      ' @scope (main) { @container (min-width:1px) { .destination { grid-template-columns:48px 1fr } } }',
+    shell +
+      ' @container (min-width:1px) { @scope (main) { :scope > .destination { grid-template-columns:48px 1fr } } }',
     shell.slice(0, -1) + '; @container (min-width:1px) { grid-template-columns:48px 1fr } }',
     shell +
       ' main { @container shell (min-width:1px) { & > .destination { grid-template-columns:48px 1fr } } }',
@@ -708,6 +712,7 @@ try {
   await editGrid('gridTemplateRows', '51px', '56px', '.destination · Base · app.css');
   await loadGrid(
     shell +
+      ' @scope (main) to (.destination) { @container (min-width:1px) { .destination { grid-template-columns:32px 1fr } } }' +
       ' .other { @container (min-width:1px) { grid-template-columns:32px 1fr } }' +
       ' @container shell (min-width:900px) { .destination { grid-template-columns:48px 1fr } }',
   );

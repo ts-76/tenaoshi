@@ -97,7 +97,8 @@ export function inspectorRules(
   // Reset the marker on every element so a match on an ancestor cannot leak in.
   type QueryState = 'active' | 'inactive' | 'unknown';
   const queries = new Map<string, QueryState>();
-  function containerState(condition: string): QueryState {
+  function containerState(headers: string[], selector: string): QueryState {
+    const condition = JSON.stringify([headers, selector]);
     const cached = queries.get(condition);
     if (cached) return cached;
     let state: QueryState = 'unknown';
@@ -105,7 +106,11 @@ export function inspectorRules(
       const sheet = new CSSStyleSheet();
       const marker = '--tenaoshi-query-' + Math.random().toString(36).slice(2);
       sheet.insertRule('* { ' + marker + ':0!important }', 0);
-      sheet.insertRule('@container ' + condition + ' { * { ' + marker + ':1!important } }', 1);
+      const target = ':where(' + selector + ') { ' + marker + ':1!important }';
+      sheet.insertRule(
+        headers.reduceRight((body, header) => header + ' { ' + body + ' }', target),
+        1,
+      );
       const doc = win.document;
       const previous = Array.from(doc.adoptedStyleSheets);
       doc.adoptedStyleSheets = [...previous, sheet];
@@ -157,7 +162,14 @@ export function inspectorRules(
     for (const rule of Array.from(rules)) {
       if (result.length >= limit) return;
       if (typeof CSSContainerRule !== 'undefined' && rule instanceof CSSContainerRule) {
-        descend(rule.cssRules, parent, layered, [...conditions, rule.conditionText]);
+        descend(rule.cssRules, parent, layered, [
+          ...conditions,
+          '@container ' + rule.conditionText,
+        ]);
+      } else if (typeof CSSScopeRule !== 'undefined' && rule instanceof CSSScopeRule) {
+        const start = rule.start ? ' (' + rule.start + ')' : '';
+        const end = rule.end ? ' to (' + rule.end + ')' : '';
+        descend(rule.cssRules, parent, layered, [...conditions, '@scope' + start + end]);
       } else if (typeof CSSLayerBlockRule !== 'undefined' && rule instanceof CSSLayerBlockRule) {
         descend(rule.cssRules, parent, true);
       } else if (rule.type === 12) {
@@ -204,10 +216,18 @@ export function inspectorRules(
         if (!selector || selector.length > 1024) continue;
         try {
           // New traversal paths only contribute container declarations.
-          if ((parent || layered) && !conditions.length) continue;
-          if (element.matches(selector)) {
-            const states = conditions.map(containerState);
-            if (states.includes('inactive')) continue;
+          const scoped = conditions.some((header) => header.startsWith('@scope'));
+          if (
+            (parent || layered || scoped) &&
+            !conditions.some((header) => header.startsWith('@container'))
+          )
+            continue;
+          // Only the browser can bind :scope to the correct root and honor scope limits.
+          if (scoped || element.matches(selector)) {
+            const state = conditions.length
+              ? containerState(conditions, scoped ? selector : '*')
+              : undefined;
+            if (state === 'inactive') continue;
             const key = JSON.stringify([file, selector, media]);
             // The menu needs one lookup per source, but equal-specificity
             // declarations must retain their individual positions.
@@ -216,8 +236,8 @@ export function inspectorRules(
               file,
               selector,
               media,
-              ...(states.length && {
-                container: layered || states.includes('unknown') ? 'unknown' : 'active',
+              ...(state && {
+                container: layered || scoped ? 'unknown' : state,
               }),
               ...((cascadeOnly || seen.has(key)) && { cascadeOnly: true }),
               ...(matchedSelectors && { matchedSelectors }),
