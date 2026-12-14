@@ -2,6 +2,8 @@ import * as t from '@babel/types';
 import traverseModule, { type NodePath } from '@babel/traverse';
 import {
   canContainImage,
+  clipboardMarkup,
+  type ClipboardNode,
   svgGeometry,
   type SvgDraft,
   forbiddenFrameAncestor,
@@ -457,6 +459,7 @@ export interface StructuralChange {
   needsPaint?: boolean;
   resetFillOpacity?: boolean;
   transparentColor?: boolean;
+  markup?: string;
   src?: string;
   alt?: string;
   width?: number;
@@ -483,6 +486,7 @@ export const structuralKinds = new Set([
   'paste',
   'insert',
   'svg-shape',
+  'clipboard-markup',
   'image',
   'group',
   'auto-layout',
@@ -1185,6 +1189,30 @@ export function mutateStructure(
         ),
       );
     }
+    return;
+  }
+  if (change.type === 'clipboard-markup') {
+    const name = target.openingElement.name;
+    if (!t.isJSXIdentifier(name) || !canContainImage(name.name))
+      throw Error('UNSUPPORTED_OPERATION: Choose an HTML container.');
+    function jsx(node: ClipboardNode): t.JSXElement {
+      const tag = t.jsxIdentifier(node.tag);
+      const attrs = node.attributes.map(([key, value]) =>
+        t.jsxAttribute(t.jsxIdentifier(key), t.jsxExpressionContainer(t.stringLiteral(value))),
+      );
+      const children = node.children.map((child) =>
+        typeof child === 'string' ? t.jsxExpressionContainer(t.stringLiteral(child)) : jsx(child),
+      );
+      return t.jsxElement(
+        t.jsxOpeningElement(tag, attrs, !children.length),
+        children.length ? t.jsxClosingElement(t.cloneNode(tag)) : null,
+        children,
+        !children.length,
+      );
+    }
+    const child = jsx(clipboardMarkup(change.markup ?? ''));
+    openParent(target, child);
+    target.children.splice(appendIndex(target), 0, child);
     return;
   }
   if (change.type === 'image') {

@@ -71,3 +71,4 @@ export * from './style-sources.js';
 export * from './svg-geometry.js';
 
 export type { DeclarationTrace, TraceDeclaration } from './declaration-trace.js';
+export { clipboardMarkup, type ClipboardNode } from './clipboard-markup.js';
