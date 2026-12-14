@@ -258,6 +258,16 @@ export function inspectorRules(
             !container
           )
             continue;
+          // A plain class has no scope or namespace binding. Skip unrelated
+          // rules before adding temporary markers to the live stylesheet.
+          if (
+            container &&
+            !scoped &&
+            !parent &&
+            /^\.[a-zA-Z_][\w-]*$/.test(selector) &&
+            !element.matches(selector)
+          )
+            continue;
           // matches() lacks the stylesheet's namespace and scope bindings.
           // Let the original declaration decide every container match, and
           // avoid ranking selectors whose matching arms we cannot resolve.
