@@ -411,7 +411,7 @@ export function rankDeclarations(trace: import('@tenaoshi/core').DeclarationTrac
   const candidates = trace.rows.map((row, index) => ({
     row,
     index,
-    score: row.inline ? undefined : specificity(row.selector),
+    score: row.inline ? undefined : ruleSpecificity(row),
   }));
   type Candidate = (typeof candidates)[number];
   function compare(a: Candidate, b: Candidate): [number, string] {

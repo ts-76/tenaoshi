@@ -1,6 +1,7 @@
 export interface TraceDeclaration {
   file: string;
   selector: string;
+  matchedSelectors?: string[];
   property: string;
   value: string;
   important: boolean;
@@ -33,6 +34,7 @@ export function inspectDeclarations(
     return layers.get(name)!;
   }
   type Scope = {
+    matchedSelectors?: string[];
     file: string;
     conditions: string[];
     media: string | null;
@@ -69,26 +71,58 @@ export function inspectDeclarations(
     )
       return;
     const pseudo = /(?<![\\:]):(hover|focus-visible|focus|active|disabled)\b(?!-)/i;
-    // Only simulate a terminal state on the selected element. Compound
-    // conditions on ancestors and nested pseudo-classes need a real interaction.
-    const pending = pseudo.exec(selector);
-    if (pending && pending.index + pending[0].length === selector.length) {
-      const base = selector.slice(0, pending.index);
-      if (!element.matches(!base || /[ >+~]$/.test(base) ? base + '*' : base)) return;
-      const active =
-        state === pending[1].toLowerCase() || (state === 'focus-visible' && pending[1] === 'focus');
-      collect(style, selector, {
-        ...scope,
-        inactive: scope.inactive || !active,
-        conditions: [...scope.conditions, pending[0]],
-      });
-    } else if (element.matches(selector)) {
-      collect(style, selector, {
-        ...scope,
-        uncertain:
-          scope.uncertain || !!pending || selector.includes('&') || selector.includes(':scope'),
-      });
-    } else if (pending && state) incomplete = true;
+    const active: string[] = [];
+    const inactive: string[] = [];
+    const conditions = new Set<string>();
+    let uncertain = scope.uncertain;
+    for (const arm of split(selector)) {
+      try {
+        const pending = pseudo.exec(arm);
+        const live = element.matches(arm);
+        // Element.matches binds :scope to the element, not the stylesheet scope.
+        // Keep plausible candidates without guessing their scope or proximity.
+        if (/:scope\b/i.test(arm)) {
+          if (live || element.matches(arm.replace(/:scope\b/gi, ':is(*)')) || arm.includes('(')) {
+            uncertain = true;
+            active.push(arm);
+          }
+          continue;
+        }
+        if (pending && pending.index + pending[0].length === arm.length) {
+          const base = arm.slice(0, pending.index);
+          if (!live && !element.matches(!base || /[ >+~]$/.test(base) ? base + '*' : base))
+            continue;
+          const name = pending[1].toLowerCase();
+          const applies = !state
+            ? live
+            : state === name ||
+              (state === 'focus-visible' && name === 'focus') ||
+              (name === 'disabled' && live);
+          (applies ? active : inactive).push(arm);
+          if (!selector.includes(',')) conditions.add(pending[0]);
+        } else if (state && pending) {
+          // A state on an ancestor or inside a function cannot be simulated
+          // reliably. First exclude unrelated simple selectors.
+          const relaxed = arm.replace(new RegExp(pseudo.source, 'gi'), ':is(*)');
+          if (live || arm.includes('(') || element.matches(relaxed)) {
+            uncertain = true;
+            active.push(arm);
+          }
+        } else if (live) active.push(arm);
+      } catch {
+        if (!scope.inactive) incomplete = true;
+      }
+    }
+    if (!active.length && !inactive.length) return;
+    // A selector list owns one declaration block. Only matching arms count
+    // toward specificity, but the writer needs the original selector list.
+    collect(style, selector, {
+      ...scope,
+      matchedSelectors: active.length ? active : inactive,
+      inactive: scope.inactive || !active.length,
+      uncertain: uncertain || selector.includes('&'),
+      conditions: [...scope.conditions, ...conditions],
+    });
   }
   function walk(rules: CSSRuleList, scope: Scope, parent = '') {
     for (const rule of Array.from(rules)) {
@@ -100,17 +134,11 @@ export function inspectDeclarations(
         const selector = parent
           ? rule.selectorText.replaceAll('&', ':is(' + parent + ')')
           : rule.selectorText;
-        for (const arm of split(selector)) {
-          try {
-            match(rule.style, arm, {
-              ...scope,
-              readOnly: scope.readOnly || !!parent || arm !== selector,
-              uncertain: scope.uncertain || !!parent,
-            });
-          } catch {
-            incomplete = true;
-          }
-        }
+        match(rule.style, selector, {
+          ...scope,
+          readOnly: scope.readOnly || !!parent,
+          uncertain: scope.uncertain || !!parent,
+        });
         if (rule.cssRules?.length) walk(rule.cssRules, { ...scope, readOnly: true }, selector);
       } else if (rule instanceof CSSMediaRule) {
         const media = rule.conditionText;
