@@ -30,7 +30,7 @@ test('reports missing inputs without modifying the project', () => {
   write('package.json', '{}');
   expect(diagnose(root).status).toBe('unsupported');
   write('package.json', '{"devDependencies":{"vite":"*"}}');
-  expect(diagnose(root).message).toContain('pnpm add');
+  expect(diagnose(root).message).toContain('pnpm add -D tenaoshi');
   write('package.json', '{"devDependencies":{"vite":"*","tenaoshi":"*"}}');
   expect(diagnose(root).message).toContain('pnpm install');
   expect(readdirSync(root)).toEqual(['package.json']);
@@ -80,7 +80,7 @@ test.each(['app', 'src/app'])('checks Next.js %s before suggesting installation'
   write(dir + '/layout.jsx', '');
   expect(diagnose(root)).toMatchObject({
     status: 'missing',
-    message: expect.stringContaining('pnpm add'),
+    message: expect.stringContaining('pnpm add -D tenaoshi'),
   });
 });
 
