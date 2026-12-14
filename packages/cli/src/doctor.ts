@@ -54,9 +54,12 @@ export function inspectConfig(source: string, astro: boolean, target?: ViteTarge
   let safeConstraint = true;
   function checkConstraint({
     typeAnnotation: type,
-  }: Extract<
-    ReturnType<typeof import('@babel/parser').parseExpression>,
-    { type: 'TSSatisfiesExpression' }
+  }: Pick<
+    Extract<
+      ReturnType<typeof import('@babel/parser').parseExpression>,
+      { type: 'TSSatisfiesExpression' }
+    >,
+    'typeAnnotation'
   >) {
     if (
       type.type !== 'TSTypeReference' ||
