@@ -133,6 +133,34 @@ By default agents submit proposals for review. For one direct change, open **Des
 
 **Find inline styles…** in **Annotations** scans JSX source files and can queue selected findings for a coding agent. **Move inline styles…** in the properties panel handles eligible declarations on the selected layer in the editor itself.
 
+### Propose a static JSX edit
+
+Select a JSX layer, use **Annotate layer**, then **Copy agent prompt**. The agent can call `propose_jsx_edit` once per submitted annotation. This example moves the pinned element at line 4, column 5 before the first child of the container at line 6, column 3 in the same file. Replace the example coordinates with the opening tags in your source. Here `tool` calls the named MCP tool and returns its structured content.
+
+```js
+const { annotations } = await tool('get_annotation_batch', { batchId });
+const note = annotations.find((item) => item.id === annotationId);
+if (note?.anchor.source?.split(':').slice(0, 3).join(':') !== 'src/App.tsx:4:5')
+  throw Error('Check the pin');
+const file = 'src/App.tsx';
+const { expectedDigest } = await tool('read_annotation_source', { batchId, file });
+const target = { batchId, annotationId, file, expectedDigest, line: 4, column: 5 };
+const { files } = await tool('propose_jsx_edit', {
+  ...target,
+  operation: 'move',
+  parent: { line: 6, column: 3 },
+  index: 0,
+});
+```
+
+Line and column start at 1. The digest must match both the pin and the current file. Use one operation per request.
+
+- **Move or duplicate** — use `move` or `duplicate` with a destination `parent` and `index`. The index counts direct elements before the edit, starting at 0. Use the child count to append.
+- **Insert** — pin the container itself and pass `{ ...target, operation: 'insert', index: 0, jsx: '<span>New</span>' }`.
+- **Extract** — pin the static element and pass `{ ...target, operation: 'extract', name: 'Badge' }`.
+
+Only static HTML elements in JSX or TSX are supported. Expressions or mixed text at the insertion boundary, invalid nesting and moves across JSX scopes are rejected. On success, `files` contains the diff and the annotation already has a result. Do not report it again. Finish other annotations in the batch, then use **Review changes** in the editor to reject or apply. Only approval writes source. **Undo** restores the original. If the source changed, refresh and pin again.
+
 ## Test a local build
 
 To try unreleased changes, install [Vite+](https://viteplus.dev/guide/global-cli#install) and build an archive in the Tenaoshi repository root.

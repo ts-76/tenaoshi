@@ -36,6 +36,7 @@ type Command =
       items: InlineStyleReference[];
       viewport: AnnotationViewport;
     }
+  | { action: 'reject-jsx'; batchId: string; annotationId: string }
   | { action: 'review'; batchId: string }
   | { action: 'apply'; batchId: string; groups: string[] };
 
@@ -165,7 +166,7 @@ export function useAnnotations(config: EditorConfig, visible: boolean) {
             .filter((group) => group.files.length && !group.error)
             .map((group) => group.id),
         });
-      } else if (command.action === 'apply') {
+      } else if (command.action === 'apply' || command.action === 'reject-jsx') {
         setReview(undefined);
       } else if (command.action === 'delete' && command.id === focus) {
         setFocus(undefined);
@@ -917,6 +918,21 @@ export function AnnotationReview({
                       />
                     )}
                   </ApprovalLabel>
+                )}
+                {group.canReject && (
+                  <Button
+                    size="sm"
+                    label={t('Reject JSX proposal')}
+                    isDisabled={pending}
+                    onClick={() => {
+                      if (window.confirm(t('Reject this proposal without editing the source?')))
+                        notes.send({
+                          action: 'reject-jsx',
+                          batchId: review.batchId,
+                          annotationId: group.id,
+                        });
+                    }}
+                  />
                 )}
                 {group.error ? (
                   <p role="alert" className="staged-error">
