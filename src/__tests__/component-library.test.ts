@@ -1,3 +1,4 @@
+import { HistoryStore } from '../../packages/server/src/history-manager.js';
 import {
   mkdtempSync,
   readFileSync,
@@ -164,4 +165,54 @@ test('rejects server-only imports across direct and transitive client boundaries
   await rejectBoth(client, "import './helper';" + card, /server-only/);
   await rejectBoth(app, "'use client';import './helper';" + card, /server-only/);
   expect(setup(app, "import 'server-only';" + card).insert()).toContain('<Card />');
+});
+
+test.each(['App', 'barrel'])(
+  'checks parent client imports via %s again at apply',
+  async (entry) => {
+    const { root, target, component, write } = setup(app, "import 'server-only';" + card);
+    const store = new AnnotationStore(root, new MutationService(root));
+    write('barrel.ts', "export { App } from './App'");
+    write('Parent.tsx', "import {App} from './" + entry + "';");
+    const input = { ...target, component };
+    expect(await store.component({ ...input, apply: false })).toHaveProperty('files');
+    write('Parent.tsx', "'use client';import {App} from './" + entry + "';");
+    for (const apply of [false, true]) {
+      await expect(store.component({ ...input, apply })).rejects.toThrow(/server-only/);
+      expect(readFileSync(join(root, target.file), 'utf8')).toBe(app);
+    }
+  },
+);
+
+test('permits server action dependencies through preview, save and undo', async () => {
+  const { root, target, component, write } = setup(
+    app,
+    "'use client';import {save} from './actions';export const Card=()=> <form action={save}/>",
+  );
+  write(
+    'actions.ts',
+    "'use server';import {secret} from './data';export async function save(){return secret}",
+  );
+  write('data.ts', "import 'server-only';export const secret=1");
+  const history = new HistoryStore();
+  const mutations = new MutationService(root, {
+    onPersist: (diffs, _, ids) => history.push({ description: 'Insert Card', diffs }, ids),
+  });
+  const store = new AnnotationStore(root, mutations);
+  expect(await store.component({ ...target, component, apply: false })).toHaveProperty('files');
+  expect(await store.component({ ...target, component, apply: true })).toEqual({ applied: true });
+  expect(readFileSync(join(root, target.file), 'utf8')).toContain('<Card />');
+  expect((await mutations.restoreHistory('undo', history, 'undo')).success).toBe(true);
+  expect(readFileSync(join(root, target.file), 'utf8')).toBe(app);
+});
+test('keeps client checks on parallel paths and cycle checks across actions', () => {
+  const { write, insert } = setup(
+    "'use client';" + app,
+    "import './data';import './actions';" + card,
+  );
+  write('actions.ts', "'use server';import './data';export async function save(){}");
+  write('data.ts', "import 'server-only';");
+  expect(insert).toThrow(/server-only/);
+  write('actions.ts', "'use server';import './App';export async function save(){}");
+  expect(insert).toThrow(/circular/);
 });
