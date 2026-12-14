@@ -6,10 +6,10 @@ import { previewNames, rankDeclarations } from './style-cascade.js';
 import { useMessages } from './language.js';
 import './element-comparison.css';
 
-function sameColor(a: string, b: string, allowByteAlpha: boolean) {
+function sameColor(a: string, b: string, first: string, second: string) {
   if (a === b) return true;
   function channels(value: string) {
-    const m = /^color\(srgb ([^ ]+) ([^ ]+) ([^ )]+)(?: \/ ([^ )]+))?\)$/.exec(value);
+    const m = /^oklab\(([^ ]+) ([^ ]+) ([^ )]+)(?: \/ ([^ )]+))?\)$/.exec(value);
     return m ? [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4] ?? 1)] : undefined;
   }
   const x = channels(a),
@@ -17,14 +17,28 @@ function sameColor(a: string, b: string, allowByteAlpha: boolean) {
   if (!x || !y) return false;
   // A relative color can carry an 8-bit alpha even after its original
   // rgba() source is excluded or a different reference column is selected.
-  const byteAlpha = (alpha: number) => Math.round(alpha * 255) / 255;
-  if (
-    x[3] !== y[3] &&
-    (!allowByteAlpha ||
-      (Math.abs(byteAlpha(x[3]) - y[3]) > 1e-6 && Math.abs(byteAlpha(y[3]) - x[3]) > 1e-6))
-  )
-    return false;
-  return x.slice(0, 3).every((v, i) => Math.abs(v - y[i]) <= 1e-4);
+  if (x[3] !== y[3]) {
+    const firstOklch = first.startsWith('oklch(');
+    if (firstOklch === second.startsWith('oklch(')) return false;
+    const [relative, original] = firstOklch ? [x[3], y[3]] : [y[3], x[3]];
+    // Only the OKLCh side may carry a rounded intermediate alpha.
+    if (
+      relative === 0 ||
+      relative === 1 ||
+      Math.abs(Math.round(original * 255) / 255 - relative) > 1e-6
+    )
+      return false;
+  }
+  // Chromium drops the hue of near-neutral colors. Converting that
+  // missing hue to Oklab rotates the residual chroma onto the a axis.
+  const missingHue = /^oklch\([^ ]+ [^ ]+ none[ )]/;
+  if (missingHue.test(first) || missingHue.test(second)) {
+    const cx = Math.hypot(x[1], x[2]);
+    const cy = Math.hypot(y[1], y[2]);
+    if (Math.max(cx, cy) <= 5e-5) return Math.abs(x[0] - y[0]) <= 5e-6 && Math.abs(cx - cy) <= 5e-6;
+  }
+  // Compare in Oklab to avoid magnifying rounded OKLCh hue near sRGB zero.
+  return x.slice(0, 3).every((v, i) => Math.abs(v - y[i]) <= 5e-6);
 }
 
 // Keep the original CSSOM text for display. Convert in the editor document so
@@ -53,7 +67,7 @@ function comparisonColors(samples: ComparisonSample[]) {
             ')'
           : value;
         probe.style.color = '';
-        probe.style.color = 'color(from ' + input + ' srgb r g b / alpha)';
+        probe.style.color = 'oklab(from ' + input + ' l a b / alpha)';
         colors.set(value, probe.style.color ? getComputedStyle(probe).color : value);
       }
   } finally {
@@ -129,11 +143,7 @@ export function ElementComparison({
     const a = sample.values[name],
       b = reference.values[name];
     return name === 'color' || name === 'background-color'
-      ? !sameColor(
-          colors.get(a) ?? a,
-          colors.get(b) ?? b,
-          a.startsWith('oklch(') !== b.startsWith('oklch('),
-        )
+      ? !sameColor(colors.get(a) ?? a, colors.get(b) ?? b, a, b)
       : a !== b;
   }
   const changed = names.filter((name) => columns.some((s) => differs(s, name)));

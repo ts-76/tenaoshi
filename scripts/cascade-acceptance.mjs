@@ -250,6 +250,50 @@ try {
   console.log(
     'PASS comparison: equivalent colors, one spacing change, excluded variant, new baseline, viewport and selection',
   );
+  for (const [left, right, count] of [
+    ['color(srgb 0 0 0)', 'oklch(0 0 0 / .999)', 2],
+    ['#0f2', 'oklch(from #0f2 l c h)', 0],
+    ['#0f2', '#0f3', 2],
+    ['#fff', 'oklch(from #fff l c h)', 0],
+    ['#888', 'oklch(from #888 l c h)', 0],
+    ['#888', 'oklch(from #898989 l c h)', 2],
+  ]) {
+    await sample.evaluate(
+      (el, [a, b]) => {
+        const doc = el.ownerDocument;
+        const style = doc.createElement('style');
+        style.id = 'extra-comparison';
+        style.textContent =
+          '.base{color:' +
+          a +
+          ';background-color:' +
+          a +
+          '}.same{color:' +
+          b +
+          ';background-color:' +
+          b +
+          '}';
+        doc.head.append(style);
+      },
+      [left, right],
+    );
+    await layer('Baseline').click();
+    await layer('Equivalent').click({ modifiers: ['Shift'] });
+    await compare.click();
+    await dialog.getByText(new RegExp(count + ' properties differ')).waitFor();
+    for (const index of [0, 1]) {
+      await dialog.getByRole('combobox').selectOption({ index });
+      assert.equal(await different.count(), count);
+      for (const name of ['color', 'background-color']) {
+        const row = dialog.getByRole('rowheader', { name, exact: true }).locator('..');
+        assert.equal(await row.locator('td[data-different=true]').count(), count / 2);
+        if (right.startsWith('oklch')) assert.match(await row.innerText(), /oklch/);
+      }
+    }
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await sample.evaluate((el) => el.ownerDocument.getElementById('extra-comparison').remove());
+  }
+  await layer('Equivalent').click();
   assert.equal(await layer('Deep target').count(), 0);
   const deep = page.frameLocator('iframe[title="App preview"]').locator('.deep');
   const frameBox = await page.locator('iframe[title="App preview"]').boundingBox();
