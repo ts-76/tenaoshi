@@ -216,3 +216,25 @@ test('keeps client checks on parallel paths and cycle checks across actions', ()
   write('actions.ts', "'use server';import './App';export async function save(){}");
   expect(insert).toThrow(/circular/);
 });
+
+test.each(['tsconfig.json', 'jsconfig.json'])(
+  'checks parent paths and re-exports from %s',
+  async (config) => {
+    const { root, write, component, target } = setup(app, "import 'server-only';" + card);
+    write(
+      config,
+      '{ // Next.js aliases\n "compilerOptions":{"baseUrl":".","paths":{"@/*":["./*"],},},}',
+    );
+    write('barrel.ts', "export {App} from '@/App'");
+    const store = new AnnotationStore(root, new MutationService(root));
+    for (const name of ['App', 'barrel']) {
+      write('Client.tsx', "'use client';import {App} from '@/" + name + "';");
+      for (const apply of [false, true]) {
+        await expect(store.component({ ...target, component, apply })).rejects.toThrow(
+          /server-only/,
+        );
+        expect(readFileSync(join(root, target.file), 'utf8')).toBe(app);
+      }
+    }
+  },
+);
