@@ -132,40 +132,40 @@ export function inspectorRules(
     matchesMedia = false,
     cascadeOnly = false,
     conditions: string[] = [],
+    parent = '',
+    layered = false,
   ) {
+    function descend(
+      children: CSSRuleList,
+      selector = parent,
+      layer = layered,
+      queries = conditions,
+    ) {
+      add(
+        children,
+        file,
+        media,
+        authored,
+        matchesViewport,
+        matchesMedia,
+        true,
+        queries,
+        selector,
+        layer,
+      );
+    }
     for (const rule of Array.from(rules)) {
       if (result.length >= limit) return;
       if (typeof CSSContainerRule !== 'undefined' && rule instanceof CSSContainerRule) {
-        add(rule.cssRules, file, media, authored, matchesViewport, matchesMedia, true, [
-          ...conditions,
-          rule.conditionText,
-        ]);
+        descend(rule.cssRules, parent, layered, [...conditions, rule.conditionText]);
+      } else if (typeof CSSLayerBlockRule !== 'undefined' && rule instanceof CSSLayerBlockRule) {
+        descend(rule.cssRules, parent, true);
       } else if (rule.type === 12) {
         const feature = rule as CSSSupportsRule;
-        if (CSS.supports(feature.conditionText))
-          add(
-            feature.cssRules,
-            file,
-            media,
-            authored,
-            matchesViewport,
-            matchesMedia,
-            true,
-            conditions,
-          );
+        if (CSS.supports(feature.conditionText)) descend(feature.cssRules);
       } else if (media && rule.type === 4) {
         const nested = rule as CSSMediaRule;
-        if (win.matchMedia(nested.conditionText).matches)
-          add(
-            nested.cssRules,
-            file,
-            media,
-            authored,
-            matchesViewport,
-            matchesMedia,
-            true,
-            conditions,
-          );
+        if (win.matchMedia(nested.conditionText).matches) descend(nested.cssRules);
       } else if (rule.type === 4) {
         const mediaRule = rule as CSSMediaRule;
         const matchesWidth = Array.from(mediaRule.media).some(
@@ -182,11 +182,29 @@ export function inspectorRules(
           win.matchMedia(mediaRule.conditionText).matches,
           cascadeOnly,
           conditions,
+          parent,
+          layered,
         );
-      } else if (rule.type === 1) {
-        const selector = (rule as CSSStyleRule).selectorText;
+      } else if (
+        rule.type === 1 ||
+        (typeof CSSNestedDeclarations !== 'undefined' && rule instanceof CSSNestedDeclarations)
+      ) {
+        const block = rule as CSSStyleRule | CSSNestedDeclarations;
+        // Nested declarations inherit the enclosing style selector. A nested
+        // style rule can instead match a descendant even if the parent doesn't.
+        let selector = parent;
+        if ('selectorText' in block) {
+          selector = block.selectorText;
+          if (parent) {
+            selector = selector.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\.|&/g, (token) =>
+              token === '&' ? ':is(' + parent + ')' : token,
+            );
+          }
+        }
         if (!selector || selector.length > 1024) continue;
         try {
+          // New traversal paths only contribute container declarations.
+          if ((parent || layered) && !conditions.length) continue;
           if (element.matches(selector)) {
             const states = conditions.map(containerState);
             if (states.includes('inactive')) continue;
@@ -199,17 +217,17 @@ export function inspectorRules(
               selector,
               media,
               ...(states.length && {
-                container: states.includes('unknown') ? 'unknown' : 'active',
+                container: layered || states.includes('unknown') ? 'unknown' : 'active',
               }),
               ...((cascadeOnly || seen.has(key)) && { cascadeOnly: true }),
               ...(matchedSelectors && { matchedSelectors }),
               ...(matchesViewport && { matchesViewport: true }),
               ...(matchesMedia && { matchesMedia: true }),
-              ...(authored && !authored.has(selector) && { generated: true }),
+              ...(authored && !conditions.length && !authored.has(selector) && { generated: true }),
             };
             if (!cascadeOnly) seen.add(key);
             result.push(match);
-            const style = (rule as CSSStyleRule).style;
+            const style = block.style;
             if (style && !match.generated) {
               const properties = Array.from(style);
               match.cascade = {
@@ -222,6 +240,8 @@ export function inspectorRules(
           }
         } catch {
           /* CSSOM selector is unavailable to matches(). */
+        } finally {
+          if ('cssRules' in block && block.cssRules?.length) descend(block.cssRules, selector);
         }
       }
     }

@@ -29,6 +29,13 @@ export function staticGridValue(field: GridField, value: string) {
 export function gridContainerBlocked(rules: DestinationContext['matchedRules'], field: GridField) {
   const properties = field === 'gap' ? ['rowGap', 'columnGap'] : [field];
   return properties.some((property) => {
+    // Layer order and unavailable query results cannot be ranked by specificity.
+    if (
+      rules?.some(
+        (rule) => rule.container === 'unknown' && previewOrigin([rule], undefined, property),
+      )
+    )
+      return true;
     const winner = previewOrigin(rules ?? [], undefined, property);
     return typeof winner === 'object' && !!winner.container;
   });
