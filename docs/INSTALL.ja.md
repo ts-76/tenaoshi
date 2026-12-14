@@ -88,6 +88,12 @@ export default defineConfig({
 
 `pnpm run dev` で起動して表示された編集用 URL を開きます。別プロセスで開く場合は、アプリを起動したまま別のターミナルで `pnpm exec tenaoshi 4321` を実行します。4321 はアプリのポートに合わせます。どちらもソース位置の特定にプラグインを使います。[CLI と MCP の詳細（英語）](INSTALL.md#separate-editor-process)
 
+## エージェント用スキル
+
+`pnpm exec tenaoshi install-skills` で、インストール済みのパッケージに同梱されたスキルをコピーできます。
+
+> **0.1.1** に同梱されたセットアップ用スキルには、ローカルで配布ファイルを作る古い手順が残っています。npm からの導入や Next.js App Router の設定には、[リポジトリの最新スキル](../skills/tenaoshi-setup/SKILL.md) と [App Router の手順](#nextjs-app-router) を参照してください。
+
 ## MCP で編集画面を確認する
 
 編集サーバーの環境変数 `TENAOSHI_MCP_TOKEN` を設定し、編集用 URL のオリジンに `/__tenaoshi/mcp` を付けた HTTP エンドポイントに同じ値を Bearer トークンとして指定します。

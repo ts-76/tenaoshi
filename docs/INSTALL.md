@@ -101,6 +101,8 @@ If the preview is blank, check that the app URL works directly. If you can selec
 
 ## Coding agents
 
+> **Version 0.1.1** bundles an older setup skill. Running `pnpm exec tenaoshi install-skills` copies its local archive instructions. For npm installation and Next.js App Router, use the [current setup skill in the repository](../skills/tenaoshi-setup/SKILL.md) and the [App Router steps](#nextjs-app-router) above.
+
 Run `pnpm exec tenaoshi install-skills` to install the bundled [editing](../skills/tenaoshi/SKILL.md), [setup](../skills/tenaoshi-setup/SKILL.md) and [component registry](../skills/tenaoshi-component-segregator/SKILL.md) skills. The installer uses `.agents/skills/` by default and also copies to `.claude/skills/` when it detects Claude Code. Use `--agent agents`, `--agent claude` or `--agent all` to choose.
 
 To connect an MCP client, supply a value for `TENAOSHI_MCP_TOKEN` in the environment of the editor process. Configure the client for HTTP at the editor origin plus `/__tenaoshi/mcp`, with that value as its bearer token. Use **Copy agent prompt** in **Annotations** to queue the selected notes and copy their request.
