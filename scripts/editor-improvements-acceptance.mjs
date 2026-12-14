@@ -723,7 +723,18 @@ try {
       '.destination { grid-template-columns:24px 1fr }'.repeat(33) +
       '}',
   ).join(' ');
+  async function addNamespacedGridRule(namespace) {
+    await grid.evaluate((el, uri) => {
+      const style = el.ownerDocument.createElement('style');
+      style.textContent =
+        '@namespace ns url("' +
+        uri +
+        '"); @container (min-width:1px) { ns|section.destination { grid-template-columns:48px 1fr } }';
+      el.ownerDocument.head.append(style);
+    }, namespace);
+  }
   await loadGrid(shell + inactiveTracks);
+  await addNamespacedGridRule('http://www.w3.org/2000/svg');
   await linkGridSheet('implicit.css', 'print');
   await editGrid('gridTemplateColumns', '80px 1fr', '96px 1fr', '.destination · Base · app.css');
   for (const rules of [
@@ -732,6 +743,7 @@ try {
     'linked.css',
     'inline',
     'adopted',
+    'namespace',
     shell +
       inactiveTracks +
       ' @container (min-width:1px) { .destination { grid-template-columns:48px 1fr } }',
@@ -755,10 +767,11 @@ try {
       shell.replace('80px 1fr', '80px 1fr !important'),
     shell + ' @container (min-width:1px) { .destination { grid-template-columns:48px 1fr } }',
   ]) {
-    const runtimeSheet = rules === 'inline' || rules === 'adopted';
+    const runtimeSheet = ['inline', 'adopted', 'namespace'].includes(rules);
     await loadGrid(runtimeSheet || rules.endsWith('.css') ? shell : rules);
     if (rules.endsWith('.css')) await linkGridSheet(rules);
-    if (runtimeSheet) {
+    if (rules === 'namespace') await addNamespacedGridRule('http://www.w3.org/1999/xhtml');
+    else if (runtimeSheet) {
       await grid.evaluate((el, kind) => {
         const css =
           '@container (min-width:1px) { .destination { grid-template-columns:48px 1fr } }';

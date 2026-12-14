@@ -258,12 +258,15 @@ export function inspectorRules(
             !container
           )
             continue;
-          const probeSelector = scoped || (container && /&|:scope\b/i.test(selector));
-          if (probeSelector || element.matches(selector)) {
+          // matches() lacks the stylesheet's namespace and scope bindings.
+          // Let the original declaration decide every container match, and
+          // avoid ranking selectors whose matching arms we cannot resolve.
+          const uncertain = scoped || (container && /[&|]|:scope\b/i.test(selector));
+          if (container || element.matches(selector)) {
             const key = JSON.stringify([file, selector, media]);
             // The menu needs one lookup per source, but equal-specificity
             // declarations must retain their individual positions.
-            const matchedSelectors = probeSelector ? undefined : matchingArms(selector);
+            const matchedSelectors = uncertain ? undefined : matchingArms(selector);
             const match: InspectorRule = {
               file,
               selector,
@@ -281,7 +284,7 @@ export function inspectorRules(
             if (!cascadeOnly) seen.add(key);
             result.push(match);
             const style = block.style;
-            if (container) pending.push({ rule: match, style, uncertain: probeSelector });
+            if (container) pending.push({ rule: match, style, uncertain });
             if (style && !match.generated) {
               const properties = Array.from(style);
               match.cascade = {
