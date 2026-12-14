@@ -95,6 +95,10 @@ export interface Selection {
       | 'direction'
       | 'alignContent'
       | 'transform'
+      | 'gridScrollLeft'
+      | 'gridScrollTop'
+      | 'gridClientWidth'
+      | 'gridClientHeight'
       | 'gridTransformed',
       string
     >

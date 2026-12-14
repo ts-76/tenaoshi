@@ -1111,6 +1111,52 @@ try {
   const baseGrid =
     '.destination { display:grid; grid-template-columns: 80px 1fr; grid-template-rows: 50px; gap: 12px }';
   await loadGrid(
+    baseGrid.replace('80px 1fr', '120px 120px').replace('display:grid', 'display:grid;width:100px'),
+  );
+  await select('Receiver');
+  await btn('Adjust Column 2').waitFor();
+  await dragTrack('Column 1', 'gridTemplateColumns', '120px 120px', '136px 120px', 16);
+  await loadGrid(
+    baseGrid
+      .replace('80px 1fr', '80px 100.25px')
+      .replace('display:grid', 'display:grid;width:fit-content;overflow:hidden'),
+  );
+  await select('Receiver');
+  await btn('Adjust Column 2').waitFor();
+  await loadGrid(baseGrid.replace('80px 1fr', '0.5px 100px'));
+  await select('Receiver');
+  await btn('Adjust Column gap').waitFor();
+  await loadGrid(
+    baseGrid.replace('80px 1fr', '0.5px 100px') + ' .destination::after{content:"";grid-column:3}',
+  );
+  await select('Receiver');
+  await btn('Adjust Row 1').waitFor();
+  assert.equal(await btn('Adjust Column gap').count(), 0);
+  await loadGrid(
+    baseGrid
+      .replace('80px 1fr', '160px 160px')
+      .replace('50px;', '110px 110px; width:220px;height:150px;overflow:auto;'),
+  );
+  await grid.evaluate((el) => (el.scrollLeft = 80));
+  await select('Receiver');
+  await btn('Zoom in').click();
+  await grid.evaluate((el) => (el.scrollTop = 40));
+  for (const [axis, label, pos] of [
+    ['left', 'Column 1', 80],
+    ['top', 'Row 1', 70],
+  ]) {
+    const grip = btn('Adjust ' + label);
+    const offset = async () => {
+      const scale = await board.evaluate((el) => el.getBoundingClientRect().width / el.offsetWidth);
+      return Math.round(
+        (await grip.evaluate((el, axis) => parseFloat(el.style[axis]), axis)) / scale,
+      );
+    };
+    assert.equal(await pollPreview(offset, (n) => n === pos), pos);
+  }
+  assert.equal(await btn('Adjust Column 2').count(), 0);
+  await dragTrack('Column 1', 'gridTemplateColumns', '160px 160px', '176px 160px', 16);
+  await loadGrid(
     baseGrid.replace('80px 1fr', 'repeat(2, 100px)').replace('50px;', 'repeat(2, 50px);'),
   );
   await dragTrack('Column gap', 'gap', '12px', '12px 20px', 8);
@@ -1165,6 +1211,51 @@ try {
     await expectFile(gridCss, 'app.css');
   }
   const shell = 'main { container: shell / inline-size } ' + baseGrid.replace('50px', '51px');
+  await loadGrid(
+    shell +
+      ' @layer layout { @scope (main) { @container (min-width:1px) { main .destination {grid-template-columns:48px 1fr} } } }',
+  );
+  await editGrid('gridTemplateColumns', '80px 1fr', '96px 1fr', '.destination · Base · app.css');
+  await loadGrid(
+    shell.replace('.destination', '#app .destination') +
+      ' @container (min-width:1px){ :scope .destination, #missing .destination, .destination[data-label="A&B"], .destination[lang|="en"] {grid-template-columns:48px 1fr} }',
+  );
+  await grid.evaluate((el) => {
+    el.lang = 'en-US';
+    el.dataset.label = 'A&B';
+  });
+  await editGrid(
+    'gridTemplateColumns',
+    '80px 1fr',
+    '96px 1fr',
+    '#app .destination · Base · app.css',
+  );
+  await loadGrid(shell);
+  await select('Receiver');
+  await btn('Edit grid').click();
+  await gridEditor.getByLabel('Grid value').fill('96px 1fr');
+  await grid.evaluate(() => {
+    const style = document.createElement('style');
+    style.textContent =
+      '@container (min-width:1px){' +
+      Array.from(
+        { length: 4096 },
+        (_, i) => '.unused' + i + '{grid-template-columns:48px 1fr}',
+      ).join('') +
+      '}';
+    const list = document.createElement('div');
+    list.innerHTML = '<i></i>'.repeat(4000);
+    document.head.append(style);
+    document.body.append(list);
+  });
+  const started = Date.now();
+  await btn('Save grid').click();
+  await gridEditor.waitFor({ state: 'hidden' });
+  console.log('Grid save with 4096 unrelated queries (ms)', Date.now() - started);
+  await expectFile(gridCss.replace('80px 1fr', '96px 1fr'), 'app.css');
+  await btn('Undo').click();
+  await expectFile(gridCss, 'app.css');
+  await loadGrid(shell);
   async function linkGridSheet(file, media = 'all') {
     await grid.evaluate(
       (el, { file, media }) =>

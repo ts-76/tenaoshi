@@ -31,7 +31,7 @@ export function staticGridValue(field: GridField, value: string) {
 export function explicitTrackCount(value: string) {
   if (!tracks.test(value.trim())) return;
   let count = 0;
-  for (const [item] of value.matchAll(new RegExp(slot, 'gi'))) {
+  for (const [item] of value.matchAll(new RegExp(slot + '(?=\\s|$)', 'gi'))) {
     count += Number(item.match(/^repeat\(\s*(\d+)/i)?.[1] ?? 1);
   }
   return count;
@@ -49,6 +49,12 @@ export function gridContainerBlocked(rules: DestinationContext['matchedRules'], 
     return !!rules?.some(
       (rule) =>
         rule.container === 'unknown' &&
+        !(
+          rule.layered &&
+          typeof winner === 'object' &&
+          !winner.layered &&
+          !rule.cascade?.important.some((name) => name === key || name === 'all')
+        ) &&
         (!important || rule.cascade?.important.some((name) => name === key || name === 'all')) &&
         previewOrigin([rule], undefined, property),
     );

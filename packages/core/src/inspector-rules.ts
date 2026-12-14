@@ -46,7 +46,11 @@ export function inspectorRules(
     if (!arms.length) return;
     arms.push(selector.slice(start).trim());
     try {
-      const matching = arms.filter((arm) => element.matches(arm));
+      const matching = arms.filter((arm) =>
+        /:scope\b/i.test(arm)
+          ? Array.from(win.document.querySelectorAll(arm)).includes(element)
+          : element.matches(arm),
+      );
       return matching.length ? matching : undefined;
     } catch {
       return;
@@ -258,10 +262,21 @@ export function inspectorRules(
             !container
           )
             continue;
+          // A plain class has no scope or namespace binding. Skip unrelated
+          // rules before adding temporary markers to the live stylesheet.
+          if (
+            container &&
+            !scoped &&
+            !parent &&
+            /^\.[a-zA-Z_][\w-]*$/.test(selector) &&
+            !element.matches(selector)
+          )
+            continue;
           // matches() lacks the stylesheet's namespace and scope bindings.
           // Let the original declaration decide every container match, and
           // avoid ranking selectors whose matching arms we cannot resolve.
-          const uncertain = scoped || (container && /[&|]|:scope\b/i.test(selector));
+          const syntax = selector.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\.|\|=/g, '');
+          const uncertain = scoped || (container && /[&|]/.test(syntax));
           if (container || element.matches(selector)) {
             const key = JSON.stringify([file, selector, media]);
             // The menu needs one lookup per source, but equal-specificity

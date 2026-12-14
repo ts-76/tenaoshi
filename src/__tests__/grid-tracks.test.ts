@@ -222,6 +222,13 @@ test('grid drag preserves flexible siblings and splits a two-value gap by axis',
     columnGap: '12px',
     rowGap: '6px',
   };
+  expect(explicitTrackCount('0.5px 100px')).toBe(2);
+  expect(explicitTrackCount('0 0.5fr repeat(2, minmax(0.5px, 1fr))')).toBe(4);
+  expect(
+    gridHandles(context, { ...styles, gridScrollLeft: '80', gridScrollTop: '10' }).map(
+      (h) => h.position,
+    ),
+  ).toEqual([24, 12, 27, 21]);
   const handles = gridHandles(context, styles);
   expect(handles.map(({ label, position }) => [label, position])).toEqual([
     ['Column gap', 104],
