@@ -105,13 +105,20 @@ export function inspectConfig(source: string, astro: boolean, target?: ViteTarge
         const call = (plugin ?? 'tenaoshiSourceStamping') + '()';
         // Keep file directives (e.g. @ts-check) above all imports, but leave
         // JSDoc and next-line directives attached to the original statement.
-        const attached = body[0].leadingComments?.find(
-          (comment) =>
-            (comment.type === 'CommentBlock' && comment.value.startsWith('*')) ||
-            /@ts-(?:ignore|expect-error)|disable-next-line|prettier-ignore|oxfmt-ignore/.test(
-              comment.value,
-            ),
+        const comments = body[0].leadingComments ?? [];
+        const headerEnd = comments.reduce(
+          (end, comment, index) => (/^\s*@ts-(?:no)?check\b/.test(comment.value) ? index + 1 : end),
+          0,
         );
+        const attached = comments
+          .slice(headerEnd)
+          .find(
+            (comment) =>
+              (comment.type === 'CommentBlock' && comment.value.startsWith('*')) ||
+              /@ts-(?:ignore|expect-error)|disable-next-line|prettier-ignore|oxfmt-ignore/.test(
+                comment.value,
+              ),
+          );
         target.insertion = {
           start: (list ?? config).start! + 1,
           text: list ? call + (list.elements.length ? ', ' : '') : ' plugins: [' + call + '],',

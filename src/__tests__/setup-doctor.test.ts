@@ -216,7 +216,7 @@ test.each([
 });
 
 test('keeps JS file directives and the contextual type of the default export', () => {
-  const header = '// @ts-check\n';
+  const header = '/** License */\n// @ts-check\n';
   const config =
     "/** @type {import('vite').UserConfig} */\nexport default { server: {proxy:{'/api':{rewrite: path => path.slice(4)}}} }";
   reactProject(header + config);
