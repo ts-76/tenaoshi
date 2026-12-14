@@ -301,6 +301,16 @@ export const japanese: Readonly<Record<string, string>> = {
   'Replace image': '画像を差し替え',
   'Alternative text': '代替テキスト',
   'Decorative image': '装飾用の画像',
+  'CSS declaration': 'CSSの宣言',
+  'Choose a declaration': '置き換える宣言を選択',
+  'Existing token': '既存のトークン',
+  'Choose a token': 'トークンを選択',
+  'Replace CSS literals ({0})': 'CSSの直書きを置換（{0}件）',
+  'Only this declaration will change. Check that the stylesheet is loaded and runtime overrides do not change the value.':
+    '選んだ宣言だけを変更します。定義元のCSSが読み込まれ、実行時に値が上書きされていないことを確認してください。',
+  'All tokens': '一覧に戻る',
+  'Token changed. Reopen Design tokens.':
+    'トークンまたは宣言が変更されました。デザイントークンを開き直してください。',
   'Design tokens': 'デザイントークン',
   'Review change': '変更を確認',
   'Apply change': '変更を適用',
