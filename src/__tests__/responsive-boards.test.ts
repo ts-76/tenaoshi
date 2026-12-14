@@ -1,4 +1,5 @@
 import {
+  editSize,
   workspace,
   loadWorkspace,
   remember,
@@ -159,6 +160,32 @@ test('restores named sizes only in the owning project and keeps other preference
     loadWorkspace('a');
     expect(workspace.sizes).toEqual([]);
     expect(workspace.selectedSize).toBeUndefined();
+  } finally {
+    vi.unstubAllGlobals();
+    loadWorkspace();
+  }
+});
+
+test('merges size edits against the latest list and rejects stale or conflicting changes', () => {
+  let stored = '{}';
+  vi.stubGlobal('localStorage', {
+    getItem: () => stored,
+    setItem: (_key: string, value: string) => {
+      stored = value;
+    },
+  });
+  try {
+    loadWorkspace('shared');
+    remember({ sizes: [kiosk] });
+    const other = { ...kiosk, value: 'saved-2', label: 'Counter' };
+    stored = JSON.stringify({ sizes: [kiosk, other] });
+    expect(editSize(kiosk, { ...kiosk, label: 'Counter' })).toBeUndefined();
+    const updated = { ...kiosk, width: 402 };
+    expect(editSize(kiosk, updated)).toEqual([updated, other]);
+    expect(editSize(kiosk)).toBeUndefined();
+    expect(editSize(other)).toEqual([updated]);
+    expect(editSize(other, { ...other, height: 420 })).toBeUndefined();
+    expect(JSON.parse(stored).sizes).toEqual([updated]);
   } finally {
     vi.unstubAllGlobals();
     loadWorkspace();
