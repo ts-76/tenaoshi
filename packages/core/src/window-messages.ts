@@ -139,3 +139,42 @@ export function isPreviewAutoLayoutWrapper(
         ['row', 'column', 'row-reverse', 'column-reverse'].includes(element.style.flexDirection)))
   );
 }
+
+// Also serialized into the preview iframe. Read synchronously during paste only.
+export function assetPaste(event: ClipboardEvent) {
+  const data = event.clipboardData;
+  if (
+    !data ||
+    event.defaultPrevented ||
+    (event.target instanceof Element &&
+      event.target.closest(
+        'input, textarea, select, [contenteditable], [role="textbox"], [role="combobox"]',
+      ))
+  )
+    return;
+  const files = data.files;
+  const plain = data.getData('text/plain').trim();
+  const text = files.length
+    ? ''
+    : plain.startsWith('<')
+      ? plain
+      : data.getData('image/svg+xml') || data.getData('text/html');
+  event.preventDefault();
+  return {
+    type: 'tenaoshi:asset-paste',
+    file: files.length === 1 ? files[0] : null,
+    text: text.length > 32768 ? '' : text,
+    layer: data.getData('application/x-tenaoshi-layer') === 'copy',
+  };
+}
+
+// A marker distinguishes the in-memory layer from a later external copy.
+// Never put source paths, markup or editor credentials on the system clipboard.
+export function markLayerCopy() {
+  function mark(event: ClipboardEvent) {
+    event.preventDefault();
+    event.clipboardData?.setData('application/x-tenaoshi-layer', 'copy');
+  }
+  window.addEventListener('copy', mark, { once: true, capture: true });
+  setTimeout(() => window.removeEventListener('copy', mark, true), 0);
+}

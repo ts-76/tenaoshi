@@ -1,6 +1,6 @@
 import { useMessages, detailError } from './language.js';
 import { createPortal } from 'react-dom';
-import { canContainImage } from '@tenaoshi/core';
+import { canContainImage, clipboardMarkup } from '@tenaoshi/core';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import type { EditorConfig } from '../editor-html.js';
@@ -26,6 +26,9 @@ export function ImageAssets({
   const [target, setTarget] = useState<Selection>();
   const [scan, setScan] = useState<{ images: string[]; limited: boolean }>();
   const [failed, setFailed] = useState<string[]>([]);
+  const [query, setQuery] = useState('');
+  const [embed, setEmbed] = useState(false);
+  const [markup, setMarkup] = useState('');
   const [src, setSrc] = useState('');
   const [alt, setAlt] = useState('');
   const [decorative, setDecorative] = useState(false);
@@ -40,14 +43,20 @@ export function ImageAssets({
     [local],
   );
   useEffect(() =>
-    editor.onImageDrop((file) => {
-      if (!pending && !dialog.current?.open && !snapshot.interacting) void open(file);
+    editor.onImageDrop((file, pasted) => {
+      if (!pending && !dialog.current?.open && !snapshot.interacting) void open(file, pasted);
     }),
   );
-  function choose(file: File | null) {
+  function choose(file: File | null, clipboard = false) {
+    setMarkup('');
+    setEmbed(clipboard);
     setSrc('');
     setLocal(undefined);
     setError('');
+    if (clipboard && file && file.size > 512 * 1024) {
+      setError('Clipboard images must be at most 512 KiB. Use file upload for images up to 5 MiB.');
+      return;
+    }
     if (
       !file ||
       !/\.(png|jpe?g|webp|gif|avif)$/i.test(file.name) ||
@@ -59,7 +68,10 @@ export function ImageAssets({
     }
     setLocal({ file, url: URL.createObjectURL(file) });
   }
-  async function open(file?: File | null) {
+  async function open(file?: File | null, pasted?: string) {
+    setQuery('');
+    setEmbed(false);
+    setMarkup('');
     setTarget(snapshot.selection ?? undefined);
     setFailed([]);
     setScan(undefined);
@@ -69,6 +81,25 @@ export function ImageAssets({
     setError('');
     setLocal(undefined);
     dialog.current?.showModal();
+    if (pasted !== undefined) {
+      if (file && file.type !== 'image/svg+xml' && !/\.svg$/i.test(file.name)) {
+        choose(file, true);
+        return;
+      }
+      setPending(true);
+      try {
+        const text = file ? (file.size <= 32768 ? await file.text() : '') : pasted;
+        clipboardMarkup(text);
+        setMarkup(text);
+      } catch {
+        setError(
+          'Paste one raster image or a static HTML or SVG element up to 32 KiB without scripts, styles or links.',
+        );
+      } finally {
+        setPending(false);
+      }
+      return;
+    }
     if (file !== undefined) {
       choose(file);
       return;
@@ -94,6 +125,11 @@ export function ImageAssets({
     setPending(true);
     setError('');
     try {
+      if (markup) {
+        await editor.writeImage(target, '', '', false, markup);
+        dialog.current?.close();
+        return;
+      }
       const preview = new Image();
       preview.referrerPolicy = 'no-referrer';
       preview.src = local?.url ?? new URL(src.slice(1), editor.previewUrl).href;
@@ -114,7 +150,12 @@ export function ImageAssets({
           throw Error(result.error || 'Could not import image.');
         url = result.src;
       }
-      await editor.writeImage(target, url, replace ? undefined : decorative ? '' : alt.trim());
+      await editor.writeImage(
+        target,
+        url,
+        replace ? undefined : decorative ? '' : alt.trim(),
+        embed,
+      );
       dialog.current?.close();
     } catch (e) {
       setError(String(e));
@@ -123,7 +164,7 @@ export function ImageAssets({
     }
   }
   const supported =
-    target && (replace ? snapshot.selection?.plainImage : canContainImage(target.tag));
+    target && (replace && !markup ? snapshot.selection?.plainImage : canContainImage(target.tag));
   const ready =
     supported &&
     !snapshot.selectionLocked &&
@@ -156,7 +197,7 @@ export function ImageAssets({
             }}
             onDrop={(event) => {
               event.preventDefault();
-              if (!pending)
+              if (!pending && !markup)
                 choose(event.dataTransfer.files.length === 1 ? event.dataTransfer.files[0] : null);
             }}
             onCancel={(e) => {
@@ -176,69 +217,97 @@ export function ImageAssets({
               </header>
               <div className="staged-review" aria-busy={pending}>
                 {pending && <p role="status">{t('Working…')}</p>}
-                <div className="image-upload">
-                  <label>
-                    {t('Choose or drop an image · up to 5 MiB')}
-                    <input
-                      type="file"
-                      accept=".png,.jpg,.jpeg,.gif,.webp,.avif"
-                      disabled={pending}
-                      onChange={(event) => {
-                        const file = event.target.files?.[0];
-                        if (file) choose(file);
-                        event.target.value = '';
-                      }}
-                    />
-                  </label>
-                  {local && (
-                    <>
-                      <img
-                        src={local.url}
-                        alt={t('Local preview')}
-                        onError={() => {
-                          setError('Cannot decode this image. Choose another file.');
-                          setLocal(undefined);
+                {markup ? (
+                  <div className="image-upload">
+                    <p>
+                      {t('Insert into selected {0}', target?.tag ?? '')} · {target?.source}
+                    </p>
+                    <strong>{markup.trimStart().startsWith('<svg') ? 'SVG' : 'HTML'}</strong>
+                    <pre style={{ whiteSpace: 'pre-wrap' }}>{markup}</pre>
+                  </div>
+                ) : (
+                  <div className="image-upload">
+                    <label>
+                      {t('Choose or drop an image · up to 5 MiB')}
+                      <input
+                        type="file"
+                        accept=".png,.jpg,.jpeg,.gif,.webp,.avif"
+                        disabled={pending}
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          if (file) choose(file);
+                          event.target.value = '';
                         }}
                       />
-                      <p>{t('Save to {0}', 'public/assets/' + local.file.name)}</p>
-                      <p>
-                        {t(
-                          replace ? 'Replace selected {0}' : 'Insert into selected {0}',
-                          target?.tag ?? '',
-                        )}{' '}
-                        · {target?.source}
-                      </p>
-                      <p>{t('Undo restores the JSX and keeps the imported file.')}</p>
-                    </>
-                  )}
-                </div>
+                    </label>
+                    {local && (
+                      <>
+                        <img
+                          src={local.url}
+                          alt={t('Local preview')}
+                          onError={() => {
+                            setError('Cannot decode this image. Choose another file.');
+                            setLocal(undefined);
+                          }}
+                        />
+                        <p>
+                          {embed
+                            ? t(
+                                'Embed {0} in JSX · {1} bytes · no files overwritten',
+                                local.file.name,
+                                String(local.file.size),
+                              )
+                            : t('Save to {0}', 'public/assets/' + local.file.name)}
+                        </p>
+                        <p>
+                          {t(
+                            replace ? 'Replace selected {0}' : 'Insert into selected {0}',
+                            target?.tag ?? '',
+                          )}{' '}
+                          · {target?.source}
+                        </p>
+                        {!embed && <p>{t('Undo restores the JSX and keeps the imported file.')}</p>}
+                      </>
+                    )}
+                  </div>
+                )}
+                {scan && (
+                  <label>
+                    {t('Search images by name')}{' '}
+                    <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
+                  </label>
+                )}
                 {scan?.limited && (
                   <p>{t('Only part of public/ is shown. The scan reached its limit.')}</p>
                 )}
                 <div className="image-grid">
-                  {scan?.images.map((url) => (
-                    <button
-                      key={url}
-                      type="button"
-                      disabled={pending || failed.includes(url)}
-                      aria-pressed={src === url}
-                      onClick={() => {
-                        setLocal(undefined);
-                        setSrc(url);
-                        setError('');
-                      }}
-                    >
-                      <img
-                        alt=""
-                        loading="lazy"
-                        onError={() => setFailed((current) => [...current, url])}
-                        referrerPolicy="no-referrer"
-                        src={new URL(url.slice(1), editor.previewUrl).href}
-                      />
-                      {decodeURIComponent(url.slice(1))}
-                      {failed.includes(url) && t(' (unavailable)')}
-                    </button>
-                  ))}
+                  {scan?.images
+                    .filter((url) =>
+                      decodeURIComponent(url).toLowerCase().includes(query.trim().toLowerCase()),
+                    )
+                    .map((url) => (
+                      <button
+                        key={url}
+                        type="button"
+                        disabled={pending || failed.includes(url)}
+                        aria-pressed={src === url}
+                        onClick={() => {
+                          setLocal(undefined);
+                          setSrc(url);
+                          setError('');
+                        }}
+                      >
+                        <img
+                          alt=""
+                          loading="lazy"
+                          onError={() => setFailed((current) => [...current, url])}
+                          referrerPolicy="no-referrer"
+                          src={new URL(url.slice(1), editor.previewUrl).href}
+                        />
+                        {decodeURIComponent(url.slice(1))}
+                        {failed.includes(url) && t(' (unavailable)')}
+                      </button>
+                    ))}
                 </div>
               </div>
               <footer>
@@ -251,7 +320,7 @@ export function ImageAssets({
                     </span>
                   ) : !ready ? (
                     <span>{t('Select a single editable JSX container or image first.')}</span>
-                  ) : replace ? (
+                  ) : markup ? null : replace ? (
                     <span>{t('Keep the current alternative text and other attributes.')}</span>
                   ) : (
                     <>
@@ -278,13 +347,15 @@ export function ImageAssets({
                 </div>
                 <Button
                   size="sm"
-                  label={replace ? t('Replace image') : t('Insert image')}
+                  label={
+                    markup ? t('Insert markup') : replace ? t('Replace image') : t('Insert image')
+                  }
                   isDisabled={
                     !ready ||
                     pending ||
-                    (!src && !local) ||
+                    (!markup && !src && !local) ||
                     failed.includes(src) ||
-                    (!replace && !decorative && !alt.trim())
+                    (!markup && !replace && !decorative && !alt.trim())
                   }
                   onClick={save}
                 />
