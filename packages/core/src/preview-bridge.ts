@@ -800,8 +800,8 @@ export function tenaoshiBridge(
     return false;
   }
   var watchingStates = false;
-  function liveStates(el) {
-    if (!watchingStates || !el.matches) return '';
+  function liveStates(el, force) {
+    if ((!force && !watchingStates) || !el.matches) return '';
     return [':hover', ':active', ':focus', ':focus-visible', ':disabled']
       .filter(function (pseudo) {
         // In quirks mode a bare :hover or :active can miss non-link elements.
@@ -1634,6 +1634,44 @@ export function tenaoshiBridge(
       var point = getAnnotationPoint(window, '__TENAOSHI_SOURCE_ATTR__', e.data.point, target);
       window.parent.postMessage(
         { type: 'tenaoshi:annotation-point-result', requestId: e.data.requestId, point },
+        e.origin,
+      );
+      return;
+    }
+    if (e.data.type === 'tenaoshi:compare-elements') {
+      // Sample every selected instance in one turn, without changing pseudo states.
+      const ids = e.data.ids;
+      if (!Array.isArray(ids) || ids.length < 2 || ids.length > 20) return;
+      const names = ['color', 'background-color', 'font-size', 'row-gap', 'column-gap'];
+      for (const prefix of ['margin', 'padding']) {
+        for (const edge of ['top', 'right', 'bottom', 'left']) names.push(prefix + '-' + edge);
+      }
+      const traceNames = names.concat('all');
+      for (const prefix of ['margin', 'padding']) {
+        for (const edge of ['inline-start', 'inline-end', 'block-start', 'block-end'])
+          traceNames.push(prefix + '-' + edge);
+      }
+      const samples = ids.map(function (id) {
+        const element = elementInstances.find(id);
+        if (!element || !element.isConnected) return null;
+        const computed = window.getComputedStyle(element);
+        const values = {};
+        for (const name of names) values[name] = computed.getPropertyValue(name);
+        return {
+          id,
+          values,
+          writingMode: computed.writingMode,
+          direction: computed.direction,
+          states: liveStates(element, true),
+          trace: inspectDeclarations(element, traceNames),
+        };
+      });
+      window.parent.postMessage(
+        {
+          type: 'tenaoshi:compare-elements-result',
+          requestId: e.data.requestId,
+          comparison: { width: window.innerWidth, samples },
+        },
         e.origin,
       );
       return;
