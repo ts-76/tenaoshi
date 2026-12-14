@@ -14,7 +14,7 @@ const sourceFile = /\.[jt]sx$/i;
 const pascal = /^[A-Z][\w$]*$/;
 const parseModule = (code: string) =>
   parse(code, { sourceType: 'module', plugins: ['jsx', 'typescript'] });
-type Definition = { name: string; exported?: string; reason?: string; node: t.Node };
+type Definition = { name: string; exported?: string; reason?: string };
 type Component = { name: string; file: string; digest: string; reason?: string };
 
 function read(paths: ProjectPaths, file: string, remaining = 512 * 1024) {
@@ -65,7 +65,6 @@ function definitions(ast: t.File) {
               )))));
     found.set(name, {
       name,
-      node: fn,
       exported,
       reason: safe ? undefined : 'Required or unknown props cannot be supplied automatically.',
     });
@@ -202,20 +201,24 @@ function checkImports(paths: ProjectPaths, file: string, caller: string) {
   }
 }
 
-function checkRecursion(defs: Map<string, Definition>, component: Definition, offset: number) {
-  const pending = [component],
-    seen = new Set<Definition>();
+// A render function can own the destination even when conditional JSX,
+// wrappers or aliases keep it out of the searchable component list.
+function checkRecursion(target: NodePath<t.JSXElement>, name: string) {
+  const program = target.scope.getProgramParent();
+  const entry = program.getBinding(name);
+  if (!entry) throw Error('Component unavailable. Search again.');
+  const pending: NodePath[] = [entry.path];
+  const seen = new Set<t.Node>();
   while (pending.length) {
-    const next = pending.pop()!;
-    if (seen.has(next)) continue;
-    seen.add(next);
-    if (next.node.start! <= offset && offset < next.node.end!)
-      throw Error('This would render a component recursively.');
-    t.traverseFast(next.node, (node) => {
-      if (t.isIdentifier(node) || t.isJSXIdentifier(node)) {
-        const ref = defs.get(node.name);
-        if (ref && !seen.has(ref)) pending.push(ref);
-      }
+    const current = pending.pop()!;
+    if (seen.has(current.node)) continue;
+    seen.add(current.node);
+    if (current.isAncestor(target)) throw Error('This would render a component recursively.');
+    current.traverse({
+      ReferencedIdentifier(ref) {
+        const binding = ref.scope.getBinding(ref.node.name);
+        if (binding?.scope === program && !seen.has(binding.path.node)) pending.push(binding.path);
+      },
     });
   }
 }
@@ -261,7 +264,7 @@ export function insertComponent(
     addition = '';
   let importAt = ast.program.body[0].start!;
   let member = '';
-  if (same) checkRecursion(defs, def, open.start!);
+  if (same) checkRecursion(target, def.name);
   else {
     checkImports(paths, choice.file, caller);
     const relative = path.posix
