@@ -1110,6 +1110,31 @@ try {
   }
   const baseGrid =
     '.destination { display:grid; grid-template-columns: 80px 1fr; grid-template-rows: 50px; gap: 12px }';
+  for (const overflow of ['clip', 'hidden', 'auto']) {
+    await loadGrid(
+      baseGrid
+        .replace('80px 1fr', '120px 120px')
+        .replace(
+          '50px;',
+          '110px 110px; width:100px; height:100px; overflow:' +
+            overflow +
+            '; overflow-clip-margin:30px;',
+        ),
+    );
+    await select('Receiver');
+    await btn('Edit grid').waitFor();
+    if (overflow === 'clip') {
+      await btn('Adjust Column 1').waitFor();
+      await btn('Adjust Row 1').waitFor();
+      assert.equal(await btn('Adjust Column 2').count(), 0);
+      assert.equal(await btn('Adjust Row 2').count(), 0);
+      await dragTrack('Column 1', 'gridTemplateColumns', '120px 120px', '128px 120px', 8);
+      await viewport('iPhone 14');
+      await dragTrack('Row 1', 'gridTemplateRows', '110px 110px', '118px 110px', 8);
+    } else {
+      assert.equal(await page.locator('.grid-grip').count(), 0);
+    }
+  }
   await loadGrid(
     baseGrid.replace('80px 1fr', '120px 120px').replace('display:grid', 'display:grid;width:100px'),
   );
