@@ -64,3 +64,13 @@ test('unknown active conditions block a verdict but inactive ones do not', () =>
   ]);
   expect(rankDeclarations({ incomplete: true, rows: [rows[0].row] })[0].status).toBe('Unknown');
 });
+
+test('selector lists use the strongest matching arm and ignore unmatched IDs', () => {
+  const [list, other] = rank(
+    { selector: '#absent, .first, .first.last', matchedSelectors: ['.first', '.first.last'] },
+    { selector: '.last' },
+  );
+  expect(list.score).toBe('0-2-0');
+  expect(list.status).toBe('Applied');
+  expect(other.reason).toBe('Specificity');
+});

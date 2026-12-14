@@ -11,7 +11,10 @@ const root = await mkdtemp(fileURLToPath(new URL('../.cascade-fixture-', import.
 const source = `import React from 'react'
 import {createRoot} from 'react-dom/client'
 import './app.css'
-createRoot(document.querySelector('#app')).render(<main><div className="first last">Sample</div></main>)`;
+const sheet = document.createElement('style')
+sheet.textContent = '@import "empty.css" layer(first); @layer second, first; @layer first { .first { padding-right: 24px } } @layer second { .first { padding-right: 18px } }'
+document.head.append(sheet)
+createRoot(document.querySelector('#app')).render(<main><div className="first last">Sample</div><button className="control" disabled>Unavailable</button></main>)`;
 const css = `@layer defaults, emphasis;
 @layer emphasis { .last { padding-left: 20px !important; } }
 @layer defaults { .first.last { width: 80px; } .first { padding-left: 10px !important; } }
@@ -19,6 +22,14 @@ const css = `@layer defaults, emphasis;
 .last { width: 120px; height: 60px; }
 main .first.last { height: 90px; }
 .last:hover { width: 150px; }
+@media (max-width: 1px) { .unrelated:hover .descendant { width: 40px; } }
+.other:hover .missing { width: 42px; }
+main:hover .first { max-height: 180px; }
+.first, .last { max-width: 190px; }
+.control { width: 170px; }
+.control:disabled { width: 130px; }
+.first { margin-left: 16px; }
+@scope (main) { :scope .first { margin-left: 15px; } }
 @media (max-width: 480px) { .first { width: 140px !important; } }
 @container (width > 1px) { .first { min-width: 30px; } }`;
 let vite, editor, browser;
@@ -29,6 +40,7 @@ try {
   );
   await writeFile(join(root, 'package.json'), '{"type":"module"}');
   await writeFile(join(root, 'App.tsx'), source);
+  await writeFile(join(root, 'empty.css'), '/* registers a layer without matching rules */');
   await writeFile(join(root, 'app.css'), css);
   vite = await createServer({
     root,
@@ -77,7 +89,20 @@ try {
     await winner.filter({ hasText: '150px' }).waitFor();
     await sample.hover({ force: true });
     await check('width', '150px', 'Specificity');
+    await choose('Inspect property', 'max-height');
+    await trace.locator('[data-status="Unknown"]').filter({ hasText: 'main:hover' }).waitFor();
     await choose('Style state', 'Default');
+    await choose('Inspect property', 'max-width');
+    await check('max-width', '190px', 'Editable');
+    assert.equal(await trace.locator('li').count(), 1);
+    assert.match(await winner.innerText(), /\.first, \.last/);
+    await choose('Inspect property', 'margin-left');
+    await trace.locator('[data-status="Unknown"]').filter({ hasText: ':scope .first' }).waitFor();
+    assert.equal(await sample.evaluate((el) => getComputedStyle(el).marginLeft), '15px');
+    assert.equal(await winner.count(), 0);
+    await choose('Inspect property', 'padding-right');
+    await check('padding-right', '18px', 'Layer order');
+    await choose('Inspect property', 'width');
     await choose('Viewport', 'iPhone 14');
     await check('width', '140px', 'Importance');
     await choose('Inspect property', 'height');
@@ -88,6 +113,13 @@ try {
     await trace.locator('[data-status="Unknown"]').filter({ hasText: '@container' }).waitFor();
     assert.equal(await winner.count(), 0);
     assert.match(await details.locator('dt:text-is("Source") + dd').innerText(), /unknown/);
+    await choose('Inspect property', 'width');
+    await page.locator('.layer-select').filter({ hasText: 'Unavailable' }).last().click();
+    if (!(await details.evaluate((el) => el.open))) await details.locator('> summary').click();
+    await winner.filter({ hasText: '.control:disabled' }).waitFor();
+    const button = page.frameLocator('iframe[title="App preview"]').locator('.control');
+    assert.equal(await button.evaluate((el) => getComputedStyle(el).width), '130px');
+    assert.match(await winner.innerText(), /130px/);
   } catch (e) {
     console.error(await details.innerText(), errors);
     throw e;
