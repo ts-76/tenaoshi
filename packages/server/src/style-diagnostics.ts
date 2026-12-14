@@ -8,7 +8,7 @@ function literals({ declarations }: Location): Declaration[] {
   if (typeof declarations !== 'string')
     return declarations.map(({ property, value }) => ({
       property: property.startsWith('--') ? property : camelToKebab(property),
-      value: value.trim(),
+      value: property.startsWith('--') ? value : value.trim(),
     }));
   try {
     const root = postcss.parse('a{' + declarations + '}');
@@ -49,18 +49,19 @@ export function diagnoseStyles(locations: Location[]) {
     const group = declarations.filter(
       ({ property, value }) =>
         property.length <= 100 &&
-        !oversized.has(property) &&
+        value.length <= 160 &&
         (value.length > 0 || typeof location.declarations !== 'string'),
     );
     const values = new Map<string, string[]>();
     for (const { property, value, important } of group) {
+      if (oversized.has(property)) continue;
       const entries = values.get(property) ?? [];
       entries.push(important ? value + ' !important' : value);
       values.set(property, entries);
     }
     const eligible = new Set<string>();
     for (const declaration of group) {
-      if (!declaration.value || values.get(declaration.property)!.length !== 1) continue;
+      if (!declaration.value || values.get(declaration.property)?.length !== 1) continue;
       const key = JSON.stringify(declaration);
       eligible.add(key);
       counts.set(key, (counts.get(key) ?? 0) + 1);
