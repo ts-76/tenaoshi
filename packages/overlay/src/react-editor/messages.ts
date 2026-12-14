@@ -123,6 +123,28 @@ export const japanese: Readonly<Record<string, string>> = {
   'Cannot decode this image. Choose another file.':
     '画像を読み取れません。別のファイルを選んでください。',
   'Could not load images.': '画像を取得できません。public/ の内容を確認してください。',
+  'An image with this name already exists. Rename the local file and try again.':
+    '同名の画像がすでにあります。取り込むローカルファイルの名前を変更し、選び直してください。',
+  'Use a plain image filename with letters, numbers, spaces, dots, underscores or hyphens.':
+    'ファイル名は拡張子を除いて151文字以内、拡張子を含めて240バイト以内です。先頭は文字・数字・_・- のいずれかにしてください。途中には半角スペース、ピリオド、@ も使えます。CON などの予約名は避けてください。',
+  'Image data does not match the file extension.':
+    '画像の形式と拡張子が一致しません。正しい形式で書き出し直すか、別の画像を選んでください。',
+  'Choose an image up to 5 MiB.': '5 MiB以下の画像を選んでください。',
+  'Choose a project with a local public/assets directory without links.':
+    '保存先の public/assets にシンボリックリンクが含まれています。プロジェクト内の実フォルダーを使用してください。',
+  'Too many pending images. Try again in a minute.':
+    '取り込み待ちの画像が上限に達しました。1分後にもう一度お試しください。',
+  'Image upload expired. Choose the image again.':
+    'アップロードの有効期限が切れました。画像を選び直してください。',
+  'No image placement was saved.': '画像を配置できませんでした。挿入先を選び直してください。',
+  'Could not read image.': '画像を読み込めません。別の画像を選んでください。',
+  'Select a current image outside picture with no srcSet.':
+    'picture の外にある srcSet 未指定の画像を選んでください。',
+  'Select one editable JSX layer and finish any pending edits.':
+    '保留中の編集を完了し、編集可能なJSXレイヤーを1つ選んでください。',
+  'Choose an existing image from public/.': 'public/ にある既存の画像を選んでください。',
+  'INVALID_TARGET: Choose an existing image from public/.':
+    'INVALID_TARGET: public/ にある既存の画像を選んでください。',
   'Could not import image.': '画像を取り込めません。形式とサイズを確認してください。',
   'New base CSS rule\u2026': '基本のCSS規則を新規作成…',
   'New class for this layer': 'このレイヤーに新しいクラスを作成',
