@@ -52,5 +52,8 @@ jobs:
       - name: Install Chromium
         run: vp exec playwright install --with-deps chromium
 
+      - name: Combined editing regression
+        run: vp run test:combined
+
       - name: Browser acceptance checks
         run: vp run test:consumer && vp run test:hosted && vp run test:next
