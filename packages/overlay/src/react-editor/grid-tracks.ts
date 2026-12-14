@@ -31,7 +31,7 @@ export function staticGridValue(field: GridField, value: string) {
 export function explicitTrackCount(value: string) {
   if (!tracks.test(value.trim())) return;
   let count = 0;
-  for (const [item] of value.matchAll(new RegExp(slot, 'gi'))) {
+  for (const [item] of value.matchAll(new RegExp(slot + '(?=\\s|$)', 'gi'))) {
     count += Number(item.match(/^repeat\(\s*(\d+)/i)?.[1] ?? 1);
   }
   return count;
