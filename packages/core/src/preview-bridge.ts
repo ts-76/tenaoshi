@@ -2206,23 +2206,28 @@ export function tenaoshiBridge(
 
   // Real-time selection outline alignment loop
   var lastSentRect = null;
+  var lastSentStates = null;
   function updateSelectionLoop() {
-    if (selected && selected.isConnected !== false && !interactionMode && scrollIdle === null) {
-      var r = selected.getBoundingClientRect();
+    if (selected && selected.isConnected !== false && scrollIdle === null) {
+      // Preview mode hides the outline, but open details still follow live states.
+      var r = interactionMode ? null : selected.getBoundingClientRect();
       var states = liveStates(selected);
       if (
-        !lastSentRect ||
-        (watchingStates && lastSentRect.states !== states) ||
-        lastSentRect.left !== r.left ||
-        lastSentRect.top !== r.top ||
-        lastSentRect.width !== r.width ||
-        lastSentRect.height !== r.height
+        (watchingStates && lastSentStates !== states) ||
+        (r &&
+          (!lastSentRect ||
+            lastSentRect.left !== r.left ||
+            lastSentRect.top !== r.top ||
+            lastSentRect.width !== r.width ||
+            lastSentRect.height !== r.height))
       ) {
-        lastSentRect = { states, left: r.left, top: r.top, width: r.width, height: r.height };
         sendMsg('tenaoshi:element-selected', selected, false, true);
       }
+      lastSentRect = r;
+      lastSentStates = states;
     } else {
       lastSentRect = null;
+      lastSentStates = null;
     }
     requestAnimationFrame(updateSelectionLoop);
   }
