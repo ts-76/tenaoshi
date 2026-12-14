@@ -122,6 +122,76 @@ try {
   await btn('Properties').click();
   await btn('Fit').click();
   console.log('PASS workspace pan, zoom, panel and layer state');
+  // Exercise the whole keyboard path, including a filter that hides the selection.
+  for (const size of [320, 600, 1500]) {
+    await page.setViewportSize({ width: size, height: 1000 });
+    for (const lang of ['ja', 'en']) {
+      const ja = lang === 'ja';
+      const label = (en, jp) => (ja ? jp : en);
+      await page.getByRole('combobox', { name: /^(Editor language|表示言語)$/ }).selectOption(lang);
+      await page.locator('html[lang=' + lang + ']').waitFor();
+      const layers = btn(label('Layers', 'レイヤー'));
+      const properties = btn(label('Properties', 'プロパティ'));
+      const reveal = async (button) => {
+        if ((await button.getAttribute('aria-expanded')) !== 'true') await button.press('Enter');
+      };
+      await reveal(layers);
+      const filter = page.getByLabel(label('Filter layers', 'レイヤーを検索'), { exact: true });
+      const options = page.locator('.layer-options');
+      await options.locator('summary').press('Enter');
+      await options.getByRole('checkbox').press('Space');
+      assert.ok(await options.getByRole('checkbox').isChecked());
+      await options.getByRole('checkbox').press('Space');
+      await options.locator('summary').press('Enter');
+      await filter.fill('Static child');
+      await layer('Static child').press('Enter');
+      await layer('Static child').and(page.locator('[data-primary=true]')).waitFor();
+      await filter.fill('Receiver');
+      await layer('Static child').waitFor({ state: 'hidden' });
+      await page.locator('.layer-current').press('Enter');
+      await layer('Static child').and(page.locator(':focus')).waitFor();
+      await reveal(properties);
+      const overview = page.locator('.property-overview');
+      await overview.filter({ hasText: 'app.css' }).waitFor();
+      assert.match(await overview.innerText(), ja ? /適用元/ : /Source/);
+      assert.match(await overview.innerText(), ja ? /保存先/ : /Save to/);
+      assert.match(await overview.innerText(), ja ? /共有ルール/ : /Shared rule/);
+      const saveMode = page.getByLabel(label('Writeback mode', '保存方法'), { exact: true });
+      await saveMode.selectOption('staged');
+      const field = page.getByRole('textbox', { name: label('Width', '幅'), exact: true });
+      await field.fill('201');
+      await field.press('Enter');
+      const changes = btn(label('Review changes', '変更を確認'));
+      await changes.waitFor();
+      await properties.press('Enter');
+      await reveal(layers);
+      assert.equal(await layer('Static child').getAttribute('aria-pressed'), 'true');
+      await reveal(properties);
+      assert.equal(await read('app.css'), css);
+      assert.ok(
+        await page
+          .locator('.workbench-header')
+          .evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight),
+        lang + ' header at ' + size,
+      );
+      const undo = btn(label('Undo', '元に戻す'));
+      assert.ok(await undo.isDisabled());
+      await changes.press('Enter');
+      const dialog = page.getByRole('dialog', { name: label('Source changes', 'ソースの変更') });
+      await dialog.locator('pre').filter({ hasText: '201px' }).waitFor();
+      await dialog
+        .getByRole('button', { name: label('Apply changes', '変更を適用'), exact: true })
+        .press('Enter');
+      await dialog.waitFor({ state: 'hidden' });
+      await expectFile(css.replace('180px', '201px'), 'app.css');
+      await undo.and(page.locator(':enabled')).press('Enter');
+      await expectFile(css, 'app.css');
+      await saveMode.selectOption('instant');
+      // Leave the persisted compact panel closed for the reload check below.
+      if (size <= 600) await properties.press('Enter');
+      console.log('PASS keyboard layer selection, width, staged review and Undo', lang, size);
+    }
+  }
   await select('Receiver');
   const details = page.locator('.property-details');
   await frame.locator('.destination').evaluate((el) => {
