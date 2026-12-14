@@ -315,21 +315,29 @@ try {
   await assertSelected('aside > strong');
   await undoOnce();
 
-  await a.click();
-  await sourceReady(a);
-  await page.keyboard.press(`${mod}+c`);
-  assert.equal(await readFile(filename, 'utf8'), original);
-  assert.equal(await undo.isEnabled(), false);
-  await frame.locator('article').click();
-  await sourceReady(frame.locator('article'));
-  await page.keyboard.press(`${mod}+v`);
-  await waitForSource(
-    (code) => /<article[^>]*>\s*<span>A<\/span>/.test(code),
-    'Copy and Paste shortcuts',
-  );
-  await assertSelected('article > span');
-  await undoOnce();
-
+  for (const viaMenu of [false, true]) {
+    if (viaMenu) {
+      await page.context().grantPermissions(['clipboard-write']);
+      await page.evaluate(() => navigator.clipboard.writeText('<strong>Previous</strong>'));
+      await a.click({ button: 'right' });
+      await menu.getByRole('menuitem', { name: 'Copy', exact: true }).click();
+    } else {
+      await a.click();
+      await sourceReady(a);
+      await page.keyboard.press(`${mod}+c`);
+    }
+    assert.equal(await readFile(filename, 'utf8'), original);
+    assert.equal(await undo.isEnabled(), false);
+    await frame.locator('article').click();
+    await sourceReady(frame.locator('article'));
+    await page.keyboard.press(`${mod}+v`);
+    await waitForSource(
+      (code) => /<article[^>]*>\s*<span>A<\/span>/.test(code),
+      'Copy and Paste shortcuts',
+    );
+    await assertSelected('article > span');
+    await undoOnce();
+  }
   await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
   const insert = page.getByLabel('Place rectangle on canvas', { exact: true });
   await insert.waitFor();

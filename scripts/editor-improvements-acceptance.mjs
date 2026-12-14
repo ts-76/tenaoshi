@@ -137,11 +137,31 @@ try {
     await paste('<script>alert(1)</script>');
     await assets.getByRole('alert').waitFor();
     await assets.getByRole('button', { name: 'Close' }).click();
-    await paste('<strong>Copied</strong>');
+    const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+    await context.grantPermissions(['clipboard-write']);
+    await page.evaluate(() =>
+      navigator.clipboard.write([
+        new ClipboardItem({
+          'text/html': new Blob(['<strong>Copied</strong>'], { type: 'text/html' }),
+        }),
+      ]),
+    );
+    await page.keyboard.press(mod + '+v');
     await assets.getByText('<strong>Copied</strong>', { exact: true }).waitFor();
     await expectFile(source);
     await btn('Insert markup').click();
-    await frame.locator('.destination strong').waitFor();
+    const copied = frame.locator('.destination strong');
+    await copied.waitFor();
+    const origin = await context.newPage();
+    await origin.setContent('<strong>Copied</strong>');
+    await origin.evaluate(() => window.getSelection().selectAllChildren(document.body));
+    await origin.keyboard.press(mod + '+c');
+    await origin.close();
+    await page.bringToFront();
+    await select('Receiver');
+    await page.keyboard.press(mod + '+v');
+    await assets.getByText('<strong>Copied</strong>', { exact: true }).waitFor();
+    await assets.getByRole('button', { name: 'Close' }).click();
     await btn('Undo').click();
     await expectFile(source);
     await frame.locator('.destination strong').waitFor({ state: 'detached' });
@@ -158,7 +178,17 @@ try {
     await assets.getByLabel('Alternative text').fill('Logo');
     await btn('Insert image').click();
     await frame.locator('.destination img[alt="Logo"]').waitFor();
-    assert.ok((await read()).includes('data:image/png;base64,' + png));
+    const embedded = await read();
+    assert.ok(embedded.includes('data:image/png;base64,' + png));
+    await layer('img').waitFor();
+    await select('img');
+    await btn('Image assets').click();
+    await assets.getByRole('button', { name: 'logo.png' }).click();
+    await btn('Replace image').click();
+    await frame.locator('.destination img[src="/logo.png"][alt="Logo"]').waitFor();
+    await btn('Undo').click();
+    await expectFile(embedded);
+    await frame.locator('.destination img[src^="data:"]').waitFor();
     await btn('Undo').click();
     await expectFile(source);
     assert.equal(await readFile(join(root, 'public', 'logo.png'), 'base64'), png);

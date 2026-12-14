@@ -20,7 +20,7 @@ function project() {
   const image = path.join(dir, 'a b.png');
   fs.writeFileSync(image, 'original');
   const service = new MutationService(root);
-  async function edit(source: string, src: string, alt?: string) {
+  async function edit(source: string, src: string, alt?: string, embed = false) {
     fs.writeFileSync(file, source);
     const result = await service.execute(crypto.randomUUID(), [
       {
@@ -29,7 +29,7 @@ function project() {
         line: 1,
         column: source.indexOf(alt === undefined ? '<img' : '<') + 1,
         expectedDigest: contentDigest(source),
-        change: { type: 'image', src, alt },
+        change: { type: 'image', src, alt, embed },
       },
     ]);
     return { result, code: fs.readFileSync(file, 'utf8') };
@@ -276,4 +276,20 @@ test('validate pasted markup again at write time and emit only literal JSX', asy
   fs.writeFileSync(file, source + ' // user');
   expect((await insert('<strong>test</strong>')).success).toBe(false);
   expect(fs.readFileSync(file, 'utf8')).toBe(source + ' // user');
+});
+
+test('refuse clipboard images whose encoded JSX would exceed the inspection limit', async () => {
+  const { service, edit, dir } = project();
+  const source = 'const App = <main />';
+  const padded = Buffer.concat([png.subarray(0, -12), Buffer.alloc(400 * 1024), png.subarray(-12)]);
+  const { result, code } = await edit(
+    source,
+    service.stageImage('large.png', padded),
+    'Large',
+    true,
+  );
+  expect(result.success).toBe(false);
+  expect(JSON.stringify(result)).toContain('512 KiB source limit');
+  expect(code).toBe(source);
+  expect(fs.readdirSync(dir)).toEqual(['a b.png']);
 });
