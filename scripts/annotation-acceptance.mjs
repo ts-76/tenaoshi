@@ -948,6 +948,31 @@ try {
       }
       assert.deepEqual(await show.boundingBox(), position);
       await expectVisibleControls();
+      if (overflow === 'hidden' && transform === 'none') {
+        // Paging should bypass the clipped pane, even when it has room to scroll.
+        for (const label of ['Before', 'After']) {
+          await cssView(label).evaluate(() => {
+            document.documentElement.style.minHeight = '3000px';
+            window.scrollTo(0, 0);
+            document.body.scrollTop = 0;
+          });
+        }
+        await review.getByRole('button', { name: 'Page down', exact: true }).click();
+        for (const label of ['Before', 'After']) {
+          assert.equal(
+            await pollPreview(() => cssView(label).evaluate(() => window.scrollY > 0), Boolean, {
+              timeout: 2000,
+            }),
+            true,
+            `Page down should move the ${label} page at ${w}px`,
+          );
+          await cssView(label).evaluate(() => {
+            if (document.body.scrollTop !== 0) throw new Error('Page down moved the clipped pane');
+            window.scrollTo(0, 0);
+            document.documentElement.style.minHeight = '';
+          });
+        }
+      }
     }
     assert.equal(await readFile(tokensFile, 'utf8'), comparisonCss);
   }

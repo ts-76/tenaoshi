@@ -1237,6 +1237,8 @@ export function tenaoshiBridge(
         const target = targets[0];
         // scrollIntoView can move the embedding approval dialog. Scroll
         // each inner pane directly, then center within this window only.
+        // Reveal clipped targets without letting hidden panes consume page commands.
+        const scrollable = paging ? /^(auto|scroll|overlay)$/ : /^(auto|scroll|overlay|hidden)$/;
         for (
           let pane = target.parentElement;
           pane && pane !== document.scrollingElement;
@@ -1244,11 +1246,9 @@ export function tenaoshiBridge(
         ) {
           const style = getComputedStyle(pane);
           const vertical =
-            /^(auto|scroll|overlay|hidden)$/.test(style.overflowY) &&
-            pane.scrollHeight > pane.clientHeight;
+            scrollable.test(style.overflowY) && pane.scrollHeight > pane.clientHeight;
           const horizontal =
-            /^(auto|scroll|overlay|hidden)$/.test(style.overflowX) &&
-            pane.scrollWidth > pane.clientWidth;
+            scrollable.test(style.overflowX) && pane.scrollWidth > pane.clientWidth;
           if (paging) {
             if (!vertical) continue;
             const previous = pane.scrollTop;
