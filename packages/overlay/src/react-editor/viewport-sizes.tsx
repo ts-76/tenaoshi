@@ -32,7 +32,11 @@ export function ViewportSizes({
   useLayoutEffect(() => {
     dialog.current?.showModal();
   }, []);
-  const [editing, setEditing] = useState(sizes.find((p) => p.value === current.value));
+  const [original, setEditing] = useState(sizes.find((p) => p.value === current.value));
+  // Keep the original snapshot for concurrent edits. A removed entry can
+  // only be saved under a fresh ID, with the form fields left intact.
+  const removed = original && !sizes.some((size) => size.value === original.value);
+  const editing = removed ? undefined : original;
   const [conflict, setConflict] = useState(false);
   const [failed, setFailed] = useState(false);
   function commit(replacement?: NamedViewport) {
@@ -130,6 +134,8 @@ export function ViewportSizes({
               onChange={(e) => {
                 const p = sizes.find((p) => p.value === e.target.value);
                 setEditing(p);
+                setConflict(false);
+                setFailed(false);
                 setName(p?.label ?? '');
                 setW(String(p?.width ?? width));
                 setH(String(p?.height ?? height));
@@ -176,7 +182,12 @@ export function ViewportSizes({
               {t('Could not save sizes. Check browser storage and try again.')}
             </small>
           )}
-          {conflict && (
+          {removed && (
+            <small role="status">
+              {t('This size was deleted in another tab. Save your changes as a new size.')}
+            </small>
+          )}
+          {conflict && !removed && (
             <small role="alert">
               {t('Sizes changed in another tab. Reopen this dialog to review them.')}
             </small>
