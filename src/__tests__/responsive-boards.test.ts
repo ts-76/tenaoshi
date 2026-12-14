@@ -1,5 +1,13 @@
-import { test, expect } from 'vite-plus/test';
 import {
+  workspace,
+  loadWorkspace,
+  remember,
+} from '../../packages/overlay/src/react-editor/workspace.js';
+import { test, expect, vi } from 'vite-plus/test';
+import {
+  matchingWidths,
+  validViewports,
+  viewportPresets,
   boardPositions,
   responsiveBoards,
   validPageLayout,
@@ -103,4 +111,56 @@ test('page layouts retain explicit board geometry and reject invalid stored pref
     { x: '3' },
   ])
     expect(validPageLayout({ active: 0, pages: [page, { ...other, ...invalid }] })).toBe(false);
+});
+
+const kiosk = { value: 'saved-1', label: 'Kiosk', width: 390, height: 700 };
+test('groups aliases by width without losing matching device names', () => {
+  expect(matchingWidths(1280, [kiosk], (w) => w === 390)).toEqual([
+    { size: 390, label: 'Mobile / iPhone 14 / Kiosk' },
+  ]);
+  expect(
+    responsiveBoards(1280, kiosk.value, 700, [...viewportPresets, kiosk]).map((p) => p.width),
+  ).toEqual([1280, 768, 390, 700]);
+  expect(matchingWidths(1280, [kiosk], (w) => w === 1280)).toHaveLength(1);
+});
+test('rejects invalid sizes and duplicate names, including built-in names', () => {
+  for (const bad of [
+    { label: ' ' },
+    { label: 'MOBILE' },
+    { width: 240.1 },
+    { height: 119 },
+    { width: 4097 },
+    { height: 4097 },
+    { value: 'desktop' },
+  ])
+    expect(validViewports([{ ...kiosk, ...bad }])).toBe(false);
+  expect(validViewports([kiosk, { ...kiosk, value: 'saved-2', label: 'kIoSk' }])).toBe(false);
+});
+test('restores named sizes only in the owning project and keeps other preferences', () => {
+  const storage = new Map();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => storage.get(key),
+    setItem: (key: string, v: string) => storage.set(key, v),
+  });
+  try {
+    loadWorkspace('a');
+    remember({ sizes: [kiosk], selectedSize: kiosk.value });
+    remember({ closed: ['main'] });
+    loadWorkspace('b');
+    expect(workspace.sizes).toBeUndefined();
+    remember({ sizes: [] });
+    loadWorkspace('a');
+    expect(workspace).toMatchObject({
+      sizes: [kiosk],
+      selectedSize: kiosk.value,
+      closed: ['main'],
+    });
+    remember({ sizes: [], selectedSize: null });
+    loadWorkspace('a');
+    expect(workspace.sizes).toEqual([]);
+    expect(workspace.selectedSize).toBeUndefined();
+  } finally {
+    vi.unstubAllGlobals();
+    loadWorkspace();
+  }
 });

@@ -470,9 +470,33 @@ try {
     await page.getByRole('option', { name, exact: true }).click();
   };
   const width = page.getByRole('textbox', { name: 'Width', exact: true });
-  await viewport('iPhone 14');
   const dimensions = () => frame.locator('html').evaluate(() => [innerWidth, innerHeight]);
-  assert.deepEqual(await dimensions(), [390, 844]);
+  const sizesDialog = page.getByRole('dialog', { name: 'Viewport sizes' });
+  const openSizes = () => btn('Viewport sizes').click();
+  const sizeName = sizesDialog.getByLabel('Size name');
+  const beforeSizes = await read();
+  await openSizes();
+  await sizeName.fill('Desktop');
+  assert.ok(await btn('Save and use').isDisabled());
+  await sizeName.fill('Counter');
+  await sizesDialog.getByLabel('Width (px)').fill('239');
+  assert.ok(await btn('Save and use').isDisabled());
+  await sizesDialog.getByLabel('Width (px)').fill('410');
+  await sizesDialog.getByLabel('Height (px)').fill('710');
+  await btn('Save and use').click();
+  assert.deepEqual(await dimensions(), [410, 710]);
+  await page.reload();
+  await select('Static child');
+  assert.deepEqual(await dimensions(), [410, 710]);
+  await openSizes();
+  await sizeName.fill('Kiosk');
+  await sizesDialog.getByLabel('Width (px)').fill('400');
+  await btn('Update and use').click();
+  await viewport('Desktop');
+  await viewport('Kiosk');
+  assert.deepEqual(await dimensions(), [400, 710]);
+  assert.equal(await read(), beforeSizes);
+  await expectFile(css, 'app.css');
   const writeWidth = async (value) => {
     await width.fill(String(value));
     await width.press('Enter');
@@ -485,6 +509,26 @@ try {
     );
     assert.equal(await layer('Static child').getAttribute('aria-pressed'), 'true');
   };
+  await writeWidth(153);
+  assert.match(await read('app.css'), /max-width:480px[\s\S]*153px/);
+  await btn('Undo').click();
+  await expectFile(css, 'app.css');
+  await btn('Rotate viewport').click();
+  assert.deepEqual(await dimensions(), [710, 400]);
+  await openSizes();
+  await sizesDialog.getByRole('button', { name: 'Delete', exact: true }).click();
+  await openSizes();
+  assert.equal(await sizesDialog.locator('option').filter({ hasText: 'Kiosk' }).count(), 0);
+  await sizesDialog.getByLabel('Device sizes (CSS px)').selectOption('compact');
+  assert.deepEqual(await dimensions(), [320, 568]);
+  assert.equal(await read(), beforeSizes);
+  await expectFile(css, 'app.css');
+  await viewport('iPhone 14');
+  await select('Static child');
+  assert.deepEqual(await dimensions(), [390, 844]);
+  console.log(
+    'PASS named viewport validation, restore, update, CSS override, rotation and deletion',
+  );
   await child.evaluate((el) => {
     const extra = document.createElement('aside');
     extra.hidden = true;
