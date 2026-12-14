@@ -403,7 +403,7 @@ function Layers({
           onChange={setSearch}
           hasClear
         />
-        {snapshot.selection && selectedId && (
+        {snapshot.selection && selectedId && layerKeys.has(selectedId) && (
           <button
             type="button"
             className="layer-current"
