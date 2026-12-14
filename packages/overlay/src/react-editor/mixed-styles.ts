@@ -1,0 +1,108 @@
+import { camelToKebab, type DeclarationTrace, type TraceDeclaration } from '@tenaoshi/core';
+import { styleProperties } from './editor-model.js';
+import { previewLonghands, previewNames, rankDeclarations } from './style-cascade.js';
+import {
+  authoredCssRules,
+  propertyShorthands,
+  ruleKey,
+  type DestinationContext,
+} from './style-destinations.js';
+
+type ReadTrace = (names: string[]) => Promise<DeclarationTrace | undefined>;
+
+// Only the preview knows the compiled class names, layer order and media matches.
+// Return null for a conflict we cannot address, and omit unrelated fields.
+export async function mixedStyleRoutes(
+  context: Pick<
+    DestinationContext,
+    'preferred' | 'sources' | 'rules' | 'matchedRules' | 'width' | 'cascadeIncomplete' | 'state'
+  >,
+  flow: { direction?: string; writingMode?: string },
+  read: ReadTrace,
+  properties: readonly string[] = styleProperties,
+) {
+  const routes = new Map<string, string | null>();
+  const { sources, rules, matchedRules, width } = context;
+  if (!sources || context.preferred !== 'auto') return routes;
+  const classes = sources.tailwind.available ? sources.tailwind.classes : [];
+  if (!classes.length && !sources.stylex.length && !sources.cssModules.length) return routes;
+  const requests = new Map<string, string[][]>();
+  for (const property of properties) {
+    const key = camelToKebab(property);
+    const names = previewLonghands(key).map((name) => previewNames(name, flow));
+    const keys = new Set([...names.flat(), ...propertyShorthands(property)]);
+    const methods = new Set<string>();
+    if (classes.some((item) => keys.has(camelToKebab(item.property)))) methods.add('tailwind');
+    if (
+      sources.stylex.some((source) =>
+        source.values.some((value) => keys.has(camelToKebab(value.property))),
+      )
+    )
+      methods.add('stylex');
+    for (const rule of matchedRules ?? rules.map((css) => css.rule)) {
+      const css = rules.find((item) => item.rule === rule);
+      if (
+        rule.cascade?.properties.some((name) => keys.has(name)) ||
+        (css &&
+          [...keys].some(
+            (name) => css.source.declarations[name] != null || css.source.readOnly?.[name] != null,
+          ))
+      ) {
+        methods.add(/\.module\.(css|scss)$/i.test(rule.file) ? 'module' : 'css');
+      }
+    }
+    if (methods.size > 1) requests.set(property, names);
+  }
+
+  function identify(row: TraceDeclaration, property: string) {
+    if (row.inline || row.property === 'all') return null;
+    const matches = authoredCssRules(
+      [
+        {
+          file: row.file,
+          selector: row.selector,
+          media: row.media,
+          cascade: { properties: [row.property], important: [] },
+        },
+      ],
+      sources,
+      width,
+    );
+    // Unmatched module candidates appended by authoredCssRules have no cascade.
+    const mapped = matches.find((item) => item.rule.cascade && !item.cascadeOnly && !item.disabled);
+    const css = mapped && rules.filter((item) => ruleKey(item.rule) === ruleKey(mapped.rule));
+    if (css?.length) {
+      if (row.readOnly || css.length !== 1 || css[0].source.readOnly?.[row.property]) return null;
+      return ruleKey(css[0].rule);
+    }
+    // A utility must name the exact authored class. A generated StyleX hash
+    // alone cannot establish which stylex.create key emitted the declaration.
+    const utilities = classes.filter((item) => {
+      if (camelToKebab(item.property) !== camelToKebab(property)) return false;
+      const selector = '.' + CSS.escape(item.className);
+      return row.selector === selector || row.selector === selector + ':' + context.state;
+    });
+    return utilities.length === 1 && !row.important ? 'tailwind' : null;
+  }
+
+  // The trace treats multiple matching names in one rule as competing
+  // aliases. Keep unrelated longhands in separate requests.
+  const traces = new Map<string, DeclarationTrace>();
+  const groups = new Map([...requests.values()].flat().map((group) => [group[0], group]));
+  await Promise.all(
+    [...groups].map(async ([key, group]) => {
+      const trace = await read(group).catch(() => undefined);
+      if (trace) traces.set(key, trace);
+    }),
+  );
+  for (const [property, groups] of requests) {
+    const choices = groups.map((group) => {
+      const trace = traces.get(group[0]);
+      if (!trace || context.cascadeIncomplete) return null;
+      const winner = rankDeclarations(trace).find((item) => item.status === 'Applied');
+      return winner ? identify(winner.row, property) : null;
+    });
+    routes.set(property, choices.every((choice) => choice === choices[0]) ? choices[0] : null);
+  }
+  return routes;
+}

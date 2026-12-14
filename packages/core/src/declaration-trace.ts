@@ -136,15 +136,25 @@ export function inspectDeclarations(
         return;
       }
       if (rule instanceof CSSStyleRule) {
-        const selector = parent
-          ? rule.selectorText.replaceAll('&', ':is(' + parent + ')')
-          : rule.selectorText;
+        // A single class followed by &:hover (or another simple state)
+        // has the same specificity as its flat form, including escaped colons.
+        const simpleState =
+          parent &&
+          /^\.(?:[\w-]|\\:)+$/.test(parent) &&
+          /^&:(hover|focus-visible|focus|active|disabled)$/.test(rule.selectorText);
+        const selector = simpleState
+          ? parent + rule.selectorText.slice(1)
+          : parent
+            ? rule.selectorText.replaceAll('&', ':is(' + parent + ')')
+            : rule.selectorText;
+        const uncertain = scope.uncertain || (!!parent && !simpleState);
         match(rule.style, selector, {
           ...scope,
           readOnly: scope.readOnly || !!parent,
-          uncertain: scope.uncertain || !!parent,
+          uncertain,
         });
-        if (rule.cssRules?.length) walk(rule.cssRules, { ...scope, readOnly: true }, selector);
+        if (rule.cssRules?.length)
+          walk(rule.cssRules, { ...scope, uncertain, readOnly: true }, selector);
       } else if (rule instanceof CSSMediaRule) {
         const media = rule.conditionText;
         walk(
@@ -211,7 +221,8 @@ export function inspectDeclarations(
         typeof CSSNestedDeclarations !== 'undefined' &&
         rule instanceof CSSNestedDeclarations
       ) {
-        if (parent) match(rule.style, parent, { ...scope, uncertain: true, readOnly: true });
+        // A declaration inside a nested media rule retains its parent selector.
+        if (parent) match(rule.style, parent, { ...scope, readOnly: true });
       } else if (
         typeof CSSGroupingRule !== 'undefined' &&
         rule instanceof CSSGroupingRule &&

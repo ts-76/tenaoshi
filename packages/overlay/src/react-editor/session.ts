@@ -1,3 +1,4 @@
+import { mixedStyleRoutes } from './mixed-styles.js';
 import { translate } from './language.js';
 import { createPreviewSharing } from './preview-sharing.js';
 import { layerProtection, lockReason, type LayerToggle } from './layer-protection.js';
@@ -34,6 +35,7 @@ import {
   resolveNewRule,
   resolveStyleDestination,
   unresolvedDestination,
+  mixedStyleReason,
   type StyleDestination,
   tailwindScopeOptions,
   componentScope,
@@ -1595,7 +1597,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         : context;
     const axis = styles.width != null ? 'width' : styles.height != null ? 'height' : undefined;
     let destination = resolveStyleDestination(routing, axis ?? properties[0]);
-    if (!destination) throw new Error(unresolvedDestination(context));
+    if (!destination) throw new Error(unresolvedDestination(context, axis ?? properties[0]));
     if (
       snapshot.stagedMode &&
       target &&
@@ -1917,6 +1919,45 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       target.inlineStyle !== undefined || Object.keys(styles).some(context.inlineHas)
         ? await inspectInline(ref, target.inlineStyle)
         : [];
+    if (context.preferred === 'auto' && context.matchedRules) {
+      const properties = Object.keys(styles);
+      const mixedRoutes = await mixedStyleRoutes(
+        context,
+        target.styles,
+        async (traceNames) =>
+          (
+            await readInspector('preview', {
+              type: 'tenaoshi:inspector-rules',
+              instanceId: target.instanceId,
+              traceNames,
+              traceState: context.state,
+            })
+          ).trace,
+        properties,
+      );
+      for (const property of properties) {
+        if (context.mixedRoutes && context.mixedRoutes.get(property) !== mixedRoutes.get(property))
+          throw new Error(mixedStyleReason);
+      }
+      context = { ...context, mixedRoutes };
+      const primary = resolveStyleDestination(
+        context,
+        styles.width != null ? 'width' : styles.height != null ? 'height' : properties[0],
+      );
+      for (const property of mixedRoutes.keys()) {
+        const route = resolveStyleDestination(context, property);
+        if (!route) throw new Error(mixedStyleReason);
+        if (
+          property !== 'width' &&
+          property !== 'height' &&
+          (route.kind !== primary?.kind ||
+            (route.kind === 'css' &&
+              primary.kind === 'css' &&
+              route.destination !== primary.destination))
+        )
+          throw new Error(mixedStyleReason);
+      }
+    }
     const edits: StagedEdit[] = [];
     const width = styles.width != null && resolveStyleDestination(context, 'width');
     const height = styles.height != null && resolveStyleDestination(context, 'height');

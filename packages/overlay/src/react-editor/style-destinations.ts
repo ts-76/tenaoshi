@@ -23,10 +23,11 @@ export type StyleDestination =
     }
   | { kind: 'tailwind'; breakpoint?: string; state?: StyleState }
   | { kind: 'stylex'; source: StylexStyleSource; condition: { pseudo?: string; media?: string } }
-  | { kind: 'css'; destination: CssDestination };
+  | { kind: 'css'; destination: CssDestination; appliedState?: StyleState };
 
 export interface DestinationContext {
   preferred: string;
+  mixedRoutes?: ReadonlyMap<string, string | null>;
   tailwindScope?: string;
   width: number;
   state?: StyleState;
@@ -341,7 +342,12 @@ export function newRuleOptions(context: DestinationContext) {
   }));
 }
 
-export function unresolvedDestination(context: DestinationContext) {
+export const mixedStyleReason =
+  'Auto cannot verify an editable winning declaration. Choose a source in Edit in.';
+
+export function unresolvedDestination(context: DestinationContext, property?: string) {
+  if (context.preferred === 'auto' && property && context.mixedRoutes?.has(property))
+    return mixedStyleReason;
   if (context.preferred !== 'auto') return 'Choose an available editing source.';
   return newRuleOptions(context).length
     ? 'Choose a stylesheet for the new class.'
@@ -554,6 +560,39 @@ export function resolveStyleDestination(
   const matchingCss = (rule: CssDestination) => css(cssTarget(rule, rules, state) ?? rule);
   if (scoped) return matchingCss(scoped);
   if (preferred !== 'auto') return resolveNewRule(context);
+  const route = context.mixedRoutes?.get(property);
+  if (route === null) return;
+  if (route === 'tailwind') return tailwind;
+  if (route !== undefined) {
+    const winner = context.rules.find(({ rule }) => ruleKey(rule) === route);
+    if (!winner) return;
+    // In a simulated state, an unlayered base declaration can still win
+    // over a layered state utility. Only Auto has verified that exact source.
+    const appliedState = state && !selectorStates(winner.rule.selector).length ? state : undefined;
+    const target = appliedState ? winner : cssTarget(winner, rules, state);
+    const verified = (destination: CssDestination): StyleDestination =>
+      appliedState ? { kind: 'css', destination, appliedState } : css(destination);
+    if (!target || destinationReadOnly(verified(target), property, state)) return;
+    // An equally specific media rule can override the winner only if it
+    // follows it in the preview. Unmatched module entries have no CSSOM order.
+    const override = context.rules
+      .filter(
+        ({ rule }) =>
+          rule.matchesViewport &&
+          rule.file === target.rule.file &&
+          rule.selector === target.rule.selector,
+      )
+      .at(-1);
+    if (
+      override &&
+      context.rules.indexOf(override) > context.rules.indexOf(target) &&
+      (!context.matchedRules || override.rule.cascade) &&
+      !context.cssHas(override, camelToKebab(property)) &&
+      !target.source.important?.includes(camelToKebab(property))
+    )
+      return verified(override);
+    return verified(target);
+  }
   const important = importantCssRule(context, property);
   if (important) return css(important);
   const variants = [breakpoint, state].filter(Boolean);
@@ -659,7 +698,7 @@ export function destinationReadOnly(
   if (!destination) return 'Choose an available editing source.';
   if (destination.kind === 'css') {
     const { rule, source } = destination.destination;
-    if (state && !targetsState(rule.selector, state))
+    if (state && destination.appliedState !== state && !targetsState(rule.selector, state))
       return 'No authored :' + state + ' rule is available for this source.';
     if (!state && selectorStates(rule.selector).length)
       return 'Select the state for this authored rule.';
