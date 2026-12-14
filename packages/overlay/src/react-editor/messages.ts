@@ -306,8 +306,8 @@ export const japanese: Readonly<Record<string, string>> = {
   'Existing token': '既存のトークン',
   'Choose a token': 'トークンを選択',
   'Replace CSS literals ({0})': 'CSSの直書きを置換（{0}件）',
-  'Only this declaration will change. Check that the stylesheet is loaded and runtime overrides do not change the value.':
-    '選んだ宣言だけを変更します。定義元のCSSが読み込まれ、実行時に値が上書きされていないことを確認してください。',
+  'Only tokens in the same stylesheet are shown. Check for runtime overrides before applying.':
+    '同じCSSファイル内のトークンだけを表示しています。適用前に実行時の上書きがないか確認してください。',
   'All tokens': '一覧に戻る',
   'Token changed. Reopen Design tokens.':
     'トークンまたは宣言が変更されました。デザイントークンを開き直してください。',

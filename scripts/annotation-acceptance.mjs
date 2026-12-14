@@ -55,6 +55,7 @@ try {
   const tokenCss =
     ':root { --accent: #123456; --canvas: #112233; --space:12px;--inset:12px; background-color: var(--canvas); } h1 { color: var(--accent); } small{padding:12px}';
   await writeFile(tokensFile, tokenCss);
+  await writeFile(join(root, 'other-page.css'), ':root{--other-page:12px}');
   await writeFile(filename, original);
   vite = await createViteServer({
     root,
@@ -308,6 +309,14 @@ try {
     await tokens.getByLabel('CSS declaration').selectOption({ index: 1 });
     const review = tokens.getByRole('button', { name: 'Review change' });
     assert.ok(await review.isDisabled());
+    assert.equal(
+      await tokens
+        .getByLabel('Existing token')
+        .locator('option')
+        .filter({ hasText: '--other-page' })
+        .count(),
+      0,
+    );
     await tokens.getByLabel('Existing token').selectOption({ index: 2 });
     await review.click();
     await tokens.getByLabel('Diff for tokens.css').waitFor();

@@ -311,7 +311,7 @@ export class AnnotationStore {
       changes,
       [],
       () => {
-        // The definition can live in another file and change while the write is queued.
+        // Other files can introduce conflicting definitions while the write is queued.
         migrationChange(this.paths, id, definition);
       },
       'Use existing token',

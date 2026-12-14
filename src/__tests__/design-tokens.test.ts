@@ -127,8 +127,7 @@ test('requires matching root definitions and replaces exactly one literal with U
   const f = fixture();
   const root = ':root{--a:#ABC;--b:#aabbcc;--pad:12px}';
   const css = '.a{color: /* keep */ #abc !important; padding:12px} .b{color:#abc; width:12px}';
-  f.write('tokens.css', root);
-  f.write('app.css', css);
+  f.write('app.css', root + css);
   const { migrations, choices, definitions } = f.store.designTokens();
   expect(migrations.map((m) => m.value)).toEqual(['#abc', '12px', '#abc']);
   const [a, b, pad] = definitions.map((d) => d.id!);
@@ -136,21 +135,19 @@ test('requires matching root definitions and replaces exactly one literal with U
   const migrate = (apply: boolean) => f.store.migrateToken(migrations[0].id!, b, apply);
   await expect(f.store.migrateToken(migrations[0].id!, pad, true)).rejects.toThrow(/changed/);
   expect((await migrate(false))[0].file).toBe('app.css');
-  expect(f.read('app.css')).toBe(css);
+  expect(f.read('app.css')).toBe(root + css);
   await migrate(true);
-  expect(f.read('app.css')).toBe(css.replace('#abc', 'var(--b)'));
-  expect(f.read('tokens.css')).toBe(root);
+  expect(f.read('app.css')).toBe(root + css.replace('#abc', 'var(--b)'));
   expect((await f.undo()).success).toBe(true);
-  expect(f.read('app.css')).toBe(css);
+  expect(f.read('app.css')).toBe(root + css);
   await f.store.migrateToken(migrations[1].id!, pad, true);
-  expect(f.read('app.css')).toBe(css.replace('12px', 'var(--pad)'));
+  expect(f.read('app.css')).toBe(root + css.replace('12px', 'var(--pad)'));
 });
 test('excludes ambiguous definitions and refuses drift on either side of a migration', async () => {
   const f = fixture();
   const root = ':root{--pad:1rem}';
   const css = '.a{margin:1rem}';
-  f.write('root.css', root);
-  f.write('app.css', css);
+  f.write('app.css', root + css);
   const { migrations, definitions } = f.store.designTokens();
   const migrate = (apply: boolean) =>
     f.store.migrateToken(migrations[0].id!, definitions[0].id!, apply);
@@ -166,10 +163,24 @@ test('excludes ambiguous definitions and refuses drift on either side of a migra
     await expect(migrate(true)).rejects.toThrow(/changed/);
   }
   f.write('other.css', '');
-  f.write('root.css', root + '/* edit */');
+  f.write('app.css', root + '/* edit */' + css);
   await expect(migrate(true)).rejects.toThrow(/changed/);
-  f.write('root.css', root);
-  f.write('app.css', css + '/* edit */');
+  f.write('app.css', root + css + '/* edit */');
   await expect(migrate(true)).rejects.toThrow(/changed/);
-  expect(f.read('app.css')).toBe(css + '/* edit */');
+  expect(f.read('app.css')).toBe(root + css + '/* edit */');
+});
+
+test('never offers or accepts a matching token from another page', async () => {
+  const f = fixture();
+  const css = ':root{--local:12px}.a{padding:12px;margin:16px}';
+  f.write('app.css', css);
+  f.write('other.css', ':root{--other:12px;--margin:16px}');
+  const { migrations, choices, definitions } = f.store.designTokens();
+  const other = definitions.find((d) => d.name === '--other')!.id!;
+  const [site] = migrations;
+  for (const apply of [false, true])
+    await expect(f.store.migrateToken(site.id!, other, apply)).rejects.toThrow(/changed/);
+  expect(migrations).toHaveLength(1);
+  expect(choices[site.key]).toEqual([definitions.find((d) => d.name === '--local')!.id]);
+  expect(f.read('app.css')).toBe(css);
 });

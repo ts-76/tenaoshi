@@ -183,7 +183,7 @@ export function DesignTokens({
                 </label>
                 <p>
                   {t(
-                    'Only this declaration will change. Check that the stylesheet is loaded and runtime overrides do not change the value.',
+                    'Only tokens in the same stylesheet are shown. Check for runtime overrides before applying.',
                   )}
                 </p>
                 {files && <SourceDiff files={files} />}

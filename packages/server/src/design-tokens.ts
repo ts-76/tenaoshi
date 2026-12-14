@@ -28,7 +28,12 @@ const length = /^(?:0|(?:\d+(?:\.\d+)?|\.\d+)(?:px|rem|em|%|vh|vw))$/;
 const kindOf = (value: string): Kind | undefined =>
   color.test(value) ? 'color' : length.test(value) ? 'length' : undefined;
 
-function literalKey(value: string) {
+// A different stylesheet may never load on the page using this literal.
+function literalKey(file: string, value: string) {
+  return JSON.stringify([file, normalizeLiteral(value)]);
+}
+
+function normalizeLiteral(value: string) {
   if (!color.test(value)) return value;
   const hex = value.slice(1).toLowerCase();
   return '#' + (hex.length <= 4 ? hex.replace(/./g, '$&$&') : hex);
@@ -145,7 +150,7 @@ export function scanDesignTokens(paths: ProjectPaths, className?: string) {
             kind === 'color'
               ? /^(?:color|background-color|border(?:-(?:top|bottom|left|right))?-color|outline-color|fill|stroke)$/
               : /^(?:(?:padding|margin)(?:-(?:top|bottom|left|right|inline|block)(?:-start|-end)?)?|(?:row-|column-)?gap)$/;
-          if (kind && matches.test(decl.prop) && names.has('literal:' + literalKey(raw))) {
+          if (kind && matches.test(decl.prop) && names.has('literal:' + literalKey(file, raw))) {
             const site = location(line, selector + ' · ' + decl.prop, start, raw, kind);
             if (site.id) literals.push({ ...site, value: raw });
           }
@@ -339,7 +344,7 @@ export function scanDesignTokens(paths: ProjectPaths, className?: string) {
       counts.get(d.name) === 1 &&
       !registered.has(d.name),
   );
-  for (const d of eligible) names.add('literal:' + literalKey(d.value));
+  for (const d of eligible) names.add('literal:' + literalKey(d.file, d.value));
   // Spend the shared findings budget on definitions first, then matching uses.
   for (const [file, code] of candidates) {
     if (!names.size) break;
@@ -354,12 +359,14 @@ export function scanDesignTokens(paths: ProjectPaths, className?: string) {
     }
   }
   const uses = Object.fromEntries(references);
-  // Group by value instead of returning a quadratic list of location/token pairs.
+  // Group by file and value instead of returning a quadratic list of location/token pairs.
   const choices: Record<string, string[]> = {};
   if (!limited && !skipped)
-    for (const d of eligible) (choices[literalKey(d.value)] ??= []).push(d.id!);
+    for (const d of eligible) (choices[literalKey(d.file, d.value)] ??= []).push(d.id!);
   const migrations =
-    limited || skipped ? [] : literals.map((site) => ({ ...site, key: literalKey(site.value) }));
+    limited || skipped
+      ? []
+      : literals.map((site) => ({ ...site, key: literalKey(site.file, site.value) }));
   return { result: { definitions, uses, limited, skipped, migrations, choices }, targets };
 }
 
