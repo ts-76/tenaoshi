@@ -27,10 +27,10 @@ try {
     '<html><head></head><body><div id="app"></div><script type="module" src="/App.tsx"></script></body></html>',
   );
   await writeFile(join(root, 'Other.tsx'), 'export default () => <aside className="chip"/>');
-  await writeFile(
-    join(root, 'implicit.css'),
-    '@scope { @container (min-width:1px) { :scope > .destination { grid-template-columns:48px 1fr } } }',
-  );
+  const implicitCss =
+    '@scope { @container (min-width:1px) { :scope > .destination { grid-template-columns:48px 1fr } } }';
+  await writeFile(join(root, 'implicit.css'), implicitCss);
+  await writeFile(join(root, 'nested.css'), 'main { ' + implicitCss + ' }');
   await writeFile(join(root, 'App.tsx'), source);
   await writeFile(join(root, 'app.css'), css);
   await writeFile(join(root, 'package.json'), '{"type":"module","private":true}');
@@ -688,8 +688,29 @@ try {
   const baseGrid =
     '.destination { display:grid; grid-template-columns: 80px 1fr; grid-template-rows: 50px; gap: 12px }';
   const shell = 'main { container: shell / inline-size } ' + baseGrid.replace('50px', '51px');
+  async function linkGridSheet(file, media = 'all') {
+    await grid.evaluate(
+      (el, { file, media }) =>
+        new Promise((resolve, reject) => {
+          const link = document.createElement('link');
+          link.rel = 'stylesheet';
+          link.media = media;
+          link.href = new URL(file, document.baseURI).href;
+          link.onload = () => resolve();
+          link.onerror = () => reject(new Error('Could not load ' + file));
+          el.parentElement.append(link);
+        }),
+      { file, media },
+    );
+  }
+  await loadGrid(shell);
+  await linkGridSheet('implicit.css', 'print');
+  await editGrid('gridTemplateColumns', '80px 1fr', '96px 1fr', '.destination · Base · app.css');
   for (const rules of [
-    shell,
+    'implicit.css',
+    'nested.css',
+    shell +
+      ' @container (min-width:1px) { @scope (.destination) { grid-template-columns:48px 1fr !important } }',
     shell +
       ' @scope (main) { @container (min-width:1px) { .destination { grid-template-columns:48px 1fr } } }',
     shell +
@@ -707,22 +728,13 @@ try {
       shell.replace('80px 1fr', '80px 1fr !important'),
     shell + ' @container (min-width:1px) { .destination { grid-template-columns:48px 1fr } }',
   ]) {
-    await loadGrid(rules);
-    if (rules === shell) {
-      await grid.evaluate(
-        (el) =>
-          new Promise((resolve, reject) => {
-            const link = document.createElement('link');
-            link.rel = 'stylesheet';
-            link.href = new URL('implicit.css', document.baseURI).href;
-            link.onload = () => resolve();
-            link.onerror = () => reject(new Error('Could not load implicit.css'));
-            el.parentElement.append(link);
-          }),
-      );
-    }
+    await loadGrid(rules.endsWith('.css') ? shell : rules);
+    if (rules.endsWith('.css')) await linkGridSheet(rules);
     assert.equal(
-      await grid.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ')[0]),
+      await pollPreview(
+        () => grid.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ')[0]),
+        (width) => width === '48px',
+      ),
       '48px',
     );
     await select('Receiver');
@@ -732,6 +744,13 @@ try {
     await gridEditor.getByText(/Columns .*Read-only.*@container/).waitFor();
     await gridEditor.getByRole('button', { name: 'Close' }).click();
     await expectFile(gridCss, 'app.css');
+    assert.ok(
+      await grid.evaluate(() =>
+        [...document.styleSheets, ...document.adoptedStyleSheets].every((sheet) =>
+          [...sheet.cssRules].every((rule) => !rule.cssText.includes('--tenaoshi-query-')),
+        ),
+      ),
+    );
   }
   await editGrid('gridTemplateRows', '51px', '56px', '.destination · Base · app.css');
   await loadGrid(
@@ -767,7 +786,10 @@ try {
   ]) {
     await loadGrid(rules);
     assert.equal(
-      await grid.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ')[0]),
+      await pollPreview(
+        () => grid.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ')[0]),
+        (width) => width === '48px',
+      ),
       '48px',
     );
     await select('Receiver');
