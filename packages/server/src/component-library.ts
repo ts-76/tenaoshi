@@ -259,6 +259,8 @@ export function insertComponent(
   const tag = open.name.name;
   let local = def.name,
     addition = '';
+  let importAt = ast.program.body[0].start!;
+  let member = '';
   if (same) checkRecursion(defs, def, open.start!);
   else {
     checkImports(paths, choice.file, caller);
@@ -269,6 +271,8 @@ export function insertComponent(
     if (resolveLocal(paths, caller, spec) !== choice.file || /[?#%\\]/.test(spec))
       throw Error('Cannot safely import this file.');
     let existing: string | undefined;
+    let namespace: string | undefined;
+    let extend: t.ImportDeclaration | undefined;
     for (const statement of ast.program.body) {
       if (
         !t.isImportDeclaration(statement) ||
@@ -277,14 +281,18 @@ export function insertComponent(
       )
         continue;
       const from = statement.source.value;
+      const normalized = path.posix.normalize(from);
+      const expected = path.posix.normalize(spec);
       if (
-        from !== spec &&
-        from !== spec + path.extname(choice.file) &&
-        !(spec.endsWith('/index') && from === spec.slice(0, -6))
+        normalized !== expected &&
+        normalized !== expected + path.extname(choice.file) &&
+        !(expected.endsWith('/index') && normalized === expected.slice(0, -6))
       )
         continue;
       if (resolveLocal(paths, caller, from) !== choice.file) continue;
+      if (statement.specifiers.length && statement.end! <= open.start!) extend = statement;
       for (const item of statement.specifiers) {
+        if (t.isImportNamespaceSpecifier(item)) namespace = item.local.name;
         if (t.isImportDefaultSpecifier(item) && def.exported === 'default')
           existing = item.local.name;
         if (
@@ -296,33 +304,51 @@ export function insertComponent(
       }
     }
     if (existing) local = existing;
-    else {
+    else if (namespace) {
+      local = namespace;
+      member = '.' + def.exported;
+    } else {
       if (target.scope.hasBinding(local) || target.scope.hasGlobal(local))
         throw Error('Component name already used in this scope.');
-      const binding =
-        def.exported === 'default'
-          ? local
-          : '{ ' + def.exported + (def.exported === local ? '' : ' as ' + local) + ' }';
-      addition = 'import ' + binding + ' from ' + JSON.stringify(spec) + ';';
+      const binding = def.exported + (def.exported === local ? '' : ' as ' + local);
+      const named = extend?.specifiers.find((item) => t.isImportSpecifier(item));
+      const defaultImport = extend?.specifiers.find((item) => t.isImportDefaultSpecifier(item));
+      if (def.exported !== 'default' && named) {
+        importAt = named.start!;
+        addition = binding + ', ';
+      } else if (
+        def.exported !== 'default' &&
+        defaultImport &&
+        extend?.specifiers.length === 1 &&
+        !code.slice(defaultImport.end!, extend.source.start!).includes('{')
+      ) {
+        importAt = defaultImport.end!;
+        addition = ', { ' + binding + ' }';
+      } else if (def.exported === 'default' && extend && !defaultImport) {
+        importAt = extend.start! + 'import'.length;
+        addition = ' ' + local + ', ';
+      } else {
+        const clause = def.exported === 'default' ? local : '{ ' + binding + ' }';
+        addition =
+          'import ' +
+          clause +
+          ' from ' +
+          JSON.stringify(spec) +
+          ';' +
+          (code.includes('\r\n') ? '\r\n' : '\n');
+      }
     }
   }
   if (
-    !pascal.test(local) ||
+    (!member && !pascal.test(local)) ||
     (!addition && target.scope.getBinding(local)?.scope !== target.scope.getProgramParent())
   )
     throw Error('The component name is shadowed or unavailable here.');
-  const jsx = '<' + local + ' />';
+  const jsx = '<' + local + member + ' />';
   let content = close
     ? code.slice(0, close.start!) + jsx + code.slice(close.start!)
     : code.slice(0, open.end! - 2) + '>' + jsx + '</' + tag + '>' + code.slice(open.end!);
-  if (addition) {
-    const offset = ast.program.body[0].start!;
-    content =
-      content.slice(0, offset) +
-      addition +
-      (code.includes('\r\n') ? '\r\n' : '\n') +
-      content.slice(offset);
-  }
+  if (addition) content = content.slice(0, importAt) + addition + content.slice(importAt);
   parseModule(content);
   return { content, tag, jsx };
 }
