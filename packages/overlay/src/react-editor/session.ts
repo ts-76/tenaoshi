@@ -2932,7 +2932,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     });
   }
 
-  async function runStructureAction(action: StructureAction) {
+  async function runStructureAction(action: StructureAction, shortcut = false) {
     const targets = structureTargets(action);
     if (!targets) return;
     const { selection, layer, parent, sources } = targets;
@@ -2945,7 +2945,15 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       parent ? [parent] : [],
     );
     const fallbackSources = fallback.map((layer) => liveSource(layer.id));
-    if (action === 'copy') clipboard = source;
+    if (action === 'copy') {
+      clipboard = source;
+      // Keyboard copy already has a native copy event in the focused frame.
+      // Menu and toolbar clicks need to initiate that same event themselves.
+      if (!shortcut) {
+        markLayerCopy();
+        document.execCommand('copy');
+      }
+    }
     update({ actionError: null, contextMenu: null });
     if (action === 'copy') return;
     const change =
@@ -3211,7 +3219,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     else if (action === 'undo' || action === 'redo') void changeHistory(action);
     else if (action === 'cancel-tool') setInsertTool(null);
     else if (insertTools.includes(action as InsertTool)) setInsertTool(action as InsertTool);
-    else void runStructureAction(action as StructureAction);
+    else void runStructureAction(action as StructureAction, true);
   }
 
   function pasteAsset(data: ReturnType<typeof assetPaste>) {
