@@ -1,0 +1,328 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { parse } from '@babel/parser';
+import traverseModule, { type NodePath, type TraverseOptions } from '@babel/traverse';
+import * as t from '@babel/types';
+import { contentDigest } from './mutation-service.js';
+import type { ProjectPaths } from './project-paths.js';
+import { maxScanBytes } from './inline-style-scan.js';
+
+const traverse: (node: t.Node, options: TraverseOptions) => void =
+  (traverseModule as any).default || traverseModule;
+const ignored = /^(?:\.|node_modules$|dist$|build$|coverage$|vendor$)/i;
+const sourceFile = /\.[jt]sx$/i;
+const pascal = /^[A-Z][\w$]*$/;
+const parseModule = (code: string) =>
+  parse(code, { sourceType: 'module', plugins: ['jsx', 'typescript'] });
+type Definition = { name: string; exported?: string; reason?: string; node: t.Node };
+type Component = { name: string; file: string; digest: string; reason?: string };
+
+function read(paths: ProjectPaths, file: string, remaining = 512 * 1024) {
+  if (file.split('/').some((part) => ignored.test(part)))
+    throw Error('Choose a project source file.');
+  const absolute = paths.sourceFile(file);
+  if (
+    path.relative(paths.root, absolute).split(path.sep).join('/') !== file ||
+    fs.statSync(absolute).size > Math.min(remaining, 512 * 1024)
+  )
+    throw Error('Component source unavailable or too large.');
+  return fs.readFileSync(absolute, 'utf8');
+}
+
+function definitions(ast: t.File) {
+  const found = new Map<string, Definition>();
+  function add(
+    name: string,
+    fn: t.FunctionDeclaration | t.ArrowFunctionExpression | t.FunctionExpression,
+    exported?: string,
+    typed = false,
+  ) {
+    if (!pascal.test(name) || fn.generator || fn.async) return;
+    const body = fn.body;
+    const jsx = (node: t.Node | null | undefined) => t.isJSXElement(node) || t.isJSXFragment(node);
+    if (
+      !jsx(body) &&
+      !(
+        t.isBlockStatement(body) && body.body.some((s) => t.isReturnStatement(s) && jsx(s.argument))
+      )
+    )
+      return;
+    const param = fn.params[0];
+    const type = param && 'typeAnnotation' in param ? param.typeAnnotation : undefined;
+    const optional =
+      t.isTSTypeAnnotation(type) &&
+      t.isTSTypeLiteral(type.typeAnnotation) &&
+      type.typeAnnotation.members.every((m) => t.isTSPropertySignature(m) && m.optional);
+    const safe =
+      !typed &&
+      (!param ||
+        (fn.params.length === 1 &&
+          (optional ||
+            (t.isObjectPattern(param) &&
+              !type &&
+              param.properties.every(
+                (p) => t.isObjectProperty(p) && t.isAssignmentPattern(p.value),
+              )))));
+    found.set(name, {
+      name,
+      node: fn,
+      exported,
+      reason: safe ? undefined : 'Required or unknown props cannot be supplied automatically.',
+    });
+  }
+  for (const statement of ast.program.body) {
+    const named = t.isExportNamedDeclaration(statement);
+    const def = t.isExportDefaultDeclaration(statement);
+    const node = named || def ? statement.declaration : statement;
+    if (t.isFunctionDeclaration(node) && node.id)
+      add(node.id.name, node, def ? 'default' : named ? node.id.name : undefined);
+    if (t.isVariableDeclaration(node) && node.kind === 'const')
+      for (const { id, init } of node.declarations) {
+        if (
+          t.isIdentifier(id) &&
+          (t.isArrowFunctionExpression(init) || t.isFunctionExpression(init))
+        )
+          add(id.name, init, named ? id.name : undefined, !!id.typeAnnotation);
+      }
+  }
+  for (const statement of ast.program.body) {
+    if (t.isExportDefaultDeclaration(statement) && t.isIdentifier(statement.declaration)) {
+      const entry = found.get(statement.declaration.name);
+      if (entry) entry.exported = 'default';
+    }
+    if (
+      t.isExportNamedDeclaration(statement) &&
+      !statement.source &&
+      statement.exportKind !== 'type'
+    )
+      for (const spec of statement.specifiers) {
+        if (
+          !t.isExportSpecifier(spec) ||
+          spec.exportKind === 'type' ||
+          !t.isIdentifier(spec.exported)
+        )
+          continue;
+        const entry = found.get(spec.local.name);
+        if (entry) entry.exported = spec.exported.name;
+      }
+  }
+  return found;
+}
+
+export function componentLibrary(paths: ProjectPaths, caller: string) {
+  const components: Component[] = [];
+  let remaining = maxScanBytes,
+    entries = 0,
+    skipped = 0;
+  const dirs = [''];
+  while (dirs.length) {
+    const dir = dirs.pop()!;
+    let handle: fs.Dir;
+    try {
+      handle = fs.opendirSync(path.join(paths.root, dir));
+    } catch {
+      skipped++;
+      continue;
+    }
+    try {
+      for (let item = handle.readSync(); item; item = handle.readSync()) {
+        if (++entries > 20000 || remaining <= 0 || components.length >= 500)
+          return { components, limited: true, skipped };
+        if (ignored.test(item.name)) continue;
+        const file = path.posix.join(dir, item.name);
+        if (item.isDirectory()) {
+          dirs.push(file);
+          continue;
+        }
+        if (!item.isFile() || !sourceFile.test(file)) continue;
+        try {
+          const code = read(paths, file, remaining);
+          remaining -= Buffer.byteLength(code);
+          const digest = contentDigest(code);
+          for (const { name, exported, reason } of definitions(parseModule(code)).values()) {
+            if (file === caller || exported) components.push({ file, name, digest, reason });
+            if (components.length >= 500) return { components, limited: true, skipped };
+          }
+        } catch {
+          skipped++;
+        }
+      }
+    } finally {
+      handle.closeSync();
+    }
+  }
+  return { components, limited: false, skipped };
+}
+
+function resolveLocal(paths: ProjectPaths, file: string, spec: string) {
+  const base = path.posix.normalize(path.posix.join(path.posix.dirname(file), spec));
+  const extensions = ['.tsx', '.jsx', '.ts', '.js'];
+  const candidates = [
+    base,
+    ...extensions.map((ext) => base + ext),
+    ...extensions.map((ext) => base + '/index' + ext),
+  ];
+  const matches = candidates.filter(
+    (candidate) =>
+      /\.[jt]sx?$/.test(candidate) &&
+      paths.contains(candidate) &&
+      fs.existsSync(path.join(paths.root, candidate)),
+  );
+  if (matches.length !== 1) throw Error('Cannot resolve a unique relative import.');
+  return matches[0];
+}
+
+function checkImports(paths: ProjectPaths, file: string, caller: string) {
+  const queue = [file],
+    seen = new Set<string>();
+  let remaining = maxScanBytes;
+  while (queue.length) {
+    const next = queue.pop()!;
+    if (next === caller) throw Error('This import would create a circular dependency.');
+    if (seen.has(next)) continue;
+    seen.add(next);
+    if (seen.size > 250) throw Error('Too many imports to verify dependencies.');
+    const code = read(paths, next, remaining);
+    remaining -= Buffer.byteLength(code);
+    for (const node of parseModule(code).program.body) {
+      if (!(
+        t.isImportDeclaration(node) ||
+        t.isExportAllDeclaration(node) ||
+        t.isExportNamedDeclaration(node)
+      ))
+        continue;
+      if (t.isImportDeclaration(node) ? node.importKind === 'type' : node.exportKind === 'type')
+        continue;
+      const spec = node.source?.value;
+      if (!spec || /\.(?:css|scss|svg|png|jpg|json)$/i.test(spec)) continue;
+      if (spec.startsWith('./') || spec.startsWith('../'))
+        queue.push(resolveLocal(paths, next, spec));
+      else if (/^[#/~]|^@\//.test(spec)) throw Error('Cannot verify an aliased dependency.');
+    }
+  }
+}
+
+function checkRecursion(defs: Map<string, Definition>, component: Definition, offset: number) {
+  const pending = [component],
+    seen = new Set<Definition>();
+  while (pending.length) {
+    const next = pending.pop()!;
+    if (seen.has(next)) continue;
+    seen.add(next);
+    if (next.node.start! <= offset && offset < next.node.end!)
+      throw Error('This would render a component recursively.');
+    t.traverseFast(next.node, (node) => {
+      if (t.isIdentifier(node) || t.isJSXIdentifier(node)) {
+        const ref = defs.get(node.name);
+        if (ref && !seen.has(ref)) pending.push(ref);
+      }
+    });
+  }
+}
+
+export function insertComponent(
+  paths: ProjectPaths,
+  caller: string,
+  code: string,
+  at: { line: number; column: number },
+  choice: Component,
+) {
+  const ast = parseModule(code);
+  const same = caller === choice.file;
+  const source = same ? code : read(paths, choice.file);
+  if (!sourceFile.test(choice.file) || contentDigest(source) !== choice.digest)
+    throw Error('Component changed. Search again.');
+  const defs = definitions(same ? ast : parseModule(source));
+  const def = defs.get(choice.name);
+  if (!def || (!same && !def.exported)) throw Error('Component unavailable. Search again.');
+  if (def.reason) throw Error(def.reason);
+  let target: NodePath<t.JSXElement> | undefined;
+  traverse(ast, {
+    JSXElement(p) {
+      const loc = p.node.loc?.start;
+      if (loc?.line === at.line && loc.column + 1 === at.column) target = p;
+    },
+  });
+  if (!target) throw Error('Select the current JSX source again.');
+  const { openingElement: open, closingElement: close } = target.node;
+  if (
+    !t.isJSXIdentifier(open.name) ||
+    !['main', 'div', 'section', 'article', 'header', 'footer', 'aside'].includes(open.name.name) ||
+    open.attributes.some(
+      (attr) =>
+        !t.isJSXAttribute(attr) ||
+        !t.isJSXIdentifier(attr.name) ||
+        ['children', 'dangerouslySetInnerHTML'].includes(attr.name.name),
+    )
+  )
+    throw Error('Select an HTML container that accepts components.');
+  const tag = open.name.name;
+  let local = def.name,
+    addition = '';
+  if (same) checkRecursion(defs, def, open.start!);
+  else {
+    checkImports(paths, choice.file, caller);
+    const relative = path.posix
+      .relative(path.posix.dirname(caller), choice.file)
+      .replace(sourceFile, '');
+    const spec = relative.startsWith('../') ? relative : './' + relative;
+    if (resolveLocal(paths, caller, spec) !== choice.file || /[?#%\\]/.test(spec))
+      throw Error('Cannot safely import this file.');
+    let existing: string | undefined;
+    for (const statement of ast.program.body) {
+      if (
+        !t.isImportDeclaration(statement) ||
+        statement.importKind === 'type' ||
+        !statement.source.value.startsWith('.')
+      )
+        continue;
+      const from = statement.source.value;
+      if (
+        from !== spec &&
+        from !== spec + path.extname(choice.file) &&
+        !(spec.endsWith('/index') && from === spec.slice(0, -6))
+      )
+        continue;
+      if (resolveLocal(paths, caller, from) !== choice.file) continue;
+      for (const item of statement.specifiers) {
+        if (t.isImportDefaultSpecifier(item) && def.exported === 'default')
+          existing = item.local.name;
+        if (
+          t.isImportSpecifier(item) &&
+          item.importKind !== 'type' &&
+          t.isIdentifier(item.imported, { name: def.exported })
+        )
+          existing = item.local.name;
+      }
+    }
+    if (existing) local = existing;
+    else {
+      if (target.scope.hasBinding(local) || target.scope.hasGlobal(local))
+        throw Error('Component name already used in this scope.');
+      const binding =
+        def.exported === 'default'
+          ? local
+          : '{ ' + def.exported + (def.exported === local ? '' : ' as ' + local) + ' }';
+      addition = 'import ' + binding + ' from ' + JSON.stringify(spec) + ';';
+    }
+  }
+  if (
+    !pascal.test(local) ||
+    (!addition && target.scope.getBinding(local)?.scope !== target.scope.getProgramParent())
+  )
+    throw Error('The component name is shadowed or unavailable here.');
+  const jsx = '<' + local + ' />';
+  let content = close
+    ? code.slice(0, close.start!) + jsx + code.slice(close.start!)
+    : code.slice(0, open.end! - 2) + '>' + jsx + '</' + tag + '>' + code.slice(open.end!);
+  if (addition) {
+    const offset = ast.program.body[0].start!;
+    content =
+      content.slice(0, offset) +
+      addition +
+      (code.includes('\r\n') ? '\r\n' : '\n') +
+      content.slice(offset);
+  }
+  parseModule(content);
+  return { content, tag, jsx };
+}
