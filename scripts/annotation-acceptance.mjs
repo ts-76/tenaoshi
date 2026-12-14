@@ -53,7 +53,7 @@ try {
   );
   const tokensFile = join(root, 'tokens.css');
   const tokenCss =
-    ':root { --accent: #123456; --canvas: #112233; --space:12px;--inset:12px; background-color: var(--canvas); } h1 { color: var(--accent); } small{padding:12px}';
+    ':root { --accent: #123456; --canvas: #112233; --space:12px;--inset:12px; background-color: var(--canvas); } h1 { color: var(--accent); } small{padding:12px;margin:7px;margin:7px} .unused{color:red}.unused{color:red}';
   await writeFile(tokensFile, tokenCss);
   await writeFile(join(root, 'other-page.css'), ':root{--other-page:12px}');
   await writeFile(filename, original);
@@ -341,6 +341,38 @@ try {
     tokenCss,
   );
   console.log('PASS: literal choice, cancellation, computed padding after reload and Undo');
+  const margin = () => frame.locator('small').evaluate((el) => getComputedStyle(el).marginTop);
+  assert.equal(await margin(), '7px');
+  for (const apply of [false, true]) {
+    await page.getByRole('button', { name: 'Design tokens', exact: true }).click();
+    await tokens.getByRole('button', { name: 'Find duplicate CSS' }).click();
+    await tokens.getByText(/Read only ·/).waitFor();
+    assert.ok(await tokens.getByRole('radio', { name: /unused/ }).isDisabled());
+    await tokens.getByRole('radio', { name: /small/ }).check();
+    await tokens.getByRole('button', { name: 'Review change' }).click();
+    await tokens.getByLabel('Diff for tokens.css').waitFor();
+    assert.equal(await readFile(tokensFile, 'utf8'), tokenCss);
+    await tokens
+      .getByRole('button', { name: apply ? 'Apply change' : 'Close', exact: true })
+      .click();
+    await tokens.waitFor({ state: 'hidden' });
+    assert.equal(
+      await readFile(tokensFile, 'utf8'),
+      apply ? tokenCss.replace('margin:7px;', '') : tokenCss,
+    );
+  }
+  await page.reload();
+  await heading.waitFor();
+  assert.equal(await margin(), '7px');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  assert.equal(
+    await pollPreview(
+      () => readFile(tokensFile, 'utf8'),
+      (css) => css === tokenCss,
+    ),
+    tokenCss,
+  );
+  console.log('PASS: CSS duplicate selection, cancellation, computed margin after reload and Undo');
   const renderedModule = (await vite.transformRequest('/App.tsx')).code;
   await page.getByRole('tab', { name: 'Annotations', exact: true }).click();
   await page.getByRole('button', { name: 'Add pin', exact: true }).click();
