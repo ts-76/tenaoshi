@@ -107,7 +107,11 @@ export function inspectConfig(source: string, astro: boolean, target?: ViteTarge
         // JSDoc and next-line directives attached to the original statement.
         const comments = body[0].leadingComments ?? [];
         const headerEnd = comments.reduce(
-          (end, comment, index) => (/^\s*@ts-(?:no)?check\b/.test(comment.value) ? index + 1 : end),
+          (end, comment, index) =>
+            /^\s*@ts-(?:no)?check\b/.test(comment.value) ||
+            (comment.type === 'CommentLine' && /^\/\s*<reference\s/i.test(comment.value))
+              ? index + 1
+              : end,
           0,
         );
         const attached = comments
