@@ -35,6 +35,7 @@ export function gridHandles(context: DestinationContext, styles: Selection['styl
   if (
     styles.direction === 'rtl' ||
     styles.writingMode !== 'horizontal-tb' ||
+    styles.gridTransformed === 'yes' ||
     styles.transform !== 'none'
   )
     return handles;

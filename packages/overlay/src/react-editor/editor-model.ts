@@ -88,7 +88,15 @@ export interface Selection {
   previewSource: string;
   owners?: ComponentOwner[];
   styles: Partial<
-    Record<StyleProperty | 'writingMode' | 'direction' | 'alignContent' | 'transform', string>
+    Record<
+      | StyleProperty
+      | 'writingMode'
+      | 'direction'
+      | 'alignContent'
+      | 'transform'
+      | 'gridTransformed',
+      string
+    >
   >;
   inlineStyle?: string;
   sizing: PreviewSizing;

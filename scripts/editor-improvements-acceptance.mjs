@@ -781,6 +781,14 @@ try {
     await gridEditor.getByRole('button', { name: 'Close' }).click();
     await expectFile(gridCss, 'app.css');
   }
+  await loadGrid('main { transform:scale(0.5); transform-origin:top left } ' + baseGrid);
+  await select('Receiver');
+  await btn('Edit grid').click({ trial: true });
+  assert.equal(await page.locator('.grid-grip').count(), 0);
+  await btn('Edit grid').click();
+  assert.equal(await gridEditor.getByLabel('Grid value').inputValue(), '80px 1fr');
+  await gridEditor.getByRole('button', { name: 'Close' }).click();
+  await expectFile(gridCss, 'app.css');
   const shell = 'main { container: shell / inline-size } ' + baseGrid.replace('50px', '51px');
   async function linkGridSheet(file, media = 'all') {
     await grid.evaluate(
