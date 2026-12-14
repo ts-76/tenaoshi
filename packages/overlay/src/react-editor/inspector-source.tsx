@@ -1,3 +1,4 @@
+import { DeclarationList, useDeclarationTrace, traceSource } from './declaration-trace.js';
 import { useMessages } from './language.js';
 import { SharedImpact } from './shared-impact.js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -55,7 +56,7 @@ export function inspectorSelectionKey(selection: Selection) {
 }
 
 function formatRule(rule: InspectorRule) {
-  return `${rule.selector} · ${rule.media ?? 'Base'} · ${rule.file.split(/[\\/]/).at(-1)}`;
+  return `${rule.selector} · ${rule.media ?? 'Base'} · ${rule.file.split(/[\\/]/).at(-1) || 'Runtime stylesheet'}`;
 }
 
 function editLabel(target?: StyleDestination) {
@@ -99,14 +100,18 @@ function PropertyDetails({
 }) {
   const t = useMessages();
 
+  const [open, setOpen] = useState(false);
   const [property, setProperty] = useState<StyleProperty>('width');
-  const origin = previewOrigin(
-    context.matchedRules ?? [],
-    inline,
-    property,
-    undefined,
-    selection.styles,
+  const traces = useDeclarationTrace(
+    editor,
+    selection,
+    context,
+    camelToKebab(property),
+    open && !pending,
   );
+  const origin = traces
+    ? traceSource(traces)
+    : previewOrigin(context.matchedRules ?? [], inline, property, undefined, selection.styles);
   const target = resolveStyleDestination(context, property);
   const moving = useMemo(() => {
     if (!declarations) return false;
@@ -160,7 +165,7 @@ function PropertyDetails({
       return 'This rule is inactive at this width. Switch viewport or choose Auto in Edit in.';
     if (moving)
       return 'Inline styles take precedence over normal CSS. Use Move inline styles to review the migration before editing.';
-    if (!rule || !rule.cascade || context.state) return;
+    if (!rule || !rule.cascade || context.state || (traces && !origin)) return;
     const winner = previewOrigin(
       context.matchedRules ?? [],
       inline,
@@ -181,7 +186,7 @@ function PropertyDetails({
           ? formatRule(origin)
           : t('Computed · source unknown');
   return (
-    <details className="property-details">
+    <details className="property-details" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
         {t('Property details')} · {property === 'width' ? t('Width') : key}
         <span className="property-overview">
@@ -238,6 +243,16 @@ function PropertyDetails({
           <dd>{editLabel(destination)}</dd>
         </dl>
       )}
+      {open && !pending && !traces && <p>{t('Reading styles…')}</p>}
+      {traces?.map((item) => (
+        <DeclarationList
+          key={item.name}
+          item={item}
+          context={context}
+          inline={declarations}
+          selection={selection}
+        />
+      ))}
       {!pending && impactRule && <SharedImpact editor={editor} rule={impactRule} />}
       {!pending && shared && (
         <p className="panel-message">

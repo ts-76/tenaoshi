@@ -1,4 +1,25 @@
 export const japanese: Readonly<Record<string, string>> = {
+  'CSS cascade': 'CSS の優先順位',
+  'Unable to read declarations.': '宣言を取得できませんでした。',
+  'Simulated state. Computed shows the live preview.':
+    '選択した状態での判定です。計算値は現在のプレビューを示します。',
+  'Some rules could not be read. Priority is unknown.':
+    '一部のルールを取得できないため、優先順位を判定できません。',
+  'Unresolved condition or selector. Priority is unknown.':
+    '条件やセレクターを解析できないため、優先順位を判定できません。',
+  'No matching declarations.': '該当する宣言はありません。',
+  'Runtime stylesheet': '実行時のスタイルシート',
+  'Decided by {0}': '判定理由は{0}',
+  'Currently applied': '適用中',
+  Overridden: '上書き済み',
+  Inactive: '条件外',
+  Unknown: '判定不能',
+  Editable: '編集可能',
+  'Read-only': '読み取り専用',
+  Specificity: '詳細度',
+  Importance: '重要度',
+  'Layer order': 'レイヤー順',
+  'Source order': '記述順',
   'Enter a CSS value.': 'CSSの値を入力してください。',
   'Enter a valid CSS value.': '有効なCSSの値を入力してください。',
   'Enter a non-negative pixel value.': '0以上のピクセル値を入力してください。',
