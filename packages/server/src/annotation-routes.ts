@@ -36,6 +36,14 @@ const inlineStyle = z.strictObject({
 });
 const action = z.discriminatedUnion('action', [
   jsxAction,
+  z.strictObject({
+    action: z.literal('component'),
+    ...jsxAction.pick({ file: true, line: true, column: true, expectedDigest: true, apply: true })
+      .shape,
+    component: z
+      .strictObject({ file, name: z.string().max(200), digest: z.string().regex(/^[a-f0-9]{64}$/) })
+      .optional(),
+  }),
   gitCommand,
   z.strictObject({
     action: z.literal('create'),
@@ -167,6 +175,8 @@ export function createAnnotationRoutes(options: {
       try {
         const command = input.data;
         switch (command.action) {
+          case 'component':
+            return c.json(await store.component(command));
           case 'jsx':
             return c.json(await store.jsx(command));
           case 'git':
