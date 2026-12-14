@@ -16,3 +16,53 @@
   padding-inline-start: 18px;
   margin: 4px 0;
 }
+.page-impact {
+  padding: 12px;
+  border: 1px solid var(--editor-border);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  font: 12px/1.5 system-ui;
+}
+.page-impact .impact-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 92px auto;
+  gap: 8px;
+  align-items: end;
+}
+.page-impact .impact-picker label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+}
+.page-impact .impact-picker :is(select, input, button) {
+  box-sizing: border-box;
+  min-width: 0;
+  height: 32px;
+  width: 100%;
+  font: inherit;
+  padding: 4px 6px;
+  border: 1px solid var(--editor-border);
+  background: var(--editor-panel);
+  color: inherit;
+  border-radius: 5px;
+}
+.page-impact button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.impact-page {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--editor-border);
+}
+.impact-page ul {
+  max-height: 112px;
+  overflow: auto;
+  padding-inline-start: 20px;
+}
+@media (max-width: 680px) {
+  .page-impact .impact-picker {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

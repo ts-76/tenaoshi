@@ -61,14 +61,24 @@ export function CssComparison(props: Props) {
   );
 }
 
-function Comparison({
+export function Comparison({
+  measure = false,
   anchor,
   patch,
   jsx,
   url,
   width,
   verify,
-}: Props & { width: number; url: string }) {
+}: Pick<Props, 'anchor' | 'patch' | 'jsx'> & { width: number; url: string } & (
+    | { measure: true; verify?: never }
+    | { measure?: false; verify: Props['verify'] }
+  )) {
+  const [impact, setImpact] = useState<{
+    checked: number;
+    skipped: number;
+    count: number;
+    examples: string[];
+  }>();
   const t = useMessages();
 
   const [status, setStatus] = useState<'checking' | 'loading' | 'ready' | 'error'>('checking');
@@ -99,6 +109,8 @@ function Comparison({
       target.postMessage(
         {
           type: 'tenaoshi:compare-css',
+          measure,
+          width,
           patch,
           jsx,
           suffix: new URL(url).search + new URL(url).hash,
@@ -116,7 +128,7 @@ function Comparison({
       const target = [before.current, after.current].find((frame) =>
         trustedWindowMessage(event, frame?.contentWindow, url),
       )?.contentWindow;
-      if (!target) return;
+      if (!target || controller.signal.aborted) return;
       if (event.data.type === 'tenaoshi:ready') {
         if (completed.has(target)) {
           setStatus('error');
@@ -133,21 +145,35 @@ function Comparison({
           }, 150),
         );
       } else if (event.data.type === 'tenaoshi:css-result') {
+        if (measure && target === after.current?.contentWindow) {
+          const result = event.data.impact;
+          if (
+            !result ||
+            ![result.checked, result.skipped, result.count].every(Number.isSafeInteger) ||
+            !Array.isArray(result.examples) ||
+            !result.examples.every((x: unknown) => typeof x === 'string')
+          ) {
+            controller.abort();
+            setStatus('error');
+            return;
+          }
+          setImpact(result);
+        }
         if (event.data.ok !== true) {
+          controller.abort();
           setStatus('error');
           return;
         }
         completed.add(target);
         if (completed.size === 2) {
           clearTimeout(timer);
-          move(0);
+          if (!measure) move(0);
           setStatus('ready');
         }
       }
     }
     window.addEventListener('message', receive);
-    void check
-      .current(controller.signal)
+    void (check.current ? check.current(controller.signal) : Promise.resolve(true))
       .then((ok) => {
         if (!controller.signal.aborted) setStatus(ok ? 'loading' : 'error');
       })
@@ -160,28 +186,56 @@ function Comparison({
       retries.forEach((id) => window.clearTimeout(id));
       window.removeEventListener('message', receive);
     };
-  }, [url, patch, jsx]);
+  }, [url, patch, jsx, measure, width]);
   if (status === 'error')
     return (
       <p role="alert" className="staged-error">
         {t(
-          jsx
-            ? 'Cannot match the live JSX, route or styles. Review the source diff instead.'
-            : 'Cannot verify this route or stylesheet. Reopen the review to check for stale changes.',
+          measure
+            ? 'Unverified. Could not load or confirm this page and stylesheet.'
+            : jsx
+              ? 'Cannot match the live JSX, route or styles. Review the source diff instead.'
+              : 'Cannot verify this route or stylesheet. Reopen the review to check for stale changes.',
         )}{' '}
       </p>
     );
   const scale = Math.min(1, 336 / width);
   return (
     <>
+      {status === 'ready' && impact && (
+        <>
+          <p role="status">
+            {impact.checked
+              ? t('{0} changed among {1} checked elements', impact.count, impact.checked)
+              : t('Unverified. No visible matching elements.')}
+            {impact.skipped > 0 && ' · ' + t('{0} unverified', impact.skipped)}
+          </p>
+          {impact.examples.length > 0 && (
+            <ul>
+              {impact.examples.map((example, index) => (
+                <li key={index}>{example}</li>
+              ))}
+            </ul>
+          )}
+          <p>
+            {t(
+              'Snapshot of up to 500 elements. Shows the first changed style for up to 50 elements.',
+            )}
+            {patch?.property.startsWith('--') &&
+              ' ' + t('Token checks cover common colors, type, spacing and dimensions only.')}
+          </p>
+        </>
+      )}
       {status === 'ready' && (
         <div role="group" aria-label={t('Scroll both previews')}>
           <button type="button" onClick={() => move(-1)}>
             {t('Page up')}{' '}
           </button>
-          <button type="button" onClick={() => move(0)}>
-            {t('Show annotation')}{' '}
-          </button>
+          {!measure && (
+            <button type="button" onClick={() => move(0)}>
+              {t('Show annotation')}{' '}
+            </button>
+          )}
           <button type="button" onClick={() => move(1)}>
             {t('Page down')}{' '}
           </button>

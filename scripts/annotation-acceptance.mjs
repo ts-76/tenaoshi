@@ -52,7 +52,8 @@ try {
     '<!doctype html><html><head><link rel="stylesheet" href="/tokens.css"></head><body><script type="module" src="/App.tsx"></script></body></html>',
   );
   const tokensFile = join(root, 'tokens.css');
-  const tokenCss = ':root { --accent: #123456; } h1 { color: var(--accent); }';
+  const tokenCss =
+    ':root { --accent: #123456; --canvas: #112233; background-color: var(--canvas); } h1 { color: var(--accent); }';
   await writeFile(tokensFile, tokenCss);
   await writeFile(filename, original);
   vite = await createViteServer({
@@ -217,6 +218,34 @@ try {
   assert.equal(await readFile(tokensFile, 'utf8'), tokenCss);
   await page.locator('.session-history summary').click();
   console.log('PASS: one-shot MCP write, saved diff and history jump');
+  // The only consumer is the root itself. Inheriting --canvas must not
+  // count body descendants as changed when their backgrounds stay clear.
+  await page.getByRole('button', { name: 'Design tokens', exact: true }).click();
+  await tokens.getByRole('button', { name: /--canvas/ }).click();
+  await tokens.getByLabel('New value').fill('#445566');
+  await tokens.getByRole('button', { name: 'Review change' }).click();
+  await tokens.getByRole('button', { name: 'Compare page', exact: true }).click();
+  const impact = tokens.locator('.impact-page');
+  await impact.locator('.css-pair').waitFor();
+  for (const [index, color] of ['rgb(17, 34, 51)', 'rgb(68, 85, 102)'].entries()) {
+    assert.equal(
+      await impact
+        .locator('iframe')
+        .nth(index)
+        .contentFrame()
+        .locator('html')
+        .evaluate((el) => getComputedStyle(el).backgroundColor),
+      color,
+    );
+  }
+  assert.match(await impact.innerText(), /1 changed among/);
+  assert.match(
+    await impact.locator('li').innerText(),
+    /html.*background-color.*rgb\(17, 34, 51\).*rgb\(68, 85, 102\)/,
+  );
+  assert.equal(await readFile(tokensFile, 'utf8'), tokenCss);
+  await tokens.getByRole('button', { name: 'Close', exact: true }).click();
+  console.log('PASS: token used only by the root background');
   await heading.evaluate((el) => {
     const extra = document.createElement('aside');
     extra.style.cssText = '--accent: #ff0000; color: var(--accent)';
@@ -230,7 +259,17 @@ try {
     await tokens.getByLabel('New value').fill('#abcdef');
     await tokens.getByRole('button', { name: 'Review change' }).click();
     await tokens.getByLabel('Diff for tokens.css').waitFor();
-    await tokens.getByText(/Preview impact unverified/).waitFor();
+    if (index) await tokens.getByText(/Preview impact unverified/).waitFor();
+    if (!index) {
+      await tokens.getByRole('button', { name: 'Compare page', exact: true }).click();
+      await tokens
+        .locator('.impact-page li')
+        .filter({ hasText: /h1.*color.*rgb\(18, 52, 86\).*rgb\(171, 205, 239\)/ })
+        .waitFor();
+      assert.equal(await readFile(tokensFile, 'utf8'), tokenCss);
+      await tokens.getByRole('button', { name: 'Close comparison' }).click();
+      assert.equal(await tokens.locator('iframe').count(), 0);
+    }
     await tokens.getByText(/Source candidates at scan time · 1 name/).waitFor();
     assert.equal(await readFile(tokensFile, 'utf8'), tokenCss);
     await tokens.getByRole('button', { name: 'Apply change' }).click();

@@ -33,7 +33,20 @@ try {
   vite = await createServer({
     root,
     configFile: false,
-    plugins: [tenaoshiSourceStamping({ editor: false })],
+    plugins: [
+      tenaoshiSourceStamping({ editor: false }),
+      {
+        name: 'error-with-shared-styles',
+        configureServer(server) {
+          server.middlewares.use('/unavailable', (_req, res) => {
+            res.writeHead(503, { 'Content-Type': 'text/html' });
+            res.end(
+              '<!doctype html><html><head><link rel="stylesheet" href="/app.css"></head><body><span class="chip">Unavailable</span></body></html>',
+            );
+          });
+        },
+      },
+    ],
     server: { host: '127.0.0.1', port: 0, watch: { usePolling: true } },
   });
   await vite.listen();
@@ -176,9 +189,87 @@ try {
       );
       const undo = btn(label('Undo', '元に戻す'));
       assert.ok(await undo.isDisabled());
+      if (size === 1500 && !ja) {
+        await frame.locator('main').evaluate((el) => {
+          for (const path of ['/pricing', '/untouched', '//example.org', '/private?secret=true']) {
+            const a = document.createElement('a');
+            a.href = path;
+            a.hidden = true;
+            el.append(a);
+          }
+        });
+        await page.route('**/pricing', async (route) => {
+          const response = await route.fetch();
+          await route.fulfill({
+            response,
+            body: (await response.text()).replace(
+              '</head>',
+              '<style>body .chip { width:99px !important }</style></head>',
+            ),
+          });
+        });
+      }
       await changes.press('Enter');
       const dialog = page.getByRole('dialog', { name: label('Source changes', 'ソースの変更') });
       await dialog.locator('pre').filter({ hasText: '201px' }).waitFor();
+      if (size === 1500 && !ja) {
+        const picker = dialog.locator('.page-impact');
+        await picker.getByText(/Not visited.*pricing/).waitFor();
+        assert.equal(await picker.locator('iframe').count(), 0);
+        assert.doesNotMatch(await picker.innerText(), /secret|example.org/);
+        await picker.getByLabel('Width (px)').fill('768');
+        const compare = picker.getByRole('button', { name: 'Compare page', exact: true });
+        await compare.click();
+        const pairs = picker.locator('.impact-page');
+        await pairs
+          .first()
+          .getByText(/1 changed among 1 checked/)
+          .waitFor();
+        assert.match(await pairs.first().innerText(), /180px → 201px/);
+        await picker.getByLabel('Page candidate').selectOption({ label: '/pricing' });
+        await compare.click();
+        await pairs
+          .nth(1)
+          .getByText(/0 changed among 1 checked/)
+          .waitFor();
+        for (const [i, expected] of [
+          [0, ['180px', '201px']],
+          [1, ['99px', '99px']],
+        ]) {
+          for (const j of [0, 1]) {
+            assert.equal(
+              await pairs
+                .nth(i)
+                .locator('iframe')
+                .nth(j)
+                .contentFrame()
+                .locator('.chip')
+                .evaluate((el) => getComputedStyle(el).width),
+              expected[j],
+            );
+          }
+        }
+        assert.match(await picker.innerText(), /Not visited.*untouched/);
+        assert.equal(await read('app.css'), css);
+        const failedPage = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname.endsWith('/unavailable') && response.status() === 503,
+        );
+        await picker.getByLabel('Page path').fill('/unavailable');
+        await compare.click();
+        assert.match(await (await failedPage).text(), /class="chip"/);
+        await pairs.nth(2).locator('[role=alert], .css-pair:visible').first().waitFor();
+        assert.equal(await pairs.nth(2).locator('.css-pair:visible').count(), 0);
+        await pairs
+          .nth(2)
+          .getByRole('alert')
+          .filter({ hasText: 'Unverified' })
+          .waitFor({ timeout: 20000 });
+        assert.doesNotMatch(await pairs.nth(2).innerText(), /0 changed/);
+        assert.equal(await read('app.css'), css);
+        await page.unroute('**/pricing');
+        console.log('PASS isolated multi-page impact with a local override');
+      }
       await dialog
         .getByRole('button', { name: label('Apply changes', '変更を適用'), exact: true })
         .press('Enter');

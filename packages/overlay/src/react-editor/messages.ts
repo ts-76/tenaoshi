@@ -312,6 +312,32 @@ export const japanese: Readonly<Record<string, string>> = {
   'Include annotation {0}': '注釈{0}を依頼に含める',
   'Go to annotation {0}': '注釈{0}に移動',
   'Diagnostics ({0})': '診断（{0}件）',
+  'Page comparison needs a single literal change to a shared class or CSS variable.':
+    'ページ比較には、共有クラスまたはCSS変数の値を1つだけ変更してください。',
+  'Compare page impact': 'ページごとの影響を比較',
+  'No automatic visits. Each comparison loads the selected path twice and may repeat app requests. Up to 3 comparisons.':
+    '自動巡回はしません。選んだページを変更前後で2回読み込むため、アプリの通信も繰り返される場合があります。同時に3件まで比較できます。',
+  'Candidates come from page boards and local links on this page. Unvisited pages, dynamic states and hidden elements remain unverified.':
+    '登録済みボードとページ内の同一サイトへのリンクを候補にします。未訪問のページ、動的な状態、非表示要素は未確認です。',
+  'Could not read page links. Enter a path manually.':
+    'リンクを取得できません。パスを入力してください。',
+  'Page candidate': 'ページ候補',
+  'Choose a page': 'ページを選択',
+  'Page path': 'ページのパス',
+  'Width (px)': '幅（px）',
+  'Compare page': 'このページを比較',
+  'Enter a local path without a query or hash and a width of 240–4096 px.':
+    'クエリとハッシュを除いたサイト内のパスと240〜4096pxの幅を入力してください。',
+  'Not visited': '未訪問',
+  'Unverified. Could not load or confirm this page and stylesheet.':
+    '未確認です。ページとスタイルシートを読み込めないか、内容が一致しません。',
+  '{0} changed among {1} checked elements': '確認した{1}要素のうち{0}要素が変化',
+  'Unverified. No visible matching elements.': '未確認です。条件に合う表示中の要素がありません。',
+  '{0} unverified': '未確認 {0}件',
+  'Snapshot of up to 500 elements. Shows the first changed style for up to 50 elements.':
+    '最大500要素を調べ、変化した要素のうち最大50件について最初に変わったスタイルを表示します。',
+  'Token checks cover common colors, type, spacing and dimensions only.':
+    'トークンの確認は色、文字、余白、サイズなどの代表的なプロパティに限ります。',
   'Check impact': '影響範囲を確認',
   'Preview unavailable': 'プレビューを取得できません',
   'Source scan unavailable': 'ソースを検索できません',
