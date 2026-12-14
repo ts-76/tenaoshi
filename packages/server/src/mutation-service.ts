@@ -642,6 +642,32 @@ export class MutationService {
     return [...entries][0];
   }
 
+  // Unused theme tokens may be omitted from compiled CSS. Check the source
+  // import graph again during prepare, including imports absent from CSSOM.
+  private motionImports(entry: string) {
+    const seen = new Set<string>();
+    let budget = PREVIEW_SOURCE_BYTES;
+    let imported = '';
+    const visit = (file: string) => {
+      if (seen.has(file)) return;
+      seen.add(file);
+      if (seen.size > 60 || (budget -= fs.statSync(file).size) < 0 || !/\.css$/i.test(file))
+        throw Error('Cannot verify Tailwind imports.');
+      this.assertAuthoredStylesheet(file);
+      const code = fs.readFileSync(file, 'utf8');
+      if (file !== entry) imported += '\n' + code;
+      for (const node of parseStylesheet(code, file).nodes) {
+        if (node.type !== 'atrule' || node.name.toLowerCase() !== 'import') continue;
+        const spec = /^(?:url\(\s*)?(['"])([^'"]+)\1/.exec(node.params)?.[2];
+        if (spec === 'tailwindcss') continue;
+        if (!spec || !spec.startsWith('.')) throw Error('Cannot verify external Tailwind imports.');
+        visit(this.resolveFile(path.resolve(path.dirname(file), spec)));
+      }
+    };
+    visit(entry);
+    return imported;
+  }
+
   inspectTailwindMotion(entry: string) {
     const bundle = /^\/?_next\/static\/css\/app\/layout\.css$/.test(entry);
     const authored = bundle ? this.nextMotionEntry() : entry;
@@ -658,6 +684,7 @@ export class MutationService {
     const configs = ['js', 'ts', 'mjs', 'cjs', 'mts', 'cts']
       .map((ext) => 'tailwind.config.' + ext)
       .filter((name) => fs.existsSync(path.join(this.projectRoot, name)));
+    const imports = version === 4 ? this.motionImports(css) : '';
     const file = version === 4 ? authored : configs[0];
     if (
       version === 3 &&
@@ -672,7 +699,7 @@ export class MutationService {
         motion: {
           version,
           entry,
-          available: motionPresets(code, version),
+          available: motionPresets(code, version).filter((name) => !imports.includes(name)),
           authored: [] as string[],
         } as const,
       };
@@ -1068,6 +1095,7 @@ export class MutationService {
           operations.length !== 2 ||
           edits.length !== 1 ||
           this.resolveFile(target.file) !== buffer.file ||
+          !target.motion.available.includes(settings.name) ||
           !operations.some(
             (op) => op.change.type === 'motion-class' && op.change.value === settings.name,
           )
