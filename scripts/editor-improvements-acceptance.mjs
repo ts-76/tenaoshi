@@ -784,7 +784,36 @@ try {
       outgoing.push(request.url());
   };
   page.on('request', inspect);
-  for (const target of ['board', 'selection']) {
+  // Measure native calls without replacing the capture stream or its pixels.
+  const timing = await page.evaluateHandle(() => {
+    const events = [];
+    function trace(proto, name) {
+      const original = proto[name];
+      proto[name] = function (...args) {
+        const start = performance.now();
+        const event = { name, ms: null };
+        events.push(event);
+        return original.apply(this, args).finally(() => {
+          event.ms = Math.round(performance.now() - start);
+        });
+      };
+      return () => {
+        proto[name] = original;
+      };
+    }
+    const crop = trace(BrowserCaptureMediaStreamTrack.prototype, 'cropTo');
+    const play = trace(HTMLMediaElement.prototype, 'play');
+    return {
+      events,
+      restore() {
+        crop();
+        play();
+      },
+    };
+  });
+  const rounds = Number(process.env.TENAOSHI_CAPTURE_ROUNDS ?? 1);
+  assert.ok(Number.isSafeInteger(rounds) && rounds >= 1 && rounds <= 20);
+  for (const target of Array.from({ length: rounds }, () => ['board', 'selection']).flat()) {
     // Headless Chromium can skip video frames when only the editor chrome
     // repaints outside the crop. Keep pixels inside both crops changing
     // until the real capture completes, without moving the selection.
@@ -804,8 +833,18 @@ try {
       for (let attempt = 0; attempt < 2; attempt++) {
         await btn('Export ' + target).click();
         await dialog.waitFor();
+        const stages = await timing.evaluate(({ events }) => events.splice(0));
+        console.log(target + ' export stages', stages);
         const alert = dialog.getByRole('alert');
-        if (attempt || !(await alert.count())) break;
+        if (!(await alert.count())) {
+          assert.deepEqual(
+            stages.map((stage) => stage.name),
+            ['cropTo', 'play'],
+          );
+          assert.ok(stages.every((stage) => stage.ms !== null));
+          break;
+        }
+        if (attempt || rounds > 1) break;
         const message = await alert.innerText();
         if (!message.startsWith('Capture timed out while ')) break;
         console.warn(target + ' export — ' + message + ' Retrying once.');
@@ -870,6 +909,8 @@ try {
     }
     await dialog.getByRole('button', { name: 'Close' }).click();
   }
+  await timing.evaluate((t) => t.restore());
+  await timing.dispose();
   page.off('request', inspect);
   assert.deepEqual(outgoing, []);
   const originalCrop = await page.evaluateHandle(() => window.CropTarget);
