@@ -10,6 +10,7 @@ import {
   minCustomWidth,
   maxCustomWidth,
   type PageLayout,
+  type BoardScheme,
   viewportPresets,
   boardGap,
   comparisonUrl,
@@ -512,13 +513,16 @@ function Canvas({
     preset.width ?? (preset.value === 'custom' ? (customWidth ?? viewport.width) : viewport.width);
   const baseHeight = preset.height ?? viewport.height;
   const width = activePage?.width ?? (rotated ? baseHeight : baseWidth);
-  const height = layout ? viewport.height : rotated ? baseWidth : baseHeight;
+  const height =
+    activePage?.height ?? (layout ? viewport.height : rotated ? baseWidth : baseHeight);
   const activeValue = layout ? String(layout.active) : preset.value;
   const mirrorUrl = comparisonUrl(editor.previewUrl, snapshot.previewPath, snapshot.previewSuffix);
   const boards = layout
     ? layout.pages.map((page, order) => ({
         order,
         width: page.width,
+        height: page.height ?? viewport.height,
+        scheme: page.scheme,
         label: page.path,
         value: String(order),
         url: comparisonUrl(editor.previewUrl, page.path),
@@ -526,12 +530,26 @@ function Canvas({
     : comparing
       ? responsiveBoards(viewport.width, preset.value, width).map((board) => ({
           ...board,
+          height,
+          scheme: undefined,
           url: mirrorUrl,
         }))
       : [];
   const totalWidth = comparing ? boards.reduce((sum, board) => sum + board.width, 0) : width;
   const gaps = comparing ? boardGap * (boards.length - 1) : 0;
 
+  const [schemeWarnings, setSchemeWarnings] = useState<Record<number, string>>({});
+  function checkScheme(el: HTMLIFrameElement, index: number, scheme?: BoardScheme) {
+    if (!scheme || scheme === 'system') return;
+    let reason = '';
+    try {
+      if (!el.contentWindow?.matchMedia('(prefers-color-scheme: ' + scheme + ')').matches)
+        reason = 'This browser did not apply the requested color preference.';
+    } catch {
+      reason = 'The preview origin prevents checking the color preference.';
+    }
+    setSchemeWarnings((previous) => ({ ...previous, [index]: reason }));
+  }
   const [boardRevision, setBoardRevision] = useState(0);
   const activeUrl = layout ? boards[layout.active].url : editor.previewUrl;
   function applyLayout(next: PageLayout | null) {
@@ -539,6 +557,7 @@ function Canvas({
     // In-frame navigation can leave the configured src unchanged. Reopen it
     // even if the app did not report its new location to the bridge.
     editor.resetBoard();
+    setSchemeWarnings({});
     setBoardRevision((revision) => revision + 1);
     setConfigure(false);
     setComparing(false);
@@ -555,7 +574,14 @@ function Canvas({
         1,
         Math.max(
           0.1,
-          Math.min((sceneSize.width - 48 - gaps) / totalWidth, (sceneSize.height - 132) / height),
+          Math.min(
+            (sceneSize.width - 48 - gaps) / totalWidth,
+            (sceneSize.height - 132) /
+              Math.max(
+                height,
+                ...(layout?.pages.map((page) => page.height ?? viewport.height) ?? []),
+              ),
+          ),
         ),
       )
     : 1;
@@ -714,6 +740,7 @@ function Canvas({
           layout={layout}
           path={snapshot.previewPath}
           width={width}
+          height={height}
           busy={busy}
           apply={applyLayout}
           cancel={() => setConfigure(false)}
@@ -731,6 +758,15 @@ function Canvas({
         <button disabled={busy} aria-pressed={!!layout} onClick={() => setConfigure(true)}>
           {t('Page boards')}
         </button>
+        {layout &&
+          Object.entries(schemeWarnings).map(
+            ([index, reason]) =>
+              reason && (
+                <span key={index} role="status">
+                  Board {Number(index) + 1} · {reason}
+                </span>
+              ),
+          )}
         {!layout && (
           <>
             <Selector
@@ -884,7 +920,9 @@ function Canvas({
                       ? preset.label
                       : snapshot.title}
                 </span>
-                <span className="viewport-size">{comparing ? width : width + ' × ' + height}</span>
+                <span className="viewport-size">
+                  {comparing && !layout ? width : width + ' × ' + height}
+                </span>
               </div>
               <div className="artboard-frame" ref={artboard}>
                 <Card
@@ -897,11 +935,19 @@ function Canvas({
                 >
                   <iframe
                     ref={attachFrame}
-                    onLoad={editor.verifyPreview}
+                    onLoad={(e) => {
+                      editor.verifyPreview();
+                      if (layout) checkScheme(e.currentTarget, layout.active, activePage?.scheme);
+                    }}
                     key={boardRevision}
                     src={activeUrl}
                     title="App preview"
-                    style={{ width, height: height, transform: `scale(${scale})` }}
+                    style={{
+                      width,
+                      height,
+                      colorScheme: activePage?.scheme === 'system' ? undefined : activePage?.scheme,
+                      transform: `scale(${scale})`,
+                    }}
                   />
                   <CanvasEditing
                     labelHost={labelHost}
@@ -937,15 +983,17 @@ function Canvas({
               .filter((board) => board.value !== activeValue)
               .map((board) => (
                 <div
-                  key={board.value}
+                  key={board.value + ':' + boardRevision}
                   className="artboard-group comparison-board"
                   style={{ width: board.width * scale, order: board.order }}
                 >
                   <div className="artboard-label" aria-hidden="true">
                     <span>{board.label}</span>
-                    <span className="viewport-size">{board.width}</span>
+                    <span className="viewport-size">
+                      {layout ? board.width + ' × ' + board.height : board.width}
+                    </span>
                   </div>
-                  <div className="artboard" style={{ height: height * scale }}>
+                  <div className="artboard" style={{ height: board.height * scale }}>
                     {/* A mounted iframe's src change would add a shared history entry. */}
                     <iframe
                       key={board.url}
@@ -954,9 +1002,11 @@ function Canvas({
                       aria-hidden="true"
                       title={board.label + ' comparison'}
                       src={board.url}
+                      onLoad={(e) => checkScheme(e.currentTarget, board.order, board.scheme)}
                       style={{
                         width: board.width,
-                        height: height,
+                        height: board.height,
+                        colorScheme: board.scheme === 'system' ? undefined : board.scheme,
                         transform: 'scale(' + scale + ')',
                       }}
                     />

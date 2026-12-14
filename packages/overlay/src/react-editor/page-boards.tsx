@@ -3,6 +3,10 @@ import {
   minCustomWidth,
   maxCustomWidth,
   maxPages,
+  minBoardHeight,
+  maxBoardHeight,
+  type PageBoard,
+  type BoardScheme,
   validPageLayout,
   validPagePath,
   type PageLayout,
@@ -12,6 +16,7 @@ export function PageBoards({
   layout,
   path,
   width,
+  height,
   busy,
   apply,
   cancel,
@@ -19,6 +24,7 @@ export function PageBoards({
   layout: PageLayout | null;
   path: string;
   width: number;
+  height: number;
   busy: boolean;
   apply: (value: PageLayout | null) => void;
   cancel: () => void;
@@ -28,6 +34,14 @@ export function PageBoards({
     dialog.current?.showModal();
   }, []);
   const [active, setActive] = useState(layout?.active ?? 0);
+  function fields(p: PageBoard) {
+    return {
+      ...p,
+      width: String(p.width),
+      height: String(p.height ?? Math.min(maxBoardHeight, Math.max(minBoardHeight, height))),
+      scheme: p.scheme ?? ('system' as BoardScheme),
+    };
+  }
   const [pages, setPages] = useState(() =>
     (
       layout?.pages ?? [
@@ -37,9 +51,12 @@ export function PageBoards({
         },
         { path: '/', width: 390 },
       ]
-    ).map((p) => ({ ...p, width: String(p.width) })),
+    ).map(fields),
   );
-  const draft = { active, pages: pages.map((p) => ({ ...p, width: Number(p.width) })) };
+  const draft = {
+    active,
+    pages: pages.map((p) => ({ ...p, width: Number(p.width), height: Number(p.height) })),
+  };
   function move(from: number, to: number) {
     const next = pages.slice();
     next.splice(to, 0, ...next.splice(from, 1));
@@ -64,8 +81,12 @@ export function PageBoards({
         </header>
         <section>
           <p>
-            Enter app paths such as /pricing without a query or hash. Select a board to edit. Paths,
-            widths and order are saved in this browser.
+            Enter app paths such as /pricing without a query or hash. Select a board to edit. Board
+            settings are saved for this project in this browser.
+          </p>
+          <p>
+            Appearance sets the browser preference for each preview. Apps with fixed colors or their
+            own theme settings may look unchanged.
           </p>
           {pages.map((page, i) => {
             const label = 'Board ' + (i + 1);
@@ -103,6 +124,38 @@ export function PageBoards({
                     }
                   />
                 </label>
+                <label>
+                  Height {i + 1} (px)
+                  <input
+                    type="number"
+                    required
+                    min={minBoardHeight}
+                    max={maxBoardHeight}
+                    value={page.height}
+                    onChange={(e) =>
+                      setPages(
+                        pages.map((p, j) => (i === j ? { ...p, height: e.target.value } : p)),
+                      )
+                    }
+                  />
+                </label>
+                <label>
+                  Appearance {i + 1}
+                  <select
+                    value={page.scheme}
+                    onChange={(e) =>
+                      setPages(
+                        pages.map((p, j) =>
+                          i === j ? { ...p, scheme: e.target.value as BoardScheme } : p,
+                        ),
+                      )
+                    }
+                  >
+                    <option value="system">System</option>
+                    <option value="light">Light</option>
+                    <option value="dark">Dark</option>
+                  </select>
+                </label>
                 <button
                   type="button"
                   aria-label={'Move ' + label + ' left'}
@@ -137,13 +190,13 @@ export function PageBoards({
           {!validPageLayout(draft) && (
             <p role="alert">
               Use a local path starting with / and a whole width of {minCustomWidth}–
-              {maxCustomWidth} px.
+              {maxCustomWidth} px and height of {minBoardHeight}–{maxBoardHeight} px.
             </p>
           )}
           <button
             type="button"
             disabled={pages.length >= maxPages}
-            onClick={() => setPages([...pages, { path: '/', width: '768' }])}
+            onClick={() => setPages([...pages, fields({ path: '/', width: 768 })])}
           >
             Add board
           </button>
