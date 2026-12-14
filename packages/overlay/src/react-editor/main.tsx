@@ -640,6 +640,8 @@ function Canvas({
   function activatePreset(nextPreset: typeof preset, nextSizes: typeof sizes) {
     setManageSizes(false);
     setSizes(nextSizes);
+    // Removing a different size should leave the live canvas untouched.
+    if (nextPreset === preset) return;
     remember({
       selectedSize: nextSizes.some((p) => p.value === nextPreset.value) ? nextPreset.value : null,
     });
