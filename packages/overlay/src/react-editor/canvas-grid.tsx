@@ -4,7 +4,13 @@ import { camelToKebab } from '@tenaoshi/core';
 import type { Selection } from './editor-model.js';
 import type { EditorSession } from './session.js';
 import type { StyleScope } from './inspector-source.js';
-import { gridFields, gridSource, staticGridValue, type GridField } from './grid-tracks.js';
+import {
+  gridContainerBlocked,
+  gridFields,
+  gridSource,
+  staticGridValue,
+  type GridField,
+} from './grid-tracks.js';
 import { ruleKey } from './style-destinations.js';
 import './canvas-grid.css';
 
@@ -69,6 +75,7 @@ export function CanvasGrid({
   const [error, setError] = useState('');
   const context = { ...scope, rules: scope.destinations, cssHas: editor.cssHas };
   const fields = Object.keys(gridFields) as GridField[];
+  const blocked = fields.filter((name) => gridContainerBlocked(context.matchedRules, name));
   const source = (name: GridField) => gridSource(context, name);
   const target = source(field);
   const value = draft ?? target?.value ?? '';
@@ -81,6 +88,12 @@ export function CanvasGrid({
   async function save() {
     if (!target || !enabled || !valid || value.trim() === target.value) return;
     try {
+      // A container can resize independently of the viewport while the dialog is open.
+      const current = await editor.styleRules(selection.instanceId);
+      if (current.cascadeIncomplete || gridContainerBlocked(current.rules, field)) {
+        setError('Cannot verify the grid source. Check @container rules and reselect the grid.');
+        return;
+      }
       await editor.writeDestinationStyles(
         selection,
         { ...context, preferred: ruleKey(target.rule) },
@@ -119,6 +132,12 @@ export function CanvasGrid({
           </button>
         </header>
         <GridDiagram styles={selection.styles} />
+        {blocked.length > 0 && (
+          <p>
+            {blocked.map((name) => gridFields[name]).join(', ')} — Read-only because an @container
+            rule may override the saved value. Edit the rule in code.
+          </p>
+        )}
         <form
           onSubmit={(event) => {
             event.preventDefault();

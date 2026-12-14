@@ -86,6 +86,19 @@ test('Grid Auto follows the winning declaration per property and never falls bac
   };
   expect(gridSource(context, 'gridTemplateColumns')?.rule).toEqual(base.rule);
   expect(gridSource(context, 'gap')?.rule).toEqual(gap.rule);
+  const query = { ...base.rule, container: 'active' as const, cascadeOnly: true as const };
+  const constrained = { ...context, matchedRules: [base.rule, gap.rule, query] };
+  expect(gridSource(constrained, 'gridTemplateColumns')).toBeUndefined();
+  expect(gridSource(constrained, 'gap')?.value).toBe('8px');
+  expect(
+    gridSource({ ...context, matchedRules: [query, base.rule] }, 'gridTemplateColumns')?.value,
+  ).toBe('80px 1fr');
+  const unknown = {
+    ...query,
+    container: 'unknown' as const,
+    cascade: { properties: ['row-gap'], important: ['row-gap'] },
+  };
+  expect(gridSource({ ...context, matchedRules: [gap.rule, unknown] }, 'gap')).toBeUndefined();
   const ranked = { ...context, matchedRules: [strong.rule, base.rule, gap.rule] };
   expect(gridSource(ranked, 'gridTemplateColumns')).toBeUndefined();
   expect(gridSource({ ...ranked, rules: [strong, base, gap] }, 'gridTemplateColumns')?.value).toBe(
