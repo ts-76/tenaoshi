@@ -258,3 +258,29 @@ test.each([
       source.replace('[react()]', '[tenaoshiSourceStamping(), react()]'),
   );
 });
+
+test('keeps a reference after the license and before imports', () => {
+  const header = '/** @license MIT */\n/// <reference types="vite/client" />\n';
+  const read = reactProject(
+    header + '/** Config */\nexport default {base:import.meta.env.BASE_URL}',
+  );
+  expect(setup(root, previewHash()).ok).toBe(true);
+  expect(read().startsWith(header + 'import ')).toBe(true);
+  expect(read()).toContain('/** Config */\nexport default');
+  expect(setup(root).message).toContain('found the plugin');
+});
+test.each([
+  '{server:{}} satisfies Pick<C,"server">',
+  'defineConfig({server:{}} satisfies Pick<C,"server">)',
+  'defineConfig({server:{}}) satisfies Pick<C,"server">',
+])('leaves narrow constraint %s untouched', (expr) => {
+  const source = "import {defineConfig,type UserConfig as C} from 'vite';export default " + expr;
+  const read = reactProject(source);
+  expect(setup(root).message).toContain('manually');
+  expect(setup(root, 'a'.repeat(64)).ok).toBe(false);
+  expect(read()).toBe(source);
+});
+test('allows an aliased Vite config constraint', () => {
+  reactProject("import type {UserConfig as C} from 'vite';export default {} satisfies C");
+  expect(setup(root, previewHash()).ok).toBe(true);
+});
