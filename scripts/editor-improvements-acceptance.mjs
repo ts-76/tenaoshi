@@ -414,6 +414,52 @@ try {
   await checkBoard(child, pricingBoard);
   await expectFile(source);
   await expectFile(css, 'app.css');
+  // Equal-sized boards change origin without triggering ResizeObserver.
+  await btn('Page boards').click();
+  await settings.getByLabel('Width 1').fill('390');
+  await settings.getByLabel('Height 1').fill('640');
+  await btn('Apply boards').click();
+  await checkBoard(child, pricingBoard);
+  for (const direction of ['vertical', 'horizontal'])
+    await btn('Draw ' + direction + ' guide').press('Enter');
+  const checkOrigin = async () => {
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    const offsets = await scroll.evaluate((scene) => {
+      const box = scene.getBoundingClientRect();
+      const frame = scene.querySelector('.artboard-frame').getBoundingClientRect();
+      return ['x', 'y'].flatMap((axis) => {
+        const prop = axis === 'x' ? 'left' : 'top';
+        const origin = frame[prop] - box[prop];
+        const middle = origin + frame[axis === 'x' ? 'width' : 'height'] / 2;
+        const zero = document.querySelector('.guide-rail[data-axis=' + axis + '] [data-zero]');
+        const guide = document.querySelector('.canvas-guide[data-axis=' + axis + ']');
+        return [parseFloat(zero?.style[prop]) - origin, parseFloat(guide?.style[prop]) - middle];
+      });
+    });
+    assert.ok(
+      offsets.every((delta) => Math.abs(delta) <= 1),
+      JSON.stringify(offsets),
+    );
+  };
+  await page.locator('.canvas-guide[data-axis=y]').waitFor();
+  await checkOrigin();
+  const handle = await btn('Move board 2').boundingBox();
+  await page.mouse.move(handle.x + 8, handle.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + 28, handle.y + 38, { steps: 4 });
+  await checkOrigin();
+  await page.mouse.up();
+  await checkOrigin();
+  await btn('Edit / artboard').click();
+  await checkBoard(child, '/|390|640|rgb(255, 255, 255)');
+  await checkOrigin();
+  for (const axis of ['x', 'y'])
+    await page.locator('.canvas-guide[data-axis=' + axis + ']').press('Delete');
   await btn('Page boards').click();
   await btn('Exit page boards').click();
   await page.locator('.comparison-board').waitFor({ state: 'detached' });
