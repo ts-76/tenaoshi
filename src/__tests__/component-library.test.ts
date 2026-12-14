@@ -125,3 +125,43 @@ test('uses namespace members and extends existing value imports', () => {
     code.replace('{ Other }', '{ Card, Other }').replace('</section>', '<Card /></section>'),
   );
 });
+
+async function rejectBoth(code: string, definition: string, reason: RegExp, local = false) {
+  const { root, target, component, write } = setup(code, definition);
+  write('helper.ts', "import 'server-only';export const secret=1");
+  const store = new AnnotationStore(root, new MutationService(root));
+  const choice = local
+    ? { ...component, file: target.file, digest: target.expectedDigest }
+    : component;
+  for (const apply of [false, true]) {
+    await expect(store.component({ ...target, component: choice, apply })).rejects.toThrow(reason);
+    expect(readFileSync(join(root, target.file), 'utf8')).toBe(code);
+  }
+}
+
+test('rejects recursion through conditional owners and local aliases outside the catalog', async () => {
+  const owner = 'function App(){return ready ? <section>Existing</section> : null}';
+  await rejectBoth(owner + ';const Card=()=> <App/>', card, /recursively/, true);
+  await rejectBoth(owner + ';const Alias=App; const Card=()=> <Alias/>', card, /recursively/, true);
+});
+
+test('permits Vite assets without treating unresolved code as an asset', async () => {
+  const definition =
+    "import photo from './photo.webp';import icon from './icon.svg?url';export const Card=()=> <img src={photo}/>";
+  const { root, target, component, write } = setup(app, definition);
+  write('photo.webp', 'asset');
+  write('icon.svg', '<svg/>');
+  const store = new AnnotationStore(root, new MutationService(root));
+  await store.component({ ...target, component, apply: false });
+  await store.component({ ...target, component, apply: true });
+  expect(readFileSync(join(root, target.file), 'utf8')).toContain('<Card />');
+  expect(setup(app, "import './missing.ts';" + card).insert).toThrow(/resolve/);
+});
+
+test('rejects server-only imports across direct and transitive client boundaries', async () => {
+  const client = "'use client';" + app;
+  await rejectBoth(client, "import 'server-only';" + card, /server-only/);
+  await rejectBoth(client, "import './helper';" + card, /server-only/);
+  await rejectBoth(app, "'use client';import './helper';" + card, /server-only/);
+  expect(setup(app, "import 'server-only';" + card).insert()).toContain('<Card />');
+});
