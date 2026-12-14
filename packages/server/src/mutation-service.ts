@@ -1,4 +1,9 @@
-import { tailwindEntry, motionPresets, writeTailwindMotion } from './tailwind-motion.js';
+import {
+  existingMotion,
+  tailwindEntry,
+  motionPresets,
+  writeTailwindMotion,
+} from './tailwind-motion.js';
 import { inspectMotion, writeMotion } from './css-motion.js';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -19,6 +24,7 @@ import {
   type JSXMutation,
 } from '@tenaoshi/ast-writer';
 import {
+  motionUtility,
   generatedStylesheetReason,
   isGeneratedStylesheet,
   camelToKebab,
@@ -699,6 +705,7 @@ export class MutationService {
         motion: {
           version,
           entry,
+          existing: existingMotion(code, version),
           available: motionPresets(code, version).filter((name) => !imports.includes(name)),
           authored: [] as string[],
         } as const,
@@ -1097,7 +1104,9 @@ export class MutationService {
           this.resolveFile(target.file) !== buffer.file ||
           !target.motion.available.includes(settings.name) ||
           !operations.some(
-            (op) => op.change.type === 'motion-class' && op.change.value === settings.name,
+            (op) =>
+              op.change.type === 'motion-class' &&
+              op.change.value === motionUtility(settings, target.motion.existing),
           )
         )
           throw Error('Invalid animation destination or utility.');

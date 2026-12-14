@@ -1,3 +1,4 @@
+import { motionUtility } from '@tenaoshi/core';
 import { parse } from '@babel/parser';
 import * as t from '@babel/types';
 import postcss from 'postcss';
@@ -93,12 +94,96 @@ export function tailwindEntry(source: string): 3 | 4 | undefined {
   if (rules.some((n) => n.name === 'tailwind' && n.params === 'utilities')) return 3;
 }
 
-export function writeTailwindMotion(source: string, version: 3 | 4, input: unknown) {
-  const { name, duration, easing, loop } = settings.parse(input);
-  const animation = name + ' ' + duration + 'ms ' + easing + (loop ? ' infinite' : '');
-  if (source.includes(name)) reject();
+// Only reuse an exact animation/keyframes pair in the editable map.
+// A name match alone is insufficient, as users may change the keyframes.
+function timingOf(source: string, version: 3 | 4, preset: keyof typeof frames, name: string) {
+  if (!source.includes(name)) return;
+  let animation: string | undefined;
   if (version === 3) {
-    const first = add(source, ['theme', 'extend', 'keyframes', name], frames[name]);
+    function lookup(keys: string[]) {
+      let node: t.Node | undefined = config(source);
+      for (const key of keys) {
+        if (!t.isObjectExpression(node)) return;
+        node = fields(node).get(key);
+      }
+      return node;
+    }
+    const a = lookup(['theme', 'extend', 'animation', name]);
+    const k = lookup(['theme', 'extend', 'keyframes', name]);
+    if (
+      !t.isStringLiteral(a) ||
+      !t.isObjectExpression(k) ||
+      lookup(['theme', 'animation', name]) ||
+      lookup(['theme', 'keyframes', name])
+    )
+      return;
+    if (source.slice(k.start!, k.end!) !== JSON.stringify(frames[preset])) return;
+    animation = a.value;
+  } else {
+    const root = postcss.parse(source);
+    const theme = root.nodes.filter((n) => n.type === 'atrule' && n.name === 'theme');
+    if (theme.length !== 1 || theme[0].type !== 'atrule' || theme[0].params || !theme[0].nodes)
+      return;
+    const tokens = theme[0].nodes.filter(
+      (n) => n.type === 'decl' && n.prop === '--animate-' + name,
+    );
+    const rules = theme[0].nodes.filter(
+      (n) => n.type === 'atrule' && n.name === 'keyframes' && n.params === name,
+    );
+    if (
+      tokens.length !== 1 ||
+      tokens[0].type !== 'decl' ||
+      tokens[0].important ||
+      rules.length !== 1 ||
+      rules[0].type !== 'atrule'
+    )
+      return;
+    const steps = Object.entries(frames[preset]);
+    if (
+      rules[0].nodes?.length !== steps.length ||
+      !rules[0].nodes.every((rule, i) => {
+        const [selector, props] = steps[i];
+        return (
+          rule.type === 'rule' &&
+          rule.selector === selector &&
+          rule.nodes.length === Object.keys(props).length &&
+          rule.nodes.every(
+            (d, j) =>
+              d.type === 'decl' &&
+              !d.important &&
+              d.prop === Object.keys(props)[j] &&
+              d.value === Object.values(props)[j],
+          )
+        );
+      })
+    )
+      return;
+    animation = tokens[0].value;
+  }
+  if (animation.startsWith(name + ' ')) return animation.slice(name.length + 1);
+}
+
+export function existingMotion(source: string, version: 3 | 4) {
+  const existing: Record<string, string> = {};
+  for (const name of Object.keys(frames) as (keyof typeof frames)[]) {
+    const timing = timingOf(source, version, name, name);
+    if (timing) existing[name] = timing;
+  }
+  return existing;
+}
+
+export function writeTailwindMotion(source: string, version: 3 | 4, input: unknown) {
+  const data = settings.parse(input);
+  const { name: preset, duration, easing, loop } = data;
+  const name = motionUtility(data, existingMotion(source, version));
+  const timing = duration + 'ms ' + easing + (loop ? ' infinite' : '');
+  const animation = name + ' ' + timing;
+  if (source.includes(name)) {
+    if (timingOf(source, version, preset, name) === timing) return source;
+    reject();
+  }
+  if (version === 3) {
+    const first = add(source, ['theme', 'extend', 'keyframes', name], frames[preset]);
     return add(first, ['theme', 'extend', 'animation', name], animation);
   }
   if (tailwindEntry(source) !== 4) reject();
@@ -106,7 +191,7 @@ export function writeTailwindMotion(source: string, version: 3 | 4, input: unkno
   const themes = root.nodes.filter((n) => n.type === 'atrule' && n.name === 'theme');
   if (themes.some((n) => n.type !== 'atrule' || n.params || !n.nodes) || themes.length > 1)
     reject();
-  const css = Object.entries(frames[name])
+  const css = Object.entries(frames[preset])
     .map(
       ([key, props]) =>
         key +

@@ -1706,7 +1706,9 @@ export function transformJSXBatch(
         const opening = targets[index].openingElement;
         if (
           typeof change.value !== 'string' ||
-          !/^tenaoshi-(fade-in|rise-in|pulse)$/.test(change.value) ||
+          !/^tenaoshi-(fade-in|rise-in|pulse)(?:-\d{3,5}ms-(?:linear|ease|ease-in|ease-out|ease-in-out)(?:-infinite)?)?$/.test(
+            change.value,
+          ) ||
           opening.attributes.some(
             (attr) =>
               t.isJSXSpreadAttribute(attr) ||

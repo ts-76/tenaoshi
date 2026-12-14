@@ -1,3 +1,4 @@
+import { motionUtility } from '@tenaoshi/core';
 import { SourceDiff } from './staged-controls.js';
 import { useMessages, detailError } from './language.js';
 import { useRef, useState } from 'react';
@@ -151,7 +152,15 @@ export function MotionEditor({
                     : '@theme'}{' '}
                   · {option.source}
                   <br />
-                  {t('Add {0} to {1}', 'motion-safe:animate-' + name, target?.source ?? '')}
+                  {t(
+                    'Add {0} to {1}',
+                    'motion-safe:animate-' +
+                      motionUtility(
+                        { name, duration: Number(duration), easing, loop },
+                        option.existing,
+                      ),
+                    target?.source ?? '',
+                  )}
                 </small>
               ) : (
                 <small>

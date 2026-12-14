@@ -6,6 +6,7 @@ import {
   baseStyleSelector as baseSelector,
   camelToKebab,
   sectioningTags,
+  motionUtility,
   markLayerCopy,
   assetPaste,
   editorShortcut,
@@ -124,6 +125,7 @@ type MotionSettings = {
 };
 type MotionSource = {
   version?: 3 | 4;
+  existing?: Record<string, string>;
   entry?: string;
   current?: MotionSettings;
   available: string[];
@@ -1287,7 +1289,10 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           const info = styles?.motion;
           if (!styles || !info?.version) continue;
           const available = info.available.filter(
-            (name) => !keyframes || !Object.hasOwn(keyframes, name),
+            (name) =>
+              !keyframes ||
+              !Object.hasOwn(keyframes, name) ||
+              (!!info.existing?.[name] && keyframes[name] === 1),
           );
           if (available.length)
             options.push({
@@ -1324,7 +1329,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         column: 1,
         change: { type: 'motion-definition', value: { entry: option.entry, settings } },
       },
-      { ...ref, change: { type: 'motion-class', value: settings.name } },
+      { ...ref, change: { type: 'motion-class', value: motionUtility(settings, option.existing) } },
     ];
   }
   async function previewMotion(
