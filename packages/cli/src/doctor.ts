@@ -40,7 +40,7 @@ export function inspectConfig(source: string, astro: boolean, target?: ViteTarge
   const exp = body.find((node) => node.type === 'ExportDefaultDeclaration');
   const configs = new Set(
     imports.flatMap((i) =>
-      i.source.value === 'vite'
+      i.source.value === 'vite' || i.source.value === 'vite-plus'
         ? i.specifiers.flatMap((s) =>
             s.type === 'ImportSpecifier' &&
             s.imported.type === 'Identifier' &&
@@ -150,6 +150,20 @@ export function inspectConfig(source: string, astro: boolean, target?: ViteTarge
               : end,
           0,
         );
+        // An import before a reference disables it, and one after it can
+        // detach a contextual type from the statement it describes.
+        if (
+          !plugin &&
+          comments
+            .slice(0, headerEnd)
+            .some(
+              (c) =>
+                c.type === 'CommentBlock' &&
+                c.value.startsWith('*') &&
+                /@(type|satisfies|typedef|template|param|returns?)\b/.test(c.value),
+            )
+        )
+          return 'review';
         const attached = comments
           .slice(headerEnd)
           .find(

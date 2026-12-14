@@ -16,10 +16,10 @@ const sheet = document.createElement('style')
 sheet.textContent = '@import "empty.css" layer(first); @layer second, first; @layer first { .first { padding-right: 24px } } @layer second { .first { padding-right: 18px } }'
 document.head.append(sheet)
 createRoot(document.querySelector('#app')).render(<main><div className="first last">Sample</div><button className="control" disabled>Unavailable</button><button className="base">Baseline</button><button className="same">Equivalent</button><button className="offset">Offset</button><button className="variant">Variant</button>${'<div>'.repeat(14)}<button className="deep">Deep target</button>${'</div>'.repeat(14)}{["Twin one","Twin two"].map(label=><button key={label} className="twin">{label}</button>)}</main>)`;
-const css = `.base,.same,.offset,.variant {color:#ff0000; background-color:rgba(0,0,255,.5); font-size:16px; padding:8px}
-.same {color:color(srgb 1 0 0);background-color:color(srgb 0 0 1 / .5);font-size:1rem}
-.offset {padding-left:10px;color:oklch(from #f00 l c h);background-color:oklch(from rgba(0,0,255,.5) l c h / .5)}
-.variant {font-size:20px;color:color(srgb 0 1 0);background-color:color(srgb 0 0 1 / .6)}
+const css = `.base,.same,.offset,.variant {color:#0f0; background-color:rgba(0,0,255,.5); font-size:16px; padding:8px}
+.same {color:color(srgb 0 1 0);background-color:color(srgb 0 0 1 / .5);font-size:1rem}
+.offset {padding-left:10px;color:oklch(from #0f0 l c h);background-color:oklch(from rgba(0,0,255,.5) l c h)}
+.variant {font-size:20px;color:color(srgb 1 0 0);background-color:color(srgb 0 0 1 / .6)}
 @media (min-width: 600px) { .offset {padding-left:14px} }
 @layer defaults, emphasis;
 @layer emphasis { .last { padding-left: 20px !important; } }
