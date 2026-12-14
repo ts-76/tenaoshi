@@ -120,16 +120,15 @@ export function diagnose(directory: string) {
   }
   const entry = deps.next ? 'tenaoshi/next-loader' : 'tenaoshi/vite-plugin';
   if (!deps.tenaoshi)
-    return result(
-      'missing',
-      'Add the local archive in this app: pnpm add -D /absolute/path/to/tenaoshi-0.1.1.tgz (use the actual packed filename).',
-    );
+    return result('missing', 'Install Tenaoshi in this app with pnpm add -D tenaoshi');
   try {
     createRequire(manifest).resolve(entry);
   } catch {
     return result(
       'missing',
-      'Cannot resolve ' + entry + '. Check the archive path and run pnpm install in the app.',
+      'Cannot resolve ' +
+        entry +
+        '. Run pnpm install in the app and check the declared Tenaoshi version or local path.',
     );
   }
   const framework = deps.next ? 'next' : astro ? 'astro' : deps.vite ? 'vite' : 'vite-plus';
