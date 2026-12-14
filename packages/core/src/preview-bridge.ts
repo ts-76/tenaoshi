@@ -1663,7 +1663,7 @@ export function tenaoshiBridge(
           writingMode: computed.writingMode,
           direction: computed.direction,
           states: liveStates(element, true),
-          trace: inspectDeclarations(element, traceNames),
+          trace: inspectDeclarations(element, traceNames, undefined, true),
         };
       });
       window.parent.postMessage(
