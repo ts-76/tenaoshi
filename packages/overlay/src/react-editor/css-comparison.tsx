@@ -12,6 +12,7 @@ type Props = {
   patch: Patch;
   revision: number;
   previewUrl: string;
+  previewSuffix: string;
   path: string;
   anchor?: AnnotationAnchor;
   verify: (signal: AbortSignal) => Promise<boolean>;
@@ -23,6 +24,8 @@ export function CssComparison(props: Props) {
   const [width, setWidth] = useState(0);
   const path = props.anchor?.url ?? props.path;
   if (!validPagePath(path)) return null;
+  // Keep the live query and fragment out of stored anchors and unrelated routes.
+  const url = comparisonUrl(props.previewUrl, path, path === props.path ? props.previewSuffix : '');
   return (
     <div className="css-comparison">
       <button type="button" aria-expanded={!!width} onClick={() => setWidth(width ? 0 : 390)}>
@@ -42,14 +45,14 @@ export function CssComparison(props: Props) {
           <Comparison
             key={JSON.stringify([
               width,
-              path,
+              url,
               props.revision,
               props.anchor?.source,
               props.anchor?.x,
               props.anchor?.y,
             ])}
             {...props}
-            path={path}
+            url={url}
             width={width}
           />
         </>
@@ -58,13 +61,12 @@ export function CssComparison(props: Props) {
   );
 }
 
-function Comparison({ anchor, patch, previewUrl, path, width, verify }: Props & { width: number }) {
+function Comparison({ anchor, patch, url, width, verify }: Props & { width: number; url: string }) {
   const t = useMessages();
 
   const [status, setStatus] = useState<'checking' | 'loading' | 'ready' | 'error'>('checking');
   const before = useRef<HTMLIFrameElement>(null);
   const after = useRef<HTMLIFrameElement>(null);
-  const url = comparisonUrl(previewUrl, path);
   const check = useRef(verify);
   const origin = new URL(url).origin;
   function move(direction: number) {

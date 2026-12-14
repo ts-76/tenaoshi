@@ -855,12 +855,14 @@ export function AnnotationReview({
   isStaged,
   revision,
   previewUrl,
+  previewSuffix,
   path,
 }: {
   notes: Annotations;
   isStaged: boolean;
   revision: number;
   previewUrl: string;
+  previewSuffix: string;
   path: string;
 }) {
   const t = useMessages();
@@ -934,6 +936,7 @@ export function AnnotationReview({
                           patch={group.css}
                           revision={revision}
                           path={path}
+                          previewSuffix={previewSuffix}
                           anchor={
                             notes.annotations.find(
                               (n) =>
