@@ -1,7 +1,7 @@
 ---
 name: tenaoshi-setup
 description: >
-  How to install and configure the Tenaoshi visual editor (tenaoshi) in a Vite or Astro
+  How to install and configure the Tenaoshi visual editor (tenaoshi) in a Vite, Astro or Next.js App Router
   project, and how to fix a setup that does not work. Use this skill whenever the user asks to add,
   install, set up, enable, start or open Tenaoshi or "the visual editor"; when they ask how to reach
   the editor (`/__tenaoshi/`, port 7777); and when Tenaoshi is installed but the editor does not load,
@@ -10,16 +10,14 @@ description: >
 
 # Tenaoshi setup
 
-In Vite and Astro projects, install the package and register its Vite plugin. The plugin is the part that
-matters most. In dev mode it marks each element with its source position, and it serves the editor
-from the dev server. Without the plugin the user can see and select elements but cannot edit them,
-which looks like a broken install.
+Vite and Astro use a plugin that stamps elements with source positions and serves the editor
+during development. Next.js App Router uses a webpack loader and a separate editor process.
 
 ## Before you start
 
 - **Node.js 24.11 or later.** Check with `node -v`.
-- **A Vite-based project**: a Vite app or an Astro project. Look
-  for `vite`, `vite-plus` or `astro` in `package.json`. Check the config that starts the development server.
+- **Framework**: look for `vite`, `vite-plus`, `astro` or `next` in the app’s `package.json`.
+  For Next.js, check for `app/` or `src/app/`. Pages Router alone is unsupported.
 - **The package manager**: use the one whose lockfile is present (`package-lock.json` → npm,
   `pnpm-lock.yaml` → pnpm, `yarn.lock` → yarn, `bun.lockb` → bun).
 
