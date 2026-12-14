@@ -141,8 +141,8 @@ try {
     await page.getByRole('combobox', { name: 'Viewport', exact: true }).click();
     await page.getByRole('option', { name: label, exact: true }).click();
   };
+  const mark = page.locator('.layer-select').filter({ hasText: 'brand-mark' }).first();
   const select = async () => {
-    const mark = page.locator('.layer-select').filter({ hasText: 'brand-mark' }).first();
     await mark.click();
     await mark.and(page.locator('[data-primary=true]')).waitFor();
   };
@@ -151,11 +151,9 @@ try {
     button('Resize from the right edge').and(page.locator(':enabled')).press('Shift+ArrowRight');
   await widths(37);
   await select();
-  const active = page.locator('.layer-select[data-primary=true]');
-  const selected = await active.innerText();
   await viewport('Mobile');
   await widths(32);
-  assert.equal(await active.innerText(), selected);
+  assert.equal(await mark.getAttribute('data-primary'), 'true');
   await page.locator('.property-overview').filter({ hasText: '(max-width: 600px)' }).waitFor();
   const details = page.locator('.property-details');
   await details.locator('> summary').click();
@@ -169,11 +167,10 @@ try {
   await widths(42);
   await viewport('Desktop');
   await widths(37);
-  assert.equal(await active.innerText(), selected);
+  assert.equal(await mark.getAttribute('data-primary'), 'true');
   await page.locator('.property-overview').filter({ hasText: '.brand-mark · Base' }).waitFor();
   await files(resized);
   console.log('PASS only the mobile rule changed');
-  await select();
   await button('Image assets').click();
   const picker = page.getByRole('dialog', { name: 'Image assets' });
   await picker.getByRole('button', { name: image }).click();
