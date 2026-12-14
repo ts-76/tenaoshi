@@ -253,14 +253,27 @@ test('rejects stale partial approvals and keeps dismissed changes out of Redo', 
   expect(f.css()).toBe(partial);
   expect(f.store.list()[0].cssApproval).toEqual({ applied: 1, total: 2, rejected: 1 });
 });
+test('allows independent changes across selectors that may match the same element', async () => {
+  const f = cssFixture('.card{color:red}.card.featured{padding-left:8px}');
+  const groups = await f.groups();
+  expect(groups).toHaveLength(2);
+  await f.store.apply(f.batchId, [groups[0].id]);
+  expect(f.css()).toBe('.card{color:blue}.card.featured{padding-left:8px}');
+});
 test('keeps dependent proposals atomic and gives a reason', async () => {
   for (const css of [
     '.a{padding:8px;padding-left:8px}',
+    '.card{padding:8px}.card.featured{padding-left:12px}',
+    '.featured{column-gap:8px}.card{gap:8px}',
+    '.card{color:red}.featured{color:red}',
     '.a{--x:8px;padding:var(--x);color:red}',
     '.a{color:red;color:red}',
     '.a{color:red;margin:calc(8px + 1em)}',
   ]) {
-    const f = cssFixture(css, css.replaceAll('8px', '9px').replaceAll('red', 'blue'));
+    const f = cssFixture(
+      css,
+      css.replaceAll('12px', '16px').replaceAll('8px', '9px').replaceAll('red', 'blue'),
+    );
     const groups = await f.groups();
     expect(groups).toHaveLength(1);
     expect(groups[0].together).toBeTruthy();
