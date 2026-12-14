@@ -238,3 +238,24 @@ test.each(['tsconfig.json', 'jsconfig.json'])(
     }
   },
 );
+
+test.each([
+  { '@/App': ['./Alternate', './App'] },
+  { '@/*': ['./*'], '@/App': ['./Alternate'] },
+  { '@*': ['.*'], '@/*': ['./Alternate'] },
+  { '@/*': ['./missing/*', './Alternate', './*'] },
+])('uses only the first resolved parent dependency for %j', async (paths) => {
+  const { root, write, component, target } = setup(app, "import 'server-only';" + card);
+  write('tsconfig.json', JSON.stringify({ compilerOptions: { paths } }));
+  write('Client.tsx', "'use client';import {App} from '@/App';");
+  write('Alternate.tsx', app);
+  const store = new AnnotationStore(root, new MutationService(root));
+  for (const apply of [false, true]) {
+    await expect(
+      store.component({ ...target, file: 'Alternate.tsx', component, apply }),
+    ).rejects.toThrow(/server-only/);
+    expect(readFileSync(join(root, 'Alternate.tsx'), 'utf8')).toBe(app);
+    await store.component({ ...target, component, apply });
+    expect(readFileSync(join(root, 'App.tsx'), 'utf8').includes('<Card />')).toBe(apply);
+  }
+});
