@@ -629,6 +629,8 @@ export const japanese: Readonly<Record<string, string>> = {
     '{0}（{1}バイト）をJSXに埋め込みます。既存ファイルは上書きしません。',
   'Search images by name': '画像を名前で検索',
   'Insert markup': 'マークアップを挿入',
+  'Embedding this image would exceed the 512 KiB source limit. Upload the image as a file instead.':
+    '画像を埋め込むとソースが512 KiBを超えます。ファイル選択から画像を取り込んでください。',
   'Image assets': '画像素材',
   'Insert image': '画像を挿入',
   'Replace image': '画像を差し替え',

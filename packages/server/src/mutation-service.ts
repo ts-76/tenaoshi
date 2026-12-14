@@ -1246,6 +1246,16 @@ export class MutationService {
       const prepared = this.prepare(operations, restoration?.contents, false, imported);
       if (
         imported &&
+        change.embed === true &&
+        Array.from(prepared.buffers.values()).some(
+          (buffer) => Buffer.byteLength(buffer.after) > PREVIEW_SOURCE_BYTES,
+        )
+      )
+        throw Error(
+          'Embedding this image would exceed the 512 KiB source limit. Upload the image as a file instead.',
+        );
+      if (
+        imported &&
         !Array.from(prepared.buffers.values()).some((buffer) => buffer.before !== buffer.after)
       )
         throw Error('No image placement was saved.');
