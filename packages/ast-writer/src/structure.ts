@@ -460,6 +460,7 @@ export interface StructuralChange {
   resetFillOpacity?: boolean;
   transparentColor?: boolean;
   markup?: string;
+  embed?: boolean;
   src?: string;
   alt?: string;
   width?: number;
@@ -1217,7 +1218,14 @@ export function mutateStructure(
   }
   if (change.type === 'image') {
     const { src, alt } = change;
-    if (typeof src !== 'string' || !/^\/(?!\/)/.test(src))
+    if (
+      typeof src !== 'string' ||
+      (!/^\/(?!\/)/.test(src) &&
+        !(
+          change.embed === true &&
+          /^data:image\/(png|jpeg|gif|webp|avif);base64,[a-zA-Z0-9+/]+=*$/.test(src)
+        ))
+    )
       throw new Error('INVALID_TARGET: Choose a public image.');
     const { name, attributes } = target.openingElement;
     if (alt === undefined) {
