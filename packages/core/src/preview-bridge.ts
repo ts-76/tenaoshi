@@ -809,6 +809,7 @@ export function tenaoshiBridge(
       display: cs.display,
       flexDirection: cs.flexDirection,
       justifyContent: cs.justifyContent,
+      alignContent: cs.alignContent,
       alignItems: cs.alignItems,
       flexWrap: cs.flexWrap,
       gap: cs.gap,

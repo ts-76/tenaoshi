@@ -64,5 +64,5 @@ export function gridSource(context: DestinationContext, field: GridField) {
   // A shorthand and longhand in the same rule can mask one another.
   if (field === 'gap' && (source.declarations['row-gap'] || source.declarations['column-gap']))
     return;
-  return { value, rule };
+  return { value, rule, digest: source.digest };
 }

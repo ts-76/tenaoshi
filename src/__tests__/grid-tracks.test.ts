@@ -49,7 +49,11 @@ test('reads only static declarations from the active grid rule', () => {
     cssHas: (d, k) => !!d.source.declarations[k],
     inlineHas: () => false,
   };
-  expect(gridSource(ctx, 'gridTemplateColumns')).toEqual({ rule: mobile.rule, value: '1fr' });
+  expect(gridSource(ctx, 'gridTemplateColumns')).toEqual({
+    rule: mobile.rule,
+    value: '1fr',
+    digest: 'a',
+  });
   expect(gridSource(ctx, 'gap')).toBeUndefined();
   expect(gridSource(ctx, 'gridTemplateRows')).toBeUndefined();
   expect(gridSource({ ...ctx, rules: [base], matchedRules: [rule] }, 'gap')?.value).toBe('12px');
