@@ -154,11 +154,23 @@ export function assetPaste(event: ClipboardEvent) {
     return;
   const files = data.files;
   const plain = data.getData('text/plain').trim();
-  const text = files.length
-    ? ''
-    : plain.startsWith('<')
-      ? plain
-      : data.getData('image/svg+xml') || data.getData('text/html');
+  let text = files.length ? '' : plain.startsWith('<') ? plain : data.getData('image/svg+xml');
+  if (!files.length && !text) {
+    const html = data.getData('text/html').trim();
+    if (html.length <= 32768) {
+      // Chromium wraps ClipboardItem fragments and adds computed styles to
+      // selections. Strip only this transport formatting before strict parsing.
+      const wrapper = /^<html>\s*<head>\s*<\/head>\s*<body>([\s\S]*)<\/body>\s*<\/html>$/i.exec(
+        html,
+      );
+      const fragment = (wrapper?.[1] ?? html).trim();
+      text = fragment.replace(/<[a-z][a-z0-9]*(?:[^<>"']|"[^"]*"|'[^']*')*>/gi, (tag) =>
+        tag.replace(/\s+style\s*=\s*(?:"[^"]*"|'[^']*')|"[^"]*"|'[^']*'/gi, (part) =>
+          /^\s/.test(part) ? '' : part,
+        ),
+      );
+    }
+  }
   event.preventDefault();
   return {
     type: 'tenaoshi:asset-paste',
