@@ -53,7 +53,7 @@ try {
   );
   const tokensFile = join(root, 'tokens.css');
   const tokenCss =
-    ':root { --accent: #123456; --canvas: #112233; background-color: var(--canvas); } h1 { color: var(--accent); }';
+    ':root { --accent: #123456; --canvas: #112233; --space:12px;--inset:12px; background-color: var(--canvas); } h1 { color: var(--accent); } small{padding:12px}';
   await writeFile(tokensFile, tokenCss);
   await writeFile(filename, original);
   vite = await createViteServer({
@@ -300,6 +300,38 @@ try {
   }
   await frame.locator('#override').evaluate((el) => el.remove());
   console.log('PASS: shared and local token diff, live CSS and Undo');
+  const padding = () => frame.locator('small').evaluate((el) => getComputedStyle(el).paddingTop);
+  assert.equal(await padding(), '12px');
+  for (const apply of [false, true]) {
+    await page.getByRole('button', { name: 'Design tokens', exact: true }).click();
+    await tokens.getByRole('button', { name: /Replace CSS literals/ }).click();
+    await tokens.getByLabel('CSS declaration').selectOption({ index: 1 });
+    const review = tokens.getByRole('button', { name: 'Review change' });
+    assert.ok(await review.isDisabled());
+    await tokens.getByLabel('Existing token').selectOption({ index: 2 });
+    await review.click();
+    await tokens.getByLabel('Diff for tokens.css').waitFor();
+    await tokens
+      .getByRole('button', { name: apply ? 'Apply change' : 'Close', exact: true })
+      .click();
+    await tokens.waitFor({ state: 'hidden' });
+    assert.equal(
+      await readFile(tokensFile, 'utf8'),
+      apply ? tokenCss.replace('padding:12px', 'padding:var(--inset)') : tokenCss,
+    );
+  }
+  await page.reload();
+  await heading.waitFor();
+  assert.equal(await padding(), '12px');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  assert.equal(
+    await pollPreview(
+      () => readFile(tokensFile, 'utf8'),
+      (css) => css === tokenCss,
+    ),
+    tokenCss,
+  );
+  console.log('PASS: literal choice, cancellation, computed padding after reload and Undo');
   const renderedModule = (await vite.transformRequest('/App.tsx')).code;
   await page.getByRole('tab', { name: 'Annotations', exact: true }).click();
   await page.getByRole('button', { name: 'Add pin', exact: true }).click();
