@@ -723,6 +723,11 @@ try {
       ' @container shell (min-width:900px) { .destination { grid-template-columns:48px 1fr } }',
   );
   await editGrid('gridTemplateColumns', '80px 1fr', '96px 1fr', '.destination · Base · app.css');
+  await loadGrid(
+    shell.replace('80px 1fr', '80px 1fr !important') +
+      ' @scope (main) { @container (min-width:1px) { .destination { grid-template-columns:48px 1fr } } }',
+  );
+  await editGrid('gridTemplateColumns', '80px 1fr', '96px 1fr', '.destination · Base · app.css');
   await loadGrid(baseGrid + ' @media (max-width:480px) { .destination { gap: 6px } }');
   await editGrid('gridTemplateColumns', '80px 1fr', '96px 1fr', '.destination · Base · app.css');
   await loadGrid('main .destination { grid-template-columns: 48px 1fr } ' + baseGrid);

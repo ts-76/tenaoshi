@@ -29,15 +29,18 @@ export function staticGridValue(field: GridField, value: string) {
 export function gridContainerBlocked(rules: DestinationContext['matchedRules'], field: GridField) {
   const properties = field === 'gap' ? ['rowGap', 'columnGap'] : [field];
   return properties.some((property) => {
-    // Scope proximity and unavailable query results cannot be ranked by specificity.
-    if (
-      rules?.some(
-        (rule) => rule.container === 'unknown' && previewOrigin([rule], undefined, property),
-      )
-    )
-      return true;
     const winner = previewOrigin(rules ?? [], undefined, property);
-    return typeof winner === 'object' && !!winner.container;
+    if (typeof winner === 'object' && winner.container) return true;
+    // Importance is decided before scope proximity. A normal scoped rule
+    // cannot override an important base declaration even at a closer root.
+    const key = camelToKebab(property);
+    const important = typeof winner === 'object' && winner.cascade?.important.includes(key);
+    return !!rules?.some(
+      (rule) =>
+        rule.container === 'unknown' &&
+        (!important || rule.cascade?.important.some((name) => name === key || name === 'all')) &&
+        previewOrigin([rule], undefined, property),
+    );
   });
 }
 
