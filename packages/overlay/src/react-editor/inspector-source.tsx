@@ -172,9 +172,34 @@ function PropertyDetails({
       return 'A higher-priority rule overrides this edit. Choose the source rule in Edit in.';
   }
   const note = explain();
+  const source =
+    origin === 'inline'
+      ? t('Inline style')
+      : origin === 'mixed'
+        ? t('Mixed sources')
+        : origin
+          ? formatRule(origin)
+          : t('Computed · source unknown');
   return (
     <details className="property-details">
-      <summary>{t('Property details')}</summary>
+      <summary>
+        {t('Property details')} · {property === 'width' ? t('Width') : key}
+        <span className="property-overview">
+          {pending ? (
+            t('Reading styles…')
+          ) : (
+            <>
+              <span>{t('Source')}</span>
+              <strong>{source}</strong>
+              <span>{t('Save to')}</span>
+              <strong>{destination ? editLabel(destination) : t('Unavailable')}</strong>
+              {impactRule && (
+                <span className="property-scope">{t('Shared rule · expand to check impact')}</span>
+              )}
+            </>
+          )}
+        </span>
+      </summary>
       <div className="inspector-row">
         <span>{t('Property')}</span>
         <Selector
@@ -196,15 +221,7 @@ function PropertyDetails({
           <dt>{t('Computed')}</dt>
           <dd>{selection.styles[property] || 'Unavailable'}</dd>
           <dt>{t('Source')}</dt>
-          <dd>
-            {origin === 'inline'
-              ? t('Inline style')
-              : origin === 'mixed'
-                ? t('Mixed sources')
-                : origin
-                  ? formatRule(origin)
-                  : t('Computed · source unknown')}
-          </dd>
+          <dd>{source}</dd>
           {css && (
             <>
               <dt>{t('Base rule')}</dt>
