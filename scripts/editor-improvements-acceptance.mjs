@@ -768,7 +768,13 @@ try {
   }
   const baseGrid =
     '.destination { display:grid; grid-template-columns: 80px 1fr; grid-template-rows: 50px; gap: 12px }';
-  for (const columns of ['1fr 150px', '1fr 1fr']) {
+  await loadGrid(
+    baseGrid.replace('80px 1fr', 'repeat(2, 100px)').replace('50px;', 'repeat(2, 50px);'),
+  );
+  await dragTrack('Column gap', 'gap', '12px', '12px 20px', 8);
+  await viewport('iPhone 14');
+  await dragTrack('Row gap', 'gap', '12px', '20px 12px', 8);
+  for (const columns of ['1fr 150px', '1fr 1fr', 'repeat(2, 1fr)']) {
     await loadGrid(
       baseGrid.replace('80px 1fr', columns).replace('display:grid', 'display:grid; width:320px'),
     );

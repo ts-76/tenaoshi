@@ -61,7 +61,31 @@ export function gridHandles(context: DestinationContext, styles: Selection['styl
     let position =
       parseFloat(border ?? '0') + parseFloat((x ? styles.paddingLeft : styles.paddingTop) ?? '0');
     if (!Number.isFinite(position)) continue;
-    if (!tracks || tokens?.length !== rendered.length) continue;
+    if (!tracks || !tokens) continue;
+    // The first gap needs only the leading track's size. A repeated track
+    // can anchor a gap without exposing its shared size as an editable token.
+    const first =
+      tracks.value.trim().match(/^repeat\(\s*\d+\s*,\s*([^\s)]+)\s*\)/i)?.[1] ?? tokens[0];
+    if (
+      rendered.length > 1 &&
+      pixels.test(first) &&
+      Math.abs(parseFloat(first) - parseFloat(rendered[0])) < 0.02 &&
+      gapSource &&
+      sizes &&
+      sizes.every((size) => pixels.test(size)) &&
+      Math.abs(parseFloat(sizes[gapIndex]) - spacing) < 0.02
+    ) {
+      handles.push({
+        axis,
+        field: gapField,
+        position: position + parseFloat(rendered[0]) + spacing,
+        index: gapIndex,
+        label: x ? 'Column gap' : 'Row gap',
+        value: gapSource.value.trim(),
+        identity: gridIdentity(gapSource),
+      });
+    }
+    if (tokens.length !== rendered.length) continue;
     // Only a fixed prefix has predictable boundaries. A flexible track
     // before the grip can absorb some or all of the pointer movement.
     for (const [index, part] of rendered.entries()) {
@@ -80,24 +104,6 @@ export function gridHandles(context: DestinationContext, styles: Selection['styl
         value: tracks.value.trim(),
         identity: gridIdentity(tracks),
       });
-      if (
-        index === 0 &&
-        rendered.length > 1 &&
-        gapSource &&
-        sizes &&
-        sizes.every((size) => pixels.test(size)) &&
-        Math.abs(parseFloat(sizes[gapIndex]) - spacing) < 0.02
-      ) {
-        handles.push({
-          axis,
-          field: gapField,
-          position: position + spacing,
-          index: gapIndex,
-          label: x ? 'Column gap' : 'Row gap',
-          value: gapSource.value.trim(),
-          identity: gridIdentity(gapSource),
-        });
-      }
       position += spacing;
     }
   }

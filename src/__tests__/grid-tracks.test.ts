@@ -223,15 +223,15 @@ test('grid drag preserves flexible siblings and splits a two-value gap by axis',
   };
   const handles = gridHandles(context, styles);
   expect(handles.map(({ label, position }) => [label, position])).toEqual([
-    ['Column 1', 92],
     ['Column gap', 104],
-    ['Row 1', 31],
+    ['Column 1', 92],
     ['Row gap', 37],
+    ['Row 1', 31],
   ]);
-  expect(gridDelta(handles[0], 8, 0.5).value).toBe('96px 1fr');
-  expect(gridDelta(handles[1], 8, 2).value).toBe('6px 16px');
-  expect(gridDelta(handles[3], -20, 1).value).toBe('0px 12px');
-  const shared = { ...handles[1], value: '12px', index: 0 };
+  expect(gridDelta(handles[1], 8, 0.5).value).toBe('96px 1fr');
+  expect(gridDelta(handles[0], 8, 2).value).toBe('6px 16px');
+  expect(gridDelta(handles[2], -20, 1).value).toBe('0px 12px');
+  const shared = { ...handles[0], value: '12px', index: 0 };
   expect(gridDelta(shared, 8, 1).value).toBe('12px 20px');
   expect(gridDelta({ ...shared, axis: 'y' }, 8, 1).value).toBe('20px 12px');
   expect(gridDelta(shared, 0, 1).value).toBe('12px');
@@ -242,6 +242,14 @@ test('grid drag preserves flexible siblings and splits a two-value gap by axis',
       (h) => h.field === 'gridTemplateColumns',
     ),
   ).toBe(false);
+  source.declarations['grid-template-columns'] = 'repeat(2, 80px)';
+  const repeated = gridHandles(context, { ...styles, gridTemplateColumns: '80px 80px' }).filter(
+    (h) => h.axis === 'x',
+  );
+  expect(repeated.map((h) => [h.label, h.position])).toEqual([['Column gap', 104]]);
+  expect(gridDelta(repeated[0], 8, 1).value).toBe('6px 20px');
+  source.declarations['grid-template-columns'] = 'repeat(2, 1fr)';
+  expect(gridHandles(context, styles).filter((h) => h.axis === 'x')).toEqual([]);
   source.declarations['grid-template-columns'] = '1fr 200px';
   expect(gridHandles(context, styles).filter((h) => h.axis === 'x')).toEqual([]);
   source.declarations['grid-template-columns'] = '1fr 1fr';
