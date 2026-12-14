@@ -99,6 +99,7 @@ export function inspectorRules(
   type QueryState = 'active' | 'inactive' | 'unknown';
   const queries = new Map<string, QueryState>();
   function containerState(headers: string[], selector: string): QueryState {
+    if (headers.includes('@scope-unknown')) return 'unknown';
     const condition = JSON.stringify([headers, selector]);
     const cached = queries.get(condition);
     if (cached) return cached;
@@ -127,6 +128,20 @@ export function inspectorRules(
     }
     queries.set(condition, state);
     return state;
+  }
+
+  // Constructed sheets have no owner node. Preserve an implicit scope's
+  // original root without adding attributes to the application DOM.
+  function implicitRoot(rule: CSSScopeRule) {
+    let node = rule.parentStyleSheet?.ownerNode?.parentElement;
+    const path: string[] = [];
+    while (node && node !== win.document.documentElement) {
+      const parent = node.parentElement;
+      if (!parent) return;
+      path.push(':nth-child(' + (Array.prototype.indexOf.call(parent.children, node) + 1) + ')');
+      node = parent;
+    }
+    if (node) return [':root', ...path.reverse()].join(' > ');
   }
 
   function add(
@@ -168,14 +183,15 @@ export function inspectorRules(
           '@container ' + rule.conditionText,
         ]);
       } else if (typeof CSSScopeRule !== 'undefined' && rule instanceof CSSScopeRule) {
-        const start = rule.start ? ' (' + rule.start + ')' : '';
+        const root = rule.start ?? implicitRoot(rule);
+        const start = root ? ' (' + root + ')' : '';
         const end = rule.end ? ' to (' + rule.end + ')' : '';
         // In the scope prelude & refers to the enclosing style rule. Inside
         // the scope the browser must bind it to the new scope root instead.
         descend(rule.cssRules, '', layered, [
           ...conditions,
           ...(parent ? [parent] : []),
-          '@scope' + start + end,
+          root ? '@scope' + start + end : '@scope-unknown',
         ]);
       } else if (typeof CSSLayerBlockRule !== 'undefined' && rule instanceof CSSLayerBlockRule) {
         descend(rule.cssRules, parent, true);

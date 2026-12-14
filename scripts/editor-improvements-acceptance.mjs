@@ -27,6 +27,10 @@ try {
     '<html><head></head><body><div id="app"></div><script type="module" src="/App.tsx"></script></body></html>',
   );
   await writeFile(join(root, 'Other.tsx'), 'export default () => <aside className="chip"/>');
+  await writeFile(
+    join(root, 'implicit.css'),
+    '@scope { @container (min-width:1px) { :scope > .destination { grid-template-columns:48px 1fr } } }',
+  );
   await writeFile(join(root, 'App.tsx'), source);
   await writeFile(join(root, 'app.css'), css);
   await writeFile(join(root, 'package.json'), '{"type":"module","private":true}');
@@ -685,6 +689,7 @@ try {
     '.destination { display:grid; grid-template-columns: 80px 1fr; grid-template-rows: 50px; gap: 12px }';
   const shell = 'main { container: shell / inline-size } ' + baseGrid.replace('50px', '51px');
   for (const rules of [
+    shell,
     shell +
       ' @scope (main) { @container (min-width:1px) { .destination { grid-template-columns:48px 1fr } } }',
     shell +
@@ -703,6 +708,19 @@ try {
     shell + ' @container (min-width:1px) { .destination { grid-template-columns:48px 1fr } }',
   ]) {
     await loadGrid(rules);
+    if (rules === shell) {
+      await grid.evaluate(
+        (el) =>
+          new Promise((resolve, reject) => {
+            const link = document.createElement('link');
+            link.rel = 'stylesheet';
+            link.href = new URL('implicit.css', document.baseURI).href;
+            link.onload = () => resolve();
+            link.onerror = () => reject(new Error('Could not load implicit.css'));
+            el.parentElement.append(link);
+          }),
+      );
+    }
     assert.equal(
       await grid.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ')[0]),
       '48px',
