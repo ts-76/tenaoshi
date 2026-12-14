@@ -1,4 +1,26 @@
 export const japanese: Readonly<Record<string, string>> = {
+  'Insert component': 'コンポーネントを挿入',
+  'Refresh components': '一覧を更新',
+  'Search by component or file': 'コンポーネント名・ファイル名で検索',
+  'Some files were skipped. Results may be incomplete.':
+    '一部のファイルを読み取れなかったため、検索結果に含まれない部品があります。',
+  'No matching components.': '該当するコンポーネントがありません。',
+  'Preview {0} from {1}': '{1} の {0} の挿入を確認',
+  'Preview insertion': '挿入内容を確認',
+  'Append {0} inside {1}': '{1} の末尾に {0} を追加',
+  'Required or unknown props cannot be supplied automatically.':
+    '必須または型が不明な props を自動で指定できません。',
+  'Component changed. Search again.': '定義元が変更されました。一覧を更新してください。',
+  'Component unavailable. Search again.': '部品が見つかりません。一覧を更新してください。',
+  'Cannot resolve a unique relative import.': '相対パスの参照先を一意に特定できません。',
+  'This import would create a circular dependency.': 'この import は循環参照になります。',
+  'This would render a component recursively.':
+    'この挿入先ではコンポーネントが再帰的に描画されます。',
+  'Select an HTML container that accepts components.':
+    'コンポーネントを挿入できる HTML コンテナを選択してください。',
+  'Component name already used in this scope.': 'このスコープでは同名の変数が使われています。',
+  'The component name is shadowed or unavailable here.':
+    'この位置では同名の変数などにより部品を参照できません。',
   'CSS cascade': 'CSS の優先順位',
   'Unable to read declarations.': '宣言を取得できませんでした。',
   'Simulated state. Computed shows the live preview.':
