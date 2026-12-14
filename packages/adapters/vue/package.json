@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@tenaoshi/core": "workspace:^",
-    "@vue/compiler-sfc": "^3.5.46"
+    "@vue/compiler-sfc": "^3.5.47"
   },
   "devDependencies": {
     "typescript": "^5.4.2"
