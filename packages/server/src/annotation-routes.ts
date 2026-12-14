@@ -66,6 +66,12 @@ const action = z.discriminatedUnion('action', [
       .max(256)
       .regex(/^[a-zA-Z_-][\w-]*$/),
   }),
+  z.strictObject({ action: z.literal('scan-duplicates') }),
+  z.strictObject({
+    action: z.literal('remove-duplicate'),
+    target: z.string().regex(/^[a-f0-9]{64}$/),
+    apply: z.boolean(),
+  }),
   z.strictObject({ action: z.literal('scan-tokens') }),
   z.strictObject({
     action: z.literal('migrate-token'),
@@ -207,6 +213,10 @@ export function createAnnotationRoutes(options: {
             return c.json(store.imageAssets());
           case 'scan-class':
             return c.json(store.classImpact(command.name));
+          case 'scan-duplicates':
+            return c.json(store.cssDuplicates());
+          case 'remove-duplicate':
+            return c.json({ files: await store.removeDuplicate(command.target, command.apply) });
           case 'scan-tokens':
             return c.json(store.designTokens());
           case 'migrate-token':
