@@ -774,6 +774,15 @@ function InspectorView({ editor, snapshot, styleScope, hasHeader = true }: Inspe
             key={snapshot.selectedIds.slice().sort().join(',')}
             editor={editor}
             selection={selection}
+            comparisonKey={JSON.stringify([
+              snapshot.selectedIds,
+              styleScope.width,
+              snapshot.previewPath,
+              snapshot.previewSuffix,
+              snapshot.previewReady,
+              snapshot.styleRulesRevision,
+              snapshot.previewStylesRevision,
+            ])}
             ids={snapshot.selectedIds}
             disabled={baseDisabled}
           />

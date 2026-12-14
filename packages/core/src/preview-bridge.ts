@@ -800,8 +800,8 @@ export function tenaoshiBridge(
     return false;
   }
   var watchingStates = false;
-  function liveStates(el) {
-    if (!watchingStates || !el.matches) return '';
+  function liveStates(el, force) {
+    if ((!force && !watchingStates) || !el.matches) return '';
     return [':hover', ':active', ':focus', ':focus-visible', ':disabled']
       .filter(function (pseudo) {
         // In quirks mode a bare :hover or :active can miss non-link elements.
@@ -919,6 +919,17 @@ export function tenaoshiBridge(
       el.localName === 'img' &&
       !el.closest('picture') &&
       !el.hasAttribute('srcset')
+    );
+  }
+
+  // The bounded layer tree omits deep canvas selections. Resolve those only
+  // while marked, without making them available to unrelated edit commands.
+  function comparisonElement(id) {
+    return (
+      elementInstances.find(id) ||
+      Array.from(document.querySelectorAll('[__TENAOSHI_SELECTED_ATTR__]')).find(
+        (node) => elementInstances.identify(node) === id,
+      )
     );
   }
 
@@ -1638,6 +1649,49 @@ export function tenaoshiBridge(
       );
       return;
     }
+    if (e.data.type === 'tenaoshi:compare-elements') {
+      // Sample every selected instance in one turn, without changing pseudo states.
+      const ids = e.data.ids;
+      if (!Array.isArray(ids) || ids.length < 2 || ids.length > 20) return;
+      const names = ['color', 'background-color', 'font-size', 'row-gap', 'column-gap'];
+      for (const prefix of ['margin', 'padding']) {
+        for (const edge of ['top', 'right', 'bottom', 'left']) names.push(prefix + '-' + edge);
+      }
+      const traceNames = names.concat('all');
+      for (const prefix of ['margin', 'padding']) {
+        for (const edge of ['inline-start', 'inline-end', 'block-start', 'block-end'])
+          traceNames.push(prefix + '-' + edge);
+      }
+      const samples = ids.map(function (id) {
+        const element = comparisonElement(id);
+        if (!element || !element.isConnected) return null;
+        const computed = window.getComputedStyle(element);
+        const values = {};
+        for (const name of names) values[name] = computed.getPropertyValue(name);
+        return {
+          id,
+          label: (
+            directLayerText(element) ||
+            element.getAttribute('aria-label') ||
+            element.localName
+          ).slice(0, 60),
+          values,
+          writingMode: computed.writingMode,
+          direction: computed.direction,
+          states: liveStates(element, true),
+          trace: inspectDeclarations(element, traceNames, undefined, true),
+        };
+      });
+      window.parent.postMessage(
+        {
+          type: 'tenaoshi:compare-elements-result',
+          requestId: e.data.requestId,
+          comparison: { width: window.innerWidth, samples },
+        },
+        e.origin,
+      );
+      return;
+    }
     if (e.data.type === 'tenaoshi:measure-layers') {
       var nodes = e.data.ids.map(function (id) {
         return elementInstances.find(id);
@@ -2081,6 +2135,18 @@ export function tenaoshiBridge(
       return null;
     }
 
+    if (e.data.type === 'tenaoshi:select-compared') {
+      const node = comparisonElement(e.data.instanceId);
+      if (
+        node &&
+        node.hasAttribute('__TENAOSHI_SELECTED_ATTR__') &&
+        !blockedLayers.has(e.data.instanceId)
+      ) {
+        node.scrollIntoView({ behavior: 'instant', block: 'nearest' });
+        selectPointerElement(node, false);
+      }
+      return;
+    }
     if (e.data.type === 'tenaoshi:select-element-by-id') {
       var el = e.data.instanceId
         ? elementInstances.find(e.data.instanceId)

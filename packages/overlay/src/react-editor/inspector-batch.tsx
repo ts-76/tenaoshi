@@ -1,3 +1,4 @@
+import { ElementComparison } from './element-comparison.js';
 import { useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import {
@@ -31,11 +32,13 @@ export function BatchInspector({
   editor,
   selection,
   ids,
+  comparisonKey,
   disabled,
 }: {
   editor: EditorSession;
   selection: Selection;
   ids: string[];
+  comparisonKey: string;
   disabled: boolean;
 }) {
   const [working, setWorking] = useState(false);
@@ -69,6 +72,7 @@ export function BatchInspector({
           <Icon icon={Frame} size="sm" />
           <strong>{ids.length} layers selected</strong>
         </div>
+        <ElementComparison key={comparisonKey} editor={editor} ids={ids} disabled={disabled} />
       </section>
       <section className="inspector-section" aria-label="Arrange selected layers">
         <h3>Arrange</h3>

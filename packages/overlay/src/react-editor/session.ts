@@ -120,7 +120,17 @@ type MotionSettings = {
   easing: string;
 };
 type MotionSource = { current?: MotionSettings; available: string[]; authored: string[] };
+export type ComparisonSample = {
+  label: string;
+  id: string;
+  values: Record<string, string>;
+  writingMode: string;
+  direction: string;
+  states: string;
+  trace: DeclarationTrace;
+};
 type InspectorResponse = {
+  comparison?: { width: number; samples: (ComparisonSample | null)[] };
   paths?: string[];
   impact?: { count: number; examples: string[]; width: number; path: string; active: boolean };
   boxes?: LayerBox[];
@@ -704,6 +714,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       data.type === 'tenaoshi:impact-pages-result' ||
       data.type === 'tenaoshi:class-impact-result' ||
       data.type === 'tenaoshi:inspector-rules-result' ||
+      data.type === 'tenaoshi:compare-elements-result' ||
       data.type === 'tenaoshi:measure-layers-result' ||
       data.type === 'tenaoshi:check-image-result' ||
       data.type === 'tenaoshi:annotation-point-result'
@@ -3436,6 +3447,27 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     styleRules,
     watchStates(enabled: boolean) {
       sendToPreview({ type: 'tenaoshi:watch-states', enabled });
+    },
+    selectCompared(instanceId: string) {
+      if (
+        snapshot.selectedIds.includes(instanceId) &&
+        !snapshot.protection.invisible.has(instanceId)
+      )
+        sendToPreview({ type: 'tenaoshi:select-compared', instanceId });
+    },
+    async compareElements(ids: string[], signal: AbortSignal) {
+      const { comparison } = await readInspector(
+        'preview',
+        { type: 'tenaoshi:compare-elements', ids },
+        signal,
+      );
+      if (
+        !comparison ||
+        comparison.samples.length !== ids.length ||
+        comparison.samples.some((item, i) => item?.id !== ids[i])
+      )
+        return;
+      return { width: comparison.width, samples: comparison.samples as ComparisonSample[] };
     },
     async declarationTrace(
       instanceId: string,

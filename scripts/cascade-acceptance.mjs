@@ -3,6 +3,7 @@ import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { pollPreview } from './acceptance-poll.mjs';
 import { createServer } from 'vite';
 import { TenaoshiServer } from '../dist/index.js';
 import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
@@ -14,8 +15,13 @@ import './app.css'
 const sheet = document.createElement('style')
 sheet.textContent = '@import "empty.css" layer(first); @layer second, first; @layer first { .first { padding-right: 24px } } @layer second { .first { padding-right: 18px } }'
 document.head.append(sheet)
-createRoot(document.querySelector('#app')).render(<main><div className="first last">Sample</div><button className="control" disabled>Unavailable</button></main>)`;
-const css = `@layer defaults, emphasis;
+createRoot(document.querySelector('#app')).render(<main><div className="first last">Sample</div><button className="control" disabled>Unavailable</button><button className="base">Baseline</button><button className="same">Equivalent</button><button className="offset">Offset</button><button className="variant">Variant</button>${'<div>'.repeat(14)}<button className="deep">Deep target</button>${'</div>'.repeat(14)}</main>)`;
+const css = `.base,.same,.offset,.variant {color:#ff0000; background-color:rgba(0,0,255,.5); font-size:16px; padding:8px}
+.same {color:color(srgb 1 0 0);background-color:color(srgb 0 0 1 / .5);font-size:1rem}
+.offset {padding-left:10px}
+.variant {font-size:20px;color:color(srgb 0 1 0);background-color:color(srgb 0 0 1 / .6)}
+@media (min-width: 600px) { .offset {padding-left:14px} }
+@layer defaults, emphasis;
 @layer emphasis { .last { padding-left: 20px !important; } }
 @layer defaults { .first.last { width: 80px; } .first { padding-left: 10px !important; } }
 .first { width: 100px; }
@@ -102,18 +108,28 @@ try {
     // Switching tools hides the rulers and changes the iframe scale.
     async function hoverInPreview(selector) {
       const frame = page.locator('iframe[title="App preview"]');
-      const box = await frame.boundingBox();
-      const point = await frame
-        .contentFrame()
-        .locator(selector)
-        .evaluate((el) => {
-          const rect = el.getBoundingClientRect();
-          return [
-            (rect.left + rect.width / 2) / innerWidth,
-            (rect.top + rect.height / 2) / innerHeight,
-          ];
-        });
-      await page.mouse.move(box.x + box.width * point[0], box.y + box.height * point[1]);
+      const target = frame.contentFrame().locator(selector);
+      // The frame can move while the tools change. Recalculate the hit point
+      // until Chromium confirms the real pointer state, before checking CSS.
+      const hovered = await pollPreview(
+        async () => {
+          const box = await frame.boundingBox();
+          if (!box) return false;
+          const point = await target.evaluate((el) => {
+            const rect = el.getBoundingClientRect();
+            return [
+              (rect.left + rect.width / 2) / innerWidth,
+              (rect.top + rect.height / 2) / innerHeight,
+            ];
+          });
+          await page.mouse.move(box.x + box.width * point[0], box.y + box.height * point[1]);
+          // In quirks mode a bare :hover can miss non-link elements.
+          return target.evaluate((el, name) => el.matches(name + ':hover'), selector);
+        },
+        Boolean,
+        { timeout: 6000 },
+      );
+      assert.equal(hovered, true, 'Expected pointer over ' + selector);
     }
     const preview = page
       .locator('.canvas-tools')
@@ -126,18 +142,9 @@ try {
       await details.locator(`dt:text-is("Computed") + dd:text-is("${value}")`).waitFor();
     }
     for (const interact of [false, true]) {
-      if (interact) {
-        await preview.click();
-        await page.evaluate(
-          () =>
-            new Promise((resolve) =>
-              requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-            ),
-        );
-      }
+      if (interact) await preview.click();
       assert.equal(await preview.getAttribute('aria-pressed'), String(interact));
       await hoverInPreview('.first');
-      assert.equal(await sample.evaluate((el) => el.matches('.first:hover')), true);
       await checkOpacity('0.5', 'Source order');
       await hoverInPreview('.control');
       await checkOpacity('0.9', '');
@@ -186,6 +193,53 @@ try {
     console.error(await details.innerText(), errors);
     throw e;
   }
+  const layer = (name) => page.locator('.layer-select').filter({ hasText: name }).last();
+  await layer('Baseline').click();
+  for (const name of ['Equivalent', 'Offset', 'Variant'])
+    await layer(name).click({ modifiers: ['Shift'] });
+  const compare = page.getByRole('button', { name: 'Compare styles', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Compare styles' });
+  await compare.click();
+  await dialog.getByText(/4 properties differ/).waitFor();
+  const different = dialog.locator('td[data-different=true]');
+  assert.equal(await different.count(), 4);
+  for (const name of ['color', 'background-color']) {
+    const row = dialog.getByRole('rowheader', { name, exact: true }).locator('..');
+    assert.equal(await row.locator('td[data-different=true]').count(), 1);
+    assert.equal(await row.locator('td').nth(1).getAttribute('data-different'), 'false');
+    assert.match(await row.locator('td').nth(1).innerText(), /color\(srgb/);
+    assert.equal(await row.locator('td').last().getAttribute('data-different'), 'true');
+  }
+  assert.match(await different.filter({ hasText: '10px' }).innerText(), /\.offset.*app.css/);
+  await dialog.locator('th').filter({ hasText: 'Variant' }).getByText('Exclude').click();
+  assert.equal(await different.count(), 1);
+  await dialog.getByRole('combobox').selectOption({ index: 2 });
+  assert.equal(await different.count(), 2);
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await choose('Viewport', 'Desktop');
+  await compare.click();
+  await dialog.locator('td').filter({ hasText: '14px' }).first().waitFor();
+  await dialog.getByRole('button', { name: /Equivalent/ }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await page.locator('.selection-heading').filter({ hasText: 'Equivalent' }).waitFor();
+  console.log(
+    'PASS comparison: equivalent colors, one spacing change, excluded variant, new baseline, viewport and selection',
+  );
+  assert.equal(await layer('Deep target').count(), 0);
+  const deep = page.frameLocator('iframe[title="App preview"]').locator('.deep');
+  const frameBox = await page.locator('iframe[title="App preview"]').boundingBox();
+  const [x, y] = await deep.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return [(r.left + r.width / 2) / innerWidth, (r.top + r.height / 2) / innerHeight];
+  });
+  await page.keyboard.down('Shift');
+  await page.mouse.click(frameBox.x + x * frameBox.width, frameBox.y + y * frameBox.height);
+  await page.keyboard.up('Shift');
+  await compare.click();
+  await dialog.getByRole('button', { name: /Deep target/ }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await page.locator('.selection-heading').filter({ hasText: 'Deep target' }).waitFor();
+  console.log('PASS canvas-only element comparison and selection');
   assert.equal(await readFile(join(root, 'app.css'), 'utf8'), css);
   assert.equal(await readFile(join(root, 'App.tsx'), 'utf8'), source);
   assert.deepEqual(errors, []);

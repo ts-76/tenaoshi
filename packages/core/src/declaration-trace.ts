@@ -25,6 +25,7 @@ export function inspectDeclarations(
   element: Element,
   names: string[],
   state?: string,
+  independentProperties = false,
 ): DeclarationTrace {
   const rows: TraceDeclaration[] = [];
   const layers = new Map<string, number>();
@@ -60,7 +61,10 @@ export function inspectDeclarations(
         important: style.getPropertyPriority(property) === 'important',
         layerOrder: scope.layer ? layers.get(scope.layer) : undefined,
         uncertain:
-          scope.uncertain || props.length > 1 || !value || /^(revert|revert-layer)$/i.test(value),
+          scope.uncertain ||
+          (!independentProperties && props.length > 1) ||
+          !value ||
+          /^(revert|revert-layer)$/i.test(value),
       });
     }
   }
