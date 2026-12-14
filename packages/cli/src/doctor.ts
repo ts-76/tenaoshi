@@ -38,19 +38,23 @@ export function inspectConfig(source: string, astro: boolean, target?: ViteTarge
     imported(name, 'defineConfig'),
   );
   const exp = body.find((node) => node.type === 'ExportDefaultDeclaration');
-  let config = exp?.declaration;
+  let expressionRoot = exp?.declaration;
+  while (expressionRoot?.type === 'TSSatisfiesExpression')
+    expressionRoot = expressionRoot.expression;
   if (
-    config?.type === 'CallExpression' &&
-    config.callee.type === 'Identifier' &&
-    definitions.includes(config.callee.name)
+    expressionRoot?.type === 'CallExpression' &&
+    expressionRoot.callee.type === 'Identifier' &&
+    definitions.includes(expressionRoot.callee.name)
   ) {
-    const arg = config.arguments[0];
-    if (target && config.arguments.length !== 1) return 'review';
+    let arg = expressionRoot.arguments[0];
+    while (arg?.type === 'TSSatisfiesExpression') arg = arg.expression;
+    if (target && expressionRoot.arguments.length !== 1) return 'review';
     if (arg?.type !== 'ObjectExpression') return 'review';
-    config = arg;
+    expressionRoot = arg;
   }
+  if (expressionRoot?.type !== 'ObjectExpression') return 'review';
+  let config: typeof expressionRoot = expressionRoot;
   for (const key of astro ? ['vite', 'plugins'] : ['plugins']) {
-    if (config?.type !== 'ObjectExpression') return 'review';
     if (config.properties.some((p) => p.type === 'SpreadElement' || p.computed)) return 'review';
     const matches = config.properties.filter(
       (p) =>
