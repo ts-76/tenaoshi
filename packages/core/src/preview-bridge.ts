@@ -1941,6 +1941,17 @@ export function tenaoshiBridge(
         }
         for (var sheet of document.styleSheets) scanMotionSheet(sheet);
         motion = [];
+        // Utilities target the selected JSX instance even without a plain CSS rule.
+        var utilitySafe =
+          !Array.from(inspected.style || []).some((key) => /^animation(-|$)/.test(key)) &&
+          !inspected.getAnimations().some((animation) => !(animation instanceof CSSTransition)) &&
+          !animations.some((entry) => {
+            try {
+              return scopedMatch(inspected, entry.selector, entry.scope);
+            } catch {
+              return true;
+            }
+          });
         for (var rule of rules) {
           if (
             rule.media !== null ||
@@ -1997,6 +2008,7 @@ export function tenaoshiBridge(
           rules: rules.slice(0, 60),
           cascadeIncomplete: rules.length > 60,
           motion: motion,
+          utilitySafe,
           keyframes: keyframes,
           stylesheets,
         },

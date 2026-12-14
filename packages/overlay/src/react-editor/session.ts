@@ -122,7 +122,13 @@ type MotionSettings = {
   loop: boolean;
   easing: string;
 };
-type MotionSource = { current?: MotionSettings; available: string[]; authored: string[] };
+type MotionSource = {
+  version?: 3 | 4;
+  entry?: string;
+  current?: MotionSettings;
+  available: string[];
+  authored: string[];
+};
 export type ComparisonSample = {
   label: string;
   id: string;
@@ -138,6 +144,7 @@ type InspectorResponse = {
   impact?: { count: number; examples: string[]; width: number; path: string; active: boolean };
   boxes?: LayerBox[];
   motion?: MotionTarget[];
+  utilitySafe?: boolean;
   keyframes?: Record<string, number>;
   plainImage?: boolean;
   rules?: InspectorRule[];
@@ -1219,18 +1226,24 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   }
 
   async function motionOptions(target: Selection) {
-    selectedEdit(target);
-    const { motion, keyframes } = await readInspector('preview', {
+    const ref = selectedEdit(target);
+    const { motion, keyframes, utilitySafe, stylesheets } = await readInspector('preview', {
       type: 'tenaoshi:inspector-rules',
       instanceId: target.instanceId,
       motion: true,
     });
-    if (!motion?.length)
-      throw Error('Choose a layer with a simple class in an imported plain CSS file.');
-
-    const options = [];
-    let reason = 'No editable CSS animation target.';
-    for (const item of motion) {
+    const options: (MotionSource & {
+      selector: string;
+      file: string;
+      count: number;
+      source: string;
+      digest: string;
+      usageDigest?: string;
+    })[] = [];
+    let reason = motion?.length
+      ? 'No editable CSS animation target.'
+      : 'Choose a layer with a simple class in an imported plain CSS file.';
+    for (const item of motion ?? []) {
       if (item.scripted) {
         reason = 'JavaScript controls an animation on this class. Edit it in code.';
         continue;
@@ -1264,8 +1277,67 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         reason = String(e);
       }
     }
+    if (utilitySafe && target.sharedInstances === 1 && /\.[jt]sx$/.test(ref.file)) {
+      for (const file of (stylesheets ?? []).filter((file) => /\.css$/i.test(file))) {
+        try {
+          const { styles } = await readInspector('server', {
+            type: 'inspect-tailwind-motion',
+            file,
+          });
+          const info = styles?.motion;
+          if (!styles || !info?.version) continue;
+          const available = info.available.filter(
+            (name) => !keyframes || !Object.hasOwn(keyframes, name),
+          );
+          if (available.length)
+            options.push({
+              ...info,
+              available,
+              selector: 'Tailwind v' + info.version,
+              file: styles.file,
+              count: 1,
+              digest: styles.digest,
+              source: styles.file,
+              usageDigest: ref.expectedDigest,
+            });
+        } catch {
+          /* Ordinary stylesheets have no Tailwind destination. */
+        }
+      }
+    }
     if (!options.length) throw Error(reason);
     return options;
+  }
+  function utilityEdits(
+    target: Selection,
+    option: Awaited<ReturnType<typeof motionOptions>>[number],
+    settings: MotionSettings,
+  ) {
+    const ref = selectedEdit(target);
+    if (!option.entry || option.usageDigest !== ref.expectedDigest || settings.range)
+      throw Error('The class or selection changed. Reopen Animation.');
+    return [
+      {
+        file: option.source,
+        expectedDigest: option.digest,
+        line: 1,
+        column: 1,
+        change: { type: 'motion-definition', value: { entry: option.entry, settings } },
+      },
+      { ...ref, change: { type: 'motion-class', value: settings.name } },
+    ];
+  }
+  async function previewMotion(
+    target: Selection,
+    option: Awaited<ReturnType<typeof motionOptions>>[number],
+    settings: MotionSettings,
+  ) {
+    const result = await requestDiff({
+      type: 'preview-batch',
+      edits: utilityEdits(target, option, settings),
+    });
+    if (!result.success) throw Error(result.error);
+    return result.files;
   }
   async function saveMotion(
     target: Selection,
@@ -1278,6 +1350,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       !available.some(
         (o) =>
           o.selector === option.selector &&
+          o.entry === option.entry &&
+          o.usageDigest === option.usageDigest &&
           o.source === option.source &&
           o.digest === option.digest &&
           o.count === option.count &&
@@ -1290,6 +1364,11 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       snapshot.selectedIds.length !== 1
     )
       throw Error('The class or selection changed. Reopen Animation.');
+    if (option.version)
+      return submit(
+        { type: 'batch-edit', edits: utilityEdits(target, option, settings) },
+        () => {},
+      );
     await submit(
       {
         type: 'edit',
@@ -3254,6 +3333,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     jsxTarget: selectedEdit,
     writeTag,
     motionOptions,
+    previewMotion,
     saveMotion,
     beginSvg(target: Selection) {
       const before = selectedEdit(target);
