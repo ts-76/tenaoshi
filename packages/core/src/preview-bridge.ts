@@ -2207,6 +2207,13 @@ export function tenaoshiBridge(
   // Real-time selection outline alignment loop
   var lastSentRect = null;
   var lastSentStates = null;
+  // A pseudo-class change can publish the starting value of a transition.
+  // Invalidate once for the next frame, even when several properties finish.
+  function invalidateTransitionStyles(event) {
+    if (watchingStates && event.target === selected) lastSentStates = null;
+  }
+  document.addEventListener('transitionend', invalidateTransitionStyles, true);
+  document.addEventListener('transitioncancel', invalidateTransitionStyles, true);
   function updateSelectionLoop() {
     if (selected && selected.isConnected !== false && scrollIdle === null) {
       // Preview mode hides the outline, but open details still follow live states.
