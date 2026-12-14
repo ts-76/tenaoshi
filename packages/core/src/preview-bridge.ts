@@ -1302,7 +1302,7 @@ export function tenaoshiBridge(
       });
   }
 
-  window.addEventListener('message', function (e) {
+  window.addEventListener('message', async function (e) {
     // The editor may have another origin than this page. The referrer names it only until
     // the page navigates; ancestorOrigins names the embedding page for the whole session.
     if (!trustedWindowMessage(e, window.parent, getEditorUrl())) return;
@@ -1315,12 +1315,28 @@ export function tenaoshiBridge(
         let project;
         if (jsx) {
           if (route !== path || location.search + location.hash !== suffix) throw new Error();
-          const roots = Array.from(document.querySelectorAll('[__TENAOSHI_SOURCE_ATTR__]')).filter(
-            (node) => {
-              const stamp = node.getAttribute('__TENAOSHI_SOURCE_ATTR__').replaceAll('\\', '/');
-              return stamp === jsx.source || stamp.endsWith('/' + jsx.source);
-            },
-          );
+          const roots = [];
+          const digests = new Map();
+          for (const node of document.querySelectorAll('[__TENAOSHI_SOURCE_ATTR__]')) {
+            const stamp = node.getAttribute('__TENAOSHI_SOURCE_ATTR__').replaceAll('\\', '/');
+            if (stamp === jsx.nextStamp) roots.push(node);
+            else if (stamp.endsWith('/' + jsx.source)) {
+              // A suffix only narrows the search. Require the complete canonical Vite stamp.
+              if (!digests.has(stamp)) {
+                const bytes = await crypto.subtle.digest(
+                  'SHA-256',
+                  new TextEncoder().encode(stamp),
+                );
+                digests.set(
+                  stamp,
+                  Array.from(new Uint8Array(bytes), (n) => n.toString(16).padStart(2, '0')).join(
+                    '',
+                  ),
+                );
+              }
+              if (digests.get(stamp) === jsx.viteStampDigest) roots.push(node);
+            }
+          }
           if (!roots.length) {
             window.parent.postMessage({ type: 'tenaoshi:css-pending' }, e.origin);
             return;

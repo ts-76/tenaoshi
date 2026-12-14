@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer as createPortReservation } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -543,6 +543,44 @@ try {
     .first()
     .waitFor();
   await heading.evaluate(() => history.replaceState({}, '', '?item=detail#section'));
+  // At tablet width only, mount two lookalikes before the matching Next.js
+  // stamp arrives. Neither the wrong Vite file nor a stale hash may win.
+  const nodeHash = createHash('sha1')
+    .update(original.match(/<section>.*<\/section>/)[0])
+    .digest('hex')
+    .slice(0, 8);
+  await page.addInitScript((hash) => {
+    let attempts = 0;
+    window.addEventListener(
+      'message',
+      (event) => {
+        if (
+          event.source !== parent ||
+          event.data?.type !== 'tenaoshi:compare-css' ||
+          !event.data.jsx ||
+          innerWidth !== 768
+        )
+          return;
+        const section = document.querySelector('section[data-gl-source]');
+        if (!section) return;
+        const stamp = section.getAttribute('data-gl-source');
+        const relative = stamp
+          .slice(stamp.lastIndexOf('/') + 1)
+          .split(':')
+          .slice(0, 3)
+          .join(':');
+        attempts++;
+        section.dataset.attempts = String(attempts);
+        section.setAttribute(
+          'data-gl-source',
+          attempts === 1
+            ? stamp.replace('App.tsx:', 'widgets/App.tsx:')
+            : relative + ':' + (attempts === 2 ? '00000000' : hash),
+        );
+      },
+      true,
+    );
+  }, nodeHash);
   await review.getByRole('button', { name: 'Compare JSX' }).click();
   const inspectHeading = (el) => [
     el.textContent,
@@ -556,6 +594,8 @@ try {
     await review.locator('.css-pair').waitFor({ timeout: 17000 });
     for (const label of ['Before', 'After']) {
       const item = page.frameLocator('iframe[title="' + label + ' JSX"]').locator('h1');
+      if (width === 768)
+        assert.equal(await item.evaluate((el) => el.parentElement.dataset.attempts), '3');
       assert.deepEqual(
         await item.evaluate(inspectHeading),
         label === 'Before' ? beforeHeading : afterHeading,

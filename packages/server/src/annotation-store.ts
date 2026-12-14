@@ -785,7 +785,9 @@ export class AnnotationStore {
         ) {
           group.previewReason = 'files';
         } else {
-          const markup = jsx[0] && annotationJsx(this.source(jsx[0].file), jsx[0]);
+          const markup =
+            jsx[0] &&
+            annotationJsx(this.source(jsx[0].file), jsx[0], this.paths.sourceFile(jsx[0].file));
           const style = css[0] && annotationCss(this.source(css[0].file), css[0]);
           if (jsx.length && !markup) group.previewReason = 'jsx';
           else if (css.length && !style) group.previewReason = 'css';

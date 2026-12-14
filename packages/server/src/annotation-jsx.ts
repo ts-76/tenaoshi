@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { computeNodeHash } from '@tenaoshi/core';
 import { parse } from '@babel/parser';
 import { traverseFast, type JSXElement } from '@babel/types';
 import type { AnnotationFileChange, AnnotationReviewGroup } from '@tenaoshi/core';
@@ -63,6 +65,7 @@ function children(node: JSXElement) {
 export function annotationJsx(
   before: AnnotationFileChange,
   after: AnnotationFileChange,
+  absoluteFile: string,
 ): Patch | undefined {
   if (before.expectedDigest !== after.expectedDigest || !/\.[jt]sx$/i.test(before.file)) return;
   try {
@@ -81,13 +84,22 @@ export function annotationJsx(
       const target = identity(other);
       if (!root || root.tag !== target?.tag || root.className !== target.className) continue;
       const loc = node.loc!.start;
-      const source = before.file + ':' + loc.line + ':' + (loc.column + 1);
+      const position = ':' + loc.line + ':' + (loc.column + 1);
+      const source = before.file + position;
+      // Match stampJSX without disclosing a local absolute path to the frame.
+      const stamps = {
+        source,
+        nextStamp: source + ':' + computeNodeHash(before.content.slice(start, node.end!)),
+        viteStampDigest: createHash('sha256')
+          .update(absoluteFile.replaceAll('\\', '/') + position)
+          .digest('hex'),
+      };
       const old = leaf(node),
         updated = leaf(other);
       if (old && updated && old.text !== updated.text)
         return {
           ...root,
-          source,
+          ...stamps,
           self: true,
           items: [{ ...root, before: old.text, after: updated.text, index: 0 }],
         };
@@ -114,7 +126,7 @@ export function annotationJsx(
         items.length === from.length &&
         items.some((x, i) => x.index !== i || x.before !== x.after)
       )
-        return { ...root, source, self: false, items };
+        return { ...root, ...stamps, self: false, items };
     }
   } catch {
     // Unsupported syntax remains available in source review.
