@@ -204,11 +204,13 @@ test('shows specific Japanese recovery steps for server image errors and preserv
   vi.stubGlobal('localStorage', { setItem: vi.fn() });
   try {
     setLanguage('ja');
+    for (const name of ['a-b.png', 'logo@2x.png'])
+      expect(() => service.stageImage(name, png)).not.toThrow();
     // The dialog stringifies both the rejected mutation and errors from PUT.
     const diagnostic = String(new Error(collision.result.error));
     expect(detailError(diagnostic)).toContain('ローカルファイルの名前を変更');
     for (const [name, data, action] of [
-      ['a#b.png', png, 'ファイル名は'],
+      ['a#b.png', png, 'a-b.png'],
       ['logo.jpg', png, '正しい形式で書き出し直す'],
       ['large.png', Buffer.alloc(5242881), '5 MiB以下の画像を選んでください'],
     ] as const) {
@@ -293,3 +295,32 @@ test('refuse clipboard images whose encoded JSX would exceed the inspection limi
   expect(code).toBe(source);
   expect(fs.readdirSync(dir)).toEqual(['a b.png']);
 });
+
+test.each(['file', 'link'])(
+  'explains invalid asset directories without changing the %s',
+  async (kind) => {
+    const { service, edit, dir, root } = project();
+    const dest = path.join(dir, 'assets');
+    if (kind === 'file') fs.writeFileSync(dest, 'keep');
+    else fs.symlinkSync(root, dest, 'dir');
+    const { result } = await edit(
+      'const App = <main />',
+      service.stageImage('new.png', png),
+      'New',
+    );
+    expect(result.success).toBe(false);
+    vi.stubGlobal('document', { documentElement: { lang: 'en' } });
+    vi.stubGlobal('localStorage', { setItem: vi.fn() });
+    try {
+      setLanguage('ja');
+      expect(detailError(String(result.error))).toContain('public と public/assets');
+      expect(detailError(String(result.error))).toContain('実フォルダー');
+    } finally {
+      setLanguage('en');
+      vi.unstubAllGlobals();
+    }
+    expect(fs.existsSync(path.join(root, 'new.png'))).toBe(false);
+    if (kind === 'file') expect(fs.readFileSync(dest, 'utf8')).toBe('keep');
+    else expect(fs.readlinkSync(dest)).toBe(root);
+  },
+);
