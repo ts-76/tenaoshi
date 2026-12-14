@@ -284,3 +284,22 @@ test('allows an aliased Vite config constraint', () => {
   reactProject("import type {UserConfig as C} from 'vite';export default {} satisfies C");
   expect(setup(root, previewHash()).ok).toBe(true);
 });
+
+test('leaves JSDoc before triple slash references attached to the export', () => {
+  const source =
+    "/** @type {import('vite').UserConfig} */\n/// <reference types=\"vite/client\" />\nexport default {server:{proxy:{'/api':{rewrite:path=>path.slice(4)}}}}";
+  reactProject(source);
+  rmSync(join(root, 'vite.config.ts'));
+  write('vite.config.mjs', source);
+  expect(setup(root).message).toContain('manually');
+  expect(setup(root, '0'.repeat(64)).ok).toBe(false);
+  expect(readFileSync(join(root, 'vite.config.mjs'), 'utf8')).toBe(source);
+});
+test('recognizes the Vite Plus config type inside defineConfig', () => {
+  const read = reactProject(
+    "import {defineConfig, type UserConfig} from 'vite-plus';export default defineConfig({} satisfies UserConfig)",
+  );
+  expect(setup(root, previewHash()).ok).toBe(true);
+  expect(read()).toContain('plugins: [tenaoshiSourceStamping()]');
+  expect(diagnose(root).status).toBe('configured');
+});
