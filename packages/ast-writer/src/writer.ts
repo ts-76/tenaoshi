@@ -1711,7 +1711,7 @@ export function transformJSXBatch(
             (attr) =>
               t.isJSXSpreadAttribute(attr) ||
               (t.isJSXIdentifier(attr.name, { name: 'className' }) &&
-                (!t.isStringLiteral(attr.value) || /(?:^|[:\s])!?animate-/.test(attr.value.value))),
+                /(?:^|[:\s])!?animate-/.test(classLiteral(attr)!.value)),
           )
         )
           throw Error('Choose an element with static classes and no animation utility.');
