@@ -1,6 +1,7 @@
 import { annotationJsx } from './annotation-jsx.js';
 import { annotationCss } from './annotation-css.js';
-import { transformJsx } from './jsx-tools.js';
+import { sourcePreview } from './source-preview.js';
+import { proposedJsx, type JsxProposal, transformJsx } from './jsx-tools.js';
 import { scanImages } from './image-assets.js';
 import { scanDesignTokens, tokenChange } from './design-tokens.js';
 import { sharedReplacement } from './annotation-edits.js';
@@ -54,6 +55,7 @@ type BatchRecord = Omit<AnnotationBatch, 'annotations'> & {
   sharedBases?: { file: string; content: string }[];
   approved?: boolean | string[];
   inlineSelection?: string;
+  pendingJsx?: string[];
 };
 interface WorkspaceAnnotations {
   version: 1;
@@ -417,6 +419,7 @@ export class AnnotationStore {
       sharedBases: _bases,
       approved: _approved,
       inlineSelection: _selection,
+      pendingJsx: _pendingJsx,
       ...batch
     }: BatchRecord,
   ): AnnotationBatch {
@@ -558,7 +561,56 @@ export class AnnotationStore {
     return { file: relative, content, expectedDigest: contentDigest(content) };
   }
 
-  report(batchId: string, results: AnnotationResult[], changes: AnnotationFileChange[] = []) {
+  proposeJsx(batchId: string, annotationId: string, input: JsxProposal) {
+    const note = this.getBatch(batchId).annotations.find((n) => n.id === annotationId);
+    const target = note?.anchor.source?.match(/^(.*?):(\d+):(\d+)(?::[a-f0-9]+)?$/i);
+    if (
+      !target ||
+      !note?.sourceDigest ||
+      target[1] !== input.file ||
+      Number(target[2]) !== input.line ||
+      Number(target[3]) !== input.column
+    )
+      throw Error('Select the exact JSX source of a pinned annotation.');
+    const base = this.source(input.file, /\.[jt]sx$/i);
+    if (note.sourceDigest !== input.expectedDigest || base.expectedDigest !== input.expectedDigest)
+      throw Error('STALE_DIGEST: Refresh and pin the current element.');
+    const content = proposedJsx(base.content, input);
+    const files = sourcePreview([{ file: base.file, before: base.content, after: content }]);
+    const batch = this.report(
+      batchId,
+      [{ id: annotationId, status: 'done', message: 'JSX · ' + input.operation }],
+      [{ ...base, content, annotationId }],
+      annotationId,
+    );
+    return { batch, files };
+  }
+
+  rejectJsx(batchId: string, annotationId: string) {
+    if (this.applying.has(batchId)) throw Error('This proposal is already being applied.');
+    this.change((state) => {
+      const record = this.record(state, batchId);
+      const note = this.describe(state, record).annotations.find((n) => n.id === annotationId);
+      if (
+        !record.pendingJsx?.includes(annotationId) ||
+        note?.status !== 'done' ||
+        !note.hasProposal
+      )
+        throw Error('This proposal is no longer pending.');
+      record.changes = record.changes?.filter((change) => change.annotationId !== annotationId);
+      record.pendingJsx = record.pendingJsx.filter((id) => id !== annotationId);
+      note.status = 'needs_review';
+      note.hasProposal = false;
+      note.message = 'JSX proposal rejected.';
+    });
+  }
+
+  report(
+    batchId: string,
+    results: AnnotationResult[],
+    changes: AnnotationFileChange[] = [],
+    jsxId?: string,
+  ) {
     if (
       !Array.isArray(results) ||
       !results.length ||
@@ -678,6 +730,7 @@ export class AnnotationStore {
         throw new Error('Cannot attach files to a previously completed result.');
       const hasPriorProposal = !!record.changes?.length;
       record.changes = [...files.values()];
+      if (jsxId && hasNewResults) (record.pendingJsx ??= []).push(jsxId);
       for (const file of new Set(grouped.map((change) => change.file))) {
         const sameFile = grouped.filter((change) => change.file === file);
         if (sameFile.length < 2) continue;
@@ -745,6 +798,7 @@ export class AnnotationStore {
     }
     return {
       groups,
+      pendingJsx: record.pendingJsx,
       replacements,
       approvalIds: (keys: string[]) =>
         batch.annotations
@@ -759,14 +813,16 @@ export class AnnotationStore {
   }
 
   async reviewGroups(id: string): Promise<AnnotationReviewGroup[]> {
-    const { groups, replacements } = this.proposal(id);
+    const { groups, replacements, pendingJsx } = this.proposal(id);
     return Promise.all(
       [...groups.keys()].map(async (key) => {
+        const canReject = pendingJsx?.includes(key);
         const changes = replacements([key]);
         const result = await this.mutations.previewReplacements(changes);
         if (!result.success)
           return {
             id: key,
+            canReject,
             files: [],
             error:
               changes.map((file) => file.file).join(', ') +
@@ -774,7 +830,7 @@ export class AnnotationStore {
               result.error +
               ' Request an updated proposal before applying this group.',
           };
-        const group: AnnotationReviewGroup = { id: key, files: result.files };
+        const group: AnnotationReviewGroup = { id: key, canReject, files: result.files };
         const jsx = changes.filter((change) => /\.[jt]sx$/i.test(change.file));
         const css = changes.filter((change) => /\.css$/i.test(change.file));
         if (
@@ -843,6 +899,9 @@ export class AnnotationStore {
         if (!result.success) throw new Error(result.error);
       }
       this.change((state) => {
+        // After Undo the proposal must remain available to Redo.
+        const batch = this.record(state, id);
+        batch.pendingJsx = batch.pendingJsx?.filter((key) => !ids.includes(key));
         for (const note of state.annotations) {
           if (ids.includes(note.id)) note.status = 'applied';
         }

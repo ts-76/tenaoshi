@@ -1,5 +1,5 @@
 import { maxImageBytes } from './image-assets.js';
-import { jsxAction } from './jsx-tools.js';
+import { jsxAction, jsxProposal } from './jsx-tools.js';
 import { gitCommand, type GitReview } from './git-review.js';
 import { PreviewReads } from './preview-reads.js';
 import { createHash, timingSafeEqual } from 'node:crypto';
@@ -72,6 +72,7 @@ const action = z.discriminatedUnion('action', [
     items: z.array(inlineStyle).min(1).max(100),
     viewport,
   }),
+  z.strictObject({ action: z.literal('reject-jsx'), batchId: id, annotationId: id }),
   z.strictObject({ action: z.literal('review'), batchId: id }),
   z.strictObject({
     action: z.literal('apply'),
@@ -214,6 +215,9 @@ export function createAnnotationRoutes(options: {
               files: groups.flatMap((group) => group.files),
             });
           }
+          case 'reject-jsx':
+            store.rejectJsx(command.batchId, command.annotationId);
+            break;
           case 'apply':
             await store.apply(command.batchId, command.groups);
             break;
@@ -372,6 +376,19 @@ export function createAnnotationRoutes(options: {
           annotations: readOnly,
         },
         ({ batchId, file }) => toolResult(store.readSource(batchId, file)),
+      );
+      server.registerTool(
+        'propose_jsx_edit',
+        {
+          description:
+            'Propose one static JSX edit for a source-pinned annotation. Use the exact file, 1-based line and column, and expectedDigest from read_annotation_source. For insert supply jsx and target the parent. For move or duplicate supply parent {line,column} in the same file. Use index before the original zero-based direct child, or child count to append. For extract supply only name (PascalCase). Returns a diff and reports the result for editor approval. Never applies.',
+          inputSchema: jsxProposal.extend({ batchId: id, annotationId: id }),
+          annotations: write,
+        },
+        ({ batchId, annotationId, ...input }) => {
+          const { batch, files } = store.proposeJsx(batchId, annotationId, input);
+          return toolResult({ ...batchSummary(batch), files });
+        },
       );
       server.registerTool(
         'report_annotation_results',

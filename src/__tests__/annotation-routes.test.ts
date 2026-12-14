@@ -117,6 +117,7 @@ test('advertises the annotation tools over authenticated MCP', async () => {
     'begin_annotation_batch',
     'read_annotation_styles',
     'read_annotation_source',
+    'propose_jsx_edit',
     'report_annotation_results',
   ]);
   expect((await f.request(mcpPath)).status).toBe(401);

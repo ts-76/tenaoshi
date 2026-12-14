@@ -48,6 +48,7 @@ export interface Annotation {
 }
 
 export interface AnnotationReviewGroup {
+  canReject?: boolean;
   previewReason?: 'jsx' | 'css' | 'files';
   jsx?: {
     source: string;

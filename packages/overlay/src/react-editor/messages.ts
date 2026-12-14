@@ -244,6 +244,8 @@ export const japanese: Readonly<Record<string, string>> = {
     'これらのファイルはまとめて適用する必要があります。',
   'Apply or discard your staged editor changes first.':
     '先に保留中の編集を適用または破棄してください。',
+  'Reject JSX proposal': 'JSX の提案を却下',
+  'Reject this proposal without editing the source?': 'ソースを変更せず、この提案を却下しますか？',
   'Apply selected ({0})': '選択した変更を適用（{0}件）',
   'Place annotation on canvas': 'キャンバスに注釈を配置',
   'Click to place a pin': 'クリックしてピンを配置',
