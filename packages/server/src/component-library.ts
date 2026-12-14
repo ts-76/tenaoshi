@@ -183,6 +183,10 @@ function isClient(program: t.Program) {
   return program.directives.some((d) => d.value.value === 'use client');
 }
 
+function isServerActionModule(program: t.Program) {
+  return !isClient(program) && program.directives.some((d) => d.value.value === 'use server');
+}
+
 function* dependencies(program: t.Program) {
   for (const node of program.body) {
     if (!(
@@ -241,6 +245,7 @@ function hasClientParent(paths: ProjectPaths, caller: string) {
         } catch {
           continue;
         }
+        if (isServerActionModule(program)) continue;
         if (isClient(program)) clients.add(file);
         for (const spec of dependencies(program)) {
           if (!spec.startsWith('./') && !spec.startsWith('../')) continue;
@@ -273,7 +278,10 @@ function hasClientParent(paths: ProjectPaths, caller: string) {
 
 function checkImports(paths: ProjectPaths, file: string, caller: string, callerProgram: t.Program) {
   let parentClient: boolean | undefined;
-  const queue = [{ file, client: isClient(callerProgram) }],
+  type Boundary = 'caller' | 'client' | 'server';
+  const queue: { file: string; client: Boundary }[] = [
+      { file, client: isClient(callerProgram) ? 'client' : 'caller' },
+    ],
     seen = new Set<string>();
   let remaining = maxScanBytes;
   while (queue.length) {
@@ -286,9 +294,17 @@ function checkImports(paths: ProjectPaths, file: string, caller: string, callerP
     const code = read(paths, next, remaining);
     remaining -= Buffer.byteLength(code);
     const { program } = parseModule(code);
-    const client = inherited || isClient(program);
+    const client: Boundary = isClient(program)
+      ? 'client'
+      : isServerActionModule(program)
+        ? 'server'
+        : inherited;
     for (const spec of dependencies(program)) {
-      if (spec === 'server-only' && (client || (parentClient ??= hasClientParent(paths, caller))))
+      if (
+        spec === 'server-only' &&
+        (client === 'client' ||
+          (client === 'caller' && (parentClient ??= hasClientParent(paths, caller))))
+      )
         throw Error('A client component cannot import a server-only module.');
       if (spec.startsWith('./') || spec.startsWith('../'))
         queue.push({ file: resolveLocal(paths, next, spec), client });
