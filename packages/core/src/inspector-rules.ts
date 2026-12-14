@@ -13,6 +13,7 @@ export interface InspectorRule {
   generated?: true;
   /** Participates in the cascade without being an addressable editor target. */
   cascadeOnly?: true;
+  container?: 'active' | 'unknown';
 }
 
 export function inspectorRules(
@@ -92,6 +93,36 @@ export function inspectorRules(
     }
   }
 
+  // Let the browser resolve named containers, writing modes and style queries.
+  // Reset the marker on every element so a match on an ancestor cannot leak in.
+  type QueryState = 'active' | 'inactive' | 'unknown';
+  const queries = new Map<string, QueryState>();
+  function containerState(condition: string): QueryState {
+    const cached = queries.get(condition);
+    if (cached) return cached;
+    let state: QueryState = 'unknown';
+    try {
+      const sheet = new CSSStyleSheet();
+      const marker = '--tenaoshi-query-' + Math.random().toString(36).slice(2);
+      sheet.insertRule('* { ' + marker + ':0!important }', 0);
+      sheet.insertRule('@container ' + condition + ' { * { ' + marker + ':1!important } }', 1);
+      const doc = win.document;
+      const previous = Array.from(doc.adoptedStyleSheets);
+      doc.adoptedStyleSheets = [...previous, sheet];
+      try {
+        const value = win.getComputedStyle(element).getPropertyValue(marker).trim();
+        if (value === '1') state = 'active';
+        if (value === '0') state = 'inactive';
+      } finally {
+        doc.adoptedStyleSheets = previous;
+      }
+    } catch {
+      // Keep potentially overriding declarations when probing is unavailable.
+    }
+    queries.set(condition, state);
+    return state;
+  }
+
   function add(
     rules: CSSRuleList,
     file: string,
@@ -100,14 +131,42 @@ export function inspectorRules(
     matchesViewport = false,
     matchesMedia = false,
     cascadeOnly = false,
+    conditions: string[] = [],
   ) {
     for (const rule of Array.from(rules)) {
       if (result.length >= limit) return;
-      if (rule.type === 12) {
+      if (typeof CSSContainerRule !== 'undefined' && rule instanceof CSSContainerRule) {
+        add(rule.cssRules, file, media, authored, matchesViewport, matchesMedia, true, [
+          ...conditions,
+          rule.conditionText,
+        ]);
+      } else if (rule.type === 12) {
         const feature = rule as CSSSupportsRule;
         if (CSS.supports(feature.conditionText))
-          add(feature.cssRules, file, media, authored, matchesViewport, matchesMedia, true);
-      } else if (!media && rule.type === 4) {
+          add(
+            feature.cssRules,
+            file,
+            media,
+            authored,
+            matchesViewport,
+            matchesMedia,
+            true,
+            conditions,
+          );
+      } else if (media && rule.type === 4) {
+        const nested = rule as CSSMediaRule;
+        if (win.matchMedia(nested.conditionText).matches)
+          add(
+            nested.cssRules,
+            file,
+            media,
+            authored,
+            matchesViewport,
+            matchesMedia,
+            true,
+            conditions,
+          );
+      } else if (rule.type === 4) {
         const mediaRule = rule as CSSMediaRule;
         const matchesWidth = Array.from(mediaRule.media).some(
           (query) =>
@@ -122,12 +181,15 @@ export function inspectorRules(
           matchesWidth,
           win.matchMedia(mediaRule.conditionText).matches,
           cascadeOnly,
+          conditions,
         );
       } else if (rule.type === 1) {
         const selector = (rule as CSSStyleRule).selectorText;
         if (!selector || selector.length > 1024) continue;
         try {
           if (element.matches(selector)) {
+            const states = conditions.map(containerState);
+            if (states.includes('inactive')) continue;
             const key = JSON.stringify([file, selector, media]);
             // The menu needs one lookup per source, but equal-specificity
             // declarations must retain their individual positions.
@@ -136,6 +198,9 @@ export function inspectorRules(
               file,
               selector,
               media,
+              ...(states.length && {
+                container: states.includes('unknown') ? 'unknown' : 'active',
+              }),
               ...((cascadeOnly || seen.has(key)) && { cascadeOnly: true }),
               ...(matchedSelectors && { matchedSelectors }),
               ...(matchesViewport && { matchesViewport: true }),
