@@ -60,9 +60,9 @@ export function cssApproval(
             .replace(/^(inline|block)-size$/, 'size')
             .replace(/^(width|height)$/, 'size');
         const name = family(d.prop);
-        const scope = JSON.stringify([rule.selector, name]);
+        // Different selectors can match the same element. Check all changed declarations together.
         if (
-          families.has(scope) ||
+          families.has(name) ||
           rule.nodes.some(
             (x) =>
               x !== d &&
@@ -72,7 +72,7 @@ export function cssApproval(
           root.nodes.some((x) => x !== rule && x.type === 'rule' && x.selector === rule.selector)
         )
           return { reason: dependent };
-        families.add(scope);
+        families.add(name);
         const start = bom + d.source.start.offset + d.prop.length + (d.raws.between ?? ':').length;
         if (original.slice(start, start + d.value.length) !== d.value || parts.length >= 32)
           return { reason: unsupported };
