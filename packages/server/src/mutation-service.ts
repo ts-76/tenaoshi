@@ -264,6 +264,7 @@ export class MutationService {
               ...buffer,
               file: path.relative(this.projectRoot, buffer.file).replace(/\\/g, '/'),
             })),
+            { impact: buffers.size === 1 },
           ),
         };
       } catch (error) {
@@ -445,6 +446,7 @@ export class MutationService {
               ...buffer,
               file: path.relative(this.projectRoot, buffer.file).replace(/\\/g, '/'),
             })),
+            { impact: buffers.size === 1 },
           ),
         };
       } catch (error) {

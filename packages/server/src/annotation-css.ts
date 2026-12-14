@@ -24,15 +24,19 @@ export function annotationCss(
   before: AnnotationFileChange,
   after: AnnotationFileChange,
 ): AnnotationReviewGroup['css'] {
-  if (
-    before.expectedDigest !== after.expectedDigest ||
-    !/\.css$/i.test(before.file) ||
-    /\.module\.css$/i.test(before.file)
-  )
-    return;
+  if (before.expectedDigest !== after.expectedDigest) return;
+  return literalCssPatch(before.file, before.content, after.content);
+}
+
+export function literalCssPatch(
+  file: string,
+  original: string,
+  replacement: string,
+): AnnotationReviewGroup['css'] {
+  if (!/\.css$/i.test(file) || /\.module\.css$/i.test(file)) return;
   try {
-    const root = postcss.parse(before.content);
-    const proposed = postcss.parse(after.content);
+    const root = postcss.parse(original);
+    const proposed = postcss.parse(replacement);
     let patch: AnnotationReviewGroup['css'];
     root.each((rule, i) => {
       const next = proposed.nodes[i];
@@ -56,7 +60,7 @@ export function annotationCss(
           return;
         if (patch) return;
         patch = {
-          file: before.file,
+          file,
           selector: rule.selector,
           property: decl.prop,
           before: decl.value,
@@ -66,7 +70,7 @@ export function annotationCss(
         decl.value = changed.value;
       });
     });
-    if (patch && root.toString() === after.content) return patch;
+    if (patch && root.toString() === replacement) return patch;
   } catch {
     // Keep the source diff available for unsupported syntax.
   }

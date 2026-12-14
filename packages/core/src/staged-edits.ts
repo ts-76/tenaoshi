@@ -53,6 +53,7 @@ export const MAX_STAGED_OPERATIONS = 40;
 export const MAX_STAGED_FILES = 8;
 
 export interface SourcePreviewFile {
+  impact?: import('./annotations.js').AnnotationReviewGroup['css'];
   file: string;
   hunks: {
     beforeStart: number;

@@ -1,3 +1,4 @@
+import { literalCssPatch } from './annotation-css.js';
 import type { SourcePreviewFile } from '@tenaoshi/core';
 
 type Hunk = SourcePreviewFile['hunks'][number];
@@ -62,6 +63,7 @@ function changedLines(before: string[], after: string[]): Line[] {
 
 export function sourcePreview(
   buffers: Iterable<{ file: string; before: string; after: string }>,
+  options: { impact?: boolean } = {},
 ): SourcePreviewFile[] {
   const files: SourcePreviewFile[] = [];
   for (const { file, before, after } of buffers) {
@@ -86,7 +88,8 @@ export function sourcePreview(
       }
       return { beforeStart, afterStart, lines: lines.slice(start, end) };
     });
-    files.push({ file, hunks });
+    const impact = options.impact && literalCssPatch(file, before, after);
+    files.push(impact ? { file, hunks, impact } : { file, hunks });
   }
   if (Buffer.byteLength(JSON.stringify(files)) > MAX_PREVIEW_BYTES) throw previewLimit();
   return files;

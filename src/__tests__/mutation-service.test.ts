@@ -896,3 +896,20 @@ test('counts global classes composed by a CSS Module used in another component',
     dedicatedClasses: ['accent'],
   });
 });
+
+test('impact previews only project complete literal class or token value changes', () => {
+  const impact = (before: string, after: string) =>
+    sourcePreview([{ file: 'app.css', before, after }], { impact: true })[0].impact;
+  expect(impact('.card { color: red }', '.card { color: blue }')).toMatchObject({
+    selector: '.card',
+    property: 'color',
+    before: 'red',
+    after: 'blue',
+  });
+  expect(impact(':root{--space:1px}', ':root{--space:2px}')).toMatchObject({
+    property: '--space',
+    after: '2px',
+  });
+  expect(impact('.card{color:red}', '.card{color:blue;width:12px}')).toBeUndefined();
+  expect(impact('.card{color:red}', '.card{color:var(--primary)}')).toBeUndefined();
+});
