@@ -116,8 +116,19 @@ export function scanDesignTokens(paths: ProjectPaths, className?: string) {
       const sheet = parseStylesheet(code, file);
       if (!names)
         sheet.walkAtRules((rule) => {
-          if (cssIdentifier(rule.name).toLowerCase() === 'property')
-            unavailable.add(cssIdentifier(rule.params.trim()));
+          // PostCSS may split an escaped at-keyword between name and params.
+          const start = rule.source?.start?.offset;
+          if (start == null) return;
+          const header = code.slice(
+            start + (code.startsWith('\uFEFF') ? 1 : 0),
+            (rule.source?.end?.offset ?? code.length) + 2,
+          );
+          const match =
+            /^@((?:[\w-]|\\(?:[a-f\d]{1,6}(?:\r\n|[ \t\r\n\f])?|[^\r\n\f]))+)(?:\s|\/\*[\s\S]*?\*\/)+((?:[^\s{;/\\]|\\(?:[a-f\d]{1,6}(?:\r\n|[ \t\r\n\f])?|[^\r\n\f]))+)/i.exec(
+              header,
+            );
+          if (match && cssIdentifier(match[1]).toLowerCase() === 'property')
+            unavailable.add(cssIdentifier(match[2]));
         });
       sheet.walkDecls((decl) => {
         if (findings >= 2000) {
