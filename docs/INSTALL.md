@@ -2,29 +2,35 @@
 
 [日本語](INSTALL.ja.md)
 
-On 2026-12-13 the [public npm registry](https://registry.npmjs.org/tenaoshi) returned 404 for `tenaoshi`. Build a local package with [Vite+](https://viteplus.dev) (`vp`), Node.js 24.11+ and pnpm 12. Start in a directory outside any workspace with both destination names available.
+Use Node.js 24.11 or later and pnpm 12. For an existing app, install [Tenaoshi from npm](https://www.npmjs.com/package/tenaoshi) in the app directory.
 
 ```sh
-git clone https://github.com/ts-76/tenaoshi.git
-cd tenaoshi
-vp install
-vp run build
-vp pm pack -- --ignore-scripts
+pnpm add -D tenaoshi
 ```
+
+Continue with [Vite or Astro](#add-to-an-existing-app) or [Next.js App Router](#nextjs-app-router). To try the sample instead, start with the steps below.
 
 ## Try a first edit
 
-From the repository root, copy the [React sample](../examples/first-edit) alongside the checkout. Substitute the filename printed by the pack command if it differs. The sample allows esbuild's install script. Approval for optional agent skills is unnecessary for this edit.
+Run these commands in an empty directory outside any workspace. The clone supplies the preconfigured [React sample](../examples/first-edit). You can skip building Tenaoshi.
 
 ```sh
+git clone --depth 1 https://github.com/ts-76/tenaoshi.git
+cd tenaoshi
 cp -R examples/first-edit ../tenaoshi-first-edit
 cd ../tenaoshi-first-edit
-pnpm add -D ../tenaoshi/tenaoshi-0.1.1.tgz
+pnpm add -D tenaoshi
 pnpm exec tenaoshi doctor
 pnpm run dev
 ```
 
-Open the URL after `[Tenaoshi] Editor:`. In **Desktop** and **Instant**, click **First edit** in the preview, set **Width** to `240` and press Enter. Check that `card.css` changes from `180px` to `240px` and `App.jsx` stays unchanged. Reload and select the button again to verify the width. Stop the server with Ctrl+C.
+Installing agent skills is optional.
+
+1. Open the URL after `[Tenaoshi] Editor:`. Choose **Desktop** and **Instant**.
+2. Click **First edit** in the preview, set **Width** to `240` and press Enter.
+3. Check that `card.css` changes from `180px` to `240px` and `App.jsx` stays unchanged.
+4. Choose **Open Live Preview**. Reload only the new tab and verify the button is still 240px wide.
+5. Return to the original editor tab and click **Undo**. Verify that the button in both tabs and the width in `card.css` return to `180px`. Stop the server with Ctrl+C.
 
 See [framework support](../README.md#edit-the-canvas) and [contributing](../CONTRIBUTING.md#verify-a-change).
 
@@ -36,7 +42,7 @@ The check reads the manifest and standard config files without evaluating
 project code, installing skills, starting a server or writing files.
 
 - `configured` (exit 0) means the declared packages resolve and a static Vite or Astro plugin list calls the imported `tenaoshiSourceStamping()`. Run the first edit to verify the live app.
-- `missing` means you should check the app directory, local archive, installed dependencies or plugin setup as indicated.
+- `missing` means you should check the app directory, installed dependencies or plugin setup as indicated.
 - `unsupported` means no supported project was detected here. Check the app directory inside a workspace. Next.js needs the App Router.
 - `review` means the CLI needs a manual check. Inspect aliased or wrapped plugins, options, custom configs and Next.js settings before changing them.
 
@@ -45,26 +51,26 @@ the check cannot confirm it. Avoid registering the plugin twice.
 
 ## Next.js App Router
 
-After packing the tarball above, run these commands from the repository root. Tested locally with Next.js 16.5.1, React 19.3.1 and Node.js 24.
+Run these commands from the Tenaoshi repository root. If you need the samples, run just the clone and `cd tenaoshi` commands in [Try a first edit](#try-a-first-edit) first. Tested locally with Next.js 16.5.1, React 19.3.1 and Node.js 24.
 
 ```sh
 cp -R examples/next-app ../tenaoshi-next
 cd ../tenaoshi-next
-pnpm add -D ../tenaoshi/tenaoshi-0.1.1.tgz
+pnpm add -D tenaoshi
 pnpm run dev
 ```
 
 In another terminal in the same app directory run `pnpm run editor`. If Next started on a different port, pass it explicitly, for example `pnpm exec tenaoshi 3001`. Open http://127.0.0.1:7777 and select **First Next edit**. Change **Properties → Text content**, click **Apply text** and check both the preview and `app/page.jsx`. Click **Undo** to restore both. Stop both servers with Ctrl+C.
 
-For an existing app, merge the [webpack rule](../examples/next-app/next.config.js) into your config. Add the development attribute from the [root layout](../examples/next-app/app/layout.jsx) together with [PreviewReady](../examples/next-app/app/preview-ready.jsx). The editor waits for the client effect before touching the hydrated page. Adding only the attribute leaves it waiting.
+### Existing Next.js apps
 
-Use `next dev --webpack` without a Vite plugin. Turbopack and production builds are outside this integration. The loader stamps host elements with coordinates and a hash when JSX matches the original file. Component calls are skipped. If the source location or content cannot be verified, reload and reselect before editing.
+If needed, run `pnpm add -D tenaoshi` in the app directory. Merge the [webpack rule](../examples/next-app/next.config.js) into your config. Add the development attribute from the [root layout](../examples/next-app/app/layout.jsx) together with [PreviewReady](../examples/next-app/app/preview-ready.jsx). The editor waits for the client effect before touching the hydrated page. Adding only the attribute leaves it waiting.
+
+Start `pnpm exec next dev --webpack` and run `pnpm exec tenaoshi 3000` in another terminal, using the actual app port. No Vite plugin is needed. Turbopack and production builds are outside this integration. The loader stamps host elements with coordinates and a hash when JSX matches the original file. Component calls are skipped. If the source location or content cannot be verified, reload and reselect before editing.
 
 ## Add to an existing app
 
-Run `pnpm add -D /absolute/path/to/tenaoshi-0.1.1.tgz` in the app with the actual archive path. Keep the archive available for future installs.
-
-Add Tenaoshi to the existing plugin list. Keep the framework plugins in place.
+If needed, run `pnpm add -D tenaoshi` in the app directory. Add `tenaoshiSourceStamping()` before the existing framework plugins.
 
 ```ts
 // vite.config.ts
@@ -99,6 +105,8 @@ If the preview is blank, check that the app URL works directly. If you can selec
 
 ## Coding agents
 
+> **Version 0.1.1** bundles an older setup skill. Running `pnpm exec tenaoshi install-skills` copies its local archive instructions. For npm installation and Next.js App Router, use the [current setup skill in the repository](../skills/tenaoshi-setup/SKILL.md) and the [App Router steps](#nextjs-app-router) above.
+
 Run `pnpm exec tenaoshi install-skills` to install the bundled [editing](../skills/tenaoshi/SKILL.md), [setup](../skills/tenaoshi-setup/SKILL.md) and [component registry](../skills/tenaoshi-component-segregator/SKILL.md) skills. The installer uses `.agents/skills/` by default and also copies to `.claude/skills/` when it detects Claude Code. Use `--agent agents`, `--agent claude` or `--agent all` to choose.
 
 To connect an MCP client, supply a value for `TENAOSHI_MCP_TOKEN` in the environment of the editor process. Configure the client for HTTP at the editor origin plus `/__tenaoshi/mcp`, with that value as its bearer token. Use **Copy agent prompt** in **Annotations** to queue the selected notes and copy their request.
@@ -125,6 +133,14 @@ By default agents submit proposals for review. For one direct change, open **Des
 
 **Find inline styles…** in **Annotations** scans JSX source files and can queue selected findings for a coding agent. **Move inline styles…** in the properties panel handles eligible declarations on the selected layer in the editor itself.
 
-## Switching to npm
+## Test a local build
 
-Use the local archive above until the registry package and its default version have been verified and a fresh installation passes the first edit and reload. Update both language guides together following the [release checklist](RELEASE.md).
+To try unreleased changes, install [Vite+](https://viteplus.dev/guide/global-cli#install) and build an archive in the Tenaoshi repository root.
+
+```sh
+vp install
+vp run build
+vp pm pack -- --ignore-scripts
+```
+
+In the app, replace `pnpm add -D tenaoshi` with `pnpm add -D /absolute/path/to/tenaoshi-0.1.1.tgz`, substituting the actual archive path printed by the pack command. Keep the archive for reinstalls.

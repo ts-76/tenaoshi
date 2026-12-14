@@ -1,9 +1,6 @@
 # Preparing an npm release
 
-The candidate is the unscoped public package `tenaoshi@0.1.1` on
-[registry.npmjs.org](https://registry.npmjs.org/tenaoshi). The registry returned
-404 on 2026-12-13. That response does not reserve the name or establish publishing
-rights. Keep the local archive instructions until the registry checks below pass.
+[Tenaoshi](https://www.npmjs.com/package/tenaoshi) is published as the unscoped public package `tenaoshi`. Use this checklist for subsequent releases.
 
 ## Verify without publishing
 
@@ -27,7 +24,7 @@ checks that only the CSS changed and reloads the page. The test does not
 publish. Remove the local archive after inspection or move it outside the checkout.
 
 - Confirm the intended version in [package.json](../package.json), the proposed
-  tag and the release notes agree. The initial stable tag would be `v0.1.1`.
+  tag and the release notes agree.
 - Review [LICENSE](../LICENSE) (Apache-2.0) and [NOTICE](../NOTICE), including
   the Glide attribution. Check the CLI, root API, Vite and Babel plugins, Next
   loader, editor JS and CSS. Both `skills/` and `dist/skills/` ship the skill
@@ -52,7 +49,7 @@ does not establish those permissions.
    the version already existed. If a job fails, inspect the registry before
    retrying. Never overwrite a released version. Use a new patch version for a fix.
 
-## Switch both guides together
+## Verify the public package
 
 From the released checkout, check the exact version, repository, provenance,
 published archive and default tag. Inspect the public tarball against the reviewed
@@ -60,24 +57,27 @@ file list and contents. Investigate any unexpected difference before recommendin
 
 ```sh
 version=$(node -p "require('./package.json').version")
-pnpm view "tenaoshi@$version" version repository dist --json --registry=https://registry.npmjs.org/
+pnpm view "tenaoshi@$version" --json --registry=https://registry.npmjs.org/
 pnpm view tenaoshi dist-tags --json --registry=https://registry.npmjs.org/
 sample=$(mktemp -d)
 cp -R examples/first-edit/. "$sample/"
 cd "$sample"
 pnpm add -D -E "tenaoshi@$version" --registry=https://registry.npmjs.org/
+pnpm exec tenaoshi doctor
 pnpm run dev
 ```
 
 Use a fresh sample without a lockfile or node_modules. Follow the
-[first edit](INSTALL.md#try-a-first-edit) through reload and stop the server.
+[first edit](INSTALL.md#try-a-first-edit) to change the button width to `240px`.
+Reload the separate **Live Preview** tab and verify the width persists. In the
+original editor tab, click **Undo**. Check that both previews and `card.css`
+return to `180px` and that `App.jsx` is unchanged. Stop the server.
 Confirm the installed version and registry integrity in the new lockfile.
 
-Once that works and `latest` points to the verified version, change
-[README](../README.md), [日本語 README](../README.ja.md), [Install](INSTALL.md),
-[日本語の導入手順](INSTALL.ja.md) and the [setup skill](../skills/tenaoshi-setup/SKILL.md)
-in one PR. Lead with `pnpm add -D tenaoshi` for both the sample and existing
-apps, including Next.js. Keep the local build as a fallback. Remove dated 404
-claims and test the unpinned command in a second fresh sample. The first archive
-retains the guides it shipped with. Include the revised guides in the next
-approved package version.
+Repeat the edit, reload and Undo checks in another fresh sample with
+`pnpm add -D tenaoshi`. Confirm that `latest` installs the intended version.
+
+When setup changes, update the [README](../README.md), [日本語 README](../README.ja.md),
+[Install](INSTALL.md), [日本語の導入手順](INSTALL.ja.md) and [setup skill](../skills/tenaoshi-setup/SKILL.md)
+in one PR. Keep local builds as a fallback. Changes to bundled documentation
+reach npm with the next approved release.

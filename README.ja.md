@@ -10,11 +10,16 @@ Tenaoshi は、Vite または Next.js の開発サーバーで動いているア
 
 ## 使い始める
 
-2026年12月13日時点で公開 npm レジストリに登録がないため、手元で配布ファイルを作り、pnpm で導入します。[導入ガイド](docs/INSTALL.ja.md)では、[React サンプル](examples/first-edit)のボタン幅を 180px から 240px に変更し、CSS に保存されるところまで試せます。
+Node.js 24.11 以上を使い、アプリのルートで [npm 版の Tenaoshi](https://www.npmjs.com/package/tenaoshi) を開発用の依存関係に追加します。
 
-アプリを起動した状態で `pnpm exec tenaoshi` を実行する方法もあります。開発サーバーを探し、既定ではポート 7777 で別の編集画面を開きます。アプリ側のポートは `pnpm exec tenaoshi 4321` のように指定できます。Vite アプリでは、画面上の要素とソースの位置を結びつけるために Vite プラグインを使います。[インストールと設定](docs/INSTALL.ja.md)
+```sh
+pnpm add -D tenaoshi
+```
 
-Next.js App Router では [webpack 用の導入手順](docs/INSTALL.ja.md#nextjs-app-router) と [最小例](examples/next-app) を使います。
+- **Vite・Astro** では [プラグインを追加](docs/INSTALL.ja.md#既存のアプリに導入する)して開発サーバーを起動し、ターミナルの `[Tenaoshi] Editor:` に続く URL を開きます。
+- **Next.js App Router** では [webpack とプレビューの設定](docs/INSTALL.ja.md#nextjs-app-router)を追加し、開発サーバーとエディターを別々に起動します。
+
+[React サンプルで試す](docs/INSTALL.ja.md#最初の編集)と、ボタンの幅を 180px から 240px に変更し、CSS に保存されるところまで確認できます。
 
 ## 画面上で編集する
 
