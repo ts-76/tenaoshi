@@ -925,7 +925,7 @@ test('MCP refuses cycles, invalid block placement, ambiguous children and cross-
   expect(f.read()).toBe(code);
 });
 
-test.each([' ', '&nbsp;', '\t', '\n  &nbsp;\n'])(
+test.each([' ', '&nbsp;', '\t', '\n  &nbsp;\n', '&#10;', '&#xA;', '&#13;', '\n  &#32;\n'])(
   'MCP preserves rendered JSX separators %j by refusing ambiguous edits',
   async (separator) => {
     const code =
