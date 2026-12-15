@@ -6,8 +6,15 @@ import { previewNames, rankDeclarations } from './style-cascade.js';
 import { useMessages } from './language.js';
 import './element-comparison.css';
 
-function sameColor(a: string, b: string, first: string, second: string) {
-  if (a === b) return true;
+function missingHue(value: string) {
+  // Alpha is checked separately.
+  return /^oklch\(([^ ]+ [^ ]+) none[ )]/.exec(value)?.[1];
+}
+
+function sameColor(first: string, second: string, colors: ReturnType<typeof comparisonColors>) {
+  if (first === second) return true;
+  const a = colors.lab.get(first) ?? first,
+    b = colors.lab.get(second) ?? second;
   function channels(value: string) {
     const m = /^oklab\(([^ ]+) ([^ ]+) ([^ )]+)(?: \/ ([^ )]+))?\)$/.exec(value);
     return m ? [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4] ?? 1)] : undefined;
@@ -29,20 +36,12 @@ function sameColor(a: string, b: string, first: string, second: string) {
     )
       return false;
   }
-  // Chromium drops the hue of near-neutral colors. Converting that
-  // missing hue to Oklab rotates the residual chroma onto the a axis.
-  const missingHue = /^oklch\([^ ]+ [^ ]+ none[ )]/;
-  function isGray(value: string) {
-    if (/^rgba?\((\d+),\s*\1,\s*\1(?:,|\))/.test(value)) return true;
-    // CSSOM preserves color(srgb ...) even for equal fractional channels.
-    const rgb = /^color\(srgb ([^ ]+) ([^ ]+) ([^ )]+)(?: \/ [^ )]+)?\)$/.exec(value);
-    return !!rgb && Number(rgb[1]) === Number(rgb[2]) && Number(rgb[2]) === Number(rgb[3]);
-  }
-  if ((missingHue.test(first) && isGray(second)) || (missingHue.test(second) && isGray(first))) {
-    const cx = Math.hypot(x[1], x[2]);
-    const cy = Math.hypot(y[1], y[2]);
-    if (Math.max(cx, cy) <= 5e-5) return Math.abs(x[0] - y[0]) <= 5e-6 && Math.abs(cx - cy) <= 5e-6;
-  }
+  // Compare the browser's own gray conversion before applying channel
+  // tolerances. Neighboring grays can differ by less than those tolerances.
+  const left = colors.gray.get(first),
+    right = colors.gray.get(second);
+  if (left && missingHue(second)) return left === missingHue(second);
+  if (right && missingHue(first)) return right === missingHue(first);
   // Compare in Oklab to avoid magnifying rounded OKLCh hue near sRGB zero.
   return x.slice(0, 3).every((v, i) => Math.abs(v - y[i]) <= 5e-6);
 }
@@ -50,7 +49,8 @@ function sameColor(a: string, b: string, first: string, second: string) {
 // Keep the original CSSOM text for display. Convert in the editor document so
 // measuring colors cannot affect the app's selectors or mutation observers.
 function comparisonColors(samples: ComparisonSample[]) {
-  const colors = new Map<string, string>();
+  const lab = new Map<string, string>();
+  const gray = new Map<string, string>();
   const probe = document.createElement('span');
   probe.hidden = true;
   document.body.append(probe);
@@ -58,7 +58,7 @@ function comparisonColors(samples: ComparisonSample[]) {
     for (const sample of samples)
       for (const name of ['color', 'background-color']) {
         const value = sample.values[name];
-        if (colors.has(value)) continue;
+        if (lab.has(value)) continue;
         // Preserve serialized alpha: resolving legacy rgba() directly can round
         // 0.5 to 128/255 before conversion to the common color space.
         const rgb = /^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)$/.exec(value);
@@ -74,12 +74,19 @@ function comparisonColors(samples: ComparisonSample[]) {
           : value;
         probe.style.color = '';
         probe.style.color = 'oklab(from ' + input + ' l a b / alpha)';
-        colors.set(value, probe.style.color ? getComputedStyle(probe).color : value);
+        lab.set(value, probe.style.color ? getComputedStyle(probe).color : value);
+        const srgb = /^color\(srgb ([^ ]+) ([^ ]+) ([^ )]+)(?: \/ [^ )]+)?\)$/.exec(input);
+        if (srgb && Number(srgb[1]) === Number(srgb[2]) && Number(srgb[2]) === Number(srgb[3])) {
+          probe.style.color = '';
+          probe.style.color = 'oklch(from ' + value + ' l c h)';
+          const converted = probe.style.color && missingHue(getComputedStyle(probe).color);
+          if (converted) gray.set(value, converted);
+        }
       }
   } finally {
     probe.remove();
   }
-  return colors;
+  return { lab, gray };
 }
 
 function source(item: ComparisonSample, name: string) {
@@ -112,7 +119,10 @@ export function ElementComparison({
   const [result, setResult] = useState<Awaited<
     ReturnType<EditorSession['compareElements']>
   > | null>();
-  const [colors, setColors] = useState(new Map<string, string>());
+  const [colors, setColors] = useState<ReturnType<typeof comparisonColors>>({
+    lab: new Map(),
+    gray: new Map(),
+  });
   const key = JSON.stringify(ids);
   useEffect(() => {
     if (!open) return;
@@ -148,9 +158,7 @@ export function ElementComparison({
     if (!reference) return false;
     const a = sample.values[name],
       b = reference.values[name];
-    return name === 'color' || name === 'background-color'
-      ? !sameColor(colors.get(a) ?? a, colors.get(b) ?? b, a, b)
-      : a !== b;
+    return name === 'color' || name === 'background-color' ? !sameColor(a, b, colors) : a !== b;
   }
   const changed = names.filter((name) => columns.some((s) => differs(s, name)));
   return (
