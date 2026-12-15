@@ -150,6 +150,7 @@ type InspectorResponse = {
   keyframes?: Record<string, number>;
   plainImage?: boolean;
   rules?: InspectorRule[];
+  computed?: string;
   trace?: DeclarationTrace;
   cascadeIncomplete?: boolean;
   stylesheets?: string[];
@@ -356,6 +357,13 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     () => snapshot,
     () => frame,
     compareElements,
+    (instanceId, traceNames) =>
+      readInspector('preview', {
+        type: 'tenaoshi:inspector-rules',
+        instanceId,
+        traceNames,
+        computeProperty: true,
+      }),
   );
   const sendToPreview = (message: object) =>
     frame?.contentWindow?.postMessage(message, preview.origin);

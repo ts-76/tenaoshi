@@ -608,6 +608,13 @@ try {
   await expectDisconnected();
   await activeFrame.goto(appURL);
   await heading.waitFor();
+  const prioritySheet = await activeFrame.addStyleTag({
+    content: [
+      'p { opacity: 0.8 !important; max-width: 222px; min-height: revert }',
+      'p { opacity: 0.4; max-width: 223px }',
+      '@media (max-width: 1px) { p { max-width: 20px } }',
+    ].join('\n'),
+  });
   await page.getByRole('button', { name: 'First style', exact: true }).click();
   await page
     .locator('iframe[title="App preview"]')
@@ -618,6 +625,44 @@ try {
   const restored = await tool('get_selection', {});
   assert.notEqual(restored.revision, revision);
   assert.ok(restored.instanceId);
+  const cssArgs = {
+    revision: restored.revision,
+    instanceId: restored.instanceId,
+    property: 'opacity',
+  };
+  const css = await tool('inspect_css_property', cssArgs);
+  assert.equal(css.computed, '0.8');
+  assert.equal(css.candidates[css.winnerIndex].reason, 'Importance');
+  assert.equal(css.candidates[css.winnerIndex].important, true);
+  await prioritySheet.evaluate((style) => style.sheet.cssRules[0].style.removeProperty('opacity'));
+  const animated = activeFrame.locator('p[data-tenaoshi-selected]');
+  await animated.evaluate(async (el) => {
+    el.style.opacity = '0.8';
+    await el.animate([{ opacity: 0.2 }, { opacity: 0.2 }], { duration: 1000, iterations: Infinity })
+      .ready;
+  });
+  const motion = await tool('inspect_css_property', cssArgs);
+  assert.equal(motion.computed, '0.2');
+  assert.equal(motion.uncertain, true);
+  assert.equal(motion.winnerIndex, null);
+  assert.ok(!motion.candidates.some((c) => c.status === 'Applied'));
+  const tracedWidth = await tool('inspect_css_property', { ...cssArgs, property: 'max-width' });
+  assert.equal(tracedWidth.computed, '223px');
+  assert.equal(tracedWidth.candidates[tracedWidth.winnerIndex].reason, 'Source order');
+  assert.ok(tracedWidth.candidates.some((c) => c.status === 'Inactive' && c.value === '20px'));
+  await animated.evaluate((el) => el.getAnimations().forEach((a) => a.cancel()));
+  const stopped = await tool('inspect_css_property', cssArgs);
+  assert.equal(stopped.computed, '0.8');
+  assert.equal(stopped.uncertain, false);
+  await animated.evaluate((el) => el.style.removeProperty('opacity'));
+  await prioritySheet.evaluate((style) =>
+    style.sheet.cssRules[0].style.setProperty('opacity', '0.8', 'important'),
+  );
+  const uncertain = await tool('inspect_css_property', { ...cssArgs, property: 'min-height' });
+  assert.equal(uncertain.uncertain, true);
+  assert.equal(uncertain.winnerIndex, null);
+  assert.match(await failure('inspect_css_property', { ...cssArgs, instanceId: 'other' }), /Stale/);
+  console.log('PASS: MCP CSS priority, inactive media and unknown winner');
   assert.match(
     await failure('capture_screenshot', { revision: restored.revision }),
     /No current screenshot/,
@@ -627,6 +672,7 @@ try {
     .click({ modifiers: ['Shift'] });
   const multi = (await tool('get_editor_context', {})).preview;
   assert.equal(multi.count, 2);
+  assert.match(await failure('inspect_css_property', cssArgs), /Stale/);
   assert.match(await failure('compare_selected_styles', { revision: restored.revision }), /Stale/);
   const comparison = await tool('compare_selected_styles', { revision: multi.revision });
   assert.deepEqual(comparison.selectedIds, multi.selectedIds);
@@ -640,6 +686,7 @@ try {
     await failure('compare_selected_styles', { revision: multi.revision }),
     /No shared preview/,
   );
+  assert.match(await failure('inspect_css_property', cssArgs), /No shared preview/);
   assert.match(await failure('get_tree'), /No shared preview/);
   console.log(
     'PASS: MCP opt-in, selected layer, tree, approved region capture, stale selection and revocation',

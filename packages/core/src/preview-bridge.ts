@@ -1841,13 +1841,38 @@ export function tenaoshiBridge(
     if (e.data.type === 'tenaoshi:inspector-rules') {
       var inspected = elementInstances.find(e.data.instanceId);
       if (Array.isArray(e.data.traceNames)) {
+        const names = e.data.traceNames.slice(0, 24);
+        const trace = inspected
+          ? inspectDeclarations(inspected, names, e.data.traceState)
+          : undefined;
+        // The declaration ranking does not model animation or transition origins.
+        // Include paused and filling effects, but ignore unrelated properties.
+        if (
+          trace &&
+          e.data.computeProperty &&
+          inspected.getAnimations().some((animation) => {
+            const effect = animation.effect;
+            if (!effect || effect.pseudoElement || effect.getComputedTiming().progress == null)
+              return false;
+            return effect
+              .getKeyframes()
+              .some((frame) =>
+                Object.keys(frame).some((key) =>
+                  names.includes(key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase())),
+                ),
+              );
+          })
+        )
+          trace.incomplete = true;
         window.parent.postMessage(
           {
             type: 'tenaoshi:inspector-rules-result',
             requestId: e.data.requestId,
-            trace: inspected
-              ? inspectDeclarations(inspected, e.data.traceNames.slice(0, 24), e.data.traceState)
-              : undefined,
+            computed:
+              inspected && e.data.computeProperty
+                ? window.getComputedStyle(inspected).getPropertyValue(e.data.traceNames[0])
+                : undefined,
+            trace,
           },
           e.origin,
         );
