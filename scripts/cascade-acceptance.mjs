@@ -251,7 +251,12 @@ try {
     'PASS comparison: equivalent colors, one spacing change, excluded variant, new baseline, viewport and selection',
   );
   const nearWhite = 'color(srgb .999995 .999995 .999995)';
+  const third = 'color(srgb calc(1 / 3) calc(1 / 3) calc(1 / 3))';
+  const roundedWhite = 'color(srgb .99999989 .99999989 .99999989)';
   for (const [left, right, count] of [
+    [third, `oklch(from ${third} l c h)`, 0],
+    [roundedWhite, `oklch(from ${roundedWhite} l c h)`, 0],
+    ['oklab(none 0.1 0)', 'oklch(none 0.1 0)', 0],
     [nearWhite, `oklch(from ${nearWhite} l c h)`, 0],
     [nearWhite, 'oklch(from color(srgb .999999 .999999 .999999) l c h)', 2],
     [nearWhite, `oklch(from ${nearWhite} l 0.00008 none)`, 2],
