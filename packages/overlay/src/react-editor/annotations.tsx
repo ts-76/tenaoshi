@@ -41,7 +41,9 @@ type Command =
   | { action: 'review'; batchId: string }
   | { action: 'apply'; batchId: string; groups: string[] };
 
+type Activity = { sharing: 'off' | 'shared' | 'multiple'; lastToolAt: number | null };
 type Reply = {
+  activity?: Activity;
   annotations: Annotation[];
   annotation?: Annotation;
   groups?: AnnotationReviewGroup[];
@@ -90,6 +92,7 @@ const labels: Record<Annotation['status'], string> = {
 
 export function useAnnotations(config: EditorConfig, visible: boolean) {
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
+  const [activity, setActivity] = useState<Activity>();
   const [loadError, setLoadError] = useState<string>();
   const [focus, setFocus] = useState<string>();
   const [composer, setComposer] = useState<Composer>();
@@ -198,6 +201,10 @@ export function useAnnotations(config: EditorConfig, visible: boolean) {
         const result = await request(undefined, controller.signal);
         if (!controller.signal.aborted && current === version.current) {
           receive(result.annotations);
+          const next = result.activity;
+          setActivity((old) =>
+            old?.sharing === next?.sharing && old?.lastToolAt === next?.lastToolAt ? old : next,
+          );
           setLoadError(undefined);
         }
       } catch (error) {
@@ -262,6 +269,7 @@ export function useAnnotations(config: EditorConfig, visible: boolean) {
 
   return {
     annotations,
+    activity: loadError ? undefined : activity,
     focus,
     setFocus,
     composer,
@@ -307,6 +315,72 @@ export function useAnnotations(config: EditorConfig, visible: boolean) {
 type Annotations = ReturnType<typeof useAnnotations>;
 
 /** The latest request still waiting for an agent: how its prompt reached the clipboard, or the prompt to copy. */
+function AgentActivity({ notes }: { notes: Annotations }) {
+  const t = useMessages();
+  const { activity, annotations } = notes;
+  const batches = new Map<string, Annotation[]>();
+  for (const note of annotations) {
+    if (!note.batchId) continue;
+    const group = batches.get(note.batchId) ?? [];
+    group.push(note);
+    batches.set(note.batchId, group);
+  }
+  return (
+    <details className="annotation-activity">
+      <summary>{t('MCP activity')}</summary>
+      {activity ? (
+        <>
+          <p>
+            {t(
+              {
+                off: 'Preview sharing off',
+                shared: 'One tab sharing',
+                multiple: 'Multiple tabs sharing — select only one',
+              }[activity.sharing],
+            )}
+          </p>
+          <p>
+            {activity.lastToolAt === null
+              ? t('No MCP tool calls since startup')
+              : t('Last MCP tool call: {0}', new Date(activity.lastToolAt).toLocaleString())}
+          </p>
+          {!batches.size && <p>{t('No submitted requests')}</p>}
+          {[...batches].reverse().map(([batchId, items]) => {
+            const counts = new Map<string, number>();
+            for (const item of items) counts.set(item.status, (counts.get(item.status) ?? 0) + 1);
+            const ready =
+              !counts.has('queued') &&
+              !counts.has('running') &&
+              items.some((n) => n.status === 'done' && n.hasProposal);
+            return (
+              <div key={batchId} className="annotation-request">
+                <strong title={batchId}>{t('Request {0}', batchId.slice(0, 8))}</strong>
+                <span>
+                  {Object.entries(labels)
+                    .filter(([status]) => counts.has(status))
+                    .map(([status, label]) => t(label) + ' × ' + counts.get(status))
+                    .join(' · ')}
+                </span>
+                {ready && (
+                  <Button
+                    label={t('Review pending proposal')}
+                    size="sm"
+                    variant="secondary"
+                    isDisabled={notes.pending}
+                    onClick={() => notes.send({ action: 'review', batchId })}
+                  />
+                )}
+              </div>
+            );
+          })}
+        </>
+      ) : (
+        <p>{t('MCP activity unavailable')}</p>
+      )}
+    </details>
+  );
+}
+
 function AgentHandoff({ notes, batchId }: { notes: Annotations; batchId: string }) {
   const t = useMessages();
 
@@ -396,6 +470,7 @@ export function AnnotationPanel({
           isDisabled={pending || !!composer || placing}
         />
       </div>
+      <AgentActivity notes={notes} />
       {notes.queuedBatchId && (
         <AgentHandoff key={notes.queuedBatchId} notes={notes} batchId={notes.queuedBatchId} />
       )}

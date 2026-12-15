@@ -478,3 +478,27 @@ label.annotation-approval-heading {
   max-width: none;
   background: white;
 }
+
+.annotation-activity {
+  padding: 8px 12px;
+  border-block-end: 1px solid var(--editor-border);
+  font-size: 12px;
+  overflow: auto;
+  max-block-size: 28%;
+  flex: none;
+}
+.annotation-activity summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.annotation-activity p {
+  color: var(--editor-muted);
+  margin: 6px 0;
+}
+.annotation-request {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  border-block-start: 1px solid var(--editor-border);
+  padding-block: 6px;
+}

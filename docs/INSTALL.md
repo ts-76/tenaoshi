@@ -134,6 +134,12 @@ Enable **Annotations → Share with MCP** in one editor tab. Sharing starts off 
 - `get_tree` returns up to 300 layer tags and parent IDs. These metadata tools omit page text, input values, query strings and fragments.
 - For an image, choose **Capture board** in Chromium with Region Capture support and select this editor tab. Review the visible board crop for sensitive content, including form fields and overlays. **Share image** allows `capture_screenshot` with the current `revision` to retrieve that JPEG for up to 60 seconds from capture. There is no automatic redaction. Clients may retain images already retrieved.
 
+### Check MCP activity
+
+Open **Annotations → MCP activity** to see how many tabs share the preview and when the server last received an authenticated tool call. This timestamp does not indicate an active connection. It resets on server restart. The activity tracker stores only that timestamp in memory, without credentials or arguments.
+
+Find a submitted request by the first eight characters of its batch ID. Once all items have results, **Review pending proposal** opens the existing diff if any changes still await approval. Drafts stay out of this list.
+
 ### Confirm the scope of a CSS proposal
 
 If the intended scope is unclear, call `confirm_edit_scope` for an open, submitted JSX annotation. Pass `batchId`, `annotationId` and the exact `file`, `selector` and `media` from one unique `read_annotation_styles` rule. Use `null` for base styles.
