@@ -134,6 +134,12 @@ Enable **Annotations → Share with MCP** in one editor tab. Sharing starts off 
 - `get_tree` returns up to 300 layer tags and parent IDs. These metadata tools omit page text, input values, query strings and fragments.
 - For an image, choose **Capture board** in Chromium with Region Capture support and select this editor tab. Review the visible board crop for sensitive content, including form fields and overlays. **Share image** allows `capture_screenshot` with the current `revision` to retrieve that JPEG for up to 60 seconds from capture. There is no automatic redaction. Clients may retain images already retrieved.
 
+### Check horizontal overflow at several widths
+
+Call `diagnose_responsive` with the current `revision` from `get_selection` and `widths` such as `[320, 768, 1280]`. Choose 2–4 distinct integers from 240 to 4096 CSS px. While sharing, the editor loads temporary copies of the current page at the board height, including its query and fragment. The app runs again in each frame. Unsaved interactions may differ from the active board.
+
+Each result reports page-level horizontal overflow in CSS pixels. Zero does not rule out clipped content inside individual containers. A null value indicates an unavailable measurement with a reason such as timeout or navigation. Stop sharing to cancel.
+
 ### Search for reusable styles and components
 
 Call `search_design_tokens` with `{"query":"#abcdef"}` to find tokens by name or value and inspect their definition scope. Call `search_components` with `{"query":"Card","limit":10}` to find component names and export aliases. Locations are project-relative and one-based. Check props and imports before reuse. A `local` definition is not exported.
