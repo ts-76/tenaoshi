@@ -15,6 +15,7 @@ function sameColor(first: string, second: string, colors: ReturnType<typeof comp
   if (first === second) return true;
   const a = colors.lab.get(first) ?? first,
     b = colors.lab.get(second) ?? second;
+  if (a === b) return true;
   function channels(value: string) {
     const m = /^oklab\(([^ ]+) ([^ ]+) ([^ )]+)(?: \/ ([^ )]+))?\)$/.exec(value);
     return m ? [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4] ?? 1)] : undefined;
