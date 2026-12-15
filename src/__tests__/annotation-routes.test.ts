@@ -97,19 +97,37 @@ test('advertises the annotation tools over authenticated MCP', async () => {
   expect(initialize.result?.capabilities.events).toBeUndefined();
   expect(initialize.result?.instructions).toContain('list_annotation_batches');
   expect(initialize.result.instructions).toMatch(/SCSS is inspection-only.*needs_review/);
-  const modern = (method: string) =>
+  const modern = (method: string, name?: string, version = '2026-07-28') =>
     f.rpc(
       method,
       {
+        ...(name ? { name, arguments: {} } : {}),
         _meta: {
-          'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+          'io.modelcontextprotocol/protocolVersion': version,
           'io.modelcontextprotocol/clientCapabilities': {},
         },
       },
-      { 'Mcp-Protocol-Version': '2026-07-28', 'Mcp-Method': method },
+      {
+        'Mcp-Protocol-Version': version,
+        ...(name ? { 'Mcp-Name': name } : {}),
+        'Mcp-Method': method,
+      },
     );
   const discovery = await modern('server/discover');
   expect(discovery.result?.capabilities).toMatchObject({ tools: {} });
+  expect(discovery.result.supportedVersions).toContain('2026-07-28');
+  const listing = (await modern('tools/list')).result;
+  for (const response of [discovery.result, listing])
+    expect(response).toMatchObject({ ttlMs: expect.any(Number), cacheScope: 'private' });
+  expect(listing.tools).toContainEqual(expect.objectContaining({ name: 'get_editor_context' }));
+  const context = (await modern('tools/call', 'get_editor_context')).result;
+  expect(context.structuredContent).toEqual(
+    (await f.tool('get_editor_context', {})).result.structuredContent,
+  );
+  expect((await modern('tools/list', undefined, '2099-01-01')).error).toMatchObject({
+    code: -32022,
+    data: { supported: expect.arrayContaining(['2026-07-28']) },
+  });
   expect(discovery.result?.capabilities.events).toBeUndefined();
   for (const method of ['events/list', 'events/subscribe', 'events/unsubscribe']) {
     expect((await f.rpc(method)).error?.code).toBe(-32601);
