@@ -250,7 +250,23 @@ try {
   console.log(
     'PASS comparison: equivalent colors, one spacing change, excluded variant, new baseline, viewport and selection',
   );
+  const legacyWhite = 'rgb(99.9999% 99.9999% 99.9999%)';
+  const translucentWhite = 'rgb(99.9999% 99.9999% 99.9999% / .5)';
+  const nearWhite = 'color(srgb .999995 .999995 .999995)';
+  const third = 'color(srgb calc(1 / 3) calc(1 / 3) calc(1 / 3))';
+  const roundedWhite = 'color(srgb .99999989 .99999989 .99999989)';
   for (const [left, right, count] of [
+    [legacyWhite, `oklch(from ${legacyWhite} l c h)`, 0],
+    [translucentWhite, `oklch(from ${translucentWhite} l c h / alpha)`, 0],
+    [legacyWhite, 'oklch(from #fefefe l c h)', 2],
+    [legacyWhite, `oklch(from ${legacyWhite} l 0.00008 none)`, 2],
+    [third, `oklch(from ${third} l c h)`, 0],
+    [roundedWhite, `oklch(from ${roundedWhite} l c h)`, 0],
+    ['oklab(none 0.1 0)', 'oklch(none 0.1 0)', 0],
+    [nearWhite, `oklch(from ${nearWhite} l c h)`, 0],
+    [nearWhite, 'oklch(from color(srgb .999997 .999997 .999997) l c h)', 2],
+    [nearWhite, 'oklch(from color(srgb .999999 .999999 .999999) l c h)', 2],
+    [nearWhite, `oklch(from ${nearWhite} l 0.00008 none)`, 2],
     ['color(srgb 0 0 0)', 'oklch(0 0 0 / .999)', 2],
     ['#0f2', 'oklch(from #0f2 l c h)', 0],
     ['#0f2', '#0f3', 2],
