@@ -134,6 +134,12 @@ Enable **Annotations → Share with MCP** in one editor tab. Sharing starts off 
 - `get_tree` returns up to 300 layer tags and parent IDs. These metadata tools omit page text, input values, query strings and fragments.
 - For an image, choose **Capture board** in Chromium with Region Capture support and select this editor tab. Review the visible board crop for sensitive content, including form fields and overlays. **Share image** allows `capture_screenshot` with the current `revision` to retrieve that JPEG for up to 60 seconds from capture. There is no automatic redaction. Clients may retain images already retrieved.
 
+### Verify a change after approval
+
+1. Pass the primary `instanceId` and `revision` from `get_selection` to `measure_selection` before editing. Request CSS longhands with `properties`, for example `["color"]`. Rendered bounding box dimensions (`rect-width` and `rect-height`, in px) are always included.
+2. After the user applies the change and the preview settles, call `get_selection` again. Pass the fresh IDs, the original `baselineId` and `expected` (for example `{"color":"rgb(171, 205, 239)"}`) to `verify_selection`. Values must match the browser's exact strings. Unspecified measurements must stay unchanged.
+3. After Undo, reselect the same element if the selection cleared, refresh the IDs and omit `expected` to check full restoration. A different page, viewport, remounted element or missing value prevents a pass. Only the latest eight baselines are held in the sharing tab. Turning sharing off clears them. Neither tool edits files.
+
 ### Choose an agent prompt
 
 Use `prompts/list` and `prompts/get` in a compatible MCP client. Fetching a prompt only returns instructions. Running it may start work.
