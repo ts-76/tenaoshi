@@ -258,6 +258,7 @@ try {
     [roundedWhite, `oklch(from ${roundedWhite} l c h)`, 0],
     ['oklab(none 0.1 0)', 'oklch(none 0.1 0)', 0],
     [nearWhite, `oklch(from ${nearWhite} l c h)`, 0],
+    [nearWhite, 'oklch(from color(srgb .999997 .999997 .999997) l c h)', 2],
     [nearWhite, 'oklch(from color(srgb .999999 .999999 .999999) l c h)', 2],
     [nearWhite, `oklch(from ${nearWhite} l 0.00008 none)`, 2],
     ['color(srgb 0 0 0)', 'oklch(0 0 0 / .999)', 2],
