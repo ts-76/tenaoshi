@@ -1125,6 +1125,14 @@ test('retrieving prompts validates batch IDs and never starts submitted requests
     expect(text).toContain(
       name === 'fix_annotations' ? 'begin_annotation_batch' : 'get_annotation_batch',
     );
+    if (name === 'review_changes') {
+      expect(text).toMatch(/queued or running.*report progress and wait/);
+      expect(text).toMatch(
+        /Only when all annotations have finished.*hasProposal=true.*other than applied.*Review changes/,
+      );
+      expect(text).toContain('Before/After only for supported diffs');
+      expect(text).toContain('no proposal is ready');
+    }
     expect(text).not.toContain('private note');
   }
   expect(f.store.getBatch(batchId).annotations[0].status).toBe('queued');
