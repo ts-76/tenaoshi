@@ -1264,19 +1264,27 @@ test('responsive diagnostics reject duplicate, fractional and out-of-range width
 
 test('asks for CSS scope once per proposal without authorizing writes', async () => {
   const f = fixture();
-  const code =
-    "import './app.css';\nexport const App=()=> <button className=\"action\" style={{color:'red'}} />";
+  const code = `import './app.css';
+export const App=()=> <>
+<button className="action">Save</button>
+<button className="action">Delete</button>
+<button className="action">Submit</button>
+</>`;
   fs.writeFileSync(f.filename, code);
   const styleFile = path.join(path.dirname(f.filename), 'app.css');
   const css = '.action { color:red }';
   fs.writeFileSync(styleFile, css);
-  const [{ file, line, column, digest }] = f.store.scanInlineStyles().items;
-  const { batchId } = f.store.submitInlineStyles(
-    'feeab37a-d2f0-4a1a-a0ff-a4dcd3cf7ad0',
-    [{ file, line, column, digest }],
-    { url: '/', viewportWidth: 390, viewportHeight: 844 },
+  const ids = ['Save', 'Delete', 'Submit'].map(
+    (label, i) =>
+      f.store.create(
+        'Restyle ' + label,
+        { ...pin, label, source: 'App.tsx:' + (i + 3) + ':1' },
+        contentDigest(code),
+      ).id,
   );
-  const annotationId = f.store.getBatch(batchId).annotations[0].id;
+  const { batchId } = f.store.submit(ids);
+  await f.tool('begin_annotation_batch', { batchId });
+  const [annotationId] = ids;
   const args = { batchId, annotationId, file: 'app.css', selector: '.action', media: null };
   const before = f.store.getBatch(batchId);
   const name = 'confirm_edit_scope';
@@ -1318,8 +1326,6 @@ test('asks for CSS scope once per proposal without authorizing writes', async ()
   for (const choice of [
     { action: 'accept', content: { scope: 'selected' } },
     { action: 'accept', content: { scope: 'shared' } },
-    { action: 'decline' },
-    { action: 'cancel' },
   ]) {
     const reply = { requestState: await ask(), inputResponses: { choice } };
     expect((await call(reply)).result.structuredContent).toMatchObject({
@@ -1349,6 +1355,51 @@ test('asks for CSS scope once per proposal without authorizing writes', async ()
       })
     ).result.isError,
   ).toBe(true);
+
+  fs.writeFileSync(styleFile, css);
+  for (const [index, action] of ['decline', 'cancel'].entries()) {
+    const target = { ...args, annotationId: ids[index] };
+    const label = ['Save', 'Delete'][index];
+    const manual = (await f.tool(name, target)).result.structuredContent;
+    const initial = (await call({ arguments: target })).result;
+    for (const message of [manual.message, initial.inputRequests.choice.params.message]) {
+      expect(message).toContain('"label":"' + label + '"');
+      expect(message).toContain('Restyle ' + label);
+    }
+    const reply = {
+      arguments: target,
+      requestState: initial.requestState,
+      inputResponses: { choice: { action } },
+    };
+    expect((await call(reply)).result.structuredContent).toMatchObject({
+      status: action,
+      scope: null,
+    });
+    expect((await call(reply)).result.isError).toBe(true);
+    const batch = f.store.getBatch(batchId);
+    expect(batch.annotations[index]).toMatchObject({
+      status: 'needs_review',
+      hasProposal: false,
+      message: expect.stringContaining(index ? 'cancelled' : 'declined'),
+    });
+    expect(batch.annotations[index + 1].status).toBe('running');
+  }
+  const reported = await f.tool('report_annotation_results', {
+    batchId,
+    results: [{ id: ids[2], status: 'done', message: 'Ready' }],
+    changes: [
+      {
+        annotationId: ids[2],
+        file: 'app.css',
+        expectedDigest: contentDigest(css),
+        content: '.action { color:blue }',
+      },
+    ],
+  });
+  expect(reported.result.isError).not.toBe(true);
+  expect(await f.store.reviewGroups(batchId)).toHaveLength(1);
+  expect(fs.readFileSync(f.filename, 'utf8')).toBe(code);
+  expect(fs.readFileSync(styleFile, 'utf8')).toBe(css);
 });
 
 test('only reports sharing and last authenticated tool use to the editor', async () => {

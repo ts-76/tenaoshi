@@ -49,8 +49,8 @@ export function createScopePrompt(store: AnnotationStore) {
       'confirm_edit_scope',
       {
         description:
-          'Ask which scope to propose for a CSS rule from read_annotation_styles. Pass the exact file, selector and media (null for base). Never authorizes application.',
-        annotations: { readOnlyHint: true, openWorldHint: false },
+          'Ask which scope to propose for a CSS rule from read_annotation_styles. Pass the exact file, selector and media (null for base). Declining or cancelling records needs_review for this annotation only. Never authorizes application.',
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
         inputSchema: target,
         outputSchema: output,
       },
@@ -81,7 +81,9 @@ export function createScopePrompt(store: AnnotationStore) {
         ]);
         const rule = matches[0];
         const question =
-          'Choose a proposal scope for ' +
+          'Choose a proposal scope for annotation ' +
+          JSON.stringify({ id: annotationId, label: note.anchor.label, text: note.text }) +
+          ' on CSS rule ' +
           JSON.stringify({ file, selector, media, layers: rule.layers }) +
           (rule.sharedSelector ? ' This rule also contains other selectors.' : '') +
           ' Impact is unverified. “selected” means isolate this element. “shared” means all matches of the entire rule. Application still requires editor approval.';
@@ -90,6 +92,18 @@ export function createScopePrompt(store: AnnotationStore) {
           if (!supported || !challenge || challenge.key !== key || Date.now() >= challenge.expires)
             throw Error('Invalid or stale scope request. Ask again.');
           const { choice } = z.strictObject({ choice: answer }).parse(req.inputResponses);
+          if (choice.action !== 'accept') {
+            store.report(batchId, [
+              {
+                id: annotationId,
+                status: 'needs_review',
+                message:
+                  choice.action === 'decline'
+                    ? 'The user declined the proposed CSS scope. No edit proposed.'
+                    : 'The user cancelled the CSS scope request. No edit proposed.',
+              },
+            ]);
+          }
           return result({
             status: choice.action,
             expectedDigest,
@@ -97,7 +111,7 @@ export function createScopePrompt(store: AnnotationStore) {
             message:
               choice.action === 'accept'
                 ? 'Proposal only. If the scope cannot be isolated, report needs_review. Submit the diff for editor approval.'
-                : 'Stop. Do not propose or apply this edit.',
+                : 'Recorded needs_review. Skip this annotation and continue with the others.',
           });
         }
         if (!supported)
@@ -105,7 +119,9 @@ export function createScopePrompt(store: AnnotationStore) {
             status: 'manual',
             scope: null,
             expectedDigest,
-            message: 'Ask the user in chat and wait for their choice. ' + question,
+            message:
+              'Ask the user in chat and wait. On refusal or cancellation use report_annotation_results with needs_review and no changes for this annotation. ' +
+              question,
           });
         const requestState = randomUUID();
         if (pending.size >= 128) pending.delete(pending.keys().next().value!);

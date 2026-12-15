@@ -144,7 +144,7 @@ Find a submitted request by the first eight characters of its batch ID. Once all
 
 If the intended scope is unclear, call `confirm_edit_scope` for an open, submitted JSX annotation. Pass `batchId`, `annotationId` and the exact `file`, `selector` and `media` from one unique `read_annotation_styles` rule. Use `null` for base styles.
 
-MCP 2026-07-28 clients advertising form elicitation can ask whether to isolate the selected element (`selected`) or target every match of the rule (`shared`). Resume with the same arguments and the single-use request state within ten minutes. For `manual`, ask in chat and wait. Stop on decline or cancellation. A choice only guides the proposal. Review and approve the diff in the editor before applying it.
+MCP 2026-07-28 clients advertising form elicitation can ask whether to isolate the selected element (`selected`) or target every match of the rule (`shared`). Resume with the same arguments and the single-use request state within ten minutes. Check the target label and annotation text before choosing. A decline or cancellation returned by the form automatically marks only that annotation as `needs_review` with the reason. For `manual`, ask in chat and wait. If the user declines or cancels in chat, call `report_annotation_results` with `needs_review`, a reason and no changes for that annotation. Continue processing other requests. A choice only guides the proposal. Review and approve the diff in the editor before applying it.
 
 ### Check horizontal overflow at several widths
 
