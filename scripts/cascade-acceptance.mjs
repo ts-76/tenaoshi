@@ -250,7 +250,11 @@ try {
   console.log(
     'PASS comparison: equivalent colors, one spacing change, excluded variant, new baseline, viewport and selection',
   );
+  const nearWhite = 'color(srgb .999995 .999995 .999995)';
   for (const [left, right, count] of [
+    [nearWhite, `oklch(from ${nearWhite} l c h)`, 0],
+    [nearWhite, 'oklch(from color(srgb .999999 .999999 .999999) l c h)', 2],
+    [nearWhite, `oklch(from ${nearWhite} l 0.00008 none)`, 2],
     ['color(srgb 0 0 0)', 'oklch(0 0 0 / .999)', 2],
     ['#0f2', 'oklch(from #0f2 l c h)', 0],
     ['#0f2', '#0f3', 2],
