@@ -1,3 +1,4 @@
+import { searchComponents, searchTokens } from './mcp-search.js';
 import { cssApproval, type CssProgress } from './css-approval.js';
 import { scanDuplicates } from './css-duplicates.js';
 import { componentLibrary, insertComponent } from './component-library.js';
@@ -374,6 +375,13 @@ export class AnnotationStore {
       proposalExtensions: ['js', 'jsx', 'ts', 'tsx', 'css', 'html'],
       inspectionOnly: ['scss'],
     };
+  }
+
+  searchComponents(query: string, limit: number) {
+    return searchComponents(this.paths, query, limit);
+  }
+  searchTokens(query: string, limit: number) {
+    return searchTokens(this.paths, query, limit);
   }
 
   designTokens() {

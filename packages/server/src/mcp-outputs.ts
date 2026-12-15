@@ -67,7 +67,21 @@ const hunk = z.object({
 });
 
 const measurement = frame.extend({ baselineId: z.uuid(), instanceId: z.string() });
+const searchResult = z.object({ truncated: z.boolean(), skipped: z.number() });
+const location = z.object({ name: z.string(), file: z.string(), line: z.number() });
 export const outputs = {
+  search_design_tokens: searchResult.extend({
+    items: z.array(location.extend({ value: z.string(), scope: z.string(), theme: z.boolean() })),
+  }),
+  search_components: searchResult.extend({
+    items: z.array(
+      location.extend({
+        column: z.number(),
+        exportType: z.enum(['named', 'default', 'local', 'anonymous', 'sfc', 'html']),
+        exportName: z.string().nullable().optional(),
+      }),
+    ),
+  }),
   measure_selection: measurement.extend({ values: z.record(z.string(), z.string()) }),
   verify_selection: measurement.extend({
     passed: z.boolean(),

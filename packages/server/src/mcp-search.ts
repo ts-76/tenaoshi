@@ -1,0 +1,90 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { scanSourceFile } from '@tenaoshi/core';
+import { maxScanBytes } from './inline-style-scan.js';
+import type { ProjectPaths } from './project-paths.js';
+import { scanDesignTokens } from './design-tokens.js';
+
+export function searchTokens(paths: ProjectPaths, query: string, limit: number) {
+  const { definitions, limited, skipped } = scanDesignTokens(paths).result;
+  const term = query.toLowerCase();
+  const matches = definitions.filter(
+    ({ name, value }) => name.toLowerCase().includes(term) || value.toLowerCase().includes(term),
+  );
+  return {
+    items: matches.slice(0, limit).map(({ name, value, file, line, label, theme }) => ({
+      name,
+      value,
+      file,
+      line,
+      scope: label,
+      theme,
+    })),
+    truncated: limited || matches.length > limit,
+    skipped,
+  };
+}
+
+export function searchComponents(paths: ProjectPaths, query: string, limit: number) {
+  const term = query.toLowerCase();
+  const items = [];
+  let skipped = 0,
+    remaining = maxScanBytes,
+    entries = 0;
+  // Scan current files, not a potentially stale or user-edited registry JSON.
+  const folders = [''];
+  while (folders.length) {
+    const folder = folders.pop()!;
+    let dir: fs.Dir;
+    try {
+      dir = fs.opendirSync(paths.resolve(folder || '.'));
+    } catch {
+      skipped++;
+      continue;
+    }
+    try {
+      for (let entry = dir.readSync(); entry; entry = dir.readSync()) {
+        if (++entries > 20000) return { items, truncated: true, skipped };
+        if (
+          entry.name.startsWith('.') ||
+          /^(node_modules|dist|out|build|coverage|vendor|tests?|__tests__)$/.test(entry.name)
+        )
+          continue;
+        const file = path.posix.join(folder, entry.name);
+        if (entry.isDirectory()) {
+          folders.push(file);
+          continue;
+        }
+        if (!entry.isFile() || !/\.(?:[jt]sx?|vue|svelte|astro|html)$/i.test(file)) continue;
+        try {
+          const absolute = paths.sourceFile(file);
+          const size = fs.statSync(absolute).size;
+          if (size > 512 * 1024 || size > remaining) {
+            skipped++;
+            continue;
+          }
+          remaining -= size;
+          for (const { name, exportType, exportName, line, column } of scanSourceFile(absolute)) {
+            if (!name.toLowerCase().includes(term) && !exportName?.toLowerCase().includes(term))
+              continue;
+            if (items.length === limit) return { items, truncated: true, skipped };
+            items.push({
+              name,
+              file,
+              line,
+              column: column + 1,
+              exportType:
+                exportName === null ? 'local' : exportName === 'default' ? 'default' : exportType,
+              exportName,
+            });
+          }
+        } catch {
+          skipped++;
+        }
+      }
+    } finally {
+      dir.closeSync();
+    }
+  }
+  return { items, truncated: false, skipped };
+}
