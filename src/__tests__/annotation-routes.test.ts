@@ -214,6 +214,24 @@ test('queues one explicit batch for MCP pickup and accepts per-note code review 
     report.result.structuredContent.annotations.map((note: { status: string }) => note.status),
   ).toEqual(['done', 'needs_review']);
   expect(fs.readFileSync(f.filename, 'utf8')).toBe(source);
+  const submitted = async () =>
+    JSON.parse(
+      (await f.rpc('resources/read', { uri: 'tenaoshi://annotations' })).result.contents[0].text,
+    ).batches;
+  expect(await submitted()).toEqual([
+    {
+      batchId,
+      createdAt: expect.any(String),
+      annotationCount: 2,
+      annotations: [
+        { id: ids[0], status: 'done' },
+        { id: ids[1], status: 'needs_review' },
+      ],
+    },
+  ]);
+  expect((await f.tool('list_annotation_batches', {})).result.structuredContent.batches).toEqual(
+    [],
+  );
   const review = await (await f.ui({ action: 'review', batchId })).json();
   expect(review.files).toHaveLength(1);
   expect((await f.ui({ action: 'apply', batchId })).status).toBe(200);
@@ -1034,4 +1052,49 @@ test('all tools describe their structured results and keep image content separat
   expect(shot.content[1]).toMatchObject({ type: 'image', mimeType: 'image/jpeg' });
   previewReads.read = async () => ({ revision });
   expect((await f.tool('get_selection', {})).result.isError).toBe(true);
+});
+
+test('MCP resources bound project metadata and require live sharing on every preview read', async () => {
+  const previewReads = new PreviewReads();
+  const f = fixture({ previewReads });
+  fs.writeFileSync(
+    path.join(path.dirname(f.filename), 'package.json'),
+    JSON.stringify({
+      dependencies: { react: 'secret', private: 'hidden' },
+      scripts: { dev: 'private' },
+    }),
+  );
+  const read = (name: string) => f.rpc('resources/read', { uri: 'tenaoshi://' + name });
+  const list = async () =>
+    (await f.rpc('resources/list')).result.resources.map((r: { uri: string }) => r.uri).sort();
+  const standard = ['tenaoshi://annotations', 'tenaoshi://project'];
+  expect(await list()).toEqual(standard);
+  const project = (await read('project')).result.contents[0].text;
+  expect(JSON.parse(project).detectedPackages).toEqual(['react']);
+  expect(project).not.toMatch(/secret|private|hidden/);
+  await f.ui({ action: 'create', text: 'draft only', anchor: pin });
+  expect(JSON.parse((await read('annotations')).result.contents[0].text).batches).toEqual([]);
+  for (const kind of ['selection', 'layers']) expect((await read(kind)).error).toBeDefined();
+  type Client = Parameters<typeof previewReads.receive>[0];
+  const editor = {
+    send(value: string) {
+      const { requestId, kind } = JSON.parse(value);
+      previewReads.receive(editor, { type: 'preview-answer', requestId, value: { kind } });
+    },
+  } as Client;
+  const share = { type: 'preview-sharing', enabled: true };
+  previewReads.receive(editor, share);
+  expect(await list()).toEqual([...standard, 'tenaoshi://selection', 'tenaoshi://layers'].sort());
+  expect(JSON.parse((await read('selection')).result.contents[0].text)).toEqual({
+    kind: 'context',
+  });
+  expect(JSON.parse((await read('layers')).result.contents[0].text)).toEqual({ kind: 'tree' });
+  previewReads.disconnect(editor);
+  expect(await list()).toEqual(standard);
+  for (const kind of ['selection', 'layers']) expect((await read(kind)).error).toBeDefined();
+  previewReads.receive(editor, share);
+  previewReads.receive({} as Client, share);
+  expect(await list()).toEqual(standard);
+  for (const kind of ['selection', 'layers']) expect((await read(kind)).error).toBeDefined();
+  expect((await read('unknown')).error).toBeDefined();
 });

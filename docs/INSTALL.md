@@ -133,6 +133,13 @@ Enable **Annotations → Share with MCP** in one editor tab. Sharing starts off 
 - `get_tree` returns up to 300 layer tags and parent IDs. These metadata tools omit page text, input values, query strings and fragments.
 - For an image, choose **Capture board** in Chromium with Region Capture support and select this editor tab. Review the visible board crop for sensitive content, including form fields and overlays. **Share image** allows `capture_screenshot` with the current `revision` to retrieve that JPEG for up to 60 seconds from capture. There is no automatic redaction. Clients may retain images already retrieved.
 
+### Read project resources
+
+Use `resources/list` to discover the JSON resources. For example, call `resources/read` with `{"uri":"tenaoshi://project"}` to get the project ID, recognized dependencies in the root manifest and supported proposal file types. A missing or unreadable manifest returns `detectedPackages: null`.
+
+- `tenaoshi://annotations` lists the latest 100 submitted batches, newest first, with each note ID and status. Review results remain visible. Drafts and note text are excluded.
+- `tenaoshi://selection` and `tenaoshi://layers` appear only when exactly one tab is sharing. Each read checks sharing again. They return the selection with primary inspection and the layer tree respectively. Neither includes screenshots.
+
 ### Allow one direct token edit
 
 By default agents submit proposals for review. For one direct change, open **Design tokens**, select an editable definition and expand **MCP permission**. Grant access for 60 seconds and give the agent the exact displayed label. An authenticated MCP client can call `apply_permitted_token` with that `label` and a compatible `value`. All uses of the definition may change. Choose **Revoke MCP** to cancel or **History** to review and undo a write. The grant expires on disconnect and cannot survive a restart. Permission is independent of preview sharing and does not control the agent’s own filesystem access.
