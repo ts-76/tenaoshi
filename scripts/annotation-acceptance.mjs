@@ -49,7 +49,14 @@ async function reservePort() {
 try {
   await writeFile(
     join(root, 'index.html'),
-    '<!doctype html><html><head><link rel="stylesheet" href="/tokens.css"></head><body><script type="module" src="/App.tsx"></script></body></html>',
+    `<!doctype html><html><head><link rel="stylesheet" href="/tokens.css">
+    <style>@media (width:321px){body{min-width:480px}}</style></head><body>
+    <script>
+      window.addEventListener('message', event => {
+        if (event.data?.type !== 'tenaoshi:measure-overflow') return;
+        if (innerWidth === 322) history.replaceState({}, '', '?redirected=1');
+      }, true);
+    </script><script type="module" src="/App.tsx"></script></body></html>`,
   );
   const tokensFile = join(root, 'tokens.css');
   const tokenCss =
@@ -471,6 +478,46 @@ try {
     .locator('iframe[title="App preview"]')
     .evaluate((frame) => frame.scrollIntoView({ block: 'center', inline: 'center' }));
   await sharing.check();
+  {
+    const originalSelection = await tool('get_selection', {});
+    const diagnosticArgs = { revision: originalSelection.revision, widths: [321, 768, 322] };
+    const scroll = () =>
+      heading.evaluate((el) => [
+        el.ownerDocument.defaultView.scrollX,
+        el.ownerDocument.defaultView.scrollY,
+      ]);
+    const initialScroll = await scroll();
+    const diagnostics = await tool('diagnose_responsive', diagnosticArgs);
+    assert.ok(diagnostics.results[0].overflowPx >= 159, JSON.stringify(diagnostics));
+    assert.deepEqual(diagnostics.results.slice(1), [
+      { width: 768, overflowPx: 0, reason: null },
+      { width: 322, overflowPx: null, reason: 'navigation' },
+    ]);
+    assert.deepEqual(await tool('get_selection', {}), originalSelection);
+    assert.deepEqual(await scroll(), initialScroll);
+    assert.equal(await readFile(filename, 'utf8'), original);
+    // Hold one reply in the editor until the user revokes sharing.
+    await page.evaluate(() => {
+      window.addEventListener(
+        'message',
+        (event) => {
+          if (event.data?.type === 'tenaoshi:overflow-result' && event.data.width === 323)
+            event.stopImmediatePropagation();
+        },
+        true,
+      );
+    });
+    const pendingCheck = failure('diagnose_responsive', { ...diagnosticArgs, widths: [323, 768] });
+    const measuring = page.locator('iframe[title="Responsive measurement"]');
+    await measuring.first().waitFor({ state: 'attached' });
+    await sharing.uncheck();
+    assert.match(await pendingCheck, /disconnected|changed|shared/);
+    await measuring.first().waitFor({ state: 'detached', timeout: 2000 });
+    assert.match(await failure('diagnose_responsive', diagnosticArgs), /No shared preview/);
+    await sharing.check();
+    assert.match(await failure('diagnose_responsive', diagnosticArgs), /Stale/);
+    console.log('PASS: MCP multi-width overflow, navigation and in-flight revocation');
+  }
   const selection = await tool('get_selection', {});
   const { revision, instanceId } = selection;
   assert.ok(instanceId);
