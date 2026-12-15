@@ -69,9 +69,23 @@ function sameColor(first: string, second: string, colors: ReturnType<typeof comp
     )
       return false;
   }
-  const gray = colors.gray.get(first) ?? colors.gray.get(second);
-  const relative = gray && missingHue(colors.gray.has(first) ? second : first);
-  if (gray && relative) return gray.has(relative);
+  const grayFirst = colors.gray.has(first);
+  const original = grayFirst ? first : second;
+  const gray = colors.gray.get(original);
+  const relative = gray && missingHue(grayFirst ? second : first);
+  if (gray && relative) {
+    if (gray.has(relative)) return true;
+    // Legacy rgb()/rgba() rounds channels to bytes before we see them.
+    // Preserve the small OKLCh rounding allowance only for that syntax.
+    if (!original.startsWith('rgb')) return false;
+    const [lightness, chroma] = relative.split(' ').map(Number);
+    for (const pair of gray) {
+      const [l, c] = pair.split(' ').map(Number);
+      if (Math.abs(l - lightness) <= 1e-6 + Number.EPSILON && Math.abs(c - chroma) <= 5e-7)
+        return true;
+    }
+    return false;
+  }
   // Compare in Oklab to avoid magnifying rounded OKLCh hue near sRGB zero.
   return x.slice(0, 3).every((v, i) => Math.abs(v - y[i]) <= 5e-6);
 }
