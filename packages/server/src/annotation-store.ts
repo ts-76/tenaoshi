@@ -350,6 +350,32 @@ export class AnnotationStore {
     return [];
   }
 
+  projectOverview() {
+    // Only advertise known packages. Never expose scripts, paths or dependency URLs.
+    const packages = ['react', 'next', 'vue', 'svelte', 'astro', 'vite', 'tailwindcss', 'sass'];
+    let detected: string[] | null = null;
+    try {
+      const file = this.paths.resolve('package.json');
+      const stat = fs.statSync(file);
+      if (stat.isFile() && stat.size <= 512 * 1024) {
+        const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+        detected = packages.filter((name) =>
+          [manifest?.dependencies, manifest?.devDependencies].some(
+            (group) => typeof group?.[name] === 'string',
+          ),
+        );
+      }
+    } catch {
+      // Plain HTML projects may have no package manifest.
+    }
+    return {
+      projectId: this.projectId,
+      detectedPackages: detected,
+      proposalExtensions: ['js', 'jsx', 'ts', 'tsx', 'css', 'html'],
+      inspectionOnly: ['scss'],
+    };
+  }
+
   designTokens() {
     return scanDesignTokens(this.paths).result;
   }
