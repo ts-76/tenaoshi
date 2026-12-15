@@ -814,13 +814,40 @@ export function tenaoshiBridge(
       })
       .join('');
   }
-  // Chromium applies clip margins only when both axes clip. Measure
-  // both edges from the padding box so negative margins inset the start too.
+  // Engines differ on whether a single clipped axis uses the margin.
+  // Probe once, only for a grid that needs the distinction.
+  var singleAxisMargin;
+  function supportsSingleAxisMargin() {
+    if (singleAxisMargin !== undefined) return singleAxisMargin;
+    var box = document.createElement('div');
+    var child = document.createElement('div');
+    box.style.cssText =
+      'all:initial;position:fixed;top:0;left:0;width:4px;height:4px;overflow:clip visible;overflow-clip-margin:4px;opacity:0;pointer-events:none';
+    child.style.cssText = 'all:initial;display:block;width:8px;height:4px;pointer-events:auto';
+    box.appendChild(child);
+    document.documentElement.appendChild(box);
+    try {
+      singleAxisMargin = document.elementsFromPoint(6, 2).includes(child);
+      return singleAxisMargin;
+    } finally {
+      box.remove();
+    }
+  }
+  // Paint containment clips even the otherwise visible axis.
+
   function gridClipExtent(cs, horizontal, size, start) {
     var overflow = horizontal ? cs.overflowX : cs.overflowY;
-    if (overflow === 'visible') return undefined;
+    var paint = /\b(paint|strict|content)\b/.test(cs.contain);
+    if (overflow === 'visible' && !paint) return undefined;
     var offset = 0;
-    if (cs.overflowX === 'clip' && cs.overflowY === 'clip' && cs.overflowClipMargin) {
+    if (
+      (overflow === 'clip' || overflow === 'visible') &&
+      cs.overflowClipMargin &&
+      cs.overflowClipMargin !== '0px' &&
+      (paint ||
+        (cs.overflowX === 'clip' && cs.overflowY === 'clip') ||
+        (cs.display.includes('grid') && supportsSingleAxisMargin()))
+    ) {
       var margin = cs.overflowClipMargin;
       var pixels = margin.match(/-?[0-9.]+px/);
       if (pixels) offset = parseFloat(pixels[0]);

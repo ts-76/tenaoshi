@@ -32,7 +32,13 @@ function sameColor(a: string, b: string, first: string, second: string) {
   // Chromium drops the hue of near-neutral colors. Converting that
   // missing hue to Oklab rotates the residual chroma onto the a axis.
   const missingHue = /^oklch\([^ ]+ [^ ]+ none[ )]/;
-  if (missingHue.test(first) || missingHue.test(second)) {
+  function isGray(value: string) {
+    if (/^rgba?\((\d+),\s*\1,\s*\1(?:,|\))/.test(value)) return true;
+    // CSSOM preserves color(srgb ...) even for equal fractional channels.
+    const rgb = /^color\(srgb ([^ ]+) ([^ ]+) ([^ )]+)(?: \/ [^ )]+)?\)$/.exec(value);
+    return !!rgb && Number(rgb[1]) === Number(rgb[2]) && Number(rgb[2]) === Number(rgb[3]);
+  }
+  if ((missingHue.test(first) && isGray(second)) || (missingHue.test(second) && isGray(first))) {
     const cx = Math.hypot(x[1], x[2]);
     const cy = Math.hypot(y[1], y[2]);
     if (Math.max(cx, cy) <= 5e-5) return Math.abs(x[0] - y[0]) <= 5e-6 && Math.abs(cx - cy) <= 5e-6;
