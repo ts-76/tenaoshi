@@ -354,6 +354,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     return { width: comparison.width, samples: comparison.samples as ComparisonSample[] };
   }
   const sharing = createPreviewSharing(
+    preview.href,
     send,
     () => snapshot,
     () => frame,

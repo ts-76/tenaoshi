@@ -147,6 +147,7 @@ test('advertises the annotation tools over authenticated MCP', async () => {
     'search_components',
     'get_editor_context',
     'compare_selected_styles',
+    'diagnose_responsive',
     'get_selection',
     'get_tree',
     'inspect_element',
@@ -1239,4 +1240,23 @@ test('component search preserves aliases and resolves React memo bindings', asyn
   );
   expect(await search('Inline')).toMatchObject([{ name: 'Inline', exportName: 'Inline', line: 7 }]);
   expect(await search('Unrelated')).toEqual([]);
+});
+
+test('responsive diagnostics reject duplicate, fractional and out-of-range widths before loading frames', async () => {
+  const f = fixture();
+  for (const widths of [
+    [240],
+    [240, 240],
+    [240, 320.5],
+    [239, 400],
+    [400, 4097],
+    [300, 400, 500, 600, 700],
+  ]) {
+    const result = await f.tool('diagnose_responsive', {
+      widths,
+      revision: 'c54aed02-0f03-4dc4-b8dc-86074934d887',
+    });
+    expect(result.result.isError).toBe(true);
+    expect(result.result.content[0].text).toMatch(/validation/i);
+  }
 });

@@ -1526,6 +1526,28 @@ export function tenaoshiBridge(
       );
       return;
     }
+    if (e.data.type === 'tenaoshi:measure-overflow') {
+      if (document.readyState !== 'complete')
+        await new Promise((resolve) => window.addEventListener('load', resolve, { once: true }));
+      await document.fonts?.ready;
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const root = document.scrollingElement || document.documentElement;
+      const failed =
+        window.performance?.getEntriesByType?.('navigation')[0]?.responseStatus >= 400 ||
+        !!document.querySelector('meta[name="tenaoshi-http-error"][content="1"]');
+      window.parent.postMessage(
+        {
+          type: 'tenaoshi:overflow-result',
+          requestId: e.data.requestId,
+          href: location.href,
+          width: window.innerWidth,
+          failed,
+          overflowPx: Math.max(0, root.scrollWidth - root.clientWidth),
+        },
+        e.origin,
+      );
+      return;
+    }
     if (e.data.type === 'tenaoshi:compare-css') {
       const { patch, jsx, after, path, suffix, measure } = e.data;
       let impact;

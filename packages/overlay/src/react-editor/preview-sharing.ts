@@ -1,3 +1,5 @@
+import { measureWidth } from './responsive-diagnostics.js';
+import { comparisonUrl } from './responsive-boards.js';
 import {
   compareMeasurements,
   type Baseline,
@@ -11,6 +13,7 @@ import type { ComparisonSample } from './session.js';
 import type { EditorSnapshot, Layer } from './editor-model.js';
 
 export function createPreviewSharing(
+  previewUrl: string,
   send: (message: object) => void,
   current: () => EditorSnapshot,
   target: () => HTMLIFrameElement | null,
@@ -62,7 +65,9 @@ export function createPreviewSharing(
     clearTimeout(expiry);
     image = undefined;
   }
+  let diagnostic: AbortController | undefined;
   function invalidate() {
+    diagnostic?.abort();
     revision = '';
     clearImage();
   }
@@ -157,6 +162,33 @@ export function createPreviewSharing(
         rect: selected.rect,
         styles: { display, width, height, position, fontSize, fontWeight, color, backgroundColor },
       };
+    }
+  }
+  async function diagnose(
+    args: { revision: string; widths: number[] },
+    post: (message: object) => void,
+  ) {
+    const info = context();
+    if (info.revision !== args.revision)
+      throw new Error('Stale preview. Call get_selection again.');
+    if (diagnostic) throw new Error('A responsive check is already running.');
+    const { previewPath, previewSuffix } = current();
+    const url = comparisonUrl(previewUrl, previewPath, previewSuffix);
+    const controller = new AbortController();
+    diagnostic = controller;
+    try {
+      const results = await Promise.all(
+        args.widths.map((width) =>
+          measureWidth(url, width, info.viewport.height, controller.signal),
+        ),
+      );
+      await confirmDocument(post);
+      if (controller.signal.aborted || context().revision !== info.revision)
+        throw new Error('Stale preview. Call get_selection again.');
+      return { ...info, results };
+    } finally {
+      controller.abort();
+      diagnostic = undefined;
     }
   }
   async function verifySelection(args: VerificationArgs, post: (message: object) => void) {
@@ -311,6 +343,7 @@ export function createPreviewSharing(
     },
     async answer(
       request: { requestId: string } & (
+        | { kind: 'responsive'; args: { revision: string; widths: number[] } }
         | { kind: 'measurement'; args: VerificationArgs }
         | {
             kind: 'property' | 'context' | 'tree' | 'selection' | 'image' | 'inspect' | 'compare';
@@ -323,13 +356,15 @@ export function createPreviewSharing(
       try {
         await confirmDocument(post);
         const value =
-          request.kind === 'measurement'
-            ? await verifySelection(request.args, post)
-            : request.kind === 'property'
-              ? await inspectProperty(request.args, post)
-              : request.kind === 'compare'
-                ? await compareSelection(request.args.revision, post)
-                : read(request.kind, request.args);
+          request.kind === 'responsive'
+            ? await diagnose(request.args, post)
+            : request.kind === 'measurement'
+              ? await verifySelection(request.args, post)
+              : request.kind === 'property'
+                ? await inspectProperty(request.args, post)
+                : request.kind === 'compare'
+                  ? await compareSelection(request.args.revision, post)
+                  : read(request.kind, request.args);
         if (new TextEncoder().encode(JSON.stringify(value)).length > 220000)
           throw new Error('Preview response too large.');
         send({ ...reply, value });

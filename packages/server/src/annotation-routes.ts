@@ -432,6 +432,23 @@ export function createAnnotationRoutes(options: {
         async (args) => toolResult(await previewReads.read('compare', args)),
       );
       server.registerTool(
+        'diagnose_responsive',
+        {
+          description:
+            'Load the shared page in temporary frames at 2–4 distinct widths (240–4096 CSS px). Report page-level horizontal overflow in px at measuredAtMs after navigation (later changes may be missed), or null with a reason if unavailable. Uses newly loaded page state, not unsaved interactions. Use the current get_selection revision.',
+          inputSchema: revision.extend({
+            widths: z
+              .array(z.number().int().min(240).max(4096))
+              .min(2)
+              .max(4)
+              .refine((values) => new Set(values).size === values.length, 'Use distinct widths.'),
+          }),
+          outputSchema: outputs.diagnose_responsive,
+          annotations: readOnly,
+        },
+        async (args) => toolResult(await previewReads.read('responsive', args)),
+      );
+      server.registerTool(
         'get_selection',
         {
           outputSchema: outputs.get_selection,
