@@ -126,8 +126,8 @@ export default defineConfig({
 
 `resources/list` でJSONリソースを確認できます。例えば `resources/read` に `{"uri":"tenaoshi://project"}` を渡すと、プロジェクトID、ルートの package.json から検出した主要パッケージ、変更提案に対応する拡張子を取得できます。ファイルがない場合や読み取れない場合は `detectedPackages` が `null` になります。
 
-- `tenaoshi://annotations` は下書きを除く作業待ちの依頼概要を最大100件返します。
-- `tenaoshi://selection` は選択範囲と主選択の詳細、`tenaoshi://layers` はレイヤーの親子関係を返します。どちらも読み取りのたびに共有中のタブが1つだけであることを確認します。画像は含みません。
+- `tenaoshi://annotations` は確認待ちを含む送信済みの依頼を新しい順に最大100件返します。注釈ごとのIDと状態を確認できます。下書きや本文は含みません。
+- `tenaoshi://selection` は選択範囲と主選択の詳細、`tenaoshi://layers` はレイヤーの親子関係を返します。共有中のタブが1つのときだけ一覧に表示し、読み取り時にも再確認します。画像は含みません。
 
 ### JSX の構造変更を提案する
 

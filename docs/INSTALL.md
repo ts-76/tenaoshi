@@ -137,8 +137,8 @@ Enable **Annotations → Share with MCP** in one editor tab. Sharing starts off 
 
 Use `resources/list` to discover the JSON resources. For example, call `resources/read` with `{"uri":"tenaoshi://project"}` to get the project ID, recognized dependencies in the root manifest and supported proposal file types. A missing or unreadable manifest returns `detectedPackages: null`.
 
-- `tenaoshi://annotations` lists up to 100 pending batch summaries without drafts.
-- `tenaoshi://selection` and `tenaoshi://layers` require exactly one sharing tab on every read. They return the selection with primary inspection and the layer tree respectively. Neither includes screenshots.
+- `tenaoshi://annotations` lists the latest 100 submitted batches, newest first, with each note ID and status. Review results remain visible. Drafts and note text are excluded.
+- `tenaoshi://selection` and `tenaoshi://layers` appear only when exactly one tab is sharing. Each read checks sharing again. They return the selection with primary inspection and the layer tree respectively. Neither includes screenshots.
 
 ### Allow one direct token edit
 
