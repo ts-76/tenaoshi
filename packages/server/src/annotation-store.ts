@@ -581,6 +581,20 @@ export class AnnotationStore {
     return this.describe(state, this.record(state, id));
   }
 
+  submittedSummaries() {
+    const { annotations, batches } = this.load();
+    const statuses = new Map(annotations.map((note) => [note.id, note.status]));
+    return batches
+      .slice(-100)
+      .reverse()
+      .map(({ id, createdAt, ids }) => ({
+        batchId: id,
+        createdAt,
+        annotationCount: ids.length,
+        annotations: ids.map((id) => ({ id, status: statuses.get(id) })),
+      }));
+  }
+
   pendingBatches() {
     const state = this.load();
     const open = new Set(
