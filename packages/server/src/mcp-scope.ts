@@ -113,7 +113,10 @@ export function createScopePrompt(store: AnnotationStore) {
         return inputRequired({
           requestState,
           inputRequests: {
-            choice: inputRequired.elicit({ message: question, requestedSchema: fields }),
+            choice: inputRequired.elicit({
+              message: question,
+              requestedSchema: z.object({ scope }),
+            }),
           },
         });
       },
