@@ -450,7 +450,7 @@ export function createAnnotationRoutes(options: {
         'diagnose_responsive',
         {
           description:
-            'Load the shared page in temporary frames at 2–4 distinct widths (240–4096 CSS px). Report page-level horizontal overflow in px, or null with a reason if unavailable. Uses newly loaded page state, not unsaved interactions. Use the current get_selection revision.',
+            'Load the shared page in temporary frames at 2–4 distinct widths (240–4096 CSS px). Report page-level horizontal overflow in px at measuredAtMs after navigation (later changes may be missed), or null with a reason if unavailable. Uses newly loaded page state, not unsaved interactions. Use the current get_selection revision.',
           inputSchema: revision.extend({
             widths: z
               .array(z.number().int().min(240).max(4096))

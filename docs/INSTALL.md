@@ -150,7 +150,7 @@ MCP 2026-07-28 clients advertising form elicitation can ask whether to isolate t
 
 Call `diagnose_responsive` with the current `revision` from `get_selection` and `widths` such as `[320, 768, 1280]`. Choose 2–4 distinct integers from 240 to 4096 CSS px. While sharing, the editor loads temporary copies of the current page at the board height, including its query and fragment. The app runs again in each frame. Unsaved interactions may differ from the active board.
 
-Each result reports page-level horizontal overflow in CSS pixels. Zero does not rule out clipped content inside individual containers. A null value indicates an unavailable measurement with a reason such as timeout or navigation. Stop sharing to cancel.
+Each result reports page-level horizontal overflow in CSS pixels. To allow time for initial data to render, each frame samples once about 2.5 seconds after navigation, after load and font readiness. `measuredAtMs` gives the actual elapsed milliseconds at measurement. Content rendered later can change the result. Zero does not rule out clipped content inside individual containers. A null value indicates an unavailable measurement with a reason such as timeout or navigation. Stop sharing to cancel.
 
 ### Search for reusable styles and components
 

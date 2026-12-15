@@ -50,8 +50,13 @@ try {
   await writeFile(
     join(root, 'index.html'),
     `<!doctype html><html><head><link rel="stylesheet" href="/tokens.css">
-    <style>@media (width:321px){body{min-width:480px}}</style></head><body>
+    </head><body>
     <script>
+      if (innerWidth === 321 || innerWidth === 768) {
+        fetch('/delayed-layout').then(response=>response.text()).then(width=>{
+          if(innerWidth===321) document.body.style.minWidth=width;
+        });
+      }
       window.addEventListener('message', event => {
         if (event.data?.type !== 'tenaoshi:measure-overflow') return;
         if (innerWidth === 322) history.replaceState({}, '', '?redirected=1');
@@ -497,11 +502,23 @@ try {
         el.ownerDocument.defaultView.scrollY,
       ]);
     const initialScroll = await scroll();
+    await page.route('**/delayed-layout', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await route.fulfill({ body: '480px', contentType: 'text/plain' });
+    });
     const diagnostics = await tool('diagnose_responsive', diagnosticArgs);
+    await page.unroute('**/delayed-layout');
+    for (const row of diagnostics.results.slice(0, 2))
+      assert.ok(row.measuredAtMs >= 700, JSON.stringify(diagnostics));
     assert.ok(diagnostics.results[0].overflowPx >= 159, JSON.stringify(diagnostics));
     assert.deepEqual(diagnostics.results.slice(1), [
-      { width: 768, overflowPx: 0, reason: null },
-      { width: 322, overflowPx: null, reason: 'navigation' },
+      {
+        width: 768,
+        overflowPx: 0,
+        measuredAtMs: diagnostics.results[1].measuredAtMs,
+        reason: null,
+      },
+      { width: 322, overflowPx: null, measuredAtMs: null, reason: 'navigation' },
     ]);
     assert.deepEqual(await tool('get_selection', {}), originalSelection);
     assert.deepEqual(await scroll(), initialScroll);
