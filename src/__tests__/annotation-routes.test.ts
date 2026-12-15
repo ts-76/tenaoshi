@@ -143,6 +143,7 @@ test('advertises the annotation tools over authenticated MCP', async () => {
   });
   const tools = await f.rpc('tools/list');
   expect(tools.result.tools.map((tool: { name: string }) => tool.name)).toEqual([
+    'confirm_edit_scope',
     'search_design_tokens',
     'search_components',
     'get_editor_context',
