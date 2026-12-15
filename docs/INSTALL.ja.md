@@ -122,6 +122,13 @@ export default defineConfig({
 
 ソースの変更は従来どおり注釈を送信し、返された差分を確認して適用します。
 
+### エージェントへの依頼を選ぶ
+
+対応クライアントで `prompts/list` を使って一覧を確認し、`prompts/get` で依頼文を取得します。取得しただけでは作業は始まりません。
+
+- `inspect_selection` は選択要素の調査、`compare_styles` は複数要素の比較用です。実行前に1つのタブで **Share with MCP** をオンにします。
+- `fix_annotations` をエージェントが実行すると、送信済みの依頼に着手し、変更案を提出します。`review_changes` は状況を確認して **Review changes** に案内します。どちらも送信時の UUID を `batchId` に指定します。変更の承認はエディターで行います。
+
 ### プロジェクト情報を参照する
 
 `resources/list` でJSONリソースを確認できます。例えば `resources/read` に `{"uri":"tenaoshi://project"}` を渡すと、プロジェクトID、ルートの package.json から検出した主要パッケージ、変更提案に対応する拡張子を取得できます。ファイルがない場合や読み取れない場合は `detectedPackages` が `null` になります。
