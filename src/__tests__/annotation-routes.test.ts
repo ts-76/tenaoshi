@@ -1143,3 +1143,59 @@ test('retrieving prompts validates batch IDs and never starts submitted requests
   expect(f.store.getBatch(batchId).annotations[0].status).toBe('queued');
   expect(fs.readFileSync(f.filename, 'utf8')).toBe(source);
 });
+
+test('MCP search filters before limiting and exposes only reusable metadata', async () => {
+  const f = fixture();
+  const root = path.dirname(f.filename);
+  const code = [
+    'export function Other(){ return <section/> }',
+    'export const Card=()=> <main>PRIVATE_MARKER</main>;',
+    'function CardLocal(){ return <aside/> }',
+    'const Button=()=> <button/>;',
+    'export {Button as SubmitCard};',
+    'export default Card;',
+  ].join('\n');
+  fs.writeFileSync(f.filename, code);
+  const css = ':root{--other:0; --accent:#ABCDEF; --accent-alt:#ABCDEF;} .private{color:red}';
+  fs.writeFileSync(path.join(root, 'app.css'), css);
+  const search = async (name: string, query: string, limit = 20) => {
+    const reply = await f.tool(name, { query, limit });
+    expect(reply.result.isError).not.toBe(true);
+    expect(JSON.stringify(reply.result)).not.toContain(root);
+    expect(JSON.stringify(reply.result)).not.toMatch(/PRIVATE_MARKER|\.private|<main>/);
+    return reply.result.structuredContent;
+  };
+  for (const name of ['search_design_tokens', 'search_components']) {
+    expect(await search(name, 'missing')).toMatchObject({ items: [], truncated: false });
+    expect((await f.tool(name, { query: 'x', limit: 51 })).result.isError).toBe(true);
+    const response = await f.request(mcpPath, {
+      method: 'POST',
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name, arguments: { query: 'a' } },
+      }),
+    });
+    expect(response.status).toBe(401);
+  }
+  expect(await search('search_design_tokens', '#abcdef', 1)).toMatchObject({
+    truncated: true,
+    items: [{ name: '--accent', value: '#ABCDEF', scope: ':root', file: 'app.css', line: 1 }],
+  });
+  expect((await search('search_design_tokens', 'ACCENT')).items).toHaveLength(2);
+  expect(await search('search_components', 'cArD', 2)).toMatchObject({
+    truncated: true,
+    items: [
+      { name: 'Card', line: 2, file: 'App.tsx', exportType: 'default' },
+      { name: 'CardLocal', exportType: 'local' },
+    ],
+  });
+  expect(await search('search_components', 'submit')).toMatchObject({
+    truncated: false,
+    items: [{ name: 'Button', exportType: 'named', exportName: 'SubmitCard' }],
+  });
+  expect(fs.readFileSync(f.filename, 'utf8')).toBe(code);
+  expect(fs.readFileSync(path.join(root, 'app.css'), 'utf8')).toBe(css);
+  expect(f.store.list()).toEqual([]);
+});
