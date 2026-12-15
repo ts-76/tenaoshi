@@ -63,7 +63,7 @@ export function PreviewAccess({
         <>
           <div>
             {t(
-              'Shares layer tags, selection, source location and layout. Images require approval.',
+              'Shares layer tags, selection, source location, layout and selected styles. Images require approval.',
             )}{' '}
           </div>
           <button type="button" onClick={capture} disabled={pending}>

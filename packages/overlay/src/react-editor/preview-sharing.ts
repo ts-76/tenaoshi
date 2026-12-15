@@ -1,9 +1,12 @@
+import { comparisonColors, differsFrom } from './comparison-values.js';
+import type { ComparisonSample } from './session.js';
 import type { EditorSnapshot, Layer } from './editor-model.js';
 
 export function createPreviewSharing(
   send: (message: object) => void,
   current: () => EditorSnapshot,
   target: () => HTMLIFrameElement | null,
+  compare: (ids: string[]) => Promise<{ samples: ComparisonSample[] } | undefined>,
 ) {
   let enabled = false;
   let readyDocument: string | undefined;
@@ -100,7 +103,12 @@ export function createPreviewSharing(
       visit(s.layers, null);
       return { ...info, nodes, truncated };
     }
-    if (kind === 'selection')
+    if (kind === 'context') {
+      const selection = readSelection();
+      return { ...selection, primary: selection.instanceId ? inspectPrimary() : null };
+    }
+    if (kind === 'selection') return readSelection();
+    function readSelection() {
       return {
         ...info,
         selectedIds: s.selectedIds.slice(0, 300),
@@ -108,6 +116,7 @@ export function createPreviewSharing(
         instanceId:
           selected && s.selectedIds.includes(selected.instanceId) ? selected.instanceId : null,
       };
+    }
     if (args.revision !== revision) throw new Error('Stale preview. Call get_selection again.');
     if (kind === 'image') {
       if (!image || Date.now() - image.capturedAt >= 60000)
@@ -121,15 +130,50 @@ export function createPreviewSharing(
       !s.selectedIds.includes(selected.instanceId)
     )
       throw new Error('Stale or missing selection. Select a layer and call get_selection again.');
-    const { display, width, height, position, fontSize, fontWeight, color, backgroundColor } =
-      selected.styles;
+    return inspectPrimary();
+    function inspectPrimary() {
+      if (!selected) return null;
+      const { display, width, height, position, fontSize, fontWeight, color, backgroundColor } =
+        selected.styles;
+      return {
+        ...info,
+        instanceId: selected.instanceId,
+        tag: selected.tag,
+        source: selected.source.split(/[\\/]/).pop(),
+        rect: selected.rect,
+        styles: { display, width, height, position, fontSize, fontWeight, color, backgroundColor },
+      };
+    }
+  }
+  async function compareSelection(expected: string, post: (message: object) => void) {
+    const info = context();
+    if (info.revision !== expected)
+      throw new Error('Stale preview. Call get_editor_context again.');
+    const ids = [...current().selectedIds];
+    if (ids.length < 2 || ids.length > 20) throw new Error('Select 2 to 20 layers in the editor.');
+    const result = await compare(ids);
+    if (!result || context().revision !== expected)
+      throw new Error('Selection changed. Call get_editor_context again.');
+    await confirmDocument(post);
+    if (context().revision !== expected)
+      throw new Error('Stale preview. Call get_editor_context again.');
+    const [base, ...others] = result.samples;
+    const colors = comparisonColors(result.samples);
+    // Never forward layer labels, selector traces or arbitrary CSS properties.
+    const properties = ['color', 'background-color', 'font-size', 'row-gap', 'column-gap'];
+    for (const edge of ['top', 'right', 'bottom', 'left'])
+      properties.push('padding-' + edge, 'margin-' + edge);
     return {
       ...info,
-      instanceId: selected.instanceId,
-      tag: selected.tag,
-      source: selected.source.split(/[\\/]/).pop(),
-      rect: selected.rect,
-      styles: { display, width, height, position, fontSize, fontWeight, color, backgroundColor },
+      baselineId: base.id,
+      selectedIds: ids,
+      properties,
+      differences: properties
+        .filter((name) => others.some((item) => differsFrom(item, base, name, colors)))
+        .map((property) => ({
+          property,
+          values: result.samples.map((item) => item.values[property]),
+        })),
     };
   }
   return {
@@ -178,7 +222,10 @@ export function createPreviewSharing(
       const reply = { type: 'preview-answer', requestId: request.requestId };
       try {
         await confirmDocument(post);
-        const value = read(request.kind, request.args);
+        const value =
+          request.kind === 'compare'
+            ? await compareSelection(request.args.revision, post)
+            : read(request.kind, request.args);
         if (new TextEncoder().encode(JSON.stringify(value)).length > 220000)
           throw new Error('Preview response too large.');
         send({ ...reply, value });

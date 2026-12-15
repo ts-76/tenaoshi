@@ -114,8 +114,15 @@ test('advertises the annotation tools over authenticated MCP', async () => {
   for (const method of ['events/list', 'events/subscribe', 'events/unsubscribe']) {
     expect((await f.rpc(method)).error?.code).toBe(-32601);
   }
+  expect((await f.tool('get_editor_context', {})).result.structuredContent).toMatchObject({
+    sharing: 'off',
+    preview: null,
+    batches: [],
+  });
   const tools = await f.rpc('tools/list');
   expect(tools.result.tools.map((tool: { name: string }) => tool.name)).toEqual([
+    'get_editor_context',
+    'compare_selected_styles',
     'get_selection',
     'get_tree',
     'inspect_element',

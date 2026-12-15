@@ -7,6 +7,10 @@ export class PreviewReads {
   private shared = new Set<WebSocket>();
   private pending = new Map<string, (reply?: Record<string, unknown>) => void>();
 
+  get sharingState() {
+    return this.shared.size === 0 ? 'off' : this.shared.size === 1 ? 'shared' : 'multiple';
+  }
+
   disconnect(socket: WebSocket) {
     if (this.shared.delete(socket)) this.cancel();
   }
