@@ -329,7 +329,11 @@ export function createAnnotationRoutes(options: {
       resource('project', 'Detected project packages and supported annotation file types.', () =>
         store.projectOverview(),
       );
-      resource('annotations', 'Pending batch summaries without draft notes.', pending);
+      resource(
+        'annotations',
+        'Latest submitted batches with per-note statuses, including review and applied results.',
+        () => ({ projectId: store.projectId, batches: store.submittedSummaries() }),
+      );
       if (previewReads.sharingState === 'shared') {
         resource(
           'selection',
