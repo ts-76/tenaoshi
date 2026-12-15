@@ -123,6 +123,12 @@ export default defineConfig({
 
 ソースの変更は従来どおり注釈を送信し、返された差分を確認して適用します。
 
+### 再利用するトークンと部品を検索する
+
+`search_design_tokens` に `{"query":"#abcdef"}` を渡すと、名前や値からトークンと定義範囲を調べられます。`search_components` は `{"query":"Card","limit":10}` のように部品名やエクスポート時の別名で検索できます。パスはプロジェクト相対で、行・列は1から始まります。`local` は外部に公開されていない定義です。再利用前に必要なプロパティとインポート方法を確認してください。
+
+どちらも大文字と小文字を区別しない部分一致で、既定は20件、最大50件です。`truncated` は打ち切り、`skipped` は読み飛ばした件数を示します。認証済みのクライアントはプレビュー共有がオフでも検索できます。
+
 ### 変更後の表示を検証する
 
 1. 編集前に `get_selection` の主選択の `instanceId` と `revision` を `measure_selection` に渡します。`properties` には `["color"]` などを指定します。要素の表示寸法（`rect-width` と `rect-height`、px単位）は常に計測します。
