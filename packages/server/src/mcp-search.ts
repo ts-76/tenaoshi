@@ -64,19 +64,34 @@ export function searchComponents(paths: ProjectPaths, query: string, limit: numb
             continue;
           }
           remaining -= size;
-          for (const { name, exportType, exportName, line, column } of scanSourceFile(absolute)) {
-            if (!name.toLowerCase().includes(term) && !exportName?.toLowerCase().includes(term))
-              continue;
-            if (items.length === limit) return { items, truncated: true, skipped };
-            items.push({
-              name,
-              file,
-              line,
-              column: column + 1,
-              exportType:
-                exportName === null ? 'local' : exportName === 'default' ? 'default' : exportType,
-              exportName,
-            });
+          for (const {
+            name,
+            exportType,
+            exportName: primary,
+            exportNames,
+            line,
+            column,
+          } of scanSourceFile(absolute)) {
+            for (const exportName of exportNames?.length ? exportNames : [primary]) {
+              if (!name.toLowerCase().includes(term) && !exportName?.toLowerCase().includes(term))
+                continue;
+              if (items.length === limit) return { items, truncated: true, skipped };
+              items.push({
+                name,
+                file,
+                line,
+                column: column + 1,
+                exportType:
+                  exportName === undefined
+                    ? exportType
+                    : exportName === null
+                      ? 'local'
+                      : exportName === 'default'
+                        ? 'default'
+                        : 'named',
+                exportName,
+              });
+            }
           }
         } catch {
           skipped++;

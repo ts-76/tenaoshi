@@ -56,6 +56,7 @@ export interface ComponentBucket {
   exportType: 'default' | 'named' | 'anonymous' | 'sfc' | 'html';
   /** Public binding for search. Null denotes a file-local JSX definition. */
   exportName?: string | null;
+  exportNames?: string[];
   /** 1-indexed line of the function/export declaration */
   line: number;
   column: number;
@@ -140,6 +141,7 @@ interface RawComponent {
   exportType: 'default' | 'named' | 'anonymous';
   line: number;
   column: number;
+  defaultWrapper?: boolean;
   functionPath: any; // Babel NodePath to the function node
 }
 
@@ -147,6 +149,50 @@ function extractJsxComponents(ast: ParseResult<File>): RawComponent[] {
   const components: RawComponent[] = [];
 
   traverse(ast, {
+    // Resolve React bindings without executing wrappers or matching unrelated memo helpers.
+    CallExpression(p: any) {
+      const owner = p.parentPath;
+      const direct = owner.isExportDefaultDeclaration();
+      if (
+        !direct &&
+        !(
+          owner.isVariableDeclarator() &&
+          owner.node.init === p.node &&
+          owner.scope.path.isProgram()
+        )
+      )
+        return;
+      const callee = p.get('callee');
+      if (!(
+        callee.referencesImport('react', 'memo') ||
+        (callee.isMemberExpression() &&
+          !callee.node.computed &&
+          callee.node.property.name === 'memo' &&
+          (callee.get('object').referencesImport('react', 'default') ||
+            callee.get('object').referencesImport('react', '*')))
+      ))
+        return;
+      let fn = p.get('arguments.0');
+      if (fn?.isIdentifier()) {
+        const binding = fn.scope.getBinding(fn.node.name);
+        if (!binding?.constant) return;
+        fn = binding.path.isVariableDeclarator() ? binding.path.get('init') : binding.path;
+      }
+      if (!fn?.isFunction()) return;
+      const name = direct
+        ? (fn.node.id?.name ?? p.node.arguments[0]?.name ?? 'Default')
+        : owner.node.id.name;
+      const loc = (direct ? p : owner).node.loc?.start;
+      if (!name || !loc) return;
+      components.push({
+        name,
+        exportType: direct ? 'default' : 'named',
+        defaultWrapper: direct,
+        line: loc.line,
+        column: loc.column,
+        functionPath: fn,
+      });
+    },
     // export default function MyComp() {} | export default () => {}
     ExportDefaultDeclaration(p: any) {
       const decl = p.node.declaration;
@@ -360,13 +406,18 @@ function scanJsxFile(filePath: string): ComponentBucket[] {
 
   const cssFiles = findColocatedCss(filePath);
   const rawComponents = extractJsxComponents(ast);
-  const bindings = new Map<string, string>();
+  const bindings = new Map<string, Set<string>>();
+  function expose(local: string, exported: string) {
+    const names = bindings.get(local) ?? new Set<string>();
+    names.add(exported);
+    bindings.set(local, names);
+  }
   for (const statement of ast.program.body) {
     if (
       statement.type === 'ExportDefaultDeclaration' &&
       statement.declaration.type === 'Identifier'
     )
-      bindings.set(statement.declaration.name, 'default');
+      expose(statement.declaration.name, 'default');
     if (
       statement.type !== 'ExportNamedDeclaration' ||
       statement.source ||
@@ -375,14 +426,14 @@ function scanJsxFile(filePath: string): ComponentBucket[] {
       continue;
     const declaration = statement.declaration;
     if (declaration?.type === 'FunctionDeclaration' && declaration.id)
-      bindings.set(declaration.id.name, declaration.id.name);
+      expose(declaration.id.name, declaration.id.name);
     if (declaration?.type === 'VariableDeclaration')
       for (const { id } of declaration.declarations) {
-        if (id.type === 'Identifier') bindings.set(id.name, id.name);
+        if (id.type === 'Identifier') expose(id.name, id.name);
       }
     for (const item of statement.specifiers) {
       if (item.type === 'ExportSpecifier' && item.exportKind !== 'type')
-        bindings.set(
+        expose(
           item.local.name,
           item.exported.type === 'Identifier' ? item.exported.name : item.exported.value,
         );
@@ -434,17 +485,19 @@ function scanJsxFile(filePath: string): ComponentBucket[] {
     try {
       const elements = collectJsxFromFunction(comp.functionPath, filePath);
       if (elements.length === 0) return [];
+      const exportNames =
+        !comp.defaultWrapper && comp.functionPath.scope.parent?.path.isProgram()
+          ? [...(bindings.get(comp.name) ?? [])]
+          : [];
+      if (comp.exportType === 'default' && !exportNames.includes('default'))
+        exportNames.push('default');
       return [
         {
           name: comp.name,
           file: filePath,
           exportType: comp.exportType,
-          exportName:
-            comp.exportType === 'default'
-              ? 'default'
-              : comp.functionPath.scope.parent?.path.isProgram()
-                ? (bindings.get(comp.name) ?? null)
-                : null,
+          exportName: exportNames.at(-1) ?? null,
+          exportNames,
           line: comp.line,
           column: comp.column,
           elements,
