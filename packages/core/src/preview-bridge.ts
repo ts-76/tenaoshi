@@ -1840,6 +1840,27 @@ export function tenaoshiBridge(
     }
     if (e.data.type === 'tenaoshi:inspector-rules') {
       var inspected = elementInstances.find(e.data.instanceId);
+      if (Array.isArray(e.data.measureNames)) {
+        let measurement;
+        if (inspected) {
+          const computed = window.getComputedStyle(inspected);
+          const rect = inspected.getBoundingClientRect();
+          const values = { 'rect-width': rect.width + 'px', 'rect-height': rect.height + 'px' };
+          for (const name of e.data.measureNames.slice(0, 32))
+            Object.assign(values, { [name]: computed.getPropertyValue(name) });
+          measurement = {
+            page: location.href,
+            width: window.innerWidth,
+            height: window.innerHeight,
+            values,
+          };
+        }
+        window.parent.postMessage(
+          { type: 'tenaoshi:inspector-rules-result', requestId: e.data.requestId, measurement },
+          e.origin,
+        );
+        return;
+      }
       if (Array.isArray(e.data.traceNames)) {
         const names = e.data.traceNames.slice(0, 24);
         const trace = inspected

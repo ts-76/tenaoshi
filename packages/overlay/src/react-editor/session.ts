@@ -150,6 +150,7 @@ type InspectorResponse = {
   keyframes?: Record<string, number>;
   plainImage?: boolean;
   rules?: InspectorRule[];
+  measurement?: import('./selection-verification.js').Measurement;
   computed?: string;
   trace?: DeclarationTrace;
   cascadeIncomplete?: boolean;
@@ -364,6 +365,14 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         traceNames,
         computeProperty: true,
       }),
+    async (instanceId, measureNames) =>
+      (
+        await readInspector('preview', {
+          type: 'tenaoshi:inspector-rules',
+          instanceId,
+          measureNames,
+        })
+      ).measurement,
   );
   const sendToPreview = (message: object) =>
     frame?.contentWindow?.postMessage(message, preview.origin);

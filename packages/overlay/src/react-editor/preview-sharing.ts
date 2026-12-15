@@ -1,3 +1,9 @@
+import {
+  compareMeasurements,
+  type Baseline,
+  type Measurement,
+  type VerificationArgs,
+} from './selection-verification.js';
 import type { DeclarationTrace } from '@tenaoshi/core';
 import { previewNames, rankDeclarations } from './style-cascade.js';
 import { comparisonColors, differsFrom } from './comparison-values.js';
@@ -13,7 +19,9 @@ export function createPreviewSharing(
     instanceId: string,
     names: string[],
   ) => Promise<{ trace?: DeclarationTrace; computed?: string }>,
+  measure: (id: string, properties: string[]) => Promise<Measurement | undefined>,
 ) {
+  const baselines = new Map<string, Baseline>();
   let enabled = false;
   let readyDocument: string | undefined;
   let treeDocument: string | undefined;
@@ -151,6 +159,45 @@ export function createPreviewSharing(
       };
     }
   }
+  async function verifySelection(args: VerificationArgs, post: (message: object) => void) {
+    const info = context();
+    const selected = current().selection;
+    const { instanceId, baselineId } = args;
+    if (
+      !selected ||
+      selected.instanceId !== instanceId ||
+      !current().selectedIds.includes(instanceId) ||
+      info.revision !== args.revision
+    )
+      throw new Error('Stale selection. Call get_selection again.');
+    const before = baselineId ? baselines.get(baselineId) : undefined;
+    if (baselineId && !before) throw new Error('Baseline expired. Call measure_selection again.');
+    const properties = before
+      ? Object.keys(before.values).filter((name) => !name.startsWith('rect-'))
+      : (args.properties ?? []);
+    const result = await measure(instanceId, properties);
+    if (!result || context().revision !== args.revision)
+      throw new Error('Selection unavailable or changed.');
+    await confirmDocument(post);
+    if (context().revision !== args.revision || current().selection?.instanceId !== instanceId)
+      throw new Error('Stale preview. Call get_selection again.');
+    // Never emit the page URL or source identity. Retain only requested values.
+    const values = Object.fromEntries(
+      ['rect-width', 'rect-height', ...properties].map((key) => [key, result.values[key] ?? '']),
+    );
+    const snapshot = { ...result, values, instanceId };
+    if (before)
+      return {
+        ...info,
+        instanceId,
+        baselineId,
+        ...compareMeasurements(before, snapshot, args.expected),
+      };
+    const key = crypto.randomUUID();
+    if (baselines.size >= 8) baselines.delete(baselines.keys().next().value!);
+    baselines.set(key, snapshot);
+    return { ...info, instanceId, baselineId: key, values };
+  }
   async function inspectProperty(args: Record<string, string>, post: (message: object) => void) {
     const { instanceId, property, revision: expected } = args;
     const info = context();
@@ -257,23 +304,32 @@ export function createPreviewSharing(
       }
     },
     enable(value: boolean) {
+      baselines.clear();
       enabled = value;
       invalidate();
       send({ type: 'preview-sharing', enabled });
     },
     async answer(
-      request: { requestId: string; kind: string; args: Record<string, string> },
+      request: { requestId: string } & (
+        | { kind: 'measurement'; args: VerificationArgs }
+        | {
+            kind: 'property' | 'context' | 'tree' | 'selection' | 'image' | 'inspect' | 'compare';
+            args: Record<string, string>;
+          }
+      ),
       post: (message: object) => void,
     ) {
       const reply = { type: 'preview-answer', requestId: request.requestId };
       try {
         await confirmDocument(post);
         const value =
-          request.kind === 'property'
-            ? await inspectProperty(request.args, post)
-            : request.kind === 'compare'
-              ? await compareSelection(request.args.revision, post)
-              : read(request.kind, request.args);
+          request.kind === 'measurement'
+            ? await verifySelection(request.args, post)
+            : request.kind === 'property'
+              ? await inspectProperty(request.args, post)
+              : request.kind === 'compare'
+                ? await compareSelection(request.args.revision, post)
+                : read(request.kind, request.args);
         if (new TextEncoder().encode(JSON.stringify(value)).length > 220000)
           throw new Error('Preview response too large.');
         send({ ...reply, value });
