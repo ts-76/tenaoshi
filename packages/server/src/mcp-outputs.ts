@@ -66,7 +66,22 @@ const hunk = z.object({
   lines: z.array(z.object({ kind: z.enum(['context', 'add', 'remove']), text: z.string() })),
 });
 
+const measurement = frame.extend({ baselineId: z.uuid(), instanceId: z.string() });
 export const outputs = {
+  measure_selection: measurement.extend({ values: z.record(z.string(), z.string()) }),
+  verify_selection: measurement.extend({
+    passed: z.boolean(),
+    reason: z.enum(['target', 'viewport', 'page']).nullable(),
+    rows: z.array(
+      z.object({
+        property: z.string(),
+        before: z.string().nullable(),
+        after: z.string().nullable(),
+        expected: z.string().nullable(),
+        status: z.enum(['pass', 'fail', 'unavailable']),
+      }),
+    ),
+  }),
   apply_permitted_token: z.object({ applied: z.literal(true) }),
   get_editor_context: pending.extend({
     sharing: z.enum(['off', 'shared', 'multiple']),

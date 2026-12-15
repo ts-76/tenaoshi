@@ -149,6 +149,8 @@ test('advertises the annotation tools over authenticated MCP', async () => {
     'get_tree',
     'inspect_element',
     'inspect_css_property',
+    'measure_selection',
+    'verify_selection',
     'capture_screenshot',
     'list_annotation_batches',
     'get_annotation_batch',
