@@ -786,8 +786,8 @@ export const japanese: Readonly<Record<string, string>> = {
   'Export image': '画像の書き出し',
   'Share with MCP': 'MCPで共有',
   'Use localhost or HTTPS to share a preview.': '共有にはlocalhostまたはHTTPSが必要です。',
-  'Shares layer tags, selection, source location, layout and selected styles. Images require approval.':
-    'タグ、選択範囲、ソース位置、配置、選択要素のスタイルを共有します。画像の共有には承認が必要です。',
+  'Shares layer tags, selection, source location, layout, selected styles and matching CSS declarations. Images require approval.':
+    'タグ、選択範囲、ソース位置、配置、選択要素のスタイルと該当するCSS宣言を共有します。画像の共有には承認が必要です。',
   'Capture board': 'ボードを撮影',
   'Review board image': '共有画像の確認',
   'Check the full-size image for sensitive content before sharing.':

@@ -1,3 +1,5 @@
+import type { DeclarationTrace } from '@tenaoshi/core';
+import { previewNames, rankDeclarations } from './style-cascade.js';
 import { comparisonColors, differsFrom } from './comparison-values.js';
 import type { ComparisonSample } from './session.js';
 import type { EditorSnapshot, Layer } from './editor-model.js';
@@ -7,6 +9,10 @@ export function createPreviewSharing(
   current: () => EditorSnapshot,
   target: () => HTMLIFrameElement | null,
   compare: (ids: string[]) => Promise<{ samples: ComparisonSample[] } | undefined>,
+  inspect: (
+    instanceId: string,
+    names: string[],
+  ) => Promise<{ trace?: DeclarationTrace; computed?: string }>,
 ) {
   let enabled = false;
   let readyDocument: string | undefined;
@@ -145,6 +151,46 @@ export function createPreviewSharing(
       };
     }
   }
+  async function inspectProperty(args: Record<string, string>, post: (message: object) => void) {
+    const { instanceId, property, revision: expected } = args;
+    const info = context();
+    const selected = current().selection;
+    if (
+      expected !== info.revision ||
+      selected?.instanceId !== instanceId ||
+      !current().selectedIds.includes(instanceId)
+    )
+      throw new Error('Stale selection. Call get_selection again.');
+    const { trace, computed } = await inspect(instanceId, previewNames(property, selected.styles));
+    if (!trace || computed === undefined || context().revision !== expected)
+      throw new Error('Property unavailable or selection changed. Call get_selection again.');
+    await confirmDocument(post);
+    if (context().revision !== expected || current().selection?.instanceId !== instanceId)
+      throw new Error('Stale preview. Call get_selection again.');
+    const candidates = rankDeclarations(trace).map(({ row, status, reason, score }) => ({
+      property: row.property,
+      value: row.value,
+      important: row.important,
+      selector: row.selector,
+      file: row.file.split(/[?#]/)[0].split(/[\\/]/).pop(),
+      inline: !!row.inline,
+      conditions: row.conditions,
+      layer: row.layer,
+      status,
+      reason,
+      specificity: score,
+    }));
+    const winner = candidates.findIndex((c) => c.status === 'Applied');
+    return {
+      ...info,
+      instanceId,
+      property,
+      computed,
+      candidates,
+      winnerIndex: winner < 0 ? null : winner,
+      uncertain: trace.incomplete || candidates.some((c) => c.status === 'Unknown'),
+    };
+  }
   async function compareSelection(expected: string, post: (message: object) => void) {
     const info = context();
     if (info.revision !== expected)
@@ -223,9 +269,11 @@ export function createPreviewSharing(
       try {
         await confirmDocument(post);
         const value =
-          request.kind === 'compare'
-            ? await compareSelection(request.args.revision, post)
-            : read(request.kind, request.args);
+          request.kind === 'property'
+            ? await inspectProperty(request.args, post)
+            : request.kind === 'compare'
+              ? await compareSelection(request.args.revision, post)
+              : read(request.kind, request.args);
         if (new TextEncoder().encode(JSON.stringify(value)).length > 220000)
           throw new Error('Preview response too large.');
         send({ ...reply, value });

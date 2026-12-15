@@ -1845,6 +1845,10 @@ export function tenaoshiBridge(
           {
             type: 'tenaoshi:inspector-rules-result',
             requestId: e.data.requestId,
+            computed:
+              inspected && e.data.computeProperty
+                ? window.getComputedStyle(inspected).getPropertyValue(e.data.traceNames[0])
+                : undefined,
             trace: inspected
               ? inspectDeclarations(inspected, e.data.traceNames.slice(0, 24), e.data.traceState)
               : undefined,
