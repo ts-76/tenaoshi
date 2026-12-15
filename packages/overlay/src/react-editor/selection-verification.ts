@@ -11,7 +11,7 @@ export type VerificationArgs = {
   baselineId?: string;
   expected?: Record<string, string>;
 };
-export type Baseline = Measurement & { instanceId: string; source: string };
+export type Baseline = Measurement & { instanceId: string };
 export function compareMeasurements(
   before: Baseline,
   after: Baseline,
@@ -22,7 +22,7 @@ export function compareMeasurements(
       ? 'page'
       : before.width !== after.width || before.height !== after.height
         ? 'viewport'
-        : before.instanceId !== after.instanceId || before.source !== after.source
+        : before.instanceId !== after.instanceId
           ? 'target'
           : null;
   if (expected && Object.keys(expected).some((key) => !Object.hasOwn(before.values, key)))

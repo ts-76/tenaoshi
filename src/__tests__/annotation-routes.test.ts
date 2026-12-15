@@ -1185,9 +1185,10 @@ test('MCP search filters before limiting and exposes only reusable metadata', as
     items: [{ name: '--accent', value: '#ABCDEF', scope: ':root', file: 'app.css', line: 1 }],
   });
   expect((await search('search_design_tokens', 'ACCENT')).items).toHaveLength(2);
-  expect(await search('search_components', 'cArD', 2)).toMatchObject({
+  expect(await search('search_components', 'cArD', 3)).toMatchObject({
     truncated: true,
     items: [
+      { name: 'Card', line: 2, file: 'App.tsx', exportType: 'named', exportName: 'Card' },
       { name: 'Card', line: 2, file: 'App.tsx', exportType: 'default' },
       { name: 'CardLocal', exportType: 'local' },
     ],
@@ -1199,6 +1200,46 @@ test('MCP search filters before limiting and exposes only reusable metadata', as
   expect(fs.readFileSync(f.filename, 'utf8')).toBe(code);
   expect(fs.readFileSync(path.join(root, 'app.css'), 'utf8')).toBe(css);
   expect(f.store.list()).toEqual([]);
+});
+
+test('component search preserves aliases and resolves React memo bindings', async () => {
+  const f = fixture();
+  fs.writeFileSync(
+    f.filename,
+    [
+      "import React, {memo as wrap} from 'react';",
+      'export function Card(){ return <aside/> }',
+      'export {Card as PrimaryPanel, Card as SecondaryPanel};',
+      'export default Card;',
+      'function InspectorView(){ return <section/> }',
+      'export const Inspector = wrap(InspectorView);',
+      'export const Inline = React.memo(()=> <span/>);',
+      'function memo(value){return value}',
+      'export const Unrelated = memo(()=> <p/>);',
+    ].join('\n'),
+  );
+  const search = async (query: string) =>
+    (await f.tool('search_components', { query })).result.structuredContent.items;
+  for (const exportName of ['PrimaryPanel', 'SecondaryPanel', 'default']) {
+    expect(await search(exportName)).toMatchObject([
+      {
+        name: 'Card',
+        exportName,
+        line: 2,
+        exportType: exportName === 'default' ? 'default' : 'named',
+      },
+    ]);
+  }
+  expect(await search('Inspector')).toContainEqual(
+    expect.objectContaining({
+      name: 'Inspector',
+      exportName: 'Inspector',
+      line: 6,
+      exportType: 'named',
+    }),
+  );
+  expect(await search('Inline')).toMatchObject([{ name: 'Inline', exportName: 'Inline', line: 7 }]);
+  expect(await search('Unrelated')).toEqual([]);
 });
 
 test('responsive diagnostics reject duplicate, fractional and out-of-range widths before loading frames', async () => {
