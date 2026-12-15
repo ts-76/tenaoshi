@@ -185,7 +185,7 @@ export function createPreviewSharing(
     const values = Object.fromEntries(
       ['rect-width', 'rect-height', ...properties].map((key) => [key, result.values[key] ?? '']),
     );
-    const snapshot = { ...result, values, instanceId, source: selected.source };
+    const snapshot = { ...result, values, instanceId };
     if (before)
       return {
         ...info,
