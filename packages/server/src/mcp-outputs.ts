@@ -1,0 +1,117 @@
+import { z } from 'zod';
+
+const dimensions = z.object({ width: z.number(), height: z.number() });
+const frame = z.object({ revision: z.uuid(), viewport: dimensions });
+const selection = frame.extend({
+  selectedIds: z.array(z.string()),
+  count: z.number(),
+  instanceId: z.string().nullable(),
+});
+const inspection = frame.extend({
+  instanceId: z.string(),
+  tag: z.string(),
+  source: z.string(),
+  rect: dimensions.extend({ x: z.number(), y: z.number() }).nullable(),
+  styles: z
+    .object({
+      display: z.string(),
+      width: z.string(),
+      height: z.string(),
+      position: z.string(),
+      fontSize: z.string(),
+      fontWeight: z.string(),
+      color: z.string(),
+      backgroundColor: z.string(),
+    })
+    .partial(),
+});
+const pending = z.object({
+  projectId: z.string(),
+  batches: z.array(
+    z.object({ batchId: z.string(), createdAt: z.string(), annotationCount: z.number() }),
+  ),
+});
+const batch = z.object({
+  batchId: z.string(),
+  createdAt: z.string(),
+  proposedFiles: z.array(z.string()),
+  annotations: z.array(
+    z.object({
+      id: z.string(),
+      text: z.string(),
+      status: z.enum(['queued', 'running', 'done', 'needs_review', 'applied']),
+      anchor: z.object({
+        url: z.string(),
+        x: z.number(),
+        y: z.number(),
+        viewportWidth: z.number(),
+        viewportHeight: z.number(),
+        source: z.string().optional(),
+        label: z.string().optional(),
+        kind: z.literal('source').optional(),
+      }),
+      batchId: z.string().optional(),
+      message: z.string().optional(),
+      hasProposal: z.boolean().optional(),
+      sourceDigest: z.string().optional(),
+      cssApproval: z
+        .object({ applied: z.number(), total: z.number(), rejected: z.number() })
+        .optional(),
+    }),
+  ),
+});
+const hunk = z.object({
+  beforeStart: z.number(),
+  afterStart: z.number(),
+  lines: z.array(z.object({ kind: z.enum(['context', 'add', 'remove']), text: z.string() })),
+});
+
+export const outputs = {
+  apply_permitted_token: z.object({ applied: z.literal(true) }),
+  get_editor_context: pending.extend({
+    sharing: z.enum(['off', 'shared', 'multiple']),
+    preview: selection.extend({ primary: inspection.nullable() }).nullable(),
+  }),
+  compare_selected_styles: frame.extend({
+    baselineId: z.string(),
+    selectedIds: z.array(z.string()),
+    properties: z.array(z.string()),
+    differences: z.array(z.object({ property: z.string(), values: z.array(z.string()) })),
+  }),
+  get_selection: selection,
+  get_tree: frame.extend({
+    nodes: z.array(
+      z.object({ instanceId: z.string(), parentId: z.string().nullable(), tag: z.string() }),
+    ),
+    truncated: z.boolean(),
+  }),
+  inspect_element: inspection,
+  capture_screenshot: frame.extend({ capturedAt: z.number() }),
+  list_annotation_batches: pending,
+  get_annotation_batch: batch,
+  begin_annotation_batch: batch,
+  read_annotation_styles: z.object({
+    viewportWidth: z.number(),
+    truncated: z.boolean(),
+    layerOrderHint: z.string().optional(),
+    rules: z.array(
+      z.object({
+        file: z.string(),
+        selector: z.string(),
+        sharedSelector: z.boolean(),
+        layers: z.array(z.string()).optional(),
+        media: z.string().nullable(),
+        declarations: z.array(z.string()),
+      }),
+    ),
+  }),
+  read_annotation_source: z.object({
+    file: z.string(),
+    content: z.string(),
+    expectedDigest: z.string(),
+  }),
+  propose_jsx_edit: batch.extend({
+    files: z.array(z.object({ file: z.string(), hunks: z.array(hunk) })),
+  }),
+  report_annotation_results: batch,
+};

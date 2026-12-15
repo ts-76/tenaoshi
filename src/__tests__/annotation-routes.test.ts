@@ -1,3 +1,5 @@
+import { DirectToken } from '../../packages/server/src/direct-token.js';
+import { PreviewReads } from '../../packages/server/src/preview-reads.js';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -17,7 +19,9 @@ afterEach(() => {
   for (const dispose of disposals.splice(0).reverse()) dispose();
 });
 
-function fixture() {
+function fixture(
+  options: Pick<Parameters<typeof createAnnotationRoutes>[0], 'direct' | 'previewReads'> = {},
+) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tenaoshi-annotation-routes-'));
   disposals.push(() => fs.rmSync(root, { force: true, recursive: true }));
   const filename = path.join(root, 'App.tsx');
@@ -30,7 +34,7 @@ function fixture() {
   const store = new AnnotationStore(root, service);
   let app: ReturnType<typeof createAnnotationRoutes>;
   function restart() {
-    app = createAnnotationRoutes({ store, editorToken, mcpToken });
+    app = createAnnotationRoutes({ store, editorToken, mcpToken, ...options });
   }
   restart();
   function post(endpoint: string, token: string, body: unknown, headers?: Record<string, string>) {
@@ -1006,4 +1010,28 @@ test('keeps short diagnostics and sends exact JSX custom property whitespace to 
   expect(annotations[0].text).toContain('["visible"," "]');
   expect(annotations[0].text).not.toContain(long);
   expect(fs.readFileSync(f.filename, 'utf8')).toBe(code);
+});
+
+test('all tools describe their structured results and keep image content separate', async () => {
+  const previewReads = new PreviewReads();
+  const f = fixture({ direct: new DirectToken(), previewReads });
+  const { tools } = (await f.rpc('tools/list')).result;
+  expect(tools).toContainEqual(expect.objectContaining({ name: 'apply_permitted_token' }));
+  for (const tool of tools) {
+    expect(tool.outputSchema, tool.name).toMatchObject({
+      type: 'object',
+      required: expect.any(Array),
+    });
+    expect(tool.outputSchema.required.length).toBeGreaterThan(0);
+  }
+  const { structuredContent, content } = (await f.tool('get_editor_context', {})).result;
+  expect(JSON.parse(content[0].text)).toEqual(structuredContent);
+  const revision = 'f7209c07-8daf-43b5-a895-59a629631bca';
+  const info = { revision, viewport: { width: 390, height: 844 }, capturedAt: 123 };
+  previewReads.read = async () => ({ ...info, image: '/9j/' });
+  const shot = (await f.tool('capture_screenshot', { revision })).result;
+  expect(shot.structuredContent).toEqual(info);
+  expect(shot.content[1]).toMatchObject({ type: 'image', mimeType: 'image/jpeg' });
+  previewReads.read = async () => ({ revision });
+  expect((await f.tool('get_selection', {})).result.isError).toBe(true);
 });
