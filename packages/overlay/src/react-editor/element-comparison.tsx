@@ -8,7 +8,8 @@ import './element-comparison.css';
 
 function missingHue(value: string) {
   // Alpha is checked separately.
-  return /^oklch\(([^ ]+ [^ ]+) none[ )]/.exec(value)?.[1];
+  const match = /^oklch\(([^ ]+) ([^ ]+) none[ )]/.exec(value);
+  return match && { lightness: Number(match[1]), chroma: Number(match[2]) };
 }
 
 function sameColor(first: string, second: string, colors: ReturnType<typeof comparisonColors>) {
@@ -37,12 +38,16 @@ function sameColor(first: string, second: string, colors: ReturnType<typeof comp
     )
       return false;
   }
-  // Compare the browser's own gray conversion before applying channel
-  // tolerances. Neighboring grays can differ by less than those tolerances.
-  const left = colors.gray.get(first),
-    right = colors.gray.get(second);
-  if (left && missingHue(second)) return left === missingHue(second);
-  if (right && missingHue(first)) return right === missingHue(first);
+  // CSSOM rounds sRGB before we convert it back to OKLCh. Allow one
+  // lightness step plus floating-point noise, below the 3e-6 gap in #194.
+  const gray = colors.gray.get(first) ?? colors.gray.get(second);
+  const relative = gray && missingHue(colors.gray.has(first) ? second : first);
+  if (gray && relative) {
+    return (
+      Math.abs(gray.lightness - relative.lightness) <= 1e-6 + Number.EPSILON &&
+      Math.abs(gray.chroma - relative.chroma) <= 5e-7
+    );
+  }
   // Compare in Oklab to avoid magnifying rounded OKLCh hue near sRGB zero.
   return x.slice(0, 3).every((v, i) => Math.abs(v - y[i]) <= 5e-6);
 }
@@ -51,7 +56,7 @@ function sameColor(first: string, second: string, colors: ReturnType<typeof comp
 // measuring colors cannot affect the app's selectors or mutation observers.
 function comparisonColors(samples: ComparisonSample[]) {
   const lab = new Map<string, string>();
-  const gray = new Map<string, string>();
+  const gray = new Map<string, NonNullable<ReturnType<typeof missingHue>>>();
   const probe = document.createElement('span');
   probe.hidden = true;
   document.body.append(probe);
