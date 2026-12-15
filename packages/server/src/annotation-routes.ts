@@ -183,7 +183,14 @@ export function createAnnotationRoutes(options: {
       }
     },
   );
-  app.get(editorPath, (c) => c.json({ annotations: store.list() }));
+  // Stateless MCP requests tell us when a tool was called, not who is connected.
+  let lastToolAt: number | null = null;
+  app.get(editorPath, (c) =>
+    c.json({
+      annotations: store.list(),
+      activity: { sharing: previewReads.sharingState, lastToolAt },
+    }),
+  );
   app.post(
     editorPath,
     bodyLimit({
@@ -292,6 +299,10 @@ export function createAnnotationRoutes(options: {
             'Return per-item results and proposed source contents with report_annotation_results so the user can review the diff in Tenaoshi.',
         },
       );
+      server.server.use('tools/call', (request, ctx, next) => {
+        lastToolAt = Date.now();
+        return next(request, ctx);
+      });
       registerEditorPrompts(server);
       registerScope(server);
       const search = z.strictObject({
