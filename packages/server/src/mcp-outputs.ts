@@ -70,6 +70,15 @@ const measurement = frame.extend({ baselineId: z.uuid(), instanceId: z.string() 
 const searchResult = z.object({ truncated: z.boolean(), skipped: z.number() });
 const location = z.object({ name: z.string(), file: z.string(), line: z.number() });
 export const outputs = {
+  diagnose_responsive: frame.extend({
+    results: z.array(
+      z.object({
+        width: z.number().int(),
+        overflowPx: z.number().int().nonnegative().nullable(),
+        reason: z.enum(['timeout', 'navigation', 'width', 'http', 'unavailable']).nullable(),
+      }),
+    ),
+  }),
   search_design_tokens: searchResult.extend({
     items: z.array(location.extend({ value: z.string(), scope: z.string(), theme: z.boolean() })),
   }),

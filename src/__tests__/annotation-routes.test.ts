@@ -147,6 +147,7 @@ test('advertises the annotation tools over authenticated MCP', async () => {
     'search_components',
     'get_editor_context',
     'compare_selected_styles',
+    'diagnose_responsive',
     'get_selection',
     'get_tree',
     'inspect_element',
