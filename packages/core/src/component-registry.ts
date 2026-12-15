@@ -54,6 +54,8 @@ export interface ComponentBucket {
   file: string;
   /** How the component is exported */
   exportType: 'default' | 'named' | 'anonymous' | 'sfc' | 'html';
+  /** Public binding for search. Null denotes a file-local JSX definition. */
+  exportName?: string | null;
   /** 1-indexed line of the function/export declaration */
   line: number;
   column: number;
@@ -358,6 +360,34 @@ function scanJsxFile(filePath: string): ComponentBucket[] {
 
   const cssFiles = findColocatedCss(filePath);
   const rawComponents = extractJsxComponents(ast);
+  const bindings = new Map<string, string>();
+  for (const statement of ast.program.body) {
+    if (
+      statement.type === 'ExportDefaultDeclaration' &&
+      statement.declaration.type === 'Identifier'
+    )
+      bindings.set(statement.declaration.name, 'default');
+    if (
+      statement.type !== 'ExportNamedDeclaration' ||
+      statement.source ||
+      statement.exportKind === 'type'
+    )
+      continue;
+    const declaration = statement.declaration;
+    if (declaration?.type === 'FunctionDeclaration' && declaration.id)
+      bindings.set(declaration.id.name, declaration.id.name);
+    if (declaration?.type === 'VariableDeclaration')
+      for (const { id } of declaration.declarations) {
+        if (id.type === 'Identifier') bindings.set(id.name, id.name);
+      }
+    for (const item of statement.specifiers) {
+      if (item.type === 'ExportSpecifier' && item.exportKind !== 'type')
+        bindings.set(
+          item.local.name,
+          item.exported.type === 'Identifier' ? item.exported.name : item.exported.value,
+        );
+    }
+  }
 
   if (rawComponents.length === 0) {
     // No recognizable component functions — collect all JSX as anonymous bucket
@@ -409,6 +439,12 @@ function scanJsxFile(filePath: string): ComponentBucket[] {
           name: comp.name,
           file: filePath,
           exportType: comp.exportType,
+          exportName:
+            comp.exportType === 'default'
+              ? 'default'
+              : comp.functionPath.scope.parent?.path.isProgram()
+                ? (bindings.get(comp.name) ?? null)
+                : null,
           line: comp.line,
           column: comp.column,
           elements,
@@ -674,7 +710,7 @@ function scanHtmlFile(filePath: string): ComponentBucket[] {
 
 // ── Dispatch ──────────────────────────────────────────────────────────────────
 
-function scanSourceFile(filePath: string): ComponentBucket[] {
+export function scanSourceFile(filePath: string): ComponentBucket[] {
   const ext = path.extname(filePath).toLowerCase();
   try {
     if (ext === '.vue') return scanVueFile(filePath);

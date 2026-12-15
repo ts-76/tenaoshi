@@ -17,7 +17,12 @@ export type {
   DeepPartial,
 } from './config.js';
 export { loadConfigFromDisk } from './config-loader.js';
-export { buildRegistry, watchRegistry, collectSourceFiles } from './component-registry.js';
+export {
+  buildRegistry,
+  watchRegistry,
+  collectSourceFiles,
+  scanSourceFile,
+} from './component-registry.js';
 export type {
   ComponentRegistry,
   ComponentBucket,
