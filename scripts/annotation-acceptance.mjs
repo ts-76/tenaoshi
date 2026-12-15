@@ -608,7 +608,7 @@ try {
   await expectDisconnected();
   await activeFrame.goto(appURL);
   await heading.waitFor();
-  await activeFrame.addStyleTag({
+  const prioritySheet = await activeFrame.addStyleTag({
     content: [
       'p { opacity: 0.8 !important; max-width: 222px; min-height: revert }',
       'p { opacity: 0.4; max-width: 223px }',
@@ -634,10 +634,30 @@ try {
   assert.equal(css.computed, '0.8');
   assert.equal(css.candidates[css.winnerIndex].reason, 'Importance');
   assert.equal(css.candidates[css.winnerIndex].important, true);
+  await prioritySheet.evaluate((style) => style.sheet.cssRules[0].style.removeProperty('opacity'));
+  const animated = activeFrame.locator('p[data-tenaoshi-selected]');
+  await animated.evaluate(async (el) => {
+    el.style.opacity = '0.8';
+    await el.animate([{ opacity: 0.2 }, { opacity: 0.2 }], { duration: 1000, iterations: Infinity })
+      .ready;
+  });
+  const motion = await tool('inspect_css_property', cssArgs);
+  assert.equal(motion.computed, '0.2');
+  assert.equal(motion.uncertain, true);
+  assert.equal(motion.winnerIndex, null);
+  assert.ok(!motion.candidates.some((c) => c.status === 'Applied'));
   const tracedWidth = await tool('inspect_css_property', { ...cssArgs, property: 'max-width' });
   assert.equal(tracedWidth.computed, '223px');
   assert.equal(tracedWidth.candidates[tracedWidth.winnerIndex].reason, 'Source order');
   assert.ok(tracedWidth.candidates.some((c) => c.status === 'Inactive' && c.value === '20px'));
+  await animated.evaluate((el) => el.getAnimations().forEach((a) => a.cancel()));
+  const stopped = await tool('inspect_css_property', cssArgs);
+  assert.equal(stopped.computed, '0.8');
+  assert.equal(stopped.uncertain, false);
+  await animated.evaluate((el) => el.style.removeProperty('opacity'));
+  await prioritySheet.evaluate((style) =>
+    style.sheet.cssRules[0].style.setProperty('opacity', '0.8', 'important'),
+  );
   const uncertain = await tool('inspect_css_property', { ...cssArgs, property: 'min-height' });
   assert.equal(uncertain.uncertain, true);
   assert.equal(uncertain.winnerIndex, null);
