@@ -127,7 +127,7 @@ export default defineConfig({
 対応クライアントで `prompts/list` を使って一覧を確認し、`prompts/get` で依頼文を取得します。取得しただけでは作業は始まりません。
 
 - `inspect_selection` は選択要素の調査、`compare_styles` は複数要素の比較用です。実行前に1つのタブで **Share with MCP** をオンにします。
-- `fix_annotations` をエージェントが実行すると、送信済みの依頼に着手し、変更案を提出します。`review_changes` は状況を確認して **Review changes** に案内します。どちらも送信時の UUID を `batchId` に指定します。変更の承認はエディターで行います。
+- `fix_annotations` をエージェントが実行すると、送信済みの依頼に着手し、変更案を提出します。`review_changes` は状況を確認し、全件の処理が終わって未適用の変更案がある場合だけ **Review changes** に案内します。Before/After は対応する差分で利用できます。どちらも送信時の UUID を `batchId` に指定します。変更の承認はエディターで行います。
 
 ### プロジェクト情報を参照する
 

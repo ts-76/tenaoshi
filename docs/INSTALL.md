@@ -138,7 +138,7 @@ Enable **Annotations → Share with MCP** in one editor tab. Sharing starts off 
 Use `prompts/list` and `prompts/get` in a compatible MCP client. Fetching a prompt only returns instructions. Running it may start work.
 
 - `inspect_selection` and `compare_styles` guide the agent through inspecting a shared selection. Enable **Share with MCP** in one tab before running either prompt.
-- `fix_annotations` starts work on a submitted batch when the agent follows the instructions. `review_changes` only checks its status and points you to **Review changes**. Pass the submitted UUID as `batchId` for both. You approve changes in the editor.
+- `fix_annotations` starts work on a submitted batch when the agent follows the instructions. `review_changes` checks status and points you to **Review changes** only after all notes finish and an unapplied proposal remains. Before/After is available for supported diffs. Pass the submitted UUID as `batchId` for both. You approve changes in the editor.
 
 ### Read project resources
 
