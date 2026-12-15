@@ -8,8 +8,39 @@ import './element-comparison.css';
 
 function missingHue(value: string) {
   // Alpha is checked separately.
-  const match = /^oklch\(([^ ]+) ([^ ]+) none[ )]/.exec(value);
-  return match && { lightness: Number(match[1]), chroma: Number(match[2]) };
+  return /^oklch\(([^ ]+ [^ ]+) none[ )]/.exec(value)?.[1];
+}
+
+// CSSOM serializes fewer digits than the browser uses for a relative color.
+// Only accept conversions of float32 neighbors that serialize to the same gray.
+function grayConversions(probe: HTMLElement, value: string, channel: number) {
+  const results = new Set<string>();
+  function measure(input: string) {
+    probe.style.color = '';
+    probe.style.color = input;
+    return probe.style.color && getComputedStyle(probe).color;
+  }
+  function add(input: string) {
+    const pair = missingHue(measure('oklch(from ' + input + ' l c h)'));
+    if (pair) results.add(pair);
+  }
+  add(value);
+  if (!value.startsWith('color(srgb ') || !channel || !Number.isFinite(channel)) return results;
+  const component = new Float32Array([channel]);
+  const bits = new Uint32Array(component.buffer);
+  const center = bits[0];
+  const serialized = value.replace(/ \/ [^)]+\)$/, ')');
+  for (const direction of [-1, 1]) {
+    // Bound work even on engines with lower serialization precision.
+    for (let step = 1; step <= 128; step++) {
+      bits[0] = center + direction * step;
+      const v = component[0];
+      const candidate = 'color(srgb ' + v + ' ' + v + ' ' + v + ')';
+      if (measure(candidate) !== serialized) break;
+      add(candidate);
+    }
+  }
+  return results;
 }
 
 function sameColor(first: string, second: string, colors: ReturnType<typeof comparisonColors>) {
@@ -38,16 +69,9 @@ function sameColor(first: string, second: string, colors: ReturnType<typeof comp
     )
       return false;
   }
-  // CSSOM rounds sRGB before we convert it back to OKLCh. Allow one
-  // lightness step plus floating-point noise, below the 3e-6 gap in #194.
   const gray = colors.gray.get(first) ?? colors.gray.get(second);
   const relative = gray && missingHue(colors.gray.has(first) ? second : first);
-  if (gray && relative) {
-    return (
-      Math.abs(gray.lightness - relative.lightness) <= 1e-6 + Number.EPSILON &&
-      Math.abs(gray.chroma - relative.chroma) <= 5e-7
-    );
-  }
+  if (gray && relative) return gray.has(relative);
   // Compare in Oklab to avoid magnifying rounded OKLCh hue near sRGB zero.
   return x.slice(0, 3).every((v, i) => Math.abs(v - y[i]) <= 5e-6);
 }
@@ -56,7 +80,10 @@ function sameColor(first: string, second: string, colors: ReturnType<typeof comp
 // measuring colors cannot affect the app's selectors or mutation observers.
 function comparisonColors(samples: ComparisonSample[]) {
   const lab = new Map<string, string>();
-  const gray = new Map<string, NonNullable<ReturnType<typeof missingHue>>>();
+  const gray = new Map<string, Set<string>>();
+  const hasMissingHue = samples.some(
+    ({ values }) => missingHue(values.color) || missingHue(values['background-color']),
+  );
   const probe = document.createElement('span');
   probe.hidden = true;
   document.body.append(probe);
@@ -82,11 +109,13 @@ function comparisonColors(samples: ComparisonSample[]) {
         probe.style.color = 'oklab(from ' + input + ' l a b / alpha)';
         lab.set(value, probe.style.color ? getComputedStyle(probe).color : value);
         const srgb = /^color\(srgb ([^ ]+) ([^ ]+) ([^ )]+)(?: \/ [^ )]+)?\)$/.exec(input);
-        if (srgb && Number(srgb[1]) === Number(srgb[2]) && Number(srgb[2]) === Number(srgb[3])) {
-          probe.style.color = '';
-          probe.style.color = 'oklch(from ' + value + ' l c h)';
-          const converted = probe.style.color && missingHue(getComputedStyle(probe).color);
-          if (converted) gray.set(value, converted);
+        if (
+          hasMissingHue &&
+          srgb &&
+          Number(srgb[1]) === Number(srgb[2]) &&
+          Number(srgb[2]) === Number(srgb[3])
+        ) {
+          gray.set(value, grayConversions(probe, value, Number(srgb[1])));
         }
       }
   } finally {
