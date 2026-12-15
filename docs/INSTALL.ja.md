@@ -117,6 +117,7 @@ export default defineConfig({
 - 「今選んでいる要素を調べて」と依頼するときは `get_editor_context` を使います。共有中のタブが1つなら、`preview` に表示サイズ、選択範囲、`revision`、主選択の詳細が入ります。共有がオフ（`off`）または複数（`multiple`）でも、送信済みで作業待ちの依頼の概要は取得でき、`preview` は `null` になります。下書きや画像は含みません。
 - 「このボタンの見た目の違いを教えて」と依頼するには、2〜20個のレイヤーを選択します。AIが `preview.revision` を `compare_selected_styles` に渡すと、文字色・背景色・文字サイズ・縦横の間隔・外側と内側の余白のうち、差のある項目だけを取得できます。値は先頭を基準に `selectedIds` 順に並びます。選択が変わった場合は再取得します。
 - `get_selection` で表示サイズと選択中の ID を確認します。主選択の `instanceId` と `revision` を `inspect_element` に渡すとファイル名、ソース位置、要素の座標や寸法、レイアウトや文字の一部のスタイルを取得できます。選択が古い場合は再取得します。
+- `inspect_css_property` に最新の `revision`、主選択の `instanceId`、`property`（例 `padding-left`）を渡すと、現在の計算値とCSS宣言の候補、セレクター、ファイル名、適用条件、優先理由が分かります。`winnerIndex` は `candidates` の先頭を0とする番号で、該当なし・判定不能の場合は `null` です。`uncertain` が真なら適用元を断定しないでください。対象プロパティはツールの入力定義で確認できます。
 - `get_tree` はレイヤーのタグと親子関係を最大300件返します。これらの情報には本文、入力値、クエリ、フラグメントを含めません。
 - 画像は領域キャプチャに対応した Chromium で **Capture board** を押し、編集中のタブを選択します。表示範囲に入力値や重なった画面などの機密情報がないか確認して **Share image** を押すと、撮影から最大60秒間、現在の `revision` を指定した `capture_screenshot` で JPEG を取得できます。自動マスクはありません。取得済みの画像はクライアント側に残る場合があります。
 
