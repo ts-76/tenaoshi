@@ -56,7 +56,7 @@ export function registerEditorPrompts(server: McpServer) {
       request(
         'Call get_annotation_batch for ' +
           batchId +
-          ' without starting or reporting work. Summarize statuses, proposedFiles and unresolved notes. Ask me to inspect the diff and Before/After via Review changes in Tenaoshi. Do not infer visual success from a status or claim an unmeasured change. Do not edit files.',
+          ' without starting or reporting work. Summarize statuses, proposedFiles and unresolved notes. If any annotation is queued or running, report progress and wait. Only when all annotations have finished and at least one has both hasProposal=true and status other than applied, direct me to Review changes in Tenaoshi. Mention Before/After only for supported diffs. Otherwise report that no proposal is ready for review. Do not infer visual success from a status or claim an unmeasured change. Do not edit files.',
       ),
   );
 }
