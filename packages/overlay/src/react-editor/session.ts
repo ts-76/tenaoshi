@@ -337,10 +337,25 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   const send = (message: object) => {
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
   };
+  async function compareElements(ids: string[], signal?: AbortSignal) {
+    const { comparison } = await readInspector(
+      'preview',
+      { type: 'tenaoshi:compare-elements', ids },
+      signal,
+    );
+    if (
+      !comparison ||
+      comparison.samples.length !== ids.length ||
+      comparison.samples.some((item, i) => item?.id !== ids[i])
+    )
+      return;
+    return { width: comparison.width, samples: comparison.samples as ComparisonSample[] };
+  }
   const sharing = createPreviewSharing(
     send,
     () => snapshot,
     () => frame,
+    compareElements,
   );
   const sendToPreview = (message: object) =>
     frame?.contentWindow?.postMessage(message, preview.origin);
@@ -3569,20 +3584,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       )
         sendToPreview({ type: 'tenaoshi:select-compared', instanceId });
     },
-    async compareElements(ids: string[], signal: AbortSignal) {
-      const { comparison } = await readInspector(
-        'preview',
-        { type: 'tenaoshi:compare-elements', ids },
-        signal,
-      );
-      if (
-        !comparison ||
-        comparison.samples.length !== ids.length ||
-        comparison.samples.some((item, i) => item?.id !== ids[i])
-      )
-        return;
-      return { width: comparison.width, samples: comparison.samples as ComparisonSample[] };
-    },
+    compareElements,
     async declarationTrace(
       instanceId: string,
       traceNames: string[],

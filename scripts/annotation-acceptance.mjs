@@ -442,6 +442,11 @@ try {
   assert.ok(tree.nodes.some((node) => node.instanceId === instanceId));
   assert.ok(!JSON.stringify(tree).includes('Fixture heading'));
   const inspected = await tool('inspect_element', { revision, instanceId });
+  const context = await tool('get_editor_context', {});
+  assert.equal(context.sharing, 'shared');
+  assert.deepEqual(context.preview, { ...selection, primary: inspected });
+  assert.deepEqual(context.batches, []);
+  assert.match(await failure('compare_selected_styles', { revision }), /Select 2/);
   assert.match(inspected.source, /App\.tsx:/);
   assert.equal(inspected.tag.toLowerCase(), 'h1');
   assert.match(await failure('capture_screenshot', { revision }), /No current screenshot/);
@@ -617,7 +622,24 @@ try {
     await failure('capture_screenshot', { revision: restored.revision }),
     /No current screenshot/,
   );
+  await page
+    .getByRole('button', { name: 'Second style', exact: true })
+    .click({ modifiers: ['Shift'] });
+  const multi = (await tool('get_editor_context', {})).preview;
+  assert.equal(multi.count, 2);
+  assert.match(await failure('compare_selected_styles', { revision: restored.revision }), /Stale/);
+  const comparison = await tool('compare_selected_styles', { revision: multi.revision });
+  assert.deepEqual(comparison.selectedIds, multi.selectedIds);
+  assert.equal(comparison.baselineId, multi.selectedIds[0]);
+  assert.deepEqual(comparison.differences, [
+    { property: 'color', values: ['rgb(255, 0, 0)', 'rgb(0, 0, 255)'] },
+  ]);
+  assert.doesNotMatch(JSON.stringify(comparison), /First style|Second style|App\.tsx|trace/);
   await sharing.uncheck();
+  assert.match(
+    await failure('compare_selected_styles', { revision: multi.revision }),
+    /No shared preview/,
+  );
   assert.match(await failure('get_tree'), /No shared preview/);
   console.log(
     'PASS: MCP opt-in, selected layer, tree, approved region capture, stale selection and revocation',
@@ -627,6 +649,10 @@ try {
   await page.getByRole('button', { name: 'Annotation 2, Queued', exact: true }).waitFor();
   await page.getByRole('status').filter({ hasText: 'Prompt copied.' }).waitFor();
   const { batches } = await tool('list_annotation_batches', {});
+  const offline = await tool('get_editor_context', {});
+  assert.equal(offline.sharing, 'off');
+  assert.equal(offline.preview, null);
+  assert.deepEqual(offline.batches, batches);
   assert.equal(batches.length, 1);
   assert.equal(batches[0].annotationCount, 2);
   const { batchId } = batches[0];
