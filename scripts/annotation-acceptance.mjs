@@ -258,6 +258,28 @@ try {
     extra.id = 'override';
     el.after(extra);
   });
+  await page.getByRole('button', { name: 'Fixture heading', exact: true }).click();
+  await frame.locator('h1[data-tenaoshi-selected]').waitFor();
+  await page.getByRole('tab', { name: 'Annotations', exact: true }).click();
+  const shareMeasurements = page.getByRole('checkbox', { name: 'Share with MCP' });
+  await shareMeasurements.check();
+  async function targetArgs() {
+    const { revision, instanceId } = await tool('get_selection', {});
+    return { revision, instanceId };
+  }
+  const baseline = await tool('measure_selection', {
+    ...(await targetArgs()),
+    properties: ['color'],
+  });
+  assert.equal(baseline.values.color, 'rgb(18, 52, 86)');
+  assert.ok(parseFloat(baseline.values['rect-width']) > 0);
+  assert.doesNotMatch(JSON.stringify(baseline), /localhost|127\.0\.0\.1|App\.tsx/);
+  const verifyColor = async (expected) =>
+    tool('verify_selection', {
+      ...(await targetArgs()),
+      baselineId: baseline.baselineId,
+      expected,
+    });
   for (const index of [0, 1]) {
     await page.getByRole('button', { name: 'Design tokens', exact: true }).click();
     await tokens.getByRole('button', { name: /--accent/ }).click();
@@ -278,6 +300,7 @@ try {
     }
     await tokens.getByText(/Source candidates at scan time · 1 name/).waitFor();
     assert.equal(await readFile(tokensFile, 'utf8'), tokenCss);
+    assert.equal((await verifyColor()).passed, true);
     await tokens.getByRole('button', { name: 'Apply change' }).click();
     await tokens.waitFor({ state: 'hidden' });
     assert.equal(
@@ -294,12 +317,26 @@ try {
       await frame.locator('#override').evaluate((el) => getComputedStyle(el).color),
       'rgb(255, 0, 0)',
     );
+    assert.equal((await verifyColor()).passed, false);
+    assert.equal((await verifyColor({ color: 'rgb(171, 205, 239)' })).passed, true);
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await activeApp.waitForFunction(
       () => getComputedStyle(document.querySelector('h1')).color === 'rgb(18, 52, 86)',
     );
     assert.equal(await readFile(tokensFile, 'utf8'), tokenCss);
+    // Undo clears the editor selection. Select the same live node again.
+    await page.getByRole('button', { name: 'Fixture heading', exact: true }).click();
+    await frame.locator('h1[data-tenaoshi-selected]').waitFor();
+    assert.equal((await verifyColor()).passed, true);
   }
+  await shareMeasurements.uncheck();
+  await shareMeasurements.check();
+  await assert.rejects(verifyColor(), /Baseline expired/);
+  await shareMeasurements.uncheck();
+  await page.getByRole('tab', { name: 'Properties', exact: true }).click();
+  console.log(
+    'PASS: MCP selection measurements before approval, after apply, Undo and sharing reset',
+  );
   await frame.locator('#override').evaluate((el) => el.remove());
   console.log('PASS: shared and local token diff, live CSS and Undo');
   const padding = () => frame.locator('small').evaluate((el) => getComputedStyle(el).paddingTop);
