@@ -134,6 +134,12 @@ Enable **Annotations → Share with MCP** in one editor tab. Sharing starts off 
 - `get_tree` returns up to 300 layer tags and parent IDs. These metadata tools omit page text, input values, query strings and fragments.
 - For an image, choose **Capture board** in Chromium with Region Capture support and select this editor tab. Review the visible board crop for sensitive content, including form fields and overlays. **Share image** allows `capture_screenshot` with the current `revision` to retrieve that JPEG for up to 60 seconds from capture. There is no automatic redaction. Clients may retain images already retrieved.
 
+### Confirm the scope of a CSS proposal
+
+If the intended scope is unclear, call `confirm_edit_scope` for an open, submitted JSX annotation. Pass `batchId`, `annotationId` and the exact `file`, `selector` and `media` from one unique `read_annotation_styles` rule. Use `null` for base styles.
+
+MCP 2026-07-28 clients advertising form elicitation can ask whether to isolate the selected element (`selected`) or target every match of the rule (`shared`). Resume with the same arguments and the single-use request state within ten minutes. For `manual`, ask in chat and wait. Stop on decline or cancellation. A choice only guides the proposal. Review and approve the diff in the editor before applying it.
+
 ### Check horizontal overflow at several widths
 
 Call `diagnose_responsive` with the current `revision` from `get_selection` and `widths` such as `[320, 768, 1280]`. Choose 2–4 distinct integers from 240 to 4096 CSS px. While sharing, the editor loads temporary copies of the current page at the board height, including its query and fragment. The app runs again in each frame. Unsaved interactions may differ from the active board.
