@@ -133,6 +133,13 @@ Enable **Annotations → Share with MCP** in one editor tab. Sharing starts off 
 - `get_tree` returns up to 300 layer tags and parent IDs. These metadata tools omit page text, input values, query strings and fragments.
 - For an image, choose **Capture board** in Chromium with Region Capture support and select this editor tab. Review the visible board crop for sensitive content, including form fields and overlays. **Share image** allows `capture_screenshot` with the current `revision` to retrieve that JPEG for up to 60 seconds from capture. There is no automatic redaction. Clients may retain images already retrieved.
 
+### Choose an agent prompt
+
+Use `prompts/list` and `prompts/get` in a compatible MCP client. Fetching a prompt only returns instructions. Running it may start work.
+
+- `inspect_selection` and `compare_styles` guide the agent through inspecting a shared selection. Enable **Share with MCP** in one tab before running either prompt.
+- `fix_annotations` starts work on a submitted batch when the agent follows the instructions. `review_changes` checks status and points you to **Review changes** only after all notes finish and an unapplied proposal remains. Before/After is available for supported diffs. Pass the submitted UUID as `batchId` for both. You approve changes in the editor.
+
 ### Read project resources
 
 Use `resources/list` to discover the JSON resources. For example, call `resources/read` with `{"uri":"tenaoshi://project"}` to get the project ID, recognized dependencies in the root manifest and supported proposal file types. A missing or unreadable manifest returns `detectedPackages: null`.

@@ -1,3 +1,4 @@
+import { registerEditorPrompts } from './mcp-prompts.js';
 import { outputs } from './mcp-outputs.js';
 import { maxImageBytes } from './image-assets.js';
 import { jsxAction, jsxProposal } from './jsx-tools.js';
@@ -288,6 +289,7 @@ export function createAnnotationRoutes(options: {
             'Return per-item results and proposed source contents with report_annotation_results so the user can review the diff in Tenaoshi.',
         },
       );
+      registerEditorPrompts(server);
       if (options.direct)
         server.registerTool(
           'apply_permitted_token',

@@ -97,7 +97,7 @@ test('advertises the annotation tools over authenticated MCP', async () => {
     capabilities: {},
     clientInfo: { name: 'tenaoshi-test', version: '1.0.0' },
   });
-  expect(initialize.result?.capabilities).toMatchObject({ tools: {} });
+  expect(initialize.result?.capabilities).toMatchObject({ tools: {}, prompts: {} });
   expect(initialize.result?.capabilities.events).toBeUndefined();
   expect(initialize.result?.instructions).toContain('list_annotation_batches');
   expect(initialize.result.instructions).toMatch(/SCSS is inspection-only.*needs_review/);
@@ -118,7 +118,7 @@ test('advertises the annotation tools over authenticated MCP', async () => {
       },
     );
   const discovery = await modern('server/discover');
-  expect(discovery.result?.capabilities).toMatchObject({ tools: {} });
+  expect(discovery.result?.capabilities).toMatchObject({ tools: {}, prompts: {} });
   expect(discovery.result.supportedVersions).toContain('2026-07-28');
   const listing = (await modern('tools/list')).result;
   for (const response of [discovery.result, listing])
@@ -1097,4 +1097,44 @@ test('MCP resources bound project metadata and require live sharing on every pre
   expect(await list()).toEqual(standard);
   for (const kind of ['selection', 'layers']) expect((await read(kind)).error).toBeDefined();
   expect((await read('unknown')).error).toBeDefined();
+});
+
+test('retrieving prompts validates batch IDs and never starts submitted requests', async () => {
+  const f = fixture();
+  const note = await (await f.ui({ action: 'create', text: 'private note', anchor: pin })).json();
+  const { batchId } = await (await f.ui({ action: 'submit', ids: [note.annotation.id] })).json();
+  const list = await f.rpc('prompts/list');
+  expect(list.result.prompts.map((p: { name: string }) => p.name).sort()).toEqual([
+    'compare_styles',
+    'fix_annotations',
+    'inspect_selection',
+    'review_changes',
+  ]);
+  const get = (name: string, args: Record<string, string> = {}) =>
+    f.rpc('prompts/get', { name, arguments: args });
+  for (const name of ['compare_styles', 'inspect_selection']) {
+    const response = await get(name);
+    expect(response.result.messages[0].content.text).toContain('get_editor_context');
+  }
+  for (const name of ['fix_annotations', 'review_changes']) {
+    expect((await get(name)).error).toBeDefined();
+    expect((await get(name, { batchId: 'invalid' })).error).toBeDefined();
+    const response = await get(name, { batchId });
+    const text = response.result.messages[0].content.text;
+    expect(text).toContain(batchId);
+    expect(text).toContain(
+      name === 'fix_annotations' ? 'begin_annotation_batch' : 'get_annotation_batch',
+    );
+    if (name === 'review_changes') {
+      expect(text).toMatch(/queued or running.*report progress and wait/);
+      expect(text).toMatch(
+        /Only when all annotations have finished.*hasProposal=true.*other than applied.*Review changes/,
+      );
+      expect(text).toContain('Before/After only for supported diffs');
+      expect(text).toContain('no proposal is ready');
+    }
+    expect(text).not.toContain('private note');
+  }
+  expect(f.store.getBatch(batchId).annotations[0].status).toBe('queued');
+  expect(fs.readFileSync(f.filename, 'utf8')).toBe(source);
 });
