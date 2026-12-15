@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@hono/node-server": "2.1.11",
-    "@modelcontextprotocol/server": "2.4.0",
+    "@modelcontextprotocol/server": "2.5.0",
     "@tenaoshi/adapter-astro": "workspace:^",
     "@tenaoshi/adapter-svelte": "workspace:^",
     "@tenaoshi/adapter-vue": "workspace:^",
