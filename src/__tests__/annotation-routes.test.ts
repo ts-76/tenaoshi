@@ -143,6 +143,7 @@ test('advertises the annotation tools over authenticated MCP', async () => {
   });
   const tools = await f.rpc('tools/list');
   expect(tools.result.tools.map((tool: { name: string }) => tool.name)).toEqual([
+    'confirm_edit_scope',
     'search_design_tokens',
     'search_components',
     'get_editor_context',
@@ -1259,4 +1260,144 @@ test('responsive diagnostics reject duplicate, fractional and out-of-range width
     expect(result.result.isError).toBe(true);
     expect(result.result.content[0].text).toMatch(/validation/i);
   }
+});
+
+test('asks for CSS scope once per proposal without authorizing writes', async () => {
+  const f = fixture();
+  const code = `import './app.css';
+export const App=()=> <>
+<button className="action">Save</button>
+<button className="action">Delete</button>
+<button className="action">Submit</button>
+</>`;
+  fs.writeFileSync(f.filename, code);
+  const styleFile = path.join(path.dirname(f.filename), 'app.css');
+  const css = '.action { color:red }';
+  fs.writeFileSync(styleFile, css);
+  const ids = ['Save', 'Delete', 'Submit'].map(
+    (label, i) =>
+      f.store.create(
+        'Restyle ' + label,
+        { ...pin, label, source: 'App.tsx:' + (i + 3) + ':1' },
+        contentDigest(code),
+      ).id,
+  );
+  const { batchId } = f.store.submit(ids);
+  await f.tool('begin_annotation_batch', { batchId });
+  const [annotationId] = ids;
+  const args = { batchId, annotationId, file: 'app.css', selector: '.action', media: null };
+  const before = f.store.getBatch(batchId);
+  const name = 'confirm_edit_scope';
+  const call = (
+    extra: Record<string, unknown> = {},
+    capabilities: Record<string, unknown> = { elicitation: { form: {} } },
+  ) =>
+    f.rpc(
+      'tools/call',
+      {
+        name,
+        arguments: args,
+        _meta: {
+          'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+          'io.modelcontextprotocol/clientCapabilities': capabilities,
+        },
+        ...extra,
+      },
+      { 'Mcp-Protocol-Version': '2026-07-28', 'Mcp-Method': 'tools/call', 'Mcp-Name': name },
+    );
+  expect((await f.tool(name, args)).result.structuredContent).toMatchObject({
+    status: 'manual',
+    scope: null,
+  });
+  expect((await call({}, {})).result.structuredContent.status).toBe('manual');
+  const ask = async () => {
+    const { result } = await call();
+    expect(result).toMatchObject({
+      resultType: 'input_required',
+      inputRequests: {
+        choice: {
+          method: 'elicitation/create',
+          params: { message: expect.stringContaining('.action') },
+        },
+      },
+    });
+    return result.requestState;
+  };
+  for (const choice of [
+    { action: 'accept', content: { scope: 'selected' } },
+    { action: 'accept', content: { scope: 'shared' } },
+  ]) {
+    const reply = { requestState: await ask(), inputResponses: { choice } };
+    expect((await call(reply)).result.structuredContent).toMatchObject({
+      status: choice.action,
+      scope: choice.content?.scope ?? null,
+    });
+    expect((await call(reply)).result.isError).toBe(true);
+  }
+  expect(
+    (
+      await call({
+        requestState: await ask(),
+        inputResponses: { choice: { action: 'accept', content: { scope: 'invalid' } } },
+      })
+    ).result.isError,
+  ).toBe(true);
+  expect(f.store.getBatch(batchId)).toEqual(before);
+  expect(fs.readFileSync(f.filename, 'utf8')).toBe(code);
+  expect(fs.readFileSync(styleFile, 'utf8')).toBe(css);
+  const requestState = await ask();
+  fs.writeFileSync(styleFile, css + '\n');
+  expect(
+    (
+      await call({
+        requestState,
+        inputResponses: { choice: { action: 'accept', content: { scope: 'shared' } } },
+      })
+    ).result.isError,
+  ).toBe(true);
+
+  fs.writeFileSync(styleFile, css);
+  for (const [index, action] of ['decline', 'cancel'].entries()) {
+    const target = { ...args, annotationId: ids[index] };
+    const label = ['Save', 'Delete'][index];
+    const manual = (await f.tool(name, target)).result.structuredContent;
+    const initial = (await call({ arguments: target })).result;
+    for (const message of [manual.message, initial.inputRequests.choice.params.message]) {
+      expect(message).toContain('"label":"' + label + '"');
+      expect(message).toContain('Restyle ' + label);
+    }
+    const reply = {
+      arguments: target,
+      requestState: initial.requestState,
+      inputResponses: { choice: { action } },
+    };
+    expect((await call(reply)).result.structuredContent).toMatchObject({
+      status: action,
+      scope: null,
+    });
+    expect((await call(reply)).result.isError).toBe(true);
+    const batch = f.store.getBatch(batchId);
+    expect(batch.annotations[index]).toMatchObject({
+      status: 'needs_review',
+      hasProposal: false,
+      message: expect.stringContaining(index ? 'cancelled' : 'declined'),
+    });
+    expect(batch.annotations[index + 1].status).toBe('running');
+  }
+  const reported = await f.tool('report_annotation_results', {
+    batchId,
+    results: [{ id: ids[2], status: 'done', message: 'Ready' }],
+    changes: [
+      {
+        annotationId: ids[2],
+        file: 'app.css',
+        expectedDigest: contentDigest(css),
+        content: '.action { color:blue }',
+      },
+    ],
+  });
+  expect(reported.result.isError).not.toBe(true);
+  expect(await f.store.reviewGroups(batchId)).toHaveLength(1);
+  expect(fs.readFileSync(f.filename, 'utf8')).toBe(code);
+  expect(fs.readFileSync(styleFile, 'utf8')).toBe(css);
 });
