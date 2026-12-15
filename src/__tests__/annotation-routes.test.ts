@@ -1035,3 +1035,45 @@ test('all tools describe their structured results and keep image content separat
   previewReads.read = async () => ({ revision });
   expect((await f.tool('get_selection', {})).result.isError).toBe(true);
 });
+
+test('MCP resources bound project metadata and require live sharing on every preview read', async () => {
+  const previewReads = new PreviewReads();
+  const f = fixture({ previewReads });
+  fs.writeFileSync(
+    path.join(path.dirname(f.filename), 'package.json'),
+    JSON.stringify({
+      dependencies: { react: 'secret', private: 'hidden' },
+      scripts: { dev: 'private' },
+    }),
+  );
+  const read = (name: string) => f.rpc('resources/read', { uri: 'tenaoshi://' + name });
+  const list = (await f.rpc('resources/list')).result.resources;
+  expect(list.map((r: { uri: string }) => r.uri).sort()).toEqual([
+    'tenaoshi://annotations',
+    'tenaoshi://layers',
+    'tenaoshi://project',
+    'tenaoshi://selection',
+  ]);
+  const project = (await read('project')).result.contents[0].text;
+  expect(JSON.parse(project).detectedPackages).toEqual(['react']);
+  expect(project).not.toMatch(/secret|private|hidden/);
+  await f.ui({ action: 'create', text: 'draft only', anchor: pin });
+  expect(JSON.parse((await read('annotations')).result.contents[0].text).batches).toEqual([]);
+  for (const kind of ['selection', 'layers']) expect((await read(kind)).error).toBeDefined();
+  type Client = Parameters<typeof previewReads.receive>[0];
+  const editor = {
+    send(value: string) {
+      const { requestId, kind } = JSON.parse(value);
+      previewReads.receive(editor, { type: 'preview-answer', requestId, value: { kind } });
+    },
+  } as Client;
+  const share = { type: 'preview-sharing', enabled: true };
+  previewReads.receive(editor, share);
+  expect(JSON.parse((await read('selection')).result.contents[0].text)).toEqual({
+    kind: 'context',
+  });
+  expect(JSON.parse((await read('layers')).result.contents[0].text)).toEqual({ kind: 'tree' });
+  previewReads.receive({} as Client, share);
+  for (const kind of ['selection', 'layers']) expect((await read(kind)).error).toBeDefined();
+  expect((await read('unknown')).error).toBeDefined();
+});
