@@ -148,6 +148,8 @@ try {
     .getByRole('button', { name: 'Add pin', disabled: false })
     .waitFor({ timeout: 10000 });
   assert.ok(await insecure.getByRole('checkbox', { name: 'Share with MCP' }).isDisabled());
+  await insecure.locator('.annotation-activity summary').click();
+  await insecure.getByText('No MCP tool calls since startup').waitFor();
   await insecure.close();
   console.log('PASS: preview loads without secure UUIDs while sharing stays disabled');
   await page.bringToFront();
@@ -269,7 +271,15 @@ try {
   await frame.locator('h1[data-tenaoshi-selected]').waitFor();
   await page.getByRole('tab', { name: 'Annotations', exact: true }).click();
   const shareMeasurements = page.getByRole('checkbox', { name: 'Share with MCP' });
+  const activity = page.locator('.annotation-activity');
+  const toggleActivity = activity.locator('summary');
+  await toggleActivity.click();
+  await activity.getByText('No submitted requests').waitFor();
+  await activity.getByText(/Last MCP tool call:/).waitFor();
+  await activity.getByText('Preview sharing off').waitFor();
   await shareMeasurements.check();
+  await activity.getByText('One tab sharing').waitFor();
+  await toggleActivity.click();
   async function targetArgs() {
     const { revision, instanceId } = await tool('get_selection', {});
     return { revision, instanceId };
@@ -787,6 +797,12 @@ try {
   assert.equal(batches.length, 1);
   assert.equal(batches[0].annotationCount, 2);
   const { batchId } = batches[0];
+  await toggleActivity.click();
+  await activity.getByText(/Last MCP tool call:/).waitFor();
+  const requestRow = activity
+    .locator('.annotation-request')
+    .filter({ hasText: batchId.slice(0, 8) });
+  await requestRow.getByText('Queued × 2').waitFor();
   assert.ok((await page.evaluate(() => navigator.clipboard.readText())).includes(batchId));
   const { annotations } = await tool('get_annotation_batch', { batchId });
   assert.deepEqual(
@@ -799,6 +815,9 @@ try {
 
   await tool('begin_annotation_batch', { batchId });
   await page.getByRole('button', { name: 'Annotation 2, In progress', exact: true }).waitFor();
+  await requestRow.getByText('In progress × 2').waitFor();
+  assert.equal(await requestRow.getByRole('button').count(), 0);
+  await toggleActivity.click();
   const source = await tool('read_annotation_source', { batchId, file: 'App.tsx' });
   assert.equal(source.content, original);
   assert.equal(
@@ -832,10 +851,13 @@ try {
   );
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await language.selectOption('ja');
-  await page.getByRole('button', { name: '変更を確認', exact: true }).click();
+  await toggleActivity.click();
+  await activity.getByText('MCP の利用状況').waitFor();
+  await requestRow.getByRole('button', { name: '承認待ちの提案を確認' }).click();
   const jaReview = page.getByRole('dialog', { name: '注釈への変更案' });
   await jaReview.getByRole('button', { name: '変更を適用' }).waitFor();
   await jaReview.getByRole('button', { name: '閉じる' }).click();
+  await toggleActivity.click();
   await japanese.selectOption('en');
   await page.getByRole('button', { name: 'Review changes', exact: true }).click();
   const review = page.getByRole('dialog', { name: 'Annotation changes' });
@@ -920,6 +942,10 @@ try {
   await review.getByRole('button', { name: 'Apply changes', exact: true }).click();
   await frame.getByRole('heading', { name: 'Updated heading' }).waitFor();
   await page.getByRole('button', { name: 'Annotation 2, Applied', exact: true }).waitFor();
+  await toggleActivity.click();
+  await requestRow.getByText(/Applied × 1/).waitFor();
+  assert.equal(await requestRow.getByRole('button').count(), 0);
+  await toggleActivity.click();
   assert.equal(await readFile(filename, 'utf8'), replacement);
   assert.equal(await readFile(tokensFile, 'utf8'), tokenCss.replace('#123456', '#abcdef'));
   assert.deepEqual(await frame.locator('h1').evaluate(inspectHeading), afterHeading);
@@ -1193,6 +1219,13 @@ try {
       page.once('dialog', (d) => d.accept());
       await review.getByRole('button', { name: 'Reject JSX proposal' }).click();
       await openReview.waitFor({ state: 'hidden' });
+      await toggleActivity.click();
+      const rejected = activity
+        .locator('.annotation-request')
+        .filter({ hasText: job.batchId.slice(0, 8) });
+      await rejected.waitFor();
+      assert.equal(await rejected.getByRole('button').count(), 0);
+      await toggleActivity.click();
     } else {
       await review.getByRole('button', { name: 'Apply changes' }).click();
       await frame.locator('h1').nth(1).waitFor();

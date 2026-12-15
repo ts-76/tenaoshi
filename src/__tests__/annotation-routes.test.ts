@@ -1309,3 +1309,44 @@ test('asks for CSS scope once per proposal without authorizing writes', async ()
     ).result.isError,
   ).toBe(true);
 });
+
+test('only reports sharing and last authenticated tool use to the editor', async () => {
+  const previewReads = new PreviewReads();
+  const f = fixture({ previewReads });
+  const get = (token: string) =>
+    f.request(uiPath, { headers: { Authorization: 'Bearer ' + token } });
+  const activity = async () => (await (await get(editorToken)).json()).activity;
+  expect((await get(mcpToken)).status).toBe(401);
+  await f.rpc('tools/list');
+  expect(
+    (
+      await f.request(mcpPath, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          method: 'tools/call',
+          id: 1,
+          params: { name: 'list_annotation_batches', arguments: {} },
+        }),
+      })
+    ).status,
+  ).toBe(401);
+  expect(await activity()).toEqual({ sharing: 'off', lastToolAt: null });
+  await f.tool('search_design_tokens', { query: 'sensitive input' });
+  const snapshot = await activity();
+  expect(snapshot).toEqual({ sharing: 'off', lastToolAt: expect.any(Number) });
+  type Client = Parameters<typeof previewReads.receive>[0];
+  const a = {} as Client,
+    b = {} as Client;
+  const msg = { type: 'preview-sharing', enabled: true };
+  previewReads.receive(a, msg);
+  expect(await activity()).toEqual({ ...snapshot, sharing: 'shared' });
+  previewReads.receive(b, msg);
+  expect(await activity()).toEqual({ ...snapshot, sharing: 'multiple' });
+  previewReads.disconnect(a);
+  previewReads.disconnect(b);
+  expect(await activity()).toEqual(snapshot);
+  f.restart();
+  expect(await activity()).toEqual({ sharing: 'off', lastToolAt: null });
+});
