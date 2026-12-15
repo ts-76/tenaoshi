@@ -1220,3 +1220,92 @@ test('responsive diagnostics reject duplicate, fractional and out-of-range width
     expect(result.result.content[0].text).toMatch(/validation/i);
   }
 });
+
+test('asks for CSS scope once per proposal without authorizing writes', async () => {
+  const f = fixture();
+  const code =
+    "import './app.css';\nexport const App=()=> <button className=\"action\" style={{color:'red'}} />";
+  fs.writeFileSync(f.filename, code);
+  const styleFile = path.join(path.dirname(f.filename), 'app.css');
+  const css = '.action { color:red }';
+  fs.writeFileSync(styleFile, css);
+  const [{ file, line, column, digest }] = f.store.scanInlineStyles().items;
+  const { batchId } = f.store.submitInlineStyles(
+    'feeab37a-d2f0-4a1a-a0ff-a4dcd3cf7ad0',
+    [{ file, line, column, digest }],
+    { url: '/', viewportWidth: 390, viewportHeight: 844 },
+  );
+  const annotationId = f.store.getBatch(batchId).annotations[0].id;
+  const args = { batchId, annotationId, file: 'app.css', selector: '.action', media: null };
+  const before = f.store.getBatch(batchId);
+  const name = 'confirm_edit_scope';
+  const call = (
+    extra: Record<string, unknown> = {},
+    capabilities: Record<string, unknown> = { elicitation: { form: {} } },
+  ) =>
+    f.rpc(
+      'tools/call',
+      {
+        name,
+        arguments: args,
+        _meta: {
+          'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+          'io.modelcontextprotocol/clientCapabilities': capabilities,
+        },
+        ...extra,
+      },
+      { 'Mcp-Protocol-Version': '2026-07-28', 'Mcp-Method': 'tools/call', 'Mcp-Name': name },
+    );
+  expect((await f.tool(name, args)).result.structuredContent).toMatchObject({
+    status: 'manual',
+    scope: null,
+  });
+  expect((await call({}, {})).result.structuredContent.status).toBe('manual');
+  const ask = async () => {
+    const { result } = await call();
+    expect(result).toMatchObject({
+      resultType: 'input_required',
+      inputRequests: {
+        choice: {
+          method: 'elicitation/create',
+          params: { message: expect.stringContaining('.action') },
+        },
+      },
+    });
+    return result.requestState;
+  };
+  for (const choice of [
+    { action: 'accept', content: { scope: 'selected' } },
+    { action: 'accept', content: { scope: 'shared' } },
+    { action: 'decline' },
+    { action: 'cancel' },
+  ]) {
+    const reply = { requestState: await ask(), inputResponses: { choice } };
+    expect((await call(reply)).result.structuredContent).toMatchObject({
+      status: choice.action,
+      scope: choice.content?.scope ?? null,
+    });
+    expect((await call(reply)).result.isError).toBe(true);
+  }
+  expect(
+    (
+      await call({
+        requestState: await ask(),
+        inputResponses: { choice: { action: 'accept', content: { scope: 'invalid' } } },
+      })
+    ).result.isError,
+  ).toBe(true);
+  expect(f.store.getBatch(batchId)).toEqual(before);
+  expect(fs.readFileSync(f.filename, 'utf8')).toBe(code);
+  expect(fs.readFileSync(styleFile, 'utf8')).toBe(css);
+  const requestState = await ask();
+  fs.writeFileSync(styleFile, css + '\n');
+  expect(
+    (
+      await call({
+        requestState,
+        inputResponses: { choice: { action: 'accept', content: { scope: 'shared' } } },
+      })
+    ).result.isError,
+  ).toBe(true);
+});
