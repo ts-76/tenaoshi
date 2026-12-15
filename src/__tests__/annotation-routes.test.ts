@@ -214,6 +214,24 @@ test('queues one explicit batch for MCP pickup and accepts per-note code review 
     report.result.structuredContent.annotations.map((note: { status: string }) => note.status),
   ).toEqual(['done', 'needs_review']);
   expect(fs.readFileSync(f.filename, 'utf8')).toBe(source);
+  const submitted = async () =>
+    JSON.parse(
+      (await f.rpc('resources/read', { uri: 'tenaoshi://annotations' })).result.contents[0].text,
+    ).batches;
+  expect(await submitted()).toEqual([
+    {
+      batchId,
+      createdAt: expect.any(String),
+      annotationCount: 2,
+      annotations: [
+        { id: ids[0], status: 'done' },
+        { id: ids[1], status: 'needs_review' },
+      ],
+    },
+  ]);
+  expect((await f.tool('list_annotation_batches', {})).result.structuredContent.batches).toEqual(
+    [],
+  );
   const review = await (await f.ui({ action: 'review', batchId })).json();
   expect(review.files).toHaveLength(1);
   expect((await f.ui({ action: 'apply', batchId })).status).toBe(200);
