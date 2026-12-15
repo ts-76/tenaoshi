@@ -74,6 +74,14 @@ export const outputs = {
     results: z.array(
       z.object({
         width: z.number().int(),
+        measuredAtMs: z
+          .number()
+          .int()
+          .nonnegative()
+          .nullable()
+          .describe(
+            'Snapshot time in milliseconds since frame navigation. Later changes are not observed.',
+          ),
         overflowPx: z.number().int().nonnegative().nullable(),
         reason: z.enum(['timeout', 'navigation', 'width', 'http', 'unavailable']).nullable(),
       }),
