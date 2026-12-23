@@ -829,11 +829,15 @@ body {
     transition: none;
   }
 }
-.field-error {
+.field-error,
+.field-warning {
   margin: 4px 0 0;
   color: var(--color-text-error);
   font-size: 11px;
   overflow-wrap: anywhere;
+}
+.field-warning {
+  color: var(--color-text-warning);
 }
 
 .workbench[data-compact='true'] .workbench-panel {

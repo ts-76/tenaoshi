@@ -27,6 +27,7 @@ import {
   equivalentProperties,
   inlineDeclarations,
   inlineOverrides,
+  editIsOverridden,
   previewOrigin,
 } from './style-cascade.js';
 import {
@@ -166,16 +167,8 @@ function PropertyDetails({
       return 'This rule is inactive at this width. Switch viewport or choose Auto in Edit in.';
     if (moving)
       return 'Inline styles take precedence over normal CSS. Use Move inline styles to review the migration before editing.';
-    if (!rule || !rule.cascade || context.state || (traces && !origin)) return;
-    const winner = previewOrigin(
-      context.matchedRules ?? [],
-      inline,
-      property,
-      rule,
-      selection.styles,
-    );
-    if (winner && winner !== 'inline' && (winner === 'mixed' || ruleKey(winner) !== ruleKey(rule)))
-      return 'A higher-priority rule overrides this edit. Choose the source rule in Edit in.';
+    if (traces && !origin) return;
+    return access.warning?.(property);
   }
   const note = explain();
   const stagedBlock = note === 'Use Instant to edit layers that share this source.';
@@ -651,6 +644,19 @@ export function useInspectorSource(
               ? destinationReadOnly(destination, property, scope.state)
               : unresolvedDestination(destinationContext, property))
           );
+        },
+        warning(property) {
+          // Saving moves an inline value first, and that path runs its own cascade check.
+          if (destinationContext.inlineHas(property)) return;
+          return editIsOverridden(
+            destinationContext,
+            resolve(property),
+            inlineCss,
+            property,
+            selection.styles,
+          )
+            ? 'A higher-priority rule overrides this edit. Choose the source rule in Edit in.'
+            : undefined;
         },
         read(property) {
           const destination = resolve(property);

@@ -269,6 +269,47 @@ export function previewOrigin(
   return origins.every((origin) => origin === origins[0]) ? origins[0] : 'mixed';
 }
 
+/**
+ * Whether a stronger CSS rule would hide a base-state edit saved to `destination`.
+ * Returns false when the observed rules cannot settle the order.
+ */
+export function editIsOverridden(
+  context: Pick<DestinationContext, 'state' | 'matchedRules' | 'cascadeIncomplete'>,
+  destination: StyleDestination | undefined,
+  inline: CSSStyleDeclaration | undefined,
+  property: string,
+  flow: Flow = {},
+) {
+  if (context.state || context.cascadeIncomplete) return false;
+  let rules = context.matchedRules ?? [];
+  let target: InspectorRule;
+  if (destination?.kind === 'css') {
+    target = destination.destination.rule;
+    if (!target.cascade || (target.media && !target.matchesViewport && !target.matchesMedia))
+      return false;
+  } else if (destination?.kind === 'new-rule' && !destination.media) {
+    // The rule does not exist yet. Placing it last means a tie never warns.
+    target = {
+      file: destination.file,
+      selector: destination.selector,
+      media: null,
+      cascade: { properties: [], important: [] },
+    };
+    rules = [...rules, target];
+  } else return false;
+  return previewLonghands(camelToKebab(property)).some((name) => {
+    const winner = longhandOrigin(rules, inline, previewNames(name, flow), target);
+    return (
+      !!winner &&
+      winner !== 'inline' &&
+      winner.container !== 'unknown' &&
+      // Rules carry no layer order, so two layered rules cannot be ranked here.
+      !(winner.layered && target.layered) &&
+      ruleKey(winner) !== ruleKey(target)
+    );
+  });
+}
+
 function longhandOrigin(
   rules: readonly InspectorRule[],
   inline: CSSStyleDeclaration | undefined,

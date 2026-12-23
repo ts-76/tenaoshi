@@ -19,6 +19,8 @@ export interface FieldContext {
     write(property: StyleProperty, value: string): Promise<void>;
     writeMany?(styles: Partial<Record<StyleProperty, string>>): Promise<void>;
     reason?(property: StyleProperty): string | undefined;
+    /** The edit can be saved, but the canvas would not show it. */
+    warning?(property: StyleProperty): string | undefined;
     scoped?: boolean;
     canReset?(property: StyleProperty): boolean;
     reset?(property: StyleProperty): Promise<void>;
@@ -148,17 +150,32 @@ export function ResetButton({
   );
 }
 
+export function StyleWarning({
+  styleAccess,
+  properties,
+}: Pick<FieldContext, 'styleAccess'> & { properties: readonly StyleProperty[] }) {
+  const t = useMessages();
+  const warning = properties
+    .filter((property) => !styleAccess?.reason?.(property))
+    .map((property) => styleAccess?.warning?.(property))
+    .find(Boolean);
+  return warning ? <p className="field-warning">{t(warning)}</p> : null;
+}
+
 export function StyleInput({
   axis,
   format = 'length',
   placeholder,
   stylesForValue,
+  hideWarning,
   ...props
 }: FieldProps & {
   axis?: string;
   format?: FieldFormat;
   placeholder?: string;
   stylesForValue?(value: string): StyleValues;
+  /** Set when the surrounding row shows the warning once for several fields. */
+  hideWarning?: boolean;
 }) {
   const t = useMessages();
   const { value, pending, error, reason, saveStyles, reset } = useStyleAction(props);
@@ -276,6 +293,9 @@ export function StyleInput({
           {notice(error)}
         </p>
       )}
+      {!hideWarning && (
+        <StyleWarning styleAccess={props.styleAccess} properties={[props.property]} />
+      )}
     </div>
   );
 }
@@ -317,6 +337,7 @@ export function StyleSelect({
             {notice(error)}
           </p>
         )}
+        <StyleWarning styleAccess={props.styleAccess} properties={[props.property]} />
       </div>
     </div>
   );
@@ -336,10 +357,21 @@ export function MetricRow({
   return (
     <div className="inspector-row" role="group" aria-label={label}>
       <span>{label}</span>
-      <div className="metrics">
-        {fields.map(([property, label, axis]) => (
-          <StyleInput key={property} {...context} {...{ property, label, axis, format }} />
-        ))}
+      <div>
+        <div className="metrics">
+          {fields.map(([property, label, axis]) => (
+            <StyleInput
+              key={property}
+              {...context}
+              {...{ property, label, axis, format }}
+              hideWarning
+            />
+          ))}
+        </div>
+        <StyleWarning
+          styleAccess={context.styleAccess}
+          properties={fields.map(([property]) => property)}
+        />
       </div>
     </div>
   );
