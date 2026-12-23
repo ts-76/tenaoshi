@@ -170,7 +170,7 @@ Push and PR creation require a branch created during this editor server session.
 
 - Browser verification uses Chromium.
 - Rule creation requires an existing eligible stylesheet. Tenaoshi does not create a stylesheet file when none is loaded.
-- A detected cascade conflict, such as a more specific or `!important` rule that would win, is reported and the save is refused.
+- Choosing a CSS rule that loses to a more specific, later or `!important` rule shows a warning below the field. The edit is still saved but stays hidden on the canvas. Choose the winning rule or **Auto** in **Edit styles in**. The warning covers the default state and omits cases it cannot rank, such as two rules in cascade layers. Moving inline styles into a rule that would lose is refused.
 - Removing auto layout leaves the CSS rule created for it.
 - Source proposals from agents can still contain style attributes.
 - Delete, duplicate, ungroup, copy and paste require a single eligible selection.
