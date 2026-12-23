@@ -16,6 +16,7 @@ import {
   MetricRow,
   StyleInput,
   StyleSelect,
+  StyleWarning,
   useStyleAction,
   ValueRow,
   type FieldContext,
@@ -335,6 +336,7 @@ function ModeSizeRow({
             label={label}
             stylesForValue={stylesForValue}
             disabled={disabled || pending || mode === 'hug' || mode === 'fill'}
+            hideWarning
           />
         </div>
         {error && (
@@ -342,6 +344,7 @@ function ModeSizeRow({
             {error}
           </p>
         )}
+        <StyleWarning styleAccess={context.styleAccess} properties={[axis]} />
       </div>
     </div>
   );

@@ -1,6 +1,11 @@
 import { useState, type KeyboardEvent } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, WrapText } from 'lucide-react';
-import { ResetButton, useStyleAction, type FieldContext } from './inspector-fields.js';
+import {
+  ResetButton,
+  StyleWarning,
+  useStyleAction,
+  type FieldContext,
+} from './inspector-fields.js';
 import './inspector-layout.css';
 
 const positions = ['start', 'center', 'end'] as const;
@@ -161,6 +166,10 @@ export function FlexLayoutControls(context: FieldContext) {
               {error}
             </p>
           )}
+          <StyleWarning
+            styleAccess={context.styleAccess}
+            properties={['flexDirection', 'flexWrap', 'justifyContent', 'alignItems']}
+          />
         </div>
       </div>
     </>

@@ -9,6 +9,7 @@ import { inspectorRules } from '../../packages/core/src/inspector-rules.js';
 import type { StyleSources } from '../../packages/core/src/style-sources.js';
 import {
   assertMigrationCascade,
+  editIsOverridden,
   previewOrigin,
 } from '../../packages/overlay/src/react-editor/style-cascade.js';
 import { mixedStyleRoutes } from '../../packages/overlay/src/react-editor/mixed-styles.js';
@@ -146,6 +147,40 @@ test('keeps preview precedence independent of the proposed save target', () => {
   inline.getPropertyPriority = (name) => (name === 'width' ? 'important' : '');
   expect(previewOrigin([important], inline, 'width')).toBe('inline');
   expect(previewOrigin([base], inline, 'height')).toBeUndefined();
+});
+
+test('warns only when an observed rule certainly hides a saved edit', () => {
+  const rule = { ...css.rule, media: null, cascade: { properties: ['width'], important: [] } };
+  const target = { kind: 'css' as const, destination: { ...css, rule } };
+  const strong = { ...rule, selector: '#hero .card' };
+  const important = { ...rule, selector: '.a', cascade: { ...rule.cascade, important: ['width'] } };
+  const later = { ...rule, selector: '.later' };
+  const check = (
+    matchedRules: DestinationContext['matchedRules'],
+    destination: Parameters<typeof editIsOverridden>[1] = target,
+    context: Partial<DestinationContext> = {},
+  ) => editIsOverridden({ matchedRules, ...context }, destination, undefined, 'width');
+  expect(check([rule])).toBe(false);
+  expect(check([rule, strong])).toBe(true);
+  expect(check([important, rule])).toBe(true);
+  expect(check([rule, later])).toBe(true);
+  expect(check([later, rule])).toBe(false);
+  expect(check([rule, { ...strong, media: '(width > 1px)' }])).toBe(false);
+
+  const added = { kind: 'new-rule' as const, file: rule.file, selector: '.new' };
+  expect(check([rule], added)).toBe(false);
+  expect(check([rule, strong], added)).toBe(true);
+  expect(check([important], added)).toBe(true);
+
+  // Unknown order, another state and an incomplete scan must not raise a false warning.
+  const layered = { ...rule, layered: true as const };
+  const layeredTarget = { ...target, destination: { ...css, rule: layered } };
+  expect(check([layered, { ...strong, layered: true }], layeredTarget)).toBe(false);
+  expect(check([layered, later], layeredTarget)).toBe(true);
+  expect(check([rule, { ...strong, container: 'unknown' }])).toBe(false);
+  expect(check([rule, strong], target, { state: 'hover' })).toBe(false);
+  expect(check([rule, strong], target, { cascadeIncomplete: true })).toBe(false);
+  expect(check([rule, strong], { kind: 'tailwind' })).toBe(false);
 });
 
 test('maps logical dimensions and sides to the preview writing mode before ranking edits', () => {
