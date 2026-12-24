@@ -56,9 +56,7 @@ test('matches the original Next stamp and only the canonical Vite file', () => {
   const after = { ...before, content: before.content.replace('Title', 'News') };
   const patch = annotationJsx(before, after, file)!;
   const stamp = (relative?: string) =>
-    stampJSX(before.content, file, 'data-gl-source', relative).code.match(
-      /data-gl-source="([^"]+)"/,
-    )![1];
+    stampJSX(before.content, file, 'data-source', relative).code.match(/data-source="([^"]+)"/)![1];
   expect(patch.nextStamp).toBe(stamp(before.file));
   expect(patch.viteStampDigest).toBe(createHash('sha256').update(stamp()).digest('hex'));
   expect(JSON.stringify(patch)).not.toContain(file.replaceAll('\\', '/'));

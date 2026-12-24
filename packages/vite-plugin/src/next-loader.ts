@@ -20,6 +20,6 @@ export default function nextLoader(this: LoaderContext, source: string) {
     readFileSync(file, 'utf8') !== source
   )
     return source;
-  const result = stampJSX(source, file, 'data-gl-source', local.split(sep).join('/'));
+  const result = stampJSX(source, file, 'data-source', local.split(sep).join('/'));
   this.callback(null, result.code, JSON.parse(result.map.toString()));
 }

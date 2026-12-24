@@ -48,7 +48,7 @@ test('with a production build of React, the bridge reports the components whose 
   const button: any = {
     type: function Button() {},
     child: host,
-    memoizedProps: { size: 'lg', id: 'c', onClick() {}, 'data-gl-source': 'src/Button.tsx:6:10' },
+    memoizedProps: { size: 'lg', id: 'c', onClick() {}, 'data-source': 'src/Button.tsx:6:10' },
   };
   const memo: any = {
     type: { type: button.type },
@@ -58,13 +58,13 @@ test('with a production build of React, the bridge reports the components whose 
   const icon: any = {
     type: { render: function IconButton() {} },
     child: memo,
-    memoizedProps: { id: 'c', 'data-gl-source': 'src/main.tsx:8:7' },
+    memoizedProps: { id: 'c', 'data-source': 'src/main.tsx:8:7' },
   };
   const wrapper: any = { type: 'div', stateNode: {}, memoizedProps: {} };
   const page: any = {
     type: function Page() {},
     child: wrapper,
-    memoizedProps: { 'data-gl-source': 'src/main.tsx:12:1' },
+    memoizedProps: { 'data-source': 'src/main.tsx:12:1' },
   };
   host.return = memo;
   memo.return = button;
@@ -103,18 +103,18 @@ test('with a development build, the bridge reports the component that holds an i
     type: function Page() {},
     child: { type: 'main', stateNode: {} },
     _debugOwner: null,
-    memoizedProps: { 'data-gl-source': 'src/main.tsx:4:3' },
+    memoizedProps: { 'data-source': 'src/main.tsx:4:3' },
   };
   const panel: any = {
     type: function Panel() {},
     _debugOwner: page,
-    memoizedProps: { 'data-gl-source': 'src/Page.tsx:7:5' },
+    memoizedProps: { 'data-source': 'src/Page.tsx:7:5' },
   };
   const field: any = {
     type: function Field() {},
     child: labelHost,
     _debugOwner: panel,
-    memoizedProps: { label: 'Name', 'data-gl-source': 'src/Panel.tsx:3:10' },
+    memoizedProps: { label: 'Name', 'data-source': 'src/Panel.tsx:3:10' },
   };
   panel.child = field;
   input.__reactFiber$abc = {
@@ -139,7 +139,7 @@ test('with a development build, the bridge reports the component that holds an i
     { name: 'Page', source: 'src/main.tsx:4:3', props: {}, root: false },
   ]);
   // A component that library code created has no usage in source.
-  delete field.memoizedProps['data-gl-source'];
+  delete field.memoizedProps['data-source'];
   expect(owners(input)).toEqual([]);
 });
 
@@ -183,7 +183,7 @@ test('JSX is stamped with the configured source attribute, which the bridge read
     expect(stamped).toMatch(
       /<Button size="lg" data-src="[^"]+App\.tsx:1:26" data-src-revision="[a-f0-9]{64}" \/>/,
     );
-    expect(stamped).not.toContain('data-gl-source');
+    expect(stamped).not.toContain('data-source');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

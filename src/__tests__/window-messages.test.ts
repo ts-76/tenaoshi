@@ -29,7 +29,7 @@ test('requires the exact frame and origin and a well-formed Tenaoshi message', (
 
 test('both bridge paths embed the same boundary check', () => {
   for (const code of [
-    buildBridgeScript('data-gl-source', 'data-hover', 'data-selected', 8),
+    buildBridgeScript('data-source', 'data-hover', 'data-selected', 8),
     buildTenaoshiBridgeInlineScript(DEFAULT_CONFIG),
   ]) {
     expect(code).toContain('event.source !== source');

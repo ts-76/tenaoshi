@@ -57,7 +57,7 @@ export function printEdited(source: string, ast: any): string {
   }).code;
 }
 
-/** Same hash as the one core stamps into data-gl-source, so a stale node is detected. */
+/** Same hash as the one core stamps into data-source, so a stale node is detected. */
 export { computeNodeHash };
 
 /** The edited file must still parse. Babel does this check, so the TypeScript compiler is not bundled into dist. */

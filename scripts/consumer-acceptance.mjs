@@ -268,7 +268,7 @@ function h(tag, attrs, ...children) {
   await page.goto(`http://127.0.0.1:${production.httpServer.address().port}`);
   const productionButton = page.getByRole('button', { name: 'Consumer button' });
   await productionButton.waitFor();
-  assert.equal(await productionButton.getAttribute('data-gl-source'), null);
+  assert.equal(await productionButton.getAttribute('data-source'), null);
   assert.deepEqual(outbound, []);
   assert.deepEqual(errors, []);
   console.log('PASS: production build renders without Tenaoshi');

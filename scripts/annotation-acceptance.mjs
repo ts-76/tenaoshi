@@ -905,9 +905,9 @@ try {
           innerWidth !== 768
         )
           return;
-        const section = document.querySelector('section[data-gl-source]');
+        const section = document.querySelector('section[data-source]');
         if (!section) return;
-        const stamp = section.getAttribute('data-gl-source');
+        const stamp = section.getAttribute('data-source');
         const relative = stamp
           .slice(stamp.lastIndexOf('/') + 1)
           .split(':')
@@ -916,7 +916,7 @@ try {
         attempts++;
         section.dataset.attempts = String(attempts);
         section.setAttribute(
-          'data-gl-source',
+          'data-source',
           attempts === 1
             ? stamp.replace('App.tsx:', 'widgets/App.tsx:')
             : relative + ':' + (attempts === 2 ? '00000000' : hash),

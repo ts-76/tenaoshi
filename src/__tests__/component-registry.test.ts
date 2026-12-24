@@ -126,14 +126,14 @@ describe('buildRegistry — JSX/TSX', () => {
     expect(root?.classNames).toContain('btn');
   });
 
-  test('data-gl-source attribute used as element id', () => {
+  test('data-source attribute used as element id', () => {
     write(
       'src/Stamped.tsx',
       `
       export function Stamped() {
         return (
-          <div data-gl-source="src/Stamped.tsx:3:10">
-            <span data-gl-source="src/Stamped.tsx:4:12">text</span>
+          <div data-source="src/Stamped.tsx:3:10">
+            <span data-source="src/Stamped.tsx:4:12">text</span>
           </div>
         );
       }
@@ -187,8 +187,8 @@ describe('buildRegistry — Vue SFC', () => {
       'src/MyComp.vue',
       `
       <template>
-        <div class="wrapper" data-gl-source="src/MyComp.vue:2:8">
-          <p data-gl-source="src/MyComp.vue:3:10">Hello</p>
+        <div class="wrapper" data-source="src/MyComp.vue:2:8">
+          <p data-source="src/MyComp.vue:3:10">Hello</p>
         </div>
       </template>
       <script>export default { name: 'MyComp' };</script>
@@ -232,7 +232,7 @@ describe('buildRegistry — Svelte', () => {
       'src/Counter.svelte',
       `
       <script>let count = 0;</script>
-      <div class="counter" data-gl-source="src/Counter.svelte:2:6">
+      <div class="counter" data-source="src/Counter.svelte:2:6">
         <button>Count: {count}</button>
       </div>
       <style>.counter { color: red; }</style>

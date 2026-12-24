@@ -8,7 +8,7 @@ This document describes how Tenaoshi connects the canvas to the source files.
 
 | Part        | Role                                                                                                                                      | Location                                     |
 | :---------- | :---------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------- |
-| Vite plugin | Stamps elements with `data-gl-source`, injects the bridge, serves the editor at `/__tenaoshi/`                                            | `packages/vite-plugin`                       |
+| Vite plugin | Stamps elements with `data-source`, injects the bridge, serves the editor at `/__tenaoshi/`                                               | `packages/vite-plugin`                       |
 | Bridge      | Script in the app page. Reports selection, geometry and styles to the editor; the Vite plugin and the server proxy inject the same script | `packages/core/src/preview-bridge.ts`        |
 | Editor      | The canvas UI, a React app served at `/` (or `/__tenaoshi/`)                                                                              | `packages/overlay/src/react-editor/`         |
 | Server      | WebSocket hub, file watcher, transactions, history                                                                                        | `packages/server`                            |

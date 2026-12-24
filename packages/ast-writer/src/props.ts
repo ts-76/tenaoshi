@@ -115,7 +115,7 @@ function describe(ast: any, node: t.JSXElement) {
   for (const prop of props.values()) {
     if (spread) prop.reason = 'A spread may supply or override this prop; edit it in source.';
     if (
-      /^(on[A-Z]|data-gl-)/.test(prop.name) ||
+      /^(on[A-Z]|data-gl-|data-source(-revision)?$)/.test(prop.name) ||
       ['key', 'ref', 'id', 'style', 'className', 'dangerouslySetInnerHTML', 'children'].includes(
         prop.name,
       )

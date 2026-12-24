@@ -53,8 +53,8 @@ test.each(['page.js', 'page.jsx', 'page.tsx'])(
       expect(nextLoader.call(context, '// generated\n' + source)).toBe('// generated\n' + source);
       expect(output).toBe('');
       nextLoader.call(context, source);
-      expect(output).toContain('<Card><h1 data-gl-source="' + filename + ':');
-      const stamp = output.match(/data-gl-source="([^"]+)"/)?.[1];
+      expect(output).toContain('<Card><h1 data-source="' + filename + ':');
+      const stamp = output.match(/data-source="([^"]+)"/)?.[1];
       const ref = createSourceMapping().parse(stamp)!;
       expect(ref.hash).toMatch(/^[a-f0-9]{8}$/);
       const op = {
@@ -73,3 +73,28 @@ test.each(['page.js', 'page.jsx', 'page.tsx'])(
     }
   },
 );
+
+test("an app's own data-source attribute does not stop the Next build", () => {
+  const rootContext = mkdtempSync(join(tmpdir(), 'next-loader-'));
+  try {
+    const resourcePath = join(rootContext, 'page.jsx');
+    const source = 'export default () => <main><p data-source="api">A</p><b>B</b></main>';
+    writeFileSync(resourcePath, source);
+    let output = '';
+    nextLoader.call(
+      {
+        rootContext,
+        resourcePath,
+        mode: 'development',
+        callback(_: null, code: string) {
+          output = code;
+        },
+      },
+      source,
+    );
+    expect(output).toContain('<p data-source="api">A</p>');
+    expect(output).toMatch(/<b data-source="page\.jsx:1:\d+:[a-f0-9]{8}"/);
+  } finally {
+    rmSync(rootContext, { recursive: true, force: true });
+  }
+});

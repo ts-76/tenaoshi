@@ -87,7 +87,7 @@ test('class, style and text edits save to an Astro template and keep the rest of
 test('the positions Tenaoshi edits are the positions the stamp gives', () => {
   const stamped = stampHTMLTemplate(source, 'Page.astro');
   for (const tag of ['<main', '<button', '<span']) {
-    expect(stamped).toContain(`${tag} data-gl-source="Page.astro:${line}:${column(tag)}"`);
+    expect(stamped).toContain(`${tag} data-source="Page.astro:${line}:${column(tag)}"`);
   }
 });
 
@@ -145,8 +145,8 @@ test('the dev server puts the bridge into the Astro file that has the <head>, af
   expect(out).toContain('<head><script is:inline>');
   expect(out).toContain('__tenaoshi_initialized__');
   // The stamp holds the position in the file on disk, not in the file with the bridge in it.
-  expect(out).toContain('<main data-gl-source="src/pages/index.astro:6:9" class="p-2">');
-  expect(out).not.toMatch(/<(html|head|body|title) data-gl-source/);
+  expect(out).toContain('<main data-source="src/pages/index.astro:6:9" class="p-2">');
+  expect(out).not.toMatch(/<(html|head|body|title) data-source/);
   const component: string = plugin.transform.handler(
     '<article class="p-2">x</article>\n',
     '/project/src/components/Card.astro',
@@ -162,7 +162,7 @@ test('standalone Astro pages get one bridge without shifting source coordinates'
     plugin.transform.handler(code, '/project/src/pages/blog/index.astro').code;
   const out = render('\n<main><p>Keep</p></main>');
   expect(out.match(/<script is:inline>/g)).toHaveLength(1);
-  expect(out).toContain('<main data-gl-source="src/pages/blog/index.astro:2:1">');
+  expect(out).toContain('<main data-source="src/pages/blog/index.astro:2:1">');
   expect(render('---\nimport Layout from "../Layout.astro";\n---\n<Layout />')).not.toContain(
     '<script',
   );

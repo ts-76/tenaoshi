@@ -6,7 +6,7 @@ import { tsxParser } from './tsx-parser.js';
 const traverse = (traverseModule as any).default || traverseModule;
 
 export interface JSXElementRecord {
-  /** Same value as the data-gl-source attribute the babel-plugin injects. */
+  /** Same value as the data-source attribute the babel-plugin injects. */
   id: string;
   /** Lower-cased JSX tag name (e.g. "div", "Button"). */
   tag: string;

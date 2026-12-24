@@ -3,7 +3,7 @@ name: tenaoshi
 description: >
   How to change UI in a project that uses the Tenaoshi visual editor (tenaoshi), and how to
   explain what Tenaoshi did. Use this skill whenever the project has `tenaoshiSourceStamping` in its Vite
-  or Astro config, a `tenaoshi-components.json` file, or `data-gl-source` attributes; whenever the user
+  or Astro config, a `tenaoshi-components.json` file, or `data-source` attributes; whenever the user
   mentions Tenaoshi, the visual editor, the canvas, `/__tenaoshi/`, or port 7777; and whenever the user asks
   why a Tenaoshi edit was refused (`UNSUPPORTED_OPERATION`, `STALE_DIGEST`, `STALE_NODE`) or why an
   element cannot be selected or edited. Also use it before you edit JSX, Vue, Svelte, Astro or HTML

@@ -16,6 +16,7 @@
  * watchRegistry() adds chokidar-based incremental updates.
  */
 
+import { sourceStamp } from './utils.js';
 import * as fs from 'fs';
 import * as path from 'path';
 import { createRequire } from 'module';
@@ -35,7 +36,7 @@ const parseDOM = (parseDOMModule as any).default ?? parseDOMModule;
 // ── Public types ──────────────────────────────────────────────────────────────
 
 export interface RegistryElement {
-  /** data-gl-source value or `file:line:col` fallback — stable ID */
+  /** data-source value or `file:line:col` fallback — stable ID */
   id: string;
   tagName: string;
   line: number;
@@ -344,10 +345,11 @@ function collectJsxFromFunction(functionPath: any, filePath: string): RegistryEl
         }
 
         let id = `${filePath}:${line}:${column}`;
-        const glAttr = opening.attributes?.find(
-          (a: any) => a.type === 'JSXAttribute' && a.name?.name === 'data-gl-source',
+        const sourceAttr = opening.attributes?.find(
+          (a: any) => a.type === 'JSXAttribute' && a.name?.name === 'data-source',
         );
-        if (glAttr?.value?.type === 'StringLiteral') id = glAttr.value.value;
+        if (sourceAttr?.value?.type === 'StringLiteral')
+          id = sourceStamp(sourceAttr.value.value) ?? id;
 
         let classNames: string[] = [];
         const clsAttr = opening.attributes?.find(
@@ -453,10 +455,11 @@ function scanJsxFile(filePath: string): ComponentBucket[] {
         let tagName = 'unknown';
         if (nameNode.type === 'JSXIdentifier') tagName = nameNode.name;
         let id = `${filePath}:${loc.start.line}:${loc.start.column + 1}`;
-        const glAttr = opening.attributes?.find(
-          (a: any) => a.type === 'JSXAttribute' && a.name?.name === 'data-gl-source',
+        const sourceAttr = opening.attributes?.find(
+          (a: any) => a.type === 'JSXAttribute' && a.name?.name === 'data-source',
         );
-        if (glAttr?.value?.type === 'StringLiteral') id = glAttr.value.value;
+        if (sourceAttr?.value?.type === 'StringLiteral')
+          id = sourceStamp(sourceAttr.value.value) ?? id;
         elements.push({
           id,
           tagName,
@@ -539,7 +542,8 @@ function scanVueFile(filePath: string): ComponentBucket[] {
         continue;
       }
       if (['script', 'style'].includes(node.name?.toLowerCase() ?? '')) continue;
-      const id = node.attribs?.['data-gl-source'] ?? `${filePath}:${node.startIndex ?? 0}:0`;
+      const id =
+        sourceStamp(node.attribs?.['data-source']) ?? `${filePath}:${node.startIndex ?? 0}:0`;
       const className = (node.attribs?.['class'] ?? '').split(/\s+/).filter(Boolean);
       let rawText = '';
       for (const c of node.children ?? []) {
@@ -601,7 +605,8 @@ function scanSvelteFile(filePath: string): ComponentBucket[] {
         if (node.children) walk(node.children, depth);
         continue;
       }
-      const id = node.attribs?.['data-gl-source'] ?? `${filePath}:${node.startIndex ?? 0}:0`;
+      const id =
+        sourceStamp(node.attribs?.['data-source']) ?? `${filePath}:${node.startIndex ?? 0}:0`;
       const className = (node.attribs?.['class'] ?? '').split(/\s+/).filter(Boolean);
       let rawText = '';
       for (const c of node.children ?? []) {
@@ -666,7 +671,8 @@ function scanAstroFile(filePath: string): ComponentBucket[] {
         continue;
       }
       if (['script', 'style', 'head'].includes(node.name?.toLowerCase() ?? '')) continue;
-      const id = node.attribs?.['data-gl-source'] ?? `${filePath}:${node.startIndex ?? 0}:0`;
+      const id =
+        sourceStamp(node.attribs?.['data-source']) ?? `${filePath}:${node.startIndex ?? 0}:0`;
       const className = (node.attribs?.['class'] ?? '').split(/\s+/).filter(Boolean);
       let rawText = '';
       for (const c of node.children ?? []) {
@@ -724,7 +730,8 @@ function scanHtmlFile(filePath: string): ComponentBucket[] {
         continue;
       }
       if (['script', 'style', 'head'].includes(node.name?.toLowerCase() ?? '')) continue;
-      const id = node.attribs?.['data-gl-source'] ?? `${filePath}:${node.startIndex ?? 0}:0`;
+      const id =
+        sourceStamp(node.attribs?.['data-source']) ?? `${filePath}:${node.startIndex ?? 0}:0`;
       const className = (node.attribs?.['class'] ?? '').split(/\s+/).filter(Boolean);
       let rawText = '';
       for (const c of node.children ?? []) {

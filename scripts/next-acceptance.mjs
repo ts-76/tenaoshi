@@ -93,7 +93,7 @@ try {
     .getByRole('heading', { level: 1 });
   await heading.waitFor({ timeout: 15000 });
   assert.equal(await heading.getAttribute('data-count'), '1');
-  assert.match(await heading.getAttribute('data-gl-source'), /^app\/page\.jsx:5:7:[a-f0-9]{8}$/);
+  assert.match(await heading.getAttribute('data-source'), /^app\/page\.jsx:5:7:[a-f0-9]{8}$/);
   await page
     .frameLocator('iframe[title="App preview"]')
     .locator('html[data-tenaoshi-design-mode]')
@@ -130,7 +130,7 @@ try {
     const digest = createHash('sha256').update(file).digest('hex');
     assert.equal(
       await pollPreview(
-        () => heading.getAttribute('data-gl-source-revision', { timeout: 5000 }),
+        () => heading.getAttribute('data-source-revision', { timeout: 5000 }),
         (s) => s === digest,
       ),
       digest,

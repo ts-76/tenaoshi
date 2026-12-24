@@ -133,7 +133,7 @@ try {
   async function sourceReady(target) {
     await target.and(frame.locator(selected)).waitFor();
     // The preview marks the element first; the editor's selection follows by message.
-    const source = await target.getAttribute('data-gl-source');
+    const source = await target.getAttribute('data-source');
     await page.waitForFunction(
       (value) =>
         document.querySelector('.selection-source')?.getAttribute('title')?.startsWith(value),

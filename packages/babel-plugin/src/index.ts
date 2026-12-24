@@ -1,7 +1,7 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 /**
  * @tenaoshi/babel-plugin — JSX source stamping.
- * Injects data-gl-source="path:line:col" onto every JSX element at dev build time.
+ * Injects data-source="path:line:col" onto every JSX element at dev build time.
  */
 
 import { createHash } from 'node:crypto';
@@ -22,8 +22,8 @@ export default function tenaoshiSourceStampingPlugin(babel: any): PluginObj {
         const absolutePath = filename.replace(/\\/g, '/');
         const sourceVal = `${absolutePath}:${loc.start.line}:${loc.start.column + 1}`;
 
-        const sourceAttr = (state.opts as any)?.sourceAttribute ?? 'data-gl-source';
-        // Check if already has data-gl-source
+        const sourceAttr = (state.opts as any)?.sourceAttribute ?? 'data-source';
+        // Check if already has data-source
         const hasSourceAttr = path.node.attributes.some(
           (attr: any) =>
             attr.type === 'JSXAttribute' &&

@@ -54,7 +54,7 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
     };
     const scaffold = end(/<body\b[^>]*>/i) || end(/<\/head\s*>/i) || end(/<html\b[^>]*>/i);
     const stamp = new RegExp(
-      ` ${tenaoshiConfig.sourceAttribute.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}="[^"]*"`,
+      ` ${tenaoshiConfig.sourceAttribute.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}="[^"]*:\\d+:\\d+"`,
       'g',
     );
     return stamped.slice(0, scaffold).replace(stamp, '') + stamped.slice(scaffold);

@@ -5,7 +5,7 @@ import { createFrameQueries } from '../../packages/core/src/frame-queries.js';
 import { buildBridgeScript } from '../../packages/vite-plugin/src/index.js';
 
 const attributes = {
-  source: 'data-gl-source',
+  source: 'data-source',
   selected: 'data-tenaoshi-selected',
   hover: 'data-tenaoshi-hover',
 };
@@ -16,7 +16,7 @@ function element(
   parentElement: any = null,
   position = 'static',
 ) {
-  const attrs: Record<string, string> = source ? { 'data-gl-source': source } : {};
+  const attrs: Record<string, string> = source ? { 'data-source': source } : {};
   return {
     localName,
     tagName: localName.toUpperCase(),
@@ -72,7 +72,7 @@ test('the function is self-contained, so it runs in the editor page and in the b
   const run = vm.runInNewContext(`(${source})`)(page(), attributes);
   expect(run('first-container', {})).toEqual({ parentId: 'App.tsx:3:5' });
   expect(
-    buildBridgeScript('data-gl-source', 'data-tenaoshi-hover', 'data-tenaoshi-selected', 4),
+    buildBridgeScript('data-source', 'data-tenaoshi-hover', 'data-tenaoshi-selected', 4),
   ).toMatch(/case ["']container-at["']/);
 });
 
@@ -121,7 +121,7 @@ test('the bridge answers a query from the editor with the same id', () => {
   };
   window.window = window;
   vm.runInNewContext(
-    buildBridgeScript('data-gl-source', 'data-tenaoshi-hover', 'data-tenaoshi-selected', 4),
+    buildBridgeScript('data-source', 'data-tenaoshi-hover', 'data-tenaoshi-selected', 4),
     {
       ...window,
       window,

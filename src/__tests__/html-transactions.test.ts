@@ -123,14 +123,24 @@ test('in a project with no framework, the dev server stamps the page at its sour
     filename: path.join(f.root, 'index.html'),
   });
   for (const tag of ['<main', '<button', '<img']) {
-    expect(page).toContain(`${tag} data-gl-source="index.html:${line}:${column(tag)}"`);
+    expect(page).toContain(`${tag} data-source="index.html:${line}:${column(tag)}"`);
   }
   expect(page).toContain('__tenaoshi_initialized__');
-  expect(page).not.toContain('class="fake" data-gl-source');
+  expect(page).not.toContain('class="fake" data-source');
   // Scripts add elements to <html>, <head> and <body>; a stamp there would hide that those have no source.
   expect(page).toContain('<html lang="en">');
   expect(page).toContain('<body>');
-  expect(page).not.toMatch(/<(head|title) data-gl-source/);
+  expect(page).not.toMatch(/<(head|title) data-source/);
+});
+
+test("the page keeps the app's own data-source on <body>", () => {
+  const f = fixture();
+  const page = devPlugin(f.root).transformIndexHtml.handler(
+    source.replace('<body>', '<body data-source="api">'),
+    { filename: path.join(f.root, 'index.html') },
+  );
+  expect(page).toContain('<body data-source="api">');
+  expect(page).not.toMatch(/<html[^>]* data-source/);
 });
 
 test('with a framework, index.html is a mount point and gets no stamps', () => {

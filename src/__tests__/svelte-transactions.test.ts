@@ -123,7 +123,7 @@ test('stamping leaves namespaced tags such as <svelte:head> intact', () => {
   expect(stamped).toContain('<svelte:head>');
   // The Svelte compiler rejects an attribute on <title>.
   expect(stamped).toContain('<svelte:head><title>Demo</title></svelte:head>');
-  expect(stamped).toContain(`<main data-gl-source="App.svelte:${line}:${column('<main')}"`);
+  expect(stamped).toContain(`<main data-source="App.svelte:${line}:${column('<main')}"`);
 });
 
 test('inspects and moves a static style into one authored class and restores the template', async () => {
