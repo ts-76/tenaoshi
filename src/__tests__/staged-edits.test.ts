@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import { describe, expect, test, afterEach } from 'vite-plus/test';
 import { TenaoshiServer } from '../../packages/server/src/ws-server.js';
 import { connectLocal } from './ws-client.js';

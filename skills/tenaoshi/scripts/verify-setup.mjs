@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import * as fs from 'fs';
 import * as path from 'path';
 

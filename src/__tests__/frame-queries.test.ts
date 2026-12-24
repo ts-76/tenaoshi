@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import { expect, test } from 'vite-plus/test';
 import vm from 'node:vm';
 import { createFrameQueries } from '../../packages/core/src/frame-queries.js';

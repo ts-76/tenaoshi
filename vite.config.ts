@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite-plus';

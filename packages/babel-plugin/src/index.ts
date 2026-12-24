@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 /**
  * @tenaoshi/babel-plugin — JSX source stamping.
  * Injects data-gl-source="path:line:col" onto every JSX element at dev build time.

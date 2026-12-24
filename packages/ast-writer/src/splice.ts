@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 /**
  * Print an edited recast AST by splicing only the changed text into the
  * original source. Recast reprints any return statement with a change inside

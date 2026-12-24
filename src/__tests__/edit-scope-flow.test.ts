@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import vm from 'node:vm';
 import { parse } from '@babel/parser';
 import { afterEach, expect, test } from 'vite-plus/test';

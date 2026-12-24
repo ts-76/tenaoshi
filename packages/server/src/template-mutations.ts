@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import { editTemplateStructure } from './template-structure.js';
 import { layoutStyles, updateClassString, type JSXMutation } from '@tenaoshi/ast-writer';
 import { camelToKebab, kebabToCamel, type TailwindTheme } from '@tenaoshi/core';

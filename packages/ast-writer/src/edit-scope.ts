@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 /**
  * Facts the editor needs to offer edit scopes for a component instance: whether
  * an element passes its component's className through, and which cva variant

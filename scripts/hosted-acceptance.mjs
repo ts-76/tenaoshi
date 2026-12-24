@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import { pollPreview } from './acceptance-poll.mjs';
 // Real-browser check of the editor hosted by the Vite dev server: the editor and the app have
 // different origins, edits still work, and app scripts cannot reach the editor. Run after vp run build.

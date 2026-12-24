@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 /**
  * Load the project's Tailwind theme: v3 through its own resolveConfig, v4 by
  * reading `@theme` blocks. Falls back to Tailwind's default token names.

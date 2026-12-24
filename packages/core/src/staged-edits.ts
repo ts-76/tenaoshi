@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 /**
  * Staged Edits Buffer types for Tenaoshi Design Mode.
  * Enables in-memory style overrides with instant DOM preview,

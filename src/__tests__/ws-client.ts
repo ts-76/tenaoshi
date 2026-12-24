@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import WebSocket from 'ws';
 
 export async function connectLocal(port: number): Promise<WebSocket> {

@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import { afterEach, expect, test } from 'vite-plus/test';
 import * as fs from 'node:fs';
 import { closeTestProjects, startTestProject, request } from './server-fixture.js';

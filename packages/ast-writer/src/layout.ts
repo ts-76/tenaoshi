@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 /** Translate a completed gesture into authored CSS without changing its layout model. */
 export function layoutStyles(value: unknown, position = 'static'): Record<string, string> {
   if (!value || typeof value !== 'object' || Array.isArray(value))

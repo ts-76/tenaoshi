@@ -2,3 +2,38 @@ Tenaoshi
 Copyright 2026 ts-76
 
 This product is derived from Glide (https://github.com/SrivarsanK/Glide), Copyright Srivarsan Kannan, licensed under the Apache License 2.0.
+
+ts-76 has modified the files taken from Glide 2.0.4. Modified source files say so in a comment at the top. These modified files carry no such comment:
+
+- .agents/AGENTS.md
+- .agents/skills.json
+- .github/pull_request_template.md
+- .ui-craft/brief.md
+- .ui-craft/tokens.md
+- CHANGELOG.md
+- CONTRIBUTING.md
+- PRODUCT.md
+- README.md
+- SECURITY.md
+- docs/INSTALL.md
+- docs/README.md
+- package.json
+- packages/adapters/astro/package.json
+- packages/adapters/svelte/package.json
+- packages/adapters/vue/package.json
+- packages/ast-writer/package.json
+- packages/babel-plugin/package.json
+- packages/cli/package.json
+- packages/core/package.json
+- packages/overlay/package.json
+- packages/overlay/tsconfig.json
+- packages/server/package.json
+- packages/vite-plugin/package.json
+- skills/tenaoshi-component-segregator/SKILL.md
+- skills/tenaoshi-setup/SKILL.md
+- skills/tenaoshi/SKILL.md
+- skills/tenaoshi/references/architecture.md
+- skills/tenaoshi/references/tailwind-rewriting.md
+- src/__tests__/README.md
+- tsconfig.json
+- modified files under skills/*/evals/

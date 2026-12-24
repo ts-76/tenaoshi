@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import { DirectToken } from './direct-token.js';
 import { GitReview } from './git-review.js';
 import { PreviewReads } from './preview-reads.js';

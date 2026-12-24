@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 /** Shared by the shell and both injected bridges; no runtime imports. */
 export function trustedWindowMessage(
   event: { source: unknown; origin: string; data: any },

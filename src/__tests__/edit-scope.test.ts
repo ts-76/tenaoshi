@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import { expect, test } from 'vite-plus/test';
 import { activeVariants, forwardsClassName } from '../../packages/ast-writer/src/edit-scope.js';
 import { transformJSXBatch } from '../../packages/ast-writer/src/writer.js';

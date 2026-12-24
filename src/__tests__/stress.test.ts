@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 /**
  * Stress and edge-case tests for the server: concurrent source writes, path traversal,
  * history limits, broadcast to many clients, and unknown messages.

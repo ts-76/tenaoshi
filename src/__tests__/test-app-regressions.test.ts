@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 // Regressions found by driving the editor in the five tenaoshi-test-apps.
 import vm from 'node:vm';
 import * as os from 'node:os';
