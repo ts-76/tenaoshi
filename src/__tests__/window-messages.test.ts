@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import { expect, test } from 'vite-plus/test';
 import { trustedWindowMessage } from '../../packages/core/src/window-messages.js';
 import { buildBridgeScript } from '../../packages/vite-plugin/src/index.js';

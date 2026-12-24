@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import { describe, expect, test, beforeEach } from 'vite-plus/test';
 import { HistoryStore } from '../../packages/server/src/history-manager.js';
 

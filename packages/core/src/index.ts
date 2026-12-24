@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 /**
  * @tenaoshi/core — Shared types, utilities, and framework detection.
  */

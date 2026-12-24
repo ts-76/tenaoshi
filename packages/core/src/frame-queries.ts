@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 /**
  * Answers the editor's questions about the app page: which container is at a
  * point, which sources are rendered, what an export needs.

@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import { describe, test, expect } from 'vite-plus/test';
 import { parseJSXElements } from '../../packages/ast-writer/src/reorder.js';
 

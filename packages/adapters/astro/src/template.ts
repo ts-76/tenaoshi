@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 /**
  * Position-based Astro template edits. An element is the opening tag that starts
  * exactly at line:column; its attributes are scanned with quotes and `{}`

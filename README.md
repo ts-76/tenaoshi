@@ -4,6 +4,8 @@
 
 Tenaoshi is a visual editor for an app running on a Vite or Next.js development server. Select an element in the live preview, change it on the canvas or in the properties panel, and save the edit to the app's source files.
 
+Tenaoshi started as a fork of [Glide](https://github.com/SrivarsanK/Glide) by Srivarsan Kannan, based on version 2.0.4. See [Credits](#credits).
+
 The editor starts in Japanese if your browser prefers Japanese, and in English otherwise. Use **Editor language** in the header to switch without losing a draft. The browser remembers your choice for the same editor origin when local storage is available. Some advanced controls and technical messages remain in English.
 
 ![Tenaoshi showing a selected page heading, the Layers panel, and the heading's properties](.github/assets/screenshots/editor-overview.png)

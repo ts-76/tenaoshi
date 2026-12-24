@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import { parse as babelParse } from '@babel/parser';
 import traverseModule, { type NodePath } from '@babel/traverse';
 import _generate from '@babel/generator';

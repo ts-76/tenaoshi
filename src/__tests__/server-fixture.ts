@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';

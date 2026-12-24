@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 /**
  * Class lists inside a className expression: string arguments of cn/clsx-style
  * helpers, template literal text, and same-file cva definitions. Each piece

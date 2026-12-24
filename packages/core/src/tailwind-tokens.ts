@@ -1,3 +1,4 @@
+// Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 /**
  * Tailwind theme tokens — classify utility classes and map edited values back
  * to the project's own tokens. Pure functions; loading lives in tailwind-theme.ts.
