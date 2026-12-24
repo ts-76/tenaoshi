@@ -106,8 +106,6 @@ export default defineConfig({
 
 `pnpm exec tenaoshi install-skills` で、インストール済みのパッケージに同梱されたスキルをコピーできます。
 
-> **0.1.1** に同梱されたセットアップ用スキルには、ローカルで配布ファイルを作る古い手順が残っています。npm からの導入や Next.js App Router の設定には、[リポジトリの最新スキル](../skills/tenaoshi-setup/SKILL.md) と [App Router の手順](#nextjs-app-router) を参照してください。
-
 ## MCP で編集画面を確認する
 
 編集サーバーの環境変数 `TENAOSHI_MCP_TOKEN` を設定し、編集用 URL のオリジンに `/__tenaoshi/mcp` を付けた HTTP エンドポイントに同じ値を Bearer トークンとして指定します。
@@ -215,4 +213,4 @@ vp run build
 vp pm pack -- --ignore-scripts
 ```
 
-アプリ側ではパッケージ名の代わりに、出力された配布ファイルのパスを指定します（例：`pnpm add -D ../tenaoshi/tenaoshi-0.1.1.tgz`）。再インストールに備えてファイルは残してください。
+アプリ側ではパッケージ名の代わりに、出力された配布ファイルのパスを指定します（例：`pnpm add -D ../tenaoshi/tenaoshi-0.2.0.tgz`）。再インストールに備えてファイルは残してください。
