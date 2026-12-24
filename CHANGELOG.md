@@ -6,6 +6,10 @@
 
 - Renamed the development-only source attribute from `data-gl-source` to `data-source`, and `data-gl-source-revision` to `data-source-revision`. Update scripts and tests that read the old names. Elements that already have their own `data-source` attribute are not stamped, so they cannot be edited on the canvas. With the Vite plugin, you can set `sourceAttribute` in `tenaoshi.config.json` to another name. The Next.js loader always uses `data-source`.
 
+### Security
+
+- The editor, its WebSocket and the MCP endpoint now accept only connections from the same machine unless `remoteAccess` is configured. Before, a client on the network could reach them when the dev server ran with `--host`. If the dev server runs in a container and you open the editor through a published port, configure `remoteAccess`.
+
 ### Styles
 
 - Property details explain which CSS declaration wins. A warning appears below the field when another rule hides the edit.
