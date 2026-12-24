@@ -7,7 +7,15 @@ export interface RemoteAccess {
   allowedOrigins: string[];
 }
 
+function loopbackPeer(req: IncomingMessage): boolean {
+  const address = req.socket?.remoteAddress?.replace(/^::ffff:/i, '');
+  return address === '::1' || /^127(?:\.\d{1,3}){3}$/.test(address ?? '');
+}
+
 export function trustedRequest(req: IncomingMessage, port: number, remote?: RemoteAccess): boolean {
+  // A client chooses its own Host header. A dev server started with `--host` also takes
+  // connections from the network, so check where the connection comes from.
+  if (!remote && !loopbackPeer(req)) return false;
   const host = req.headers.host;
   const hosts = remote?.allowedHosts ?? [`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`];
   if (!host || !hosts.includes(host.toLowerCase())) return false;
