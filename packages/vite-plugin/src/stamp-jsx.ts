@@ -41,10 +41,8 @@ export function stampJSX(
           attr.type === 'JSXAttribute' &&
           (attr.name.name === sourceAttribute || attr.name.name === sourceAttribute + '-revision'),
       )
-    ) {
-      if (projectFile) throw new Error('Reserved Tenaoshi source attribute in ' + projectFile);
+    )
       return;
-    }
     const anchor = node.attributes.at(-1) ?? node.typeParameters ?? node.typeArguments ?? node.name;
     if (anchor.end == null) return;
     const { line, column } = node.loc.start;

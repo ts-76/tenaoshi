@@ -5,13 +5,13 @@ import { buildComponentTree } from '../../packages/core/src/tree.js';
 describe('Universal Component Tree Parser', () => {
   test('should parse HTML file templates into tree structures', () => {
     const htmlCode = `
-      <div class="container" data-gl-source="src/index.html:2:7">
-        <header data-gl-source="src/index.html:3:9">
-          <h1 class="title" data-gl-source="src/index.html:4:11">Title</h1>
+      <div class="container" data-source="src/index.html:2:7">
+        <header data-source="src/index.html:3:9">
+          <h1 class="title" data-source="src/index.html:4:11">Title</h1>
         </header>
-        <main data-gl-source="src/index.html:6:9">
-          <section data-gl-source="src/index.html:7:11">
-            <p data-gl-source="src/index.html:8:13">Hello World</p>
+        <main data-source="src/index.html:6:9">
+          <section data-source="src/index.html:7:11">
+            <p data-source="src/index.html:8:13">Hello World</p>
           </section>
         </main>
       </div>
@@ -44,8 +44,8 @@ describe('Universal Component Tree Parser', () => {
   test('should parse Vue SFC template content and extract tree structures', () => {
     const vueCode = `
       <template>
-        <div id="app" data-gl-source="src/App.vue:3:9">
-          <custom-button data-gl-source="src/App.vue:4:11">Click Me</custom-button>
+        <div id="app" data-source="src/App.vue:3:9">
+          <custom-button data-source="src/App.vue:4:11">Click Me</custom-button>
         </div>
       </template>
       <script>
@@ -76,8 +76,8 @@ describe('Universal Component Tree Parser', () => {
       let count = 0;
       </script>
 
-      <div class="counter" data-gl-source="src/Counter.svelte:5:7">
-        <button data-gl-source="src/Counter.svelte:6:9">Count: {count}</button>
+      <div class="counter" data-source="src/Counter.svelte:5:7">
+        <button data-source="src/Counter.svelte:6:9">Count: {count}</button>
       </div>
 
       <style>

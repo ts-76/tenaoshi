@@ -950,7 +950,7 @@ try {
   await apply('Preview extraction');
   const extracted = await read();
   const line = extracted.split('\n').findIndex((text) => text.trim().startsWith('<span')) + 1;
-  await frame.locator('.chip[data-gl-source$=":' + line + ':5"]').waitFor();
+  await frame.locator('.chip[data-source$=":' + line + ':5"]').waitFor();
   await layer('Static child').and(page.locator('[aria-pressed=true]')).waitFor();
   assert.equal(await color(), originalColor);
   await page.reload();

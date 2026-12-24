@@ -53,7 +53,7 @@ export const DEFAULT_CONFIG: TenaoshiConfig = {
   snapThresholdPx: 4,
   maxGapDetection: 500,
   maxDistanceIndicator: 120,
-  sourceAttribute: 'data-gl-source',
+  sourceAttribute: 'data-source',
   hoverAttribute: 'data-tenaoshi-hover',
   selectedAttribute: 'data-tenaoshi-selected',
   editorTheme: {

@@ -1,5 +1,5 @@
 import type { JSXMutation } from '@tenaoshi/ast-writer';
-import { sectioningTags, textTags, forbiddenFrameAncestor } from '@tenaoshi/core';
+import { sectioningTags, textTags, forbiddenFrameAncestor, hasTagAttribute } from '@tenaoshi/core';
 
 type Point = { line: number; column: number };
 type ElementRange = Point & {
@@ -63,7 +63,7 @@ function ranges(code: string, format: string, list: (s: string) => Point[]) {
       if (!containers.has(tag) && !leaves.has(tag)) refuse();
       if (parent && !containers.has(parent.tag)) refuse();
       if (!parent && nodes.length) refuse();
-      if (attrs.includes('data-gl-source')) refuse();
+      if (hasTagAttribute(attrs, 'data-source')) refuse();
       for (const ancestor of stack) if (forbiddenFrameAncestor(tag, ancestor.tag)) refuse();
       const node = { tag, start: offset, close: 0, end: 0, parent, line: 0, column: 0 };
       nodes.push(node);

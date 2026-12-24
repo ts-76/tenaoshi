@@ -13,7 +13,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 describe('tenaoshiSourceStamping Vite Plugin', () => {
-  test('injects data-gl-source attributes in dev mode', () => {
+  test('injects data-source attributes in dev mode', () => {
     const plugin = tenaoshiSourceStamping();
 
     // Simulate configResolved for serve (dev mode)
@@ -61,14 +61,14 @@ describe('tenaoshiSourceStamping Vite Plugin', () => {
     if (plugin.transformIndexHtml) {
       const result = (plugin.transformIndexHtml as any).handler(html);
       expect(result).toContain('__tenaoshi_initialized__');
-      expect(result).toContain('data-gl-source');
+      expect(result).toContain('data-source');
       expect(result).toContain('<script>');
     } else {
       throw new Error('transformIndexHtml not found on plugin');
     }
   });
 
-  test('does not inject data-gl-source in production build mode', () => {
+  test('does not inject data-source in production build mode', () => {
     const plugin = tenaoshiSourceStamping();
 
     // Simulate configResolved for build (production mode)
@@ -190,7 +190,7 @@ describe('JSX source stamping', () => {
 
   test('escapes characters in source paths without changing the decoded attribute value', () => {
     const filename = 'a&b"c.tsx';
-    const stamped = stampJSX('const el = <button />', filename, 'data-gl-source');
+    const stamped = stampJSX('const el = <button />', filename, 'data-source');
     const ast = parse(stamped.code, { plugins: ['jsx', 'typescript'] });
     const declaration = ast.program.body[0];
     expect(declaration).toMatchObject({
@@ -201,11 +201,11 @@ describe('JSX source stamping', () => {
             openingElement: {
               attributes: [
                 {
-                  name: { name: 'data-gl-source' },
+                  name: { name: 'data-source' },
                   value: { value: `${path.resolve(filename).replace(/\\/g, '/')}:1:12` },
                 },
                 {
-                  name: { name: 'data-gl-source-revision' },
+                  name: { name: 'data-source-revision' },
                   value: { value: expect.stringMatching(/^[a-f0-9]{64}$/) },
                 },
               ],
@@ -226,7 +226,7 @@ describe('JSX source stamping', () => {
     const original = ['const title = "🧪"', '\tconst el = <span>公開</span>', 'void el'].join(
       newline,
     );
-    const stamped = stampJSX(original, 'App.tsx', 'data-gl-source');
+    const stamped = stampJSX(original, 'App.tsx', 'data-source');
     const emittedLine = stamped.code.split(newline)[1];
     const originalLine = original.split(newline)[1];
     expect(stamped.code.split(newline)).toHaveLength(3);

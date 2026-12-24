@@ -7,13 +7,13 @@ describe('JSX Component Tree Parser', () => {
     const code = `
       export function Page() {
         return (
-          <div data-gl-source="src/Page.tsx:4:11">
-            <header data-gl-source="src/Page.tsx:5:13">
-              <h1 data-gl-source="src/Page.tsx:6:15">Title</h1>
+          <div data-source="src/Page.tsx:4:11">
+            <header data-source="src/Page.tsx:5:13">
+              <h1 data-source="src/Page.tsx:6:15">Title</h1>
             </header>
-            <main data-gl-source="src/Page.tsx:8:13">
-              <section data-gl-source="src/Page.tsx:9:15">
-                <Card.Body data-gl-source="src/Page.tsx:10:17">Content</Card.Body>
+            <main data-source="src/Page.tsx:8:13">
+              <section data-source="src/Page.tsx:9:15">
+                <Card.Body data-source="src/Page.tsx:10:17">Content</Card.Body>
               </section>
             </main>
           </div>
@@ -45,10 +45,10 @@ describe('JSX Component Tree Parser', () => {
     const code = `
       export function Panel() {
         return (
-          <div data-gl-source="root">
-            <ul data-gl-source="list">
-              <li data-gl-source="item-1">One</li>
-              <li data-gl-source="item-2">Two</li>
+          <div data-source="App.tsx:1:1">
+            <ul data-source="App.tsx:2:1">
+              <li data-source="App.tsx:3:1">One</li>
+              <li data-source="App.tsx:4:1">Two</li>
             </ul>
           </div>
         );
@@ -56,7 +56,7 @@ describe('JSX Component Tree Parser', () => {
     `;
 
     const tree = buildComponentTree(code);
-    const path = getNestingPath(tree, 'item-2');
+    const path = getNestingPath(tree, 'App.tsx:4:1');
 
     expect(path).toEqual(['div', 'ul', 'li']);
   });
@@ -65,7 +65,7 @@ describe('JSX Component Tree Parser', () => {
     const code = `
       export function Panel() {
         return (
-          <div data-gl-source="root">
+          <div data-source="App.tsx:1:1">
             <span>Text</span>
           </div>
         );
@@ -82,9 +82,9 @@ describe('JSX Component Tree Parser', () => {
     const code = `
       export function Banner() {
         return (
-          <div data-gl-source="root">
-            <img src="/assets/hero-banner.png" alt="Hero Banner" data-gl-source="img-1" />
-            <img src="/images/avatar.jpg" data-gl-source="img-2" />
+          <div data-source="App.tsx:1:1">
+            <img src="/assets/hero-banner.png" alt="Hero Banner" data-source="App.tsx:5:1" />
+            <img src="/images/avatar.jpg" data-source="App.tsx:6:1" />
           </div>
         );
       }
@@ -108,7 +108,7 @@ describe('JSX Component Tree Parser', () => {
     const code = `
       export function CTA() {
         return (
-          <button className="btn-primary" data-gl-source="btn-1">
+          <button className="btn-primary" data-source="App.tsx:7:1">
             <span>Start Free Trial</span>
           </button>
         );

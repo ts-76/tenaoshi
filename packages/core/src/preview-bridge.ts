@@ -708,6 +708,7 @@ export function tenaoshiBridge(
               name !== 'children' &&
               name !== 'className' &&
               name !== '__TENAOSHI_SOURCE_ATTR__' &&
+              name !== '__TENAOSHI_SOURCE_ATTR__-revision' &&
               name.indexOf('data-gl-') !== 0 &&
               ((typeof value === 'string' && value.length <= 256) ||
                 typeof value === 'number' ||
@@ -1200,9 +1201,7 @@ export function tenaoshiBridge(
 
             var newText = el.textContent ? el.textContent.trim() : '';
             var src =
-              (el.getAttribute && el.getAttribute('__TENAOSHI_SOURCE_ATTR__')) ||
-              el.getAttribute('data-gl-source') ||
-              getElId(el);
+              (el.getAttribute && el.getAttribute('__TENAOSHI_SOURCE_ATTR__')) || getElId(el);
             if (newText !== (originalText ? originalText.trim() : '')) {
               // The edit is trimmed, but an edge space that separates the text from adjacent page text is a word break.
               var value = newText,
@@ -2262,7 +2261,7 @@ export function tenaoshiBridge(
           return document.querySelector(targetId.slice(pcst.length));
         } catch (_err) {}
       }
-      // 1. Exact data-gl-source match
+      // 1. Exact data-source match
       try {
         var exact = document.querySelector(
           '[__TENAOSHI_SOURCE_ATTR__="' + targetId.replace(/"/g, '\\"') + '"]',

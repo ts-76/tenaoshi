@@ -9,7 +9,7 @@ import { isPreviewAutoLayoutWrapper } from '../../packages/core/src/window-messa
 describe('Bridge Script Syntax & Integrity', () => {
   test('buildBridgeScript should compile without syntax error in V8', () => {
     const scriptCode = buildBridgeScript(
-      'data-gl-source',
+      'data-source',
       'data-tenaoshi-hover',
       'data-tenaoshi-selected',
       5,
@@ -42,7 +42,7 @@ describe('Bridge Script Syntax & Integrity', () => {
 
   test('buildBridgeScript should execute serializeDOMNode and sendDOMTree without runtime ReferenceError', () => {
     const scriptCode = buildBridgeScript(
-      'data-gl-source',
+      'data-source',
       'data-tenaoshi-hover',
       'data-tenaoshi-selected',
       5,
@@ -77,9 +77,8 @@ describe('Bridge Script Syntax & Integrity', () => {
               className: 'badge text-sm',
               childNodes: [{ nodeType: 3, textContent: 'New' }],
               children: [],
-              getAttribute: (attr: string) =>
-                attr === 'data-gl-source' ? 'src/App.tsx:1:1' : null,
-              hasAttribute: (attr: string) => attr === 'data-gl-source',
+              getAttribute: (attr: string) => (attr === 'data-source' ? 'src/App.tsx:1:1' : null),
+              hasAttribute: (attr: string) => attr === 'data-source',
               getBoundingClientRect: () => ({
                 left: 20,
                 top: 20,
@@ -133,11 +132,11 @@ test('recognizes a marked stylesheet-backed auto layout wrapper and legacy inlin
         getAttributeNames: () => Object.keys(attributes),
         getAttribute: (name: string) => attributes[name] ?? null,
       } as unknown as HTMLElement,
-      'data-gl-source',
+      'data-source',
       'data-tenaoshi-hover',
       'data-tenaoshi-selected',
     );
-  const stamped = { 'data-gl-source': 'App.tsx:1:1', 'data-gl-source-revision': 'a'.repeat(64) };
+  const stamped = { 'data-source': 'App.tsx:1:1', 'data-source-revision': 'a'.repeat(64) };
   expect(isWrapper({ 'data-gl-auto-layout': '', class: 'layout' })).toBe(true);
   expect(isWrapper({ ...stamped, 'data-gl-auto-layout': '', class: 'layout' })).toBe(true);
   expect(isWrapper({ ...stamped, 'data-gl-auto-layout': '', id: 'authored' })).toBe(false);

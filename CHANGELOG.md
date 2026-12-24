@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Renamed the development-only source attribute from `data-gl-source` to `data-source`, and `data-gl-source-revision` to `data-source-revision`. Update scripts and tests that read the old names. Elements that already have their own `data-source` attribute are not stamped, so they cannot be edited on the canvas. With the Vite plugin, you can set `sourceAttribute` in `tenaoshi.config.json` to another name. The Next.js loader always uses `data-source`.
+
 ## 0.1.1
 
 Initial Tenaoshi version, based on [Glide 2.0.4](https://github.com/SrivarsanK/Glide).

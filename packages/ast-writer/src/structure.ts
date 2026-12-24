@@ -1121,9 +1121,7 @@ export function mutateStructure(
         t.isJSXSpreadChild(item) ||
         (t.isJSXAttribute(item) &&
           t.isJSXIdentifier(item.name) &&
-          ['id', 'key', 'ref', 'data-gl-source', ...workspaceAttributes].includes(
-            item.name.name,
-          )) ||
+          ['id', 'key', 'ref', 'data-source', ...workspaceAttributes].includes(item.name.name)) ||
         (t.isJSXExpressionContainer(item) && !staticExpression(item.expression))
       ) {
         throw new Error(

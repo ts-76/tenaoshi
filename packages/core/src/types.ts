@@ -9,7 +9,7 @@ import type { MutationScope } from './mutation-scope.js';
 // ── Scene Graph Types ──────────────────────────────────────────────────
 
 export interface TenaoshiNode {
-  id: string; // data-gl-source value e.g. "src/Card.jsx:24:5"
+  id: string; // data-source value e.g. "src/Card.jsx:24:5"
   tagName: string; // lowercase: 'div', 'p', 'button'
   bounds: {
     x: number;

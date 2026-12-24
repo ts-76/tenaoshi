@@ -135,10 +135,10 @@ test('component tags get no stamp, so a component root keeps the stamp from its 
     ].join(String.fromCharCode(10)),
     'src/App.vue',
   );
-  expect(stamped).toContain('<main data-gl-source="src/App.vue:2:3">');
+  expect(stamped).toContain('<main data-source="src/App.vue:2:3">');
   expect(stamped).toContain('<PlanCard v-for');
   expect(stamped).toContain('<Card.Header />');
-  expect(stamped).toContain('<plan-list data-gl-source=');
+  expect(stamped).toContain('<plan-list data-source=');
 });
 
 test('inspects and moves a static style into one authored class and restores the template', async () => {

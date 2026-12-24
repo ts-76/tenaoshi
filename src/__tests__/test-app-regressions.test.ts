@@ -13,7 +13,7 @@ describe('served scripts', () => {
   const bridges: [string, () => string][] = [
     [
       'vite bridge',
-      () => buildBridgeScript('data-gl-source', 'data-tenaoshi-hover', 'data-tenaoshi-selected', 5),
+      () => buildBridgeScript('data-source', 'data-tenaoshi-hover', 'data-tenaoshi-selected', 5),
     ],
     [
       'server bridge',
@@ -33,7 +33,7 @@ describe('served scripts', () => {
     const on = (type: string, fn: Function) => {
       (listeners[type] ||= []).push(fn);
     };
-    const attributes = new Map([['data-gl-source', 'src/App.tsx:10:5']]);
+    const attributes = new Map([['data-source', 'src/App.tsx:10:5']]);
     class HTMLElement {}
     const el: any = Object.assign(new HTMLElement(), {
       nodeType: 1,
@@ -82,7 +82,7 @@ describe('served scripts', () => {
       },
       body: { children: [el], firstElementChild: el },
       querySelector: () => null,
-      querySelectorAll: (selector: string) => (selector === '[data-gl-source]' ? stamped : []),
+      querySelectorAll: (selector: string) => (selector === '[data-source]' ? stamped : []),
       elementFromPoint: () => el,
       createRange: () => ({ selectNodeContents() {} }),
     };
@@ -151,7 +151,7 @@ describe('served scripts', () => {
           tagName,
           isConnected: true,
           getAttribute: (key: string) =>
-            key === 'data-gl-source' ? 'src/App.tsx:' + line + ':5' : null,
+            key === 'data-source' ? 'src/App.tsx:' + line + ':5' : null,
         });
         el.tagName = 'BUTTON';
         stamped.push(node('BUTTON', 11), node('DIV', 12));
@@ -188,7 +188,7 @@ describe('served scripts', () => {
           ...el,
           tagName,
           isConnected: true,
-          getAttribute: (key: string) => (key === 'data-gl-source' ? stamp : null),
+          getAttribute: (key: string) => (key === 'data-source' ? stamp : null),
         });
         el.tagName = 'BUTTON';
         const sibling = node(
@@ -229,7 +229,7 @@ describe('served scripts', () => {
         const other = {
           ...el,
           isConnected: true,
-          getAttribute: (key: string) => (key === 'data-gl-source' ? 'src/Other.tsx:10:5' : null),
+          getAttribute: (key: string) => (key === 'data-source' ? 'src/Other.tsx:10:5' : null),
         };
         if (!added) stamped.unshift(other);
         click();
@@ -241,7 +241,7 @@ describe('served scripts', () => {
         observers.forEach((fn) => fn([{ type: 'childList', target: stamped[0] }]));
         flush();
         expect(messages.find((m) => m.type === 'tenaoshi:overlay' && !m.isHover)?.source).toBe(
-          el.getAttribute('data-gl-source'),
+          el.getAttribute('data-source'),
         );
         expect(messages.some((m) => m.type === 'tenaoshi:clear-selection')).toBe(false);
       }
@@ -256,7 +256,7 @@ describe('served scripts', () => {
         ...el,
         isConnected: true,
         getAttribute: (key: string) =>
-          key === 'data-gl-source' ? 'src/App.tsx:' + line + ':5' : null,
+          key === 'data-source' ? 'src/App.tsx:' + line + ':5' : null,
       });
       click();
       flush();
@@ -281,7 +281,7 @@ describe('served scripts', () => {
         ...el,
         isConnected: true,
         getAttribute: (key: string) =>
-          key === 'data-gl-source' ? 'src/App.tsx:' + line + ':5' : null,
+          key === 'data-source' ? 'src/App.tsx:' + line + ':5' : null,
       });
       stamped.unshift(node(9));
       click();
@@ -304,11 +304,11 @@ describe('served scripts', () => {
     (_name, script) => {
       for (const changed of [false, true]) {
         const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');
-        const source = el.getAttribute('data-gl-source');
+        const source = el.getAttribute('data-source');
         const node = (stamp: string) => ({
           ...el,
           isConnected: true,
-          getAttribute: (key: string) => (key === 'data-gl-source' ? stamp : null),
+          getAttribute: (key: string) => (key === 'data-source' ? stamp : null),
         });
         stamped.push(node('src/App.tsx:11:5'));
         click();
@@ -331,11 +331,11 @@ describe('served scripts', () => {
     'the %s never adopts a surviving sibling that inherited the selected stamp',
     (_name, script) => {
       const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');
-      const source = el.getAttribute('data-gl-source');
+      const source = el.getAttribute('data-source');
       const node = (stamp: string) => ({
         ...el,
         isConnected: true,
-        getAttribute: (name: string) => (name === 'data-gl-source' ? stamp : null),
+        getAttribute: (name: string) => (name === 'data-source' ? stamp : null),
       });
       const first = node('src/App.tsx:11:5');
       const second = node('src/App.tsx:12:5');
@@ -363,7 +363,7 @@ describe('served scripts', () => {
       const stable = {
         ...el,
         isConnected: true,
-        getAttribute: (name: string) => (name === 'data-gl-source' ? 'src/App.tsx:12:5' : null),
+        getAttribute: (name: string) => (name === 'data-source' ? 'src/App.tsx:12:5' : null),
       };
       stamped.push({ ...el, isConnected: true }, stable);
       click();
@@ -392,12 +392,12 @@ describe('served scripts', () => {
     'the %s ignores a surviving sibling in the old slot even if its stamp changed',
     (_name, script) => {
       const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');
-      const source = el.getAttribute('data-gl-source');
+      const source = el.getAttribute('data-source');
       let stamp = 'src/App.tsx:12:5';
       const sibling = {
         ...el,
         isConnected: true,
-        getAttribute: (name: string) => (name === 'data-gl-source' ? stamp : null),
+        getAttribute: (name: string) => (name === 'data-source' ? stamp : null),
       };
       stamped.push(sibling);
       click();
@@ -419,12 +419,12 @@ describe('served scripts', () => {
     (_name, script) => {
       for (const repeated of [false, true]) {
         const { messages, observers, el, flush, click, stamped } = runBridge(script(), 'Box');
-        const source = el.getAttribute('data-gl-source');
+        const source = el.getAttribute('data-source');
         const other = {
           ...el,
           isConnected: true,
           getAttribute: (name: string) =>
-            name === 'data-gl-source' && !repeated ? 'src/App.tsx:12:5' : el.getAttribute(name),
+            name === 'data-source' && !repeated ? 'src/App.tsx:12:5' : el.getAttribute(name),
         };
         stamped.push(other);
         click();
@@ -454,7 +454,7 @@ describe('served scripts', () => {
       flush();
       messages.length = 0;
       // Svelte remounts the component: the node is replaced, and the save moved its stamp two columns on.
-      const attributes = new Map([['data-gl-source', 'src/App.tsx:10:7']]);
+      const attributes = new Map([['data-source', 'src/App.tsx:10:7']]);
       const remounted = {
         ...el,
         isConnected: true,
@@ -482,7 +482,7 @@ describe('served scripts', () => {
       flush();
       messages.length = 0;
       observers.forEach((fn) =>
-        fn([{ type: 'attributes', attributeName: 'data-gl-source', target: el }]),
+        fn([{ type: 'attributes', attributeName: 'data-source', target: el }]),
       );
       flush();
       const kinds = messages.map((m) =>
@@ -519,7 +519,7 @@ describe('served scripts', () => {
       const section = {
         nodeType: 1,
         hasAttribute: () => false,
-        querySelector: (selector: string) => (selector === '[data-gl-source]' ? el : null),
+        querySelector: (selector: string) => (selector === '[data-source]' ? el : null),
       };
       observers.forEach((fn) =>
         fn([{ type: 'childList', target: el, addedNodes: [section], removedNodes: [] }]),

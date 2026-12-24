@@ -513,8 +513,8 @@ test.each(['vite', 'verified', 'missing', 'absent', 'repeated', 'wrong hash'] as
   'restores an ambiguous remount only with a unique verified save mapping (%s)',
   async (scenario) => {
     const rows = (indent: string, first: string, second: string) => {
-      const { code } = stampJSX(indent + '<><span/><span/></>', file, 'data-gl-source');
-      return Array.from(code.matchAll(/data-gl-source="([^"]+)"/g), ([, id], index) => ({
+      const { code } = stampJSX(indent + '<><span/><span/></>', file, 'data-source');
+      return Array.from(code.matchAll(/data-source="([^"]+)"/g), ([, id], index) => ({
         ...layer(index === 0 ? first : second, 1),
         id,
       }));
@@ -560,9 +560,7 @@ test.each(['vite', 'conflict', 'repeated', 'unmapped', 'same', 'same conflict', 
   'checks a normal refresh after a save (%s)',
   async (scenario) => {
     const stamp = (indent: string) =>
-      stampJSX(indent + '<span/>', file, 'data-gl-source').code.match(
-        /data-gl-source="([^"]+)"/,
-      )![1];
+      stampJSX(indent + '<span/>', file, 'data-source').code.match(/data-source="([^"]+)"/)![1];
     const previous = { ...layer('old', 1), id: stamp('') };
     const moved = { ...layer('new', 3), id: stamp(scenario.startsWith('same') ? '' : '  ') };
     const next = { ...moved, id: moved.id + (scenario.endsWith('conflict') ? ':bb' : '') };

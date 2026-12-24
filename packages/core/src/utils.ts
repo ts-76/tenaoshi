@@ -26,10 +26,21 @@ export function formattingWhitespace(
   ];
 }
 
+/** Whether a tag's text has the attribute itself, or a Vue binding of it, not a longer name such as `data-source-id`. */
+export function hasTagAttribute(tag: string, name: string): boolean {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`[\\s:]${escaped}(?=[\\s=/>]|$)`).test(tag);
+}
+
+/** A stamp ends in `:line:column`. An app can use the same attribute for its own values. */
+export function sourceStamp(value: unknown): string | undefined {
+  return typeof value === 'string' && /:\d+:\d+(?::[a-f0-9]+)?$/i.test(value) ? value : undefined;
+}
+
 export function stampHTMLTemplate(
   code: string,
   filepath: string,
-  sourceAttribute: string = 'data-gl-source',
+  sourceAttribute: string = 'data-source',
 ): string {
   let cleanCode = code
     .replace(/^\s*---[\s\S]*?\n---/m, (match) => ' '.repeat(match.length))
@@ -75,7 +86,7 @@ export function stampHTMLTemplate(
     const restOfTag = cleanCode.substring(index, index + 500);
     const tagEnd = restOfTag.indexOf('>');
     const tagContent = tagEnd !== -1 ? restOfTag.substring(0, tagEnd) : restOfTag;
-    if (tagContent.includes(sourceAttribute)) {
+    if (hasTagAttribute(tagContent, sourceAttribute)) {
       continue;
     }
 

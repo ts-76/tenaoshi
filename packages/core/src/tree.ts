@@ -6,7 +6,7 @@
 
 import { parse } from '@babel/parser';
 import _traverse from '@babel/traverse';
-import { computeNodeHash, stampHTMLTemplate } from './utils.js';
+import { computeNodeHash, sourceStamp, stampHTMLTemplate } from './utils.js';
 import parseDOMModule from 'html-dom-parser';
 import { parse as parseVueSFC } from '@vue/compiler-sfc';
 
@@ -58,7 +58,7 @@ export function buildComponentTree(
             continue;
           }
 
-          let id = node.attribs?.['data-gl-source'] || '';
+          let id = sourceStamp(node.attribs?.['data-source']) || '';
           if (!id) {
             id = `line:${node.startIndex || 0}:col:${node.endIndex || 0}:${Math.random().toString(36).substring(7)}`;
           }
@@ -153,9 +153,12 @@ export function buildComponentTree(
     const isFragment = path.node.type === 'JSXFragment';
     let id = '';
     if (!isFragment) {
-      id = path.node.openingElement.attributes.find(
-        (attr: any) => attr.type === 'JSXAttribute' && attr.name.name === 'data-gl-source',
-      )?.value?.value;
+      id =
+        sourceStamp(
+          path.node.openingElement.attributes.find(
+            (attr: any) => attr.type === 'JSXAttribute' && attr.name.name === 'data-source',
+          )?.value?.value,
+        ) || '';
     }
     if (!id) {
       const loc = path.node.loc;

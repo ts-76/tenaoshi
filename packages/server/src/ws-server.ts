@@ -78,7 +78,7 @@ function findProjectEntryFile(projectDir: string): string | null {
 // The bridge the Vite plugin puts in the page, for the pages the proxy serves.
 export function buildTenaoshiBridgeInlineScript(cfg: TenaoshiConfig): string {
   const script = buildBridgeScript(
-    cfg.sourceAttribute || 'data-gl-source',
+    cfg.sourceAttribute || 'data-source',
     cfg.hoverAttribute || 'data-tenaoshi-hover',
     cfg.selectedAttribute || 'data-tenaoshi-selected',
     cfg.snapThresholdPx ?? DEFAULT_CONFIG.snapThresholdPx,

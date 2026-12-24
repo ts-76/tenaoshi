@@ -14,7 +14,7 @@ function target(code: string, id: string): any {
   function walk(node: any) {
     if (node.type === 1) {
       const stamped = node.props.some(
-        (p: any) => p.type === 6 && p.name === 'data-gl-source' && p.value?.content === id,
+        (p: any) => p.type === 6 && p.name === 'data-source' && p.value?.content === id,
       );
       const located =
         coordinates &&
