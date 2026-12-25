@@ -688,6 +688,7 @@ try {
   assert.doesNotMatch(JSON.stringify(await persisted()), /An expired draft|First project only/);
   console.log('PASS expired drafts removed');
 
+  await page.close();
   await editor.stop();
   await app.close();
   const staticRoot = join(fixture, 'static');
