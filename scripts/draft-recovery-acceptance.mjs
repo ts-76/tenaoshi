@@ -13,7 +13,10 @@ const original = `import React from 'react';
 import { createRoot } from 'react-dom/client';
 import './app.css';
 createRoot(document.getElementById('root')).render(
-  <main><button className="target">Draft target</button><input aria-label="App secret" /></main>,
+  <main>
+    <button className="target">Draft target</button><input aria-label="App secret" />
+    <div contentEditable suppressContentEditableWarning role="textbox" aria-label="Editable app content">Live text</div>
+  </main>,
 );
 `;
 const css = '.target { width: 120px; height: 48px; }\n';
@@ -24,12 +27,12 @@ const stateDir = process.env.TENAOSHI_ANNOTATION_STATE_DIR;
 process.env.TENAOSHI_ANNOTATION_STATE_DIR = join(fixture, 'annotation-state');
 let app, editor, browser;
 
-async function launch(root, port = 0) {
+async function launch(root, port = 0, staticHtml) {
   await mkdir(root);
   await writeFile(join(root, 'package.json'), '{"type":"module"}');
   await writeFile(
     join(root, 'index.html'),
-    '<div id="root"></div><script type="module" src="/App.tsx"></script>',
+    staticHtml ?? '<div id="root"></div><script type="module" src="/App.tsx"></script>',
   );
   await writeFile(join(root, 'App.tsx'), original);
   await writeFile(join(root, 'app.css'), css);
@@ -125,7 +128,27 @@ try {
 
   await page.goto(origin);
   await pickTarget();
-  await stageWidth('140');
+  const mode = page.getByLabel('Writeback mode');
+  await mode.selectOption('staged');
+  await width.and(page.locator(':enabled')).waitFor();
+  await width.fill('140');
+  assert.match(
+    JSON.stringify(await persisted()),
+    /"property":"width","mode":"staged","value":"140"/,
+  );
+  await hardReload();
+  await reviewDraft.click();
+  await recovery.getByRole('button', { name: 'Restore draft', exact: true }).click();
+  await recovery.waitFor({ state: 'hidden' });
+  await width.and(page.locator(':enabled')).waitFor();
+  assert.equal(await mode.inputValue(), 'staged');
+  await pollPreview(
+    () => width.inputValue(),
+    (value) => value === '140',
+  );
+  await width.press('Enter');
+  await getButton('Review changes').waitFor();
+  await unchanged();
   await height.fill('51');
   await getButton('Zoom in').click();
   const zoom = await page.getByLabel('Zoom', { exact: true }).innerText();
@@ -221,10 +244,55 @@ try {
   console.log('PASS lost apply reply and stale source conflict');
 
   await pickTarget();
+  await compose('Server saved this text');
+  savedNote = undefined;
+  await page.route(annotationEndpoint, async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const result = await route.fetch();
+    savedNote = (await result.json()).annotation;
+    await route.abort();
+  });
+  await getButton('Add annotation').click();
+  await pollPreview(() => savedNote, Boolean);
+  await page.unroute(annotationEndpoint);
+  await annotation.fill('Revised after losing the save response');
+  await getButton('Add annotation').click();
+  await page
+    .getByRole('tabpanel', { name: 'Annotations' })
+    .getByText('This annotation was already saved with different text.')
+    .waitFor();
+  assert.equal(await annotation.inputValue(), 'Revised after losing the save response');
+  await hardReload();
+  await reviewDraft.click();
+  await recovery.getByText('Revised after losing the save response').waitFor();
+  await recovery.getByRole('button', { name: 'Restore draft', exact: true }).click();
+  await recovery.getByRole('alert').filter({ hasText: 'App.tsx' }).waitFor();
+  assert.match(JSON.stringify(await persisted()), /Revised after losing the save response/);
+  await recovery.getByRole('button', { name: 'Discard', exact: true }).click();
+  console.log('PASS retry and recovery preserve annotation text when the saved text differs');
+
+  await pickTarget();
   const preview = page.frameLocator('iframe[title="App preview"]');
   await getButton('Preview').click();
   const applicationInput = preview.getByRole('textbox', { name: 'App secret' });
   await applicationInput.fill('must-stay-in-preview');
+  await preview.getByRole('textbox', { name: 'Editable app content' }).fill('must-stay-editable');
+  await page
+    .locator('.layer-select')
+    .filter({ hasText: /Live text|must-stay-editable/ })
+    .last()
+    .click();
+  await getTab('Properties').click();
+  const text = page.getByRole('textbox', { name: 'Text content', exact: true });
+  await mode.selectOption('staged');
+  await text.fill('must-stay-editable!');
+  assert.doesNotMatch(JSON.stringify(await persisted()), /must-stay-editable/);
+  await getButton('Apply text').click();
+  await getButton('Review changes').click();
+  await sourceReview.locator('pre').filter({ hasText: 'must-stay-editable!' }).waitFor();
+  assert.doesNotMatch(JSON.stringify(await persisted()), /must-stay-editable/);
+  await sourceReview.getByRole('button', { name: 'Discard changes', exact: true }).click();
+  await sourceReview.waitFor({ state: 'hidden' });
   await pickTarget();
   await compose('Authorization: Bearer fake-credential-1234');
   let draft = JSON.stringify(await persisted());
@@ -234,6 +302,10 @@ try {
   assert.ok(editorToken);
   assert.ok(!draft.includes(editorToken));
   assert.doesNotMatch(draft, /must-stay-in-preview|fake-credential-1234/);
+  for (const value of ['{"password":"do-not-retain"}', 'Authorization: Basic ZmFrZTpwdw==']) {
+    await annotation.fill(value);
+    assert.doesNotMatch(JSON.stringify(await persisted()), /do-not-retain|ZmFrZTpwdw==/);
+  }
   await page.evaluate(() => {
     const set = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key, value) {
@@ -283,6 +355,49 @@ try {
   assert.equal(await reviewDraft.count(), 0);
   assert.doesNotMatch(JSON.stringify(await persisted()), /An expired draft|First project only/);
   console.log('PASS expired drafts removed');
+
+  await editor.stop();
+  await app.close();
+  const staticRoot = join(fixture, 'static');
+  const html =
+    '<!doctype html><html><head></head><body><button>Draft target</button></body></html>';
+  await launch(staticRoot, 0, html);
+  const staticPage = await context.newPage();
+  await staticPage.goto('http://127.0.0.1:' + editor.server.address().port);
+  const staticNotes = staticPage.getByRole('textbox', { name: /^Annotation/ });
+  const staticReview = getButton('Review recovered draft', staticPage);
+  const staticDialog = staticPage.getByRole('dialog', { name: 'Review recovered draft' });
+  async function composeOnTemplate(value) {
+    await pickTarget(staticPage);
+    await staticPage.getByRole('tab', { name: 'Annotations', exact: true }).click();
+    await getButton('Annotate layer', staticPage).click();
+    await staticNotes.fill(value);
+  }
+
+  await composeOnTemplate('First template draft');
+  await staticPage.reload();
+  await composeOnTemplate('Second template draft');
+  await staticPage.reload();
+  await staticReview.click();
+  await staticDialog.getByText('First template draft').waitFor();
+  await staticDialog.getByRole('button', { name: 'Restore draft', exact: true }).click();
+  await staticDialog.waitFor({ state: 'hidden' });
+  assert.equal(await staticNotes.inputValue(), 'First template draft');
+  await getButton('Cancel', staticPage).click();
+  assert.equal(await readFile(join(staticRoot, 'index.html'), 'utf8'), html);
+
+  const changedHtml = html.replace('Draft target', 'Changed template');
+  await writeFile(join(staticRoot, 'index.html'), changedHtml);
+  await staticPage.reload();
+  await staticReview.click();
+  await staticDialog.getByText('Second template draft').waitFor();
+  await staticDialog.getByRole('button', { name: 'Restore draft', exact: true }).click();
+  await staticDialog.getByRole('alert').filter({ hasText: 'index.html' }).waitFor();
+  assert.equal(await staticNotes.count(), 0);
+  assert.equal(await readFile(join(staticRoot, 'index.html'), 'utf8'), changedHtml);
+  console.log(
+    'PASS deferred drafts survive a second reload, and static HTML revisions are checked',
+  );
 } finally {
   await browser?.close();
   await editor?.stop();
