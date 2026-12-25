@@ -88,6 +88,32 @@ createRoot(document.getElementById('root')).render(<button className="sample">La
   assert.ok(layerX > propertiesX);
   assert.equal((await layers.boundingBox()).width, savedWidth);
   await page.locator('.canvas-stage[data-stacked=true]').waitFor();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('banner').getByRole('button', { name: 'Layers', exact: true }).click();
+  await layers.waitFor({ state: 'hidden' });
+  await picker.click();
+  assert.equal(await layouts.inputValue(), '');
+  await dialog.getByRole('button', { name: 'Update layout' }).waitFor();
+  await dialog.getByRole('button', { name: 'Delete layout' }).waitFor();
+  await layouts.selectOption({ label: 'Inspection' });
+  await layers.waitFor({ state: 'visible' });
+  assert.equal((await layers.boundingBox()).width, savedWidth);
+  assert.match(await layouts.inputValue(), /^saved-/);
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await page
+    .getByRole('separator', { name: 'Resize layers panel', exact: true })
+    .press('ArrowLeft');
+  assert.notEqual((await layers.boundingBox()).width, savedWidth);
+  await picker.click();
+  assert.equal(await layouts.inputValue(), '');
+  await layouts.selectOption({ label: 'Inspection' });
+  assert.equal((await layers.boundingBox()).width, savedWidth);
+  await dialog.getByLabel('Layers dock').selectOption('left');
+  await dialog.getByLabel('Viewport comparison layout').selectOption('single');
+  assert.equal(await layouts.inputValue(), '');
+  await layouts.selectOption({ label: 'Inspection' });
+  assert.deepEqual(await positions(), [layerX, propertiesX]);
+  await page.locator('.canvas-stage[data-stacked=true]').waitFor();
   await layouts.selectOption({ label: 'Preview layout' });
   await layers.waitFor({ state: 'hidden' });
   await layouts.selectOption({ label: 'Inspection' });

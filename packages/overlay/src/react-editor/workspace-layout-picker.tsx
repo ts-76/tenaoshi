@@ -35,6 +35,17 @@ export function WorkspaceLayoutPicker({
   const current = layouts.find(({ id }) => id === active);
   const changed = selection && JSON.stringify(selection) !== JSON.stringify(current);
   const selected = changed ? undefined : selection;
+  // Allow reselecting a modified layout without losing the target for Update and Delete.
+  const snapshot = selected ?? layoutPresets.find(({ id }) => id === active);
+  const matchesSnapshot =
+    snapshot &&
+    snapshot.arrangement.compact === arrangement.compact &&
+    snapshot.arrangement.split === arrangement.split &&
+    (['layers', 'properties'] as const).every((panel) => {
+      const saved = snapshot.arrangement[panel];
+      const live = arrangement[panel];
+      return saved.shown === live.shown && saved.width === live.width && saved.dock === live.dock;
+    });
   function select(id: string, next: WorkspaceArrangement) {
     setActive(id);
     const saved = layouts.find((layout) => layout.id === id);
@@ -109,7 +120,7 @@ export function WorkspaceLayoutPicker({
             <label>
               {t('Layout')}
               <select
-                value={selected || layoutPresets.some(({ id }) => id === active) ? active : ''}
+                value={matchesSnapshot ? active : ''}
                 onChange={(event) => {
                   const next = [...layoutPresets, ...layouts].find(
                     ({ id }) => id === event.currentTarget.value,
