@@ -244,3 +244,18 @@ test.each([
   expect(review.conflict.reason).toBe('overlap');
   expect(review.reviewId).toBeUndefined();
 });
+
+test('keeps the missing file reason for a large deletion', async () => {
+  const f = await startTestProject();
+  const client = await f.connect();
+  f.write('style.css', '.card { width: 30px; }\n' + '/* line */\n'.repeat(300));
+  const draft = staged(client, f.edit(cssEdit('width', '40px'), '.card', 'style.css'));
+  expect((await draft.review()).reviewId).toBeTruthy();
+  unlinkSync(join(f.root, 'style.css'));
+  const review = await draft.review();
+  expect(review).toMatchObject({
+    success: true,
+    conflict: { reason: 'missing', file: 'style.css', external: [], externalOmitted: true },
+  });
+  expect(review.reviewId).toBeUndefined();
+});

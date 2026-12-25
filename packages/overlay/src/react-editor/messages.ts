@@ -10,6 +10,7 @@ export const japanese: Readonly<Record<string, string>> = {
     '外部の変更を保持したまま、現在のソースに下書きを適用できます。',
   'Source changed during review. Compare the draft again before applying it.':
     '確認中にソースが変更されました。適用する前に下書きを比較し直してください。',
+  'The external diff is too large to display.': '外部の変更が大きいため、差分を表示できません。',
   'Original → draft': '編集開始時 → 下書き',
   'Original → current source': '編集開始時 → 現在のソース',
   'Current source → proposed result': '現在のソース → 適用結果の案',
