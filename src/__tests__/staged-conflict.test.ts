@@ -172,3 +172,20 @@ test.each([
   expect((await draft.apply(review.reviewId)).success).toBe(true);
   expect(f.read('style.css')).toBe(external.replace(from, to));
 });
+
+test.each(['key', 'id'])(
+  'refuses to retarget a draft when a dynamic JSX %s changes',
+  async (name) => {
+    const before = `const App = () => <button ${name}={first.id}>Start</button>;\n`;
+    const f = await startTestProject(before);
+    const client = await f.connect();
+    const draft = staged(client, f.edit({ type: 'text', value: 'Draft' }));
+    expect((await draft.review()).reviewId).toBeTruthy();
+    const external = before.replace('first.id', 'second.id');
+    f.write('App.tsx', external);
+    const review = await draft.review();
+    expect(review.conflict.reason).toBe('unmatched');
+    expect(review.reviewId).toBeUndefined();
+    expect(f.read()).toBe(external);
+  },
+);

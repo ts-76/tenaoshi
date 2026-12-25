@@ -71,11 +71,16 @@ function attribute(attrs: t.JSXOpeningElement['attributes'], name: string) {
 
 function identity(source: string, node: t.JSXElement) {
   const { name, attributes, selfClosing } = node.openingElement;
-  const marker = attribute(attributes, 'key') ?? attribute(attributes, 'id');
+  const markers = attributes.filter(
+    (attr) =>
+      t.isJSXAttribute(attr) &&
+      t.isJSXIdentifier(attr.name) &&
+      (attr.name.name === 'key' || attr.name.name === 'id'),
+  );
   return JSON.stringify([
     raw(source, name),
     selfClosing,
-    marker?.value && t.isStringLiteral(marker.value) ? raw(source, marker) : null,
+    markers.map((marker) => raw(source, marker)),
   ]);
 }
 
