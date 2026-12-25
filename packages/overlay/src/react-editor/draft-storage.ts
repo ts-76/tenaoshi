@@ -260,8 +260,12 @@ export async function openDraftStorage(project?: string, credential?: string) {
           current.target.digest === field.target.digest,
       )?.value;
     },
-    consume(fields: DraftProperty[] = []) {
-      pending = pending.slice(1);
+    hasUnreplacedProperties(fields: DraftProperty[]) {
+      const replacing = new Set(fields.map(propertyDraftKey));
+      return active.fields.some((field) => !replacing.has(propertyDraftKey(field)));
+    },
+    consume(fields: DraftProperty[] = [], deferred?: SavedDraft) {
+      pending = deferred ? [deferred, ...pending.slice(1)] : pending.slice(1);
       const restored = new Set(fields.map(propertyDraftKey));
       change({
         fields: [

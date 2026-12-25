@@ -17,20 +17,31 @@ type InputConflict = { saved: DraftProperty; current: DraftProperty };
 type RestoreChoice = 'review' | 'keep-current' | 'restore-saved';
 const noDraft = { offer: undefined, error: false };
 const noop = () => () => {};
+const writebackMode = (field?: DraftProperty) => field?.mode ?? 'instant';
 
 async function openRecoveryPath(editor: EditorSession, target: DraftSelection) {
-  if (editor.getSnapshot().previewPath === target.path) return;
-  await new Promise<void>((resolve) => {
+  const previous = editor.getSnapshot();
+  const navigating = previous.previewPath !== target.path;
+  if (!navigating && editor.recoveryLayer(target)) return true;
+  function pageLoaded() {
+    const incoming = editor.getSnapshot();
+    return (
+      incoming.previewReady &&
+      incoming.previewPath === target.path &&
+      (!navigating || incoming.layers !== previous.layers)
+    );
+  }
+  return new Promise<boolean>((resolve) => {
     const unsubscribe = editor.subscribe(() => {
-      if (editor.recoveryLayer(target)) finish();
+      if (pageLoaded() && editor.recoveryLayer(target)) finish(true);
     });
-    const timeout = setTimeout(finish, 4000);
-    function finish() {
+    const timeout = setTimeout(() => finish(pageLoaded()), 4000);
+    function finish(ready: boolean) {
       clearTimeout(timeout);
       unsubscribe();
-      resolve();
+      resolve(ready);
     }
-    editor.openAnnotationPath(target.path);
+    if (navigating) editor.openAnnotationPath(target.path);
   });
 }
 
@@ -62,12 +73,6 @@ async function reviewRecovery(
     conflicts.add(revision.file);
     return false;
   };
-  const layerFor = (target: DraftSelection) => {
-    if (!check(target)) return;
-    const layer = editor.recoveryLayer(target);
-    if (!layer) conflicts.add(target.file);
-    return layer;
-  };
   let restoreStaged = staged;
   if (
     staged?.applied?.length &&
@@ -85,22 +90,28 @@ async function reviewRecovery(
       restoreStaged = undefined;
     }
   }
-  const target = draft.selection ?? draft.fields.at(-1)?.target;
-  if (target && current.get(target.file) === target.digest) await openRecoveryPath(editor, target);
-  const fields = draft.fields.flatMap((field) => {
-    const layer = layerFor(field.target);
-    const valid = field.revisions.map(check).every(Boolean);
-    return layer && valid
-      ? [{ ...field, target: { ...field.target, instanceId: layer.instanceId } }]
-      : [];
+  const validFields = draft.fields.filter((field) =>
+    [field.target, ...field.revisions].map(check).every(Boolean),
+  );
+  const selection = draft.selection && check(draft.selection) ? draft.selection : undefined;
+  const lastField = validFields.at(-1);
+  const target =
+    selection && (!lastField || validFields.some((field) => field.target.path === selection.path))
+      ? selection
+      : lastField?.target;
+  const pageReady = target && (await openRecoveryPath(editor, target));
+  const deferredFields: DraftProperty[] = [];
+  const fields = validFields.flatMap((field) => {
+    const layer = pageReady && editor.recoveryLayer(field.target);
+    if (!layer) {
+      // A matching source can be absent from the current page or render.
+      deferredFields.push(field);
+      return [];
+    }
+    return [{ ...field, target: { ...field.target, instanceId: layer.instanceId } }];
   });
-  const currentStage = editor.staged.getSnapshot();
-  const usableFields = fields.filter((field) => {
-    if (!currentStage.count || (field.mode ?? 'instant') === currentStage.mode) return true;
-    conflicts.add(field.target.file);
-    return false;
-  });
-  const layer = draft.selection && layerFor(draft.selection);
+  const layer = selection && pageReady ? editor.recoveryLayer(selection) : undefined;
+  const deferredSelection = layer ? undefined : selection;
   let restoreAnnotation = annotation;
   if (annotation) {
     const status = await notes.checkComposer(annotation);
@@ -115,7 +126,7 @@ async function reviewRecovery(
       restoreAnnotation = undefined;
     }
   }
-  const inputConflicts = usableFields.flatMap((saved) => {
+  const inputConflicts = fields.flatMap((saved) => {
     const current = store.conflictingProperty(saved);
     return current ? [{ saved, current }] : [];
   });
@@ -124,7 +135,9 @@ async function reviewRecovery(
     conflicts: [...conflicts],
     staged: restoreStaged,
     annotation: restoreAnnotation,
-    fields: usableFields,
+    fields,
+    deferredFields,
+    deferredSelection,
     layer,
   };
 }
@@ -149,6 +162,7 @@ export function DraftRecovery({
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState(false);
+  const [waiting, setWaiting] = useState(false);
   const [conflicts, setConflicts] = useState<string[]>([]);
   const [inputConflicts, setInputConflicts] = useState<InputConflict[]>([]);
   const view = store?.getView();
@@ -169,6 +183,7 @@ export function DraftRecovery({
     if (!store || busy) return;
     setBusy(true);
     setProblem(false);
+    setWaiting(false);
     try {
       const result = await reviewRecovery(editor, draft, notes, store);
       setConflicts(result.conflicts);
@@ -183,15 +198,49 @@ export function DraftRecovery({
       const conflicting = new Set(
         result.inputConflicts.map(({ saved }) => propertyDraftKey(saved)),
       );
-      const fields =
+      const requested =
         choice === 'keep-current'
           ? result.fields.filter((field) => !conflicting.has(propertyDraftKey(field)))
           : result.fields;
-      if (result.staged) {
-        if (!editor.staged.restore(result.staged)) throw Error('Another draft is already open.');
+      const stage = editor.staged.getSnapshot();
+      const preferred = result.staged
+        ? 'staged'
+        : requested.length
+          ? writebackMode(requested.at(-1))
+          : stage.mode;
+      const replacing = requested.filter((field) => writebackMode(field) === preferred);
+      const mode = stage.count || store.hasUnreplacedProperties(replacing) ? stage.mode : preferred;
+      const fields = requested.filter((field) => writebackMode(field) === mode);
+      const restoreStaged = mode === 'staged' ? result.staged : undefined;
+      const deferredStage = mode === 'instant' ? result.staged : undefined;
+      const deferredFields = [
+        ...result.deferredFields,
+        ...requested.filter((field) => writebackMode(field) !== mode),
+      ];
+      const deferred =
+        deferredStage || deferredFields.length || result.deferredSelection
+          ? {
+              staged: deferredStage,
+              fields: deferredFields,
+              selection: result.deferredSelection,
+              savedAt: draft.savedAt,
+            }
+          : undefined;
+      if (
+        deferred &&
+        !fields.length &&
+        !restoreStaged &&
+        !result.annotation &&
+        choice === 'review'
+      ) {
+        setWaiting(true);
+        return;
+      }
+      if (restoreStaged) {
+        if (!editor.staged.restore(restoreStaged)) throw Error('Another draft is already open.');
         editor.replayRecoveredStage();
       } else if (fields.length) {
-        editor.staged.setMode(fields.at(-1)?.mode ?? 'instant');
+        editor.staged.setMode(mode);
       }
       if (result.annotation) {
         notes.setComposer(result.annotation);
@@ -199,7 +248,7 @@ export function DraftRecovery({
       }
       const layer = result.layer ?? (fields[0] && editor.recoveryLayer(fields[0].target));
       if (layer) editor.select(layer);
-      store.consume(fields);
+      store.consume(fields, deferred);
       dialog.current?.close();
     } catch {
       setProblem(true);
@@ -223,6 +272,7 @@ export function DraftRecovery({
             label={t('Review recovered draft')}
             onClick={() => {
               setProblem(false);
+              setWaiting(false);
               setConflicts([]);
               setInputConflicts([]);
               dialog.current?.showModal();
@@ -282,7 +332,9 @@ export function DraftRecovery({
                     <ul>
                       {offer.fields.map((field, index) => (
                         <li key={index}>
-                          {field.property} · {field.value} · {field.target.source}
+                          {field.property} · {field.value} · {field.target.source} ·{' '}
+                          {field.target.path} ·{' '}
+                          {t(writebackMode(field) === 'staged' ? 'Staged' : 'Instant')}
                         </li>
                       ))}
                     </ul>
@@ -325,6 +377,13 @@ export function DraftRecovery({
                       ))}
                     </ul>
                   </div>
+                )}
+                {waiting && (
+                  <p role="status">
+                    {t(
+                      'Inputs for another page or writeback mode are still waiting to be restored.',
+                    )}
+                  </p>
                 )}
                 {problem && (
                   <p role="alert" className="staged-error">

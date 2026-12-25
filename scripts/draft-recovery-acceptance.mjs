@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +16,7 @@ import './app.css';
 createRoot(document.getElementById('root')).render(
   <main>
     <button className="target">Draft target</button><input aria-label="App secret" />
+    <span>{location.pathname.split('/').filter(Boolean).at(-1) === 'second' ? 'Second page marker' : 'First page marker'}</span>
     <div contentEditable suppressContentEditableWarning role="textbox" aria-label="Editable app content">Live text</div>
   </main>,
 );
@@ -152,6 +154,46 @@ try {
   await reviewDraft.click();
   assert.doesNotMatch(await recovery.innerText(), /width · 135/);
   await recovery.getByRole('button', { name: 'Discard', exact: true }).click();
+
+  await pickTarget();
+  await width.and(page.locator(':enabled')).waitFor();
+  await width.fill('136');
+  await height.fill('83');
+  await hardReload();
+  await pickTarget();
+  await mode.selectOption('staged');
+  await width.and(page.locator(':enabled')).waitFor();
+  await width.fill('179');
+  await reviewDraft.click();
+  await recovery.getByRole('button', { name: 'Restore draft', exact: true }).click();
+  await recovery.getByText(/Current input 179 · Saved input 136/).waitFor();
+  await recovery
+    .getByRole('button', { name: 'Keep current inputs and restore matching items' })
+    .click();
+  await recovery.waitFor({ state: 'hidden' });
+  assert.equal(await mode.inputValue(), 'staged');
+  assert.equal(await width.inputValue(), '179');
+  await width.press('Enter');
+  await getButton('Review changes').click();
+  await sourceReview.locator('pre').filter({ hasText: '179px' }).waitFor();
+  await unchanged();
+  await sourceReview.getByRole('button', { name: 'Discard changes', exact: true }).click();
+  await sourceReview.waitFor({ state: 'hidden' });
+  await reviewDraft.click();
+  await recovery.getByText(/height · 83/).waitFor();
+  await recovery.getByRole('button', { name: 'Restore draft', exact: true }).click();
+  await recovery.waitFor({ state: 'hidden' });
+  assert.equal(await mode.inputValue(), 'instant');
+  assert.equal(
+    await pollPreview(
+      () => height.inputValue(),
+      (value) => value === '83',
+    ),
+    '83',
+  );
+  await height.press('Escape');
+  console.log('PASS keeping the current input preserves Staged mode and defers Instant input');
+
   await pickTarget();
   await mode.selectOption('staged');
   await width.and(page.locator(':enabled')).waitFor();
@@ -393,6 +435,72 @@ try {
   assert.equal(await annotation.count(), 0);
   assert.equal(await readFile(join(other, 'app.css'), 'utf8'), css);
   console.log('PASS same-origin project isolation');
+
+  const routes = await context.newPage();
+  routes.setDefaultTimeout(12000);
+  await routes.goto(origin);
+  await pickTarget(routes);
+  const routeWidth = routes.getByRole('textbox', { name: 'Width', exact: true });
+  const routeHeight = routes.getByRole('textbox', { name: 'Height', exact: true });
+  const routePreview = routes.frameLocator('iframe[title="App preview"]');
+  const routeReview = getButton('Review recovered draft', routes);
+  const routeDialog = routes.getByRole('dialog', { name: 'Review recovered draft' });
+  await routeWidth.and(routes.locator(':enabled')).waitFor();
+  await routeWidth.fill('175');
+  await routePreview.locator('body').evaluate(() => window.location.assign('/second'));
+  await routePreview.getByText('Second page marker').waitFor();
+  await pickTarget(routes);
+  await routeHeight.and(routes.locator(':enabled')).waitFor();
+  await routeHeight.fill('79');
+  const savedAcrossPages = (await persisted(routes)).flatMap((entry) => entry.draft?.fields ?? []);
+  assert.deepEqual(
+    savedAcrossPages.map(({ target, property, value }) => [target.path, property, value]),
+    [
+      ['/', 'width', '175'],
+      ['/second', 'height', '79'],
+    ],
+  );
+  const originalDigest = createHash('sha256').update(original).digest('hex');
+  assert.ok(savedAcrossPages.every((field) => field.target.digest === originalDigest));
+  await routes.reload();
+  await routeReview.click();
+  await routeDialog.getByRole('button', { name: 'Restore draft', exact: true }).click();
+  await routeDialog.waitFor({ state: 'hidden' }).catch(async (error) => {
+    const previewPath = await routePreview.locator('html').evaluate(() => location.pathname);
+    const layers = await routes.locator('.layer-select').allInnerTexts();
+    const markers = await routePreview.getByText(/page marker/).allInnerTexts();
+    throw new Error(
+      `Preview ${previewPath} · ${markers} · Layers ${layers}\n${await routeDialog.innerText()}`,
+      { cause: error },
+    );
+  });
+  await routePreview.getByText('Second page marker').waitFor();
+  assert.equal(
+    await pollPreview(
+      () => routeHeight.inputValue(),
+      (value) => value === '79',
+    ),
+    '79',
+  );
+  await routeReview.click();
+  await routeDialog.getByText(/width · 175/).waitFor();
+  await routeDialog.getByRole('button', { name: 'Restore draft', exact: true }).click();
+  await routeDialog.waitFor({ state: 'hidden' });
+  await routePreview.getByText('First page marker').waitFor();
+  assert.equal(
+    await pollPreview(
+      () => routeWidth.inputValue(),
+      (value) => value === '175',
+    ),
+    '175',
+  );
+  assert.match(
+    JSON.stringify(await persisted(routes)),
+    /"property":"height","mode":"instant","value":"79"/,
+  );
+  assert.equal(await readFile(join(other, 'app.css'), 'utf8'), css);
+  await routes.close();
+  console.log('PASS inputs from different pages are restored in their own pages');
 
   await pickTarget();
   await compose('An expired draft');

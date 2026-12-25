@@ -1,6 +1,8 @@
 import { projectHealthJapanese } from './project-health-messages.js';
 
 export const japanese: Readonly<Record<string, string>> = {
+  'Inputs for another page or writeback mode are still waiting to be restored.':
+    '別のページや書き込みモードの入力は、復元待ちのままです。',
   'Some properties have both a current and a saved input.':
     '同じプロパティに現在の入力と退避した入力があります。',
   'Current input {0}': '現在の入力 {0}',
