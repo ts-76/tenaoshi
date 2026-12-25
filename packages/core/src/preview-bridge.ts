@@ -1517,7 +1517,7 @@ export function tenaoshiBridge(
           type: 'tenaoshi:health-result',
           requestId: e.data.requestId,
           documentId: previewDocumentId,
-          hotUpdated: window.__tenaoshi_hot_updated__ === true,
+          hotUpdateAttempted: window.__tenaoshi_hot_update_attempted__ === true,
         },
         e.origin,
       );

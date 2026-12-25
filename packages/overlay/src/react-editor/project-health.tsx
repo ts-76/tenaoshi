@@ -71,7 +71,7 @@ export function ProjectHealth({
     server?.previewListening === true &&
     !!snapshot.previewDocumentId &&
     report?.bridge?.documentId === snapshot.previewDocumentId;
-  const hotUpdated = previewConnected && report?.bridge?.hotUpdated === true;
+  const hotUpdateAttempted = previewConnected && report?.bridge?.hotUpdateAttempted === true;
   const css = previewConnected ? report?.css : undefined;
   // Without a mapped selection the server can only check the project directory.
   const writable = snapshot.selection && !snapshot.sourceReady ? 'unverified' : server?.writable;
@@ -147,9 +147,9 @@ export function ProjectHealth({
     },
     {
       label: 'Hot reload (HMR)',
-      state: hotUpdated ? 'ok' : 'unknown',
-      detail: hotUpdated
-        ? t('The preview reported a hot update.')
+      state: 'unknown',
+      detail: hotUpdateAttempted
+        ? t('Vite attempted a hot update. Check the preview to confirm the change was applied.')
         : t('No hot update was confirmed for this preview. Check HMR in the dev server.'),
     },
     {

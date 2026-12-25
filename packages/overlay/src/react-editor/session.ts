@@ -170,7 +170,7 @@ type InspectorResponse = {
   sources?: StyleSources;
   excerpt?: { file: string; line: number; first: number; lines: string[] };
   documentId?: string;
-  hotUpdated?: boolean;
+  hotUpdateAttempted?: boolean;
   health?: import('@tenaoshi/core').ProjectHealthReport;
 };
 type ChangedFile = { path: string; newDigest: string };

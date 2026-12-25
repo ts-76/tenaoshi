@@ -13,6 +13,7 @@ const manifest = '{"type":"module","dependencies":{"vite":"*","react":"*","tenao
 const source = `import React from 'react';
 import {createRoot} from 'react-dom/client';
 import './app.css';
+import './hot.js';
 createRoot(document.getElementById('root')).render(<button className="sample">Health sample</button>);
 `;
 const stylesheet = '.sample { width: 80px; }\n';
@@ -22,6 +23,9 @@ try {
   await put('package.json', manifest);
   await put('index.html', '<div id="root"></div><script type="module" src="/App.tsx"></script>');
   await put('App.tsx', source);
+  const hotModule =
+    "document.body.dataset.hot = 'original'; if (import.meta.hot) import.meta.hot.accept();";
+  await put('hot.js', hotModule);
   await put('app.css', stylesheet);
   await put(
     'vite.config.js',
@@ -70,7 +74,23 @@ try {
   await refresh.click();
   await health.getByText('The bridge is responding.', { exact: false }).waitFor();
   await health.getByText(/No hot update was confirmed/).waitFor();
-  // A real Vite update, unlike an arbitrary style node, supplies HMR evidence.
+  // Vite also emits afterUpdate when the replacement module throws.
+  const failed = page.waitForEvent('console', (message) =>
+    /Failed to reload .*hot\.js/.test(message.text()),
+  );
+  await put(
+    'hot.js',
+    "throw new Error('fixture update failed');\n" + hotModule.replace('original', 'replacement'),
+  );
+  await failed;
+  assert.equal(await sample.evaluate((el) => el.ownerDocument.body.dataset.hot), 'original');
+  const hmr = health
+    .locator('[data-health-state="unknown"]')
+    .filter({ hasText: 'Hot reload (HMR)' });
+  await refresh.click();
+  await hmr.getByText(/Vite attempted a hot update/).waitFor();
+  await put('hot.js', hotModule);
+  // The app can apply a CSS update, but the event alone cannot prove success.
   await put('app.css', stylesheet.replace('80px', '95px'));
   assert.equal(
     await pollPreview(
@@ -80,7 +100,7 @@ try {
     95,
   );
   await refresh.click();
-  await health.getByText('The preview reported a hot update.').waitFor();
+  await hmr.getByText(/Vite attempted a hot update/).waitFor();
   await put('app.css', stylesheet);
   if (process.platform !== 'win32') {
     await chmod(join(root, 'App.tsx'), 0o444);
