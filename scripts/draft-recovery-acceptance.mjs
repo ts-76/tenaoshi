@@ -13,8 +13,17 @@ const fixture = await mkdtemp(fileURLToPath(new URL('../.draft-fixture-', import
 const original = `import React from 'react';
 import { createRoot } from 'react-dom/client';
 import './app.css';
+function TwinTargets() {
+  const [showSecond, setShowSecond] = React.useState(true);
+  return <main>
+    {(showSecond ? ['First twin', 'Second twin'] : ['First twin']).map(name => (
+      <button key={name} className="target">{name}</button>
+    ))}
+    <button onClick={() => setShowSecond(false)}>Hide second twin</button>
+  </main>;
+}
 createRoot(document.getElementById('root')).render(
-  <main>
+  location.pathname.endsWith('/twins') ? <TwinTargets /> : <main>
     {!(location.pathname.endsWith('/second') && localStorage.getItem('draft-fixture-hide-target')) && (
       <button className="target">Draft target</button>
     )}<input aria-label="App secret" />
@@ -582,6 +591,50 @@ try {
     .evaluate(() => localStorage.removeItem('draft-fixture-hide-target'));
   await missing.close();
   console.log('PASS an unavailable layer stays pending while the other page is restored');
+
+  const twins = await context.newPage();
+  await twins.goto(origin);
+  const twinPreview = twins.frameLocator('iframe[title="App preview"]');
+  const twinWidth = twins.getByRole('textbox', { name: 'Width', exact: true });
+  await twinPreview.locator('body').evaluate(() => window.location.assign('/twins'));
+  for (const [name, value] of [
+    ['First twin', '160'],
+    ['Second twin', '175'],
+  ]) {
+    await twins.locator('.layer-select').filter({ hasText: name }).last().click();
+    await twinWidth.and(twins.locator(':enabled')).fill(value);
+  }
+  await twinPreview
+    .getByRole('button', { name: 'Hide second twin' })
+    .evaluate((button) => button.click());
+  await twins
+    .locator('.layer-select')
+    .filter({ hasText: 'Second twin' })
+    .last()
+    .waitFor({ state: 'hidden' });
+  await twins.locator('.layer-select').filter({ hasText: 'First twin' }).last().click();
+  await twinWidth.and(twins.locator(':enabled')).waitFor();
+  assert.equal(
+    await pollPreview(
+      () => twinWidth.inputValue(),
+      (value) => value === '160',
+    ),
+    '160',
+  );
+  const twinInputs = (await persisted(twins)).flatMap((entry) => entry.draft?.fields ?? []);
+  assert.deepEqual(
+    twinInputs.map((field) => field.value),
+    ['160', '175'],
+  );
+  assert.equal(new Set(twinInputs.map((field) => field.target.instanceId)).size, 2);
+  await twins.reload();
+  await getButton('Review recovered draft', twins).click();
+  const twinDialog = twins.getByRole('dialog', { name: 'Review recovered draft' });
+  for (const value of ['160', '175'])
+    await twinDialog.getByText(new RegExp(`width · ${value}`)).waitFor();
+  assert.equal(await otherSheet(), css);
+  await twins.close();
+  console.log('PASS inputs for JSX siblings remain separate after one disappears');
 
   await pickTarget();
   await compose('An expired draft');

@@ -511,6 +511,26 @@ export function createEditorSession(
     ]);
   }
 
+  function matchDraftTarget(target: DraftSelection): { layer?: Layer; target: DraftSelection } {
+    if (!snapshot.previewReady || snapshot.previewPath !== target.path) return { target };
+    const candidates = findLayers(snapshot.layers, target.source);
+    const shared = target.shared || candidates.length > 1;
+    const layer =
+      candidates.find((candidate) => candidate.instanceId === target.instanceId) ??
+      (!shared && candidates.length === 1 ? candidates[0] : undefined);
+    const visible =
+      layer && !snapshot.protection.invisible.has(layer.instanceId) ? layer : undefined;
+    const instanceId = visible?.instanceId ?? target.instanceId;
+    const nextShared = shared ? true : undefined;
+    return {
+      layer: visible,
+      target:
+        instanceId === target.instanceId && nextShared === target.shared
+          ? target
+          : { ...target, instanceId, shared: nextShared },
+    };
+  }
+
   // The save remaps source while previewSource still names the old DOM node.
   // Vite stamps only coordinates, but any supplied hash must agree with the save.
   function savedReplacement(
@@ -3900,16 +3920,10 @@ export function createEditorSession(
           digest,
           instanceId: selection.instanceId,
           path: snapshot.previewPath,
+          shared: selection.sharedInstances > 1 ? true : undefined,
         };
     },
-    recoveryLayer(target: DraftSelection) {
-      if (!snapshot.previewReady || snapshot.previewPath !== target.path) return;
-      const candidates = findLayers(snapshot.layers, target.source);
-      const layer =
-        candidates.find((layer) => layer.instanceId === target.instanceId) ??
-        (candidates.length === 1 ? candidates[0] : undefined);
-      return layer && !snapshot.protection.invisible.has(layer.instanceId) ? layer : undefined;
-    },
+    matchDraftTarget,
     recoveryFile(source?: string) {
       return source ? sourceRef(source)?.file : undefined;
     },

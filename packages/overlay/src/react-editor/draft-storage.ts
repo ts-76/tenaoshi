@@ -3,7 +3,12 @@ import type { StyleProperty } from './editor-model.js';
 import type { SavedStaged } from './staged.js';
 
 export type SourceRevision = { file: string; digest: string };
-export type DraftSelection = SourceRevision & { source: string; path: string; instanceId: string };
+export type DraftSelection = SourceRevision & {
+  source: string;
+  path: string;
+  instanceId: string;
+  shared?: true;
+};
 export type DraftView = { zoom: number | null; x: number; y: number };
 export type DraftProperty = {
   target: DraftSelection;
@@ -236,12 +241,10 @@ export async function openDraftStorage(project?: string, credential?: string) {
             : undefined,
       });
     },
-    rebindProperties(resolveInstance: (target: DraftSelection) => string | undefined) {
+    rebindProperties(resolveTarget: (target: DraftSelection) => DraftSelection) {
       const fields = active.fields.map((field) => {
-        const instanceId = resolveInstance(field.target);
-        return instanceId && instanceId !== field.target.instanceId
-          ? { ...field, target: { ...field.target, instanceId } }
-          : field;
+        const target = resolveTarget(field.target);
+        return target === field.target ? field : { ...field, target };
       });
       if (fields.some((field, index) => field !== active.fields[index])) {
         change({ fields: latestPropertyDrafts(fields) });

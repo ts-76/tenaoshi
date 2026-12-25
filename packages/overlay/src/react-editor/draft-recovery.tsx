@@ -32,7 +32,7 @@ async function openRecoveryPath(editor: EditorSession, path: string, targets: Dr
       incoming.previewReady &&
       incoming.previewPath === path &&
       (!navigating || incoming.layers !== previous.layers) &&
-      targets.some((target) => editor.recoveryLayer(target))
+      targets.some((target) => editor.matchDraftTarget(target).layer)
     );
   }
   if (hasRecoverableLayer()) return true;
@@ -121,17 +121,19 @@ async function reviewRecovery(
   const deferredFields: DraftProperty[] = [];
   const fields = latestPropertyDrafts(
     validFields.flatMap((field) => {
-      const layer = field.target.path === readyPage && editor.recoveryLayer(field.target);
-      if (!layer) {
+      const match = editor.matchDraftTarget(field.target);
+      if (field.target.path !== readyPage || !match.layer) {
         // A matching source can be absent from the current page or render.
-        deferredFields.push(field);
+        deferredFields.push({ ...field, target: match.target });
         return [];
       }
-      return [{ ...field, target: { ...field.target, instanceId: layer.instanceId } }];
+      return [{ ...field, target: match.target }];
     }),
   );
   const layer =
-    selection && selection.path === readyPage ? editor.recoveryLayer(selection) : undefined;
+    selection && selection.path === readyPage
+      ? editor.matchDraftTarget(selection).layer
+      : undefined;
   const deferredSelection = layer ? undefined : selection;
   let restoreAnnotation = annotation;
   if (annotation) {
@@ -216,7 +218,7 @@ export function DraftRecovery({
         previous.layers !== next.layers;
       previous = next;
       if (previewReady && frameChanged)
-        store?.rebindProperties((target) => editor.recoveryLayer(target)?.instanceId);
+        store?.rebindProperties((target) => editor.matchDraftTarget(target).target);
       if (!previewReady || (selection && !sourceReady)) return;
       store?.setSelection(selection ? editor.recoverySelection(selection) : undefined);
     }
@@ -299,7 +301,7 @@ export function DraftRecovery({
         notes.setComposer(result.annotation);
         showAnnotations();
       }
-      const layer = result.layer ?? (fields[0] && editor.recoveryLayer(fields[0].target));
+      const layer = result.layer ?? (fields[0] && editor.matchDraftTarget(fields[0].target).layer);
       if (layer) editor.select(layer);
       store.consume(fields, deferred);
       dialog.current?.close();
