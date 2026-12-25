@@ -100,6 +100,16 @@ if (args.includes('--lockfile-only') || args.includes('--package-lock-only')) {
   write(join(next, 'app', 'layout.jsx'), 'export default function Layout() {}\n');
   write(join(monorepo, 'package.json'), '{"private":true,"packageManager":"pnpm@12.25.1"}\n');
   write(join(monorepo, 'pnpm-workspace.yaml'), "packages:\n  - 'apps/*'\n");
+  reply = run(web, 'n\n');
+  assert.equal(reply.status, 0, reply.stdout);
+  assert.match(reply.stdout, /apps\/web · Vite · pnpm/);
+  assert.doesNotMatch(reply.stdout, /Select an app number/);
+  assert.equal(readFileSync(join(web, 'vite.config.js'), 'utf8'), config);
+  const library = join(monorepo, 'apps', 'library');
+  write(join(library, 'package.json'), '{}\n');
+  reply = run(library, 'y\n');
+  assert.equal(reply.status, 1, reply.stdout);
+  assert.match(reply.stdout, /supported workspace app/);
   reply = run(monorepo, '2\ny\n');
   assert.equal(reply.status, 0, reply.stdout);
   assert.match(reply.stdout, /apps\/web · Vite · pnpm/);
