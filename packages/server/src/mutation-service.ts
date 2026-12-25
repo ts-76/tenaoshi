@@ -40,6 +40,7 @@ import {
   type AnnotationFileChange,
   type ComponentEditScopes,
   type ErrorReply,
+  type HistoryReceipt,
   type SourceErrorCode,
   type SourcePreviewResult,
   type StagedConflict,
@@ -125,6 +126,7 @@ export interface MutationResult {
   error?: string;
   code?: SourceErrorCode;
   deletedSourceIds?: string[];
+  historyReceipt?: HistoryReceipt;
 }
 
 const PREVIEW_SOURCE_BYTES = 512 * 1024;
@@ -270,7 +272,8 @@ export class MutationService {
         diffs: { file: string; before: string; after: string }[],
         operations: MutationOperation[],
         annotationIds?: readonly string[],
-      ) => void;
+        reviewed?: boolean,
+      ) => HistoryReceipt | void;
       /** Tailwind theme for class edits; defaults to the project's own theme. */
       theme?: () => TailwindTheme;
     } = {},
@@ -1133,9 +1136,10 @@ export class MutationService {
     history: HistoryStore,
     action: 'undo' | 'redo' | number,
     revision?: string,
+    expectedEntryId?: string,
   ): Promise<MutationResult> {
     const run = this.queue.then(() => {
-      const signature = `history:${JSON.stringify(action)}`;
+      const signature = `history:${JSON.stringify([action, revision, expectedEntryId])}`;
       const previous = this.completed.get(transactionId);
       if (previous) {
         if (previous.signature !== signature)
@@ -1153,7 +1157,7 @@ export class MutationService {
       if (action === 'undo' && target < -1) throw new Error('NOTHING_TO_UNDO: Nothing to undo.');
       if (action === 'redo' && target >= state.stack.length)
         throw new Error('NOTHING_TO_REDO: Nothing to redo.');
-      const plan = history.prepareRestore(target, revision);
+      const plan = history.prepareRestore(target, revision, expectedEntryId);
       const operations = plan.writes.map((diff, index): MutationOperation => ({
         operationId: `${transactionId}:${index}`,
         filePath: diff.file,
@@ -1621,12 +1625,14 @@ export class MutationService {
         buffer.temporary = undefined;
         written.push(buffer);
       }
+      let historyReceipt;
       if (restoration?.confirm) restoration.confirm();
       else if (written.length)
-        this.options.onPersist?.(
+        historyReceipt = this.options.onPersist?.(
           written.map(({ file, before, after }) => ({ file, before, after })),
           operations,
           restoration?.annotationIds,
+          Boolean(reviewed),
         );
       const result: MutationResult = {
         transactionId,
@@ -1639,6 +1645,7 @@ export class MutationService {
         operationResults: operations.map((op) => ({ operationId: op.operationId, ok: true })),
         selectionRemaps,
         deletedSourceIds,
+        ...(reviewed && historyReceipt && { historyReceipt }),
       };
       this.completed.set(transactionId, { signature, result });
       // Results are kept only so a retried request gets the same answer; drop the oldest in a long session.

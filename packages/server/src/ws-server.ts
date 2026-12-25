@@ -405,9 +405,9 @@ export class TenaoshiServer {
   ) {
     this.projectPaths = new ProjectPaths(projectRoot);
     this.mutations = new MutationService(this.projectPaths.root, {
-      onPersist: (diffs, operations, annotationIds) => {
+      onPersist: (diffs, operations, annotationIds, reviewed) => {
         if (!diffs.length) return;
-        this.history.push(
+        const receipt = this.history.push(
           {
             description: operations
               .map((op) => {
@@ -433,7 +433,8 @@ export class TenaoshiServer {
               })
               .join(', '),
             diffs,
-            ...typingStep(operations),
+            // A reviewed draft must have its own undo step, even if it edits recently typed text.
+            ...(!reviewed && typingStep(operations)),
           },
           annotationIds,
         );
@@ -445,6 +446,7 @@ export class TenaoshiServer {
           });
           this.broadcast({ type: 'HISTORY_UPDATE', ...this.history.review() });
         }
+        return receipt;
       },
     });
     this.port = port;
@@ -1074,11 +1076,21 @@ export class TenaoshiServer {
                 try {
                   if (message.type === 'JUMP_TO_HISTORY' && !Number.isInteger(action))
                     throw Error('INVALID_HISTORY: Choose an available history point.');
+                  if (
+                    message.expectedEntryId !== undefined &&
+                    (action !== 'undo' ||
+                      typeof message.expectedEntryId !== 'string' ||
+                      !message.expectedEntryId ||
+                      typeof message.revision !== 'string' ||
+                      !message.revision)
+                  )
+                    throw Error('INVALID_HISTORY: Guided Undo needs a history entry and revision.');
                   const result = await this.mutations.restoreHistory(
                     transactionId,
                     this.history,
                     action,
                     message.revision,
+                    message.expectedEntryId,
                   );
                   if (result.success) {
                     for (const file of result.changedFiles) this.recordSelfWrite(file.path);

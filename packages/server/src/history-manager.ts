@@ -3,6 +3,7 @@ import * as crypto from 'crypto';
 import {
   errorReply,
   HistoryEntry,
+  type HistoryReceipt,
   FileDiff,
   SourceError,
   type SourcePreviewResult,
@@ -51,7 +52,7 @@ export class HistoryStore {
   public push(
     entry: Omit<HistoryEntry, 'id' | 'timestamp'>,
     annotationIds?: readonly string[],
-  ): void {
+  ): HistoryReceipt {
     this.revision = crypto.randomUUID();
     this.recent = entry.diffs;
     this.stack = this.stack.slice(0, this.currentIndex + 1);
@@ -81,7 +82,7 @@ export class HistoryStore {
           }
         }
         this.currentIndex = this.stack.length - 1;
-        return;
+        return { entryId: last.id, revision: this.revision };
       }
     }
 
@@ -99,6 +100,7 @@ export class HistoryStore {
       this.stack.shift();
       this.currentIndex = this.stack.length - 1;
     }
+    return { entryId: full.id, revision: this.revision };
   }
 
   public undo(): FileDiff[] | null {
@@ -144,9 +146,15 @@ export class HistoryStore {
     return structuredClone({ stack: this.stack, currentIndex: this.currentIndex });
   }
 
-  public prepareRestore(targetIndex: number, revision?: string) {
+  public prepareRestore(targetIndex: number, revision?: string, expectedEntryId?: string) {
     if (revision !== undefined && revision !== this.revision)
       throw new SourceError('HISTORY_CONFLICT', 'History changed. Choose the restore point again.');
+    if (
+      expectedEntryId !== undefined &&
+      (targetIndex !== this.currentIndex - 1 ||
+        this.stack[this.currentIndex]?.id !== expectedEntryId)
+    )
+      throw new SourceError('HISTORY_CONFLICT', 'The guided edit is no longer the latest change.');
     if (!Number.isInteger(targetIndex) || targetIndex < -1 || targetIndex >= this.stack.length) {
       throw new Error('INVALID_HISTORY: The history index is outside the available range.');
     }
