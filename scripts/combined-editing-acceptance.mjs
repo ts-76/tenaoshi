@@ -224,6 +224,41 @@ try {
   await files(external);
   await widths(42);
   console.log('PASS external change protected');
+  if (!guide) {
+    await select();
+    const width = page.getByRole('textbox', { name: 'Width', exact: true });
+    await width.fill('52');
+    await width.press('Enter');
+    await review.click();
+    const dialog = page.getByRole('dialog', { name: 'Source changes' });
+    await dialog
+      .getByRole('button', { name: 'Apply changes', exact: true })
+      .and(page.locator(':enabled'))
+      .waitFor();
+    const externalHeight = external.replace('    height: 32px;', '    height: 39px;');
+    write(sheet, externalHeight);
+    await dialog.getByText('Source changed during review.', { exact: false }).waitFor();
+    await dialog.getByRole('button', { name: 'Reload preview and compare', exact: true }).click();
+    await dialog.getByRole('heading', { name: 'Original → draft' }).waitFor();
+    await dialog.getByRole('heading', { name: 'Original → current source' }).waitFor();
+    await dialog.getByRole('heading', { name: 'Current source → proposed result' }).waitFor();
+    await dialog.locator('pre').filter({ hasText: '52px' }).first().waitFor();
+    await dialog.getByRole('button', { name: 'Keep draft', exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    await files(externalHeight);
+    await review.click();
+    await dialog.getByRole('button', { name: 'Apply to current source', exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' }).catch(async (error) => {
+      throw new Error(await dialog.innerText(), { cause: error });
+    });
+    await files(externalHeight.replace('    width: 42px;', '    width: 52px;'));
+    await widths(52);
+    await undo();
+    await files(externalHeight);
+    console.log(
+      'PASS staged CSS conflict review, keep draft, reapply and undo preserve the external declaration',
+    );
+  }
 } finally {
   await browser?.close();
   await editor?.stop();
