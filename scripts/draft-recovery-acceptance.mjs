@@ -240,6 +240,21 @@ try {
   await pickTarget();
   await width.and(page.locator(':enabled')).waitFor();
   await width.fill('181');
+  await height.fill('70');
+  await reviewDraft.click();
+  await recovery.getByRole('button', { name: 'Restore draft', exact: true }).click();
+  await recovery.getByText(/Current input 181 · Saved input 140/).waitFor();
+  await recovery.getByRole('button', { name: 'Replace current inputs with saved values' }).click();
+  const blocked = recovery.getByRole('status').filter({ hasText: 'switch writeback modes' });
+  await blocked.getByText(/height · Current input 70/).waitFor();
+  assert.doesNotMatch(await blocked.innerText(), /Current input 181/);
+  const blockedInputs = JSON.stringify(await persisted());
+  for (const value of ['140', '181', '70']) assert.ok(blockedInputs.includes(`"value":"${value}"`));
+  await unchanged();
+  await recovery.getByRole('button', { name: 'Close', exact: true }).click();
+  assert.equal(await width.inputValue(), '181');
+  assert.equal(await height.inputValue(), '70');
+  await height.press('Escape');
   await reviewDraft.click();
   await recovery.getByRole('button', { name: 'Restore draft', exact: true }).click();
   await recovery.getByText(/Current input 181 · Saved input 140/).waitFor();
@@ -255,6 +270,9 @@ try {
   await width.press('Enter');
   await getButton('Review changes').waitFor();
   await unchanged();
+  console.log(
+    'PASS a blocked replacement identifies the input to apply or discard before retrying',
+  );
   await height.fill('51');
   await getButton('Zoom in').click();
   const zoom = await page.getByLabel('Zoom', { exact: true }).innerText();

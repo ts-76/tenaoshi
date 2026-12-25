@@ -186,6 +186,10 @@ export function DraftRecovery({
   const [waiting, setWaiting] = useState(false);
   const [conflicts, setConflicts] = useState<string[]>([]);
   const [inputConflicts, setInputConflicts] = useState<InputConflict[]>([]);
+  const [replacementBlock, setReplacementBlock] = useState<{
+    fields: DraftProperty[];
+    staged: boolean;
+  }>();
   const view = store?.getView();
   const restoreDisabled =
     busy || snapshot.connection !== 'ready' || !snapshot.previewReady || snapshot.saving;
@@ -195,6 +199,7 @@ export function DraftRecovery({
     setWaiting(false);
     setConflicts([]);
     setInputConflicts([]);
+    setReplacementBlock(undefined);
     dialog.current?.showModal();
   }
 
@@ -223,6 +228,7 @@ export function DraftRecovery({
     setBusy(true);
     setProblem(false);
     setWaiting(false);
+    setReplacementBlock(undefined);
     try {
       const result = await reviewRecovery(editor, draft, notes, store);
       setConflicts(result.conflicts);
@@ -242,13 +248,21 @@ export function DraftRecovery({
           ? result.fields.filter((field) => !conflicting.has(propertyDraftKey(field)))
           : result.fields;
       const stage = editor.staged.getSnapshot();
-      const preferred = result.staged
-        ? 'staged'
-        : requested.length
-          ? writebackMode(requested.at(-1))
-          : stage.mode;
+      const replacement = choice === 'restore-saved' && result.inputConflicts.at(-1)?.saved;
+      const preferred = replacement
+        ? writebackMode(replacement)
+        : result.staged
+          ? 'staged'
+          : requested.length
+            ? writebackMode(requested.at(-1))
+            : stage.mode;
       const replacing = requested.filter((field) => writebackMode(field) === preferred);
-      const mode = stage.count || store.hasUnreplacedProperties(replacing) ? stage.mode : preferred;
+      const unreplaced = store.unreplacedProperties(replacing);
+      const mode = stage.count || unreplaced.length ? stage.mode : preferred;
+      if (replacement && mode !== preferred) {
+        setReplacementBlock({ fields: unreplaced, staged: stage.count > 0 });
+        return;
+      }
       const fields = requested.filter((field) => writebackMode(field) === mode);
       const restoreStaged = mode === 'staged' ? result.staged : undefined;
       const deferredStage = mode === 'instant' ? result.staged : undefined;
@@ -427,6 +441,24 @@ export function DraftRecovery({
                       'Inputs for another page or writeback mode are still waiting to be restored.',
                     )}
                   </p>
+                )}
+                {replacementBlock && (
+                  <div role="status">
+                    <p>
+                      {t(
+                        'To use the saved values, first apply or discard the following items to switch writeback modes.',
+                      )}
+                    </p>
+                    <ul>
+                      {replacementBlock.staged && <li>{t('Staged changes')}</li>}
+                      {replacementBlock.fields.map((field) => (
+                        <li key={propertyDraftKey(field)}>
+                          {field.property} · {t('Current input {0}', field.value)} ·{' '}
+                          {field.target.path}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 )}
                 {problem && (
                   <p role="alert" className="staged-error">
