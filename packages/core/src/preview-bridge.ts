@@ -1695,19 +1695,19 @@ export function tenaoshiBridge(
       postToEditor({ type: 'tenaoshi:css-result', ok, impact }, e.origin);
       return;
     }
-    if (e.data.type === 'tenaoshi:verify-document') {
+    if (e.data.type === 'tenaoshi:verify-document' || e.data.type === 'tenaoshi:probe-preview') {
+      const probe = e.data.type === 'tenaoshi:probe-preview';
       const nextOverlay = document.querySelector('nextjs-portal')?.shadowRoot;
       const buildError =
         !!document.querySelector(
           'vite-error-overlay, template[data-next-error-message], meta[name="tenaoshi-build-error"]',
         ) || !!nextOverlay?.querySelector('[data-nextjs-dialog-overlay], [data-nextjs-dialog]');
-      if (!readyStateSent && !buildError) return;
+      if (!readyStateSent && (!probe || !buildError)) return;
       postToEditor(
         {
-          type: 'tenaoshi:verified-document',
-          documentId: previewDocumentId,
+          type: probe ? 'tenaoshi:preview-probed' : 'tenaoshi:verified-document',
           challenge: e.data.challenge,
-          ...(e.data.currentDocument !== undefined && {
+          ...(probe && {
             ...annotationViewport(),
             title: document.title,
             buildError,
@@ -1718,10 +1718,18 @@ export function tenaoshiBridge(
       if (
         readyStateSent &&
         !buildError &&
-        e.data.currentDocument !== undefined &&
-        e.data.currentDocument !== previewDocumentId
-      )
-        sendDOMTree(true);
+        probe &&
+        (e.data.refreshTree || e.data.currentDocument !== previewDocumentId)
+      ) {
+        sendDOMTree(e.data.currentDocument !== previewDocumentId);
+        // A click can land after the app renders but before the editor verifies
+        // this document. Bring that selection forward with the current tree.
+        if (
+          selected?.isConnected &&
+          elementInstances.identify(selected) !== e.data.selectedInstance
+        )
+          sendMsg('tenaoshi:element-selected', selected, false);
+      }
       return;
     }
     if (e.data.type === 'tenaoshi:layer-protection') {

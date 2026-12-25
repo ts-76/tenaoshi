@@ -107,7 +107,7 @@ function connect(layers: Layer[]) {
     documentNumber++;
     dispatch(data);
     const { challenge } = posted.at(-1)!;
-    dispatch({ type: 'tenaoshi:verified-document', challenge });
+    dispatch({ type: 'tenaoshi:preview-probed', challenge });
   }
   function select(target: Layer, isShift = false) {
     preview({
@@ -727,6 +727,38 @@ test('ignores old iframe replies after a new document is verified on the same wi
   }
 });
 
+test('replaces an unanswered startup probe and requests a complete tree again on load', () => {
+  const current = layer('current', 7);
+  const f = connect([current]);
+  try {
+    f.preview({ type: 'tenaoshi:document-departed' });
+    f.editor.verifyPreview();
+    const startup = f.posted.at(-1);
+    f.preview({ type: 'tenaoshi:ready' });
+    const afterReady = f.posted.findLast((message) => message.type === 'tenaoshi:probe-preview');
+    expect(afterReady.challenge).not.toBe(startup.challenge);
+    f.preview({
+      type: 'tenaoshi:preview-probed',
+      documentId: 'document-1',
+      challenge: startup.challenge,
+    });
+    expect(f.editor.getSnapshot().previewDocumentId).toBe('document-2');
+
+    f.editor.verifyPreview();
+    const afterLoad = f.posted.at(-1);
+    expect(afterLoad).toMatchObject({
+      type: 'tenaoshi:probe-preview',
+      currentDocument: 'document-2',
+      refreshTree: true,
+    });
+    f.preview({ type: 'tenaoshi:preview-probed', challenge: afterLoad.challenge });
+    f.preview({ type: 'tenaoshi:dom-tree', tree: [current] });
+    expect(f.editor.getSnapshot()).toMatchObject({ layers: [current], previewReady: true });
+  } finally {
+    f.stop();
+  }
+});
+
 test('limits automatic reconnects and accepts a deliberate manual retry', async () => {
   vi.useFakeTimers();
   const f = connect([]);
@@ -748,5 +780,20 @@ test('limits automatic reconnects and accepts a deliberate manual retry', async 
   } finally {
     f.stop();
     vi.useRealTimers();
+  }
+});
+
+test('keeps retrying the configured page until a preview confirms its actual route', () => {
+  const f = connect([]);
+  const url = origin + '/broken?tab=design#board';
+  try {
+    f.editor.resetBoard();
+    f.editor.attachFrame({ src: url } as HTMLIFrameElement);
+    f.editor.retryPreview();
+    expect(f.editor.getSnapshot().previewReload?.url).toBe(url);
+    f.editor.retryPreview();
+    expect(f.editor.getSnapshot().previewReload?.url).toBe(url);
+  } finally {
+    f.stop();
   }
 });

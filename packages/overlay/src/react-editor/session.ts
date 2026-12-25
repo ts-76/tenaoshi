@@ -57,7 +57,7 @@ import {
 } from './destination-summary.js';
 import type { EditorConfig } from '../editor-html.js';
 import { canReparentLayer } from './layer-reorder.js';
-import { createStagedChanges, type StagedEdit } from './staged.js';
+import { createStagedChanges, type PreviewTarget, type StagedEdit } from './staged.js';
 import {
   assertMigrationCascade,
   authoredInlineDeclarations,
@@ -97,6 +97,7 @@ type PreviewIssue = NonNullable<EditorSnapshot['previewIssue']>;
 const retryDelays = [500, 1000, 2000, 4000];
 const probeInterval = 2500;
 const probeDeadline = 7000;
+const recoveryStableAfter = 10000;
 type Timer = ReturnType<typeof setTimeout>;
 
 export function historyErrorMessage(action: HistoryAction, error: unknown) {
@@ -223,6 +224,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   let challengeSequence = 0;
   let previewRetry: Timer | undefined;
   let previewAttempts = 0;
+  let healthySince: number | undefined;
   let previewRevision = 0;
   let socketRetry: Timer | undefined;
   let socketDeadline: Timer | undefined;
@@ -238,7 +240,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   let treeSignature = '';
   let selectionRevision: { instanceId: string; source: string; digest: string } | undefined;
   let selectionToRestore: { source: string; digest?: string; unique: boolean } | undefined;
-  let draftTree: Layer[] | undefined;
+  let draftNeedsReview = false;
   let recheckingDocument: string | undefined;
   let selectionDeadline: Timer | undefined;
   let selectAfterRender: { source: string; parent: boolean } | undefined;
@@ -426,8 +428,9 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     clearTimeout(documentDeadline);
   }
 
-  function verifyFrame() {
-    if (!frame || documentChallenge) return;
+  function verifyFrame(replace = false) {
+    if (!frame || !running || (documentChallenge && !replace)) return;
+    clearTimeout(documentDeadline);
     const challenge = globalThis.crypto?.randomUUID?.() ?? String(++challengeSequence);
     documentChallenge = challenge;
     documentDeadline = setTimeout(() => {
@@ -436,9 +439,11 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     }, probeDeadline);
     frame.contentWindow?.postMessage(
       {
-        type: 'tenaoshi:verify-document',
+        type: 'tenaoshi:probe-preview',
         challenge,
         currentDocument: snapshot.previewDocumentId ?? '',
+        refreshTree: verifyingLoad,
+        selectedInstance: snapshot.selection?.instanceId,
       },
       preview.origin,
     );
@@ -447,6 +452,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   function leaveDocument() {
     clearDocumentProbe();
     recheckingDocument = undefined;
+    healthySince = undefined;
     clearTimeout(selectionDeadline);
     if (snapshot.previewDocumentId) {
       const selected = snapshot.selection;
@@ -461,7 +467,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           unique: selected.sharedInstances === 1 && snapshot.selectedIds.length === 1,
         };
       }
-      if (snapshot.hasDraft) draftTree ??= snapshot.layers;
+      if (snapshot.hasDraft) draftNeedsReview = true;
       staged.invalidateReview();
       setInsertTool(null);
       layerSelection = undefined;
@@ -486,9 +492,9 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     stopPreviewRetry();
     if (!frame) return;
     const url =
-      snapshot.previewDocumentId || snapshot.previewReload || snapshot.previewSuffix !== undefined
+      snapshot.previewSuffix !== undefined
         ? comparisonUrl(preview.href, snapshot.previewPath, snapshot.previewSuffix)
-        : frame.src;
+        : (snapshot.previewReload?.url ?? frame.src);
     leaveDocument();
     update({ previewRetrying: true, previewReload: { revision: ++previewRevision, url } });
   }
@@ -509,15 +515,11 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     update({ previewRetrying: true });
   }
 
-  function draftInstance(source: string, knownInstance: string) {
-    const matches = findLayers(snapshot.layers, source);
-    if (!draftTree) {
-      return matches.length === 1
-        ? matches[0].instanceId
-        : matches.find((layer) => layer.instanceId === knownInstance)?.instanceId;
-    }
-    const previous = findLayers(draftTree, source);
-    return previous.length === 1 && matches.length === 1 ? matches[0].instanceId : undefined;
+  function draftInstance(target: PreviewTarget) {
+    const matches = findLayers(snapshot.layers, target.source);
+    if (target.documentId === snapshot.previewDocumentId)
+      return matches.find((layer) => layer.instanceId === target.instanceId)?.instanceId;
+    if (target.unique && matches.length === 1) return matches[0].instanceId;
   }
 
   function previewCanSave() {
@@ -527,29 +529,6 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       !snapshot.reconcilingPreview &&
       !snapshot.previewIssue
     );
-  }
-
-  async function validateRecoveredDraft(edits: StagedEdit[]) {
-    const documentId = snapshot.previewDocumentId;
-    const files = new Map(
-      edits.map(({ file, expectedDigest }) => [canonical(file), expectedDigest]),
-    );
-    for (const file of files.keys()) {
-      digests.delete(file);
-      requested.delete(file);
-    }
-    const unchanged = await Promise.all(
-      [...files].map(async ([file, expected]) => (await layerRevision(file)) === expected),
-    );
-    if (
-      documentId !== snapshot.previewDocumentId ||
-      !unchanged.every(Boolean) ||
-      staged.previewTargets().some((target) => !draftInstance(target.source, target.instanceId))
-    ) {
-      throw new Error(
-        'A staged preview target could not be matched. Check Project Health and review the draft.',
-      );
-    }
   }
 
   function previewBatch(edits: StagedEdit[]) {
@@ -620,11 +599,16 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     release: (draftId) => send({ type: 'release-staged-source', draftId }),
     requestPreview: (edits, draftId) => requestDiff({ type: 'preview-batch', edits, draftId }),
     apply: async (edits, reviewId) => {
-      if (draftTree) await validateRecoveredDraft(edits);
+      if (draftNeedsReview && staged.previewTargets().some((target) => !draftInstance(target)))
+        throw new Error(
+          'A staged preview target could not be matched. Check Project Health and review the draft.',
+        );
+      // The server applies the approved proposal against its reviewed source revisions.
+      // The original staged digest may differ when the user reviewed an external edit.
       await submit({ type: 'batch-edit', edits, reviewId }, () => {});
     },
     onChange: (state) => {
-      if (state.count === 0) draftTree = undefined;
+      if (state.count === 0) draftNeedsReview = false;
       update({ stagedMode: state.mode === 'staged', hasDraft: state.count > 0 });
     },
   });
@@ -991,8 +975,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     sharing.ready(data.documentId);
     replayStaged = true;
     const needsRecheck = !!selectionToRestore && !selectAfterRender && !restoringStructure();
+    healthySince = Date.now();
     if (!needsRecheck) selectionToRestore = undefined;
-    previewAttempts = 0;
     stopPreviewRetry();
     update({
       ...previewViewport(data),
@@ -1060,21 +1044,33 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     } else {
       update({
         reconcilingPreview: false,
-        actionError:
-          'The previous selection could not be matched. Select the current element or check Project Health.',
+        ...(ref && {
+          actionError:
+            'The previous selection could not be matched. Select the current element or check Project Health.',
+        }),
       });
     }
+  }
+
+  function cancelSelectionRecovery() {
+    selectionToRestore = undefined;
+    recheckingDocument = undefined;
+    clearTimeout(selectionDeadline);
+    update({ reconcilingPreview: false });
   }
 
   function receivePreview(event: MessageEvent) {
     if (!trustedWindowMessage(event, frame?.contentWindow, preview.href)) return;
     const data = event.data;
     if (data.type === 'tenaoshi:ready') {
-      if (data.documentId !== snapshot.previewDocumentId) verifyFrame();
+      if (data.documentId !== snapshot.previewDocumentId) verifyFrame(true);
       return;
     }
     if (data.type === 'tenaoshi:verified-document') {
       sharing.verified(data.documentId, data.challenge);
+      return;
+    }
+    if (data.type === 'tenaoshi:preview-probed') {
       if (
         !documentChallenge ||
         data.challenge !== documentChallenge ||
@@ -1086,7 +1082,14 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         failPreview('build');
         return;
       }
-      if (upstreamListening && data.documentId !== snapshot.previewDocumentId) acceptDocument(data);
+      if (!upstreamListening) return;
+      if (data.documentId !== snapshot.previewDocumentId) acceptDocument(data);
+      else if (
+        snapshot.previewReady &&
+        healthySince !== undefined &&
+        Date.now() - healthySince >= recoveryStableAfter
+      )
+        previewAttempts = 0;
       return;
     }
     if (!snapshot.previewDocumentId || data.documentId !== snapshot.previewDocumentId) return;
@@ -1150,7 +1153,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     }
     if (data.type === 'tenaoshi:dom-tree' && Array.isArray(data.tree)) {
       sharing.tree(data.documentId);
-      if (data.rendered && !snapshot.previewReady) update({ previewReady: true });
+      const firstTree = !snapshot.previewReady;
+      if (firstTree) update({ previewReady: true });
       if (data.rendered) {
         remapsWaitingForRender = [];
         restoredFiles.clear();
@@ -1210,24 +1214,21 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         }
         refreshMapping();
       }
-      if (data.rendered && selectionToRestore && snapshot.connection === 'ready')
+      if ((firstTree || data.rendered) && selectionToRestore && snapshot.connection === 'ready')
         void reconcileSelection(data.documentId);
       if (
         replayStaged &&
-        data.rendered &&
+        (firstTree || data.rendered) &&
         data.tree.length &&
-        (!draftTree ||
-          staged
-            .previewTargets()
-            .every(({ source, instanceId }) => draftInstance(source, instanceId)))
+        staged.previewTargets().every((target) => draftInstance(target))
       ) {
         replayStaged = false;
         if (!staged.getSnapshot().applying) {
-          staged.replay((source, knownInstance) => {
+          staged.replay((target) => {
             if (!snapshot.previewReady || snapshot.previewDocumentId !== data.documentId) return;
-            return draftInstance(source, knownInstance);
+            return draftInstance(target);
           });
-          if (draftTree && snapshot.connection === 'ready') void staged.review();
+          if (draftNeedsReview && snapshot.connection === 'ready') void staged.review();
         }
       }
       if (data.rendered && restoreStructure && Date.now() > restoreStructure.expires)
@@ -1289,8 +1290,11 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         if (snapshot.hovered !== data.instanceId) update({ hovered: data.instanceId });
         return;
       }
-      if (snapshot.reconcilingPreview || typeof data.source !== 'string' || !data.computedStyles)
-        return;
+      if (typeof data.source !== 'string' || !data.computedStyles) return;
+      if (snapshot.reconcilingPreview) {
+        if (data.refresh) return;
+        cancelSelectionRecovery();
+      }
       if (selectAfterRender && data.refresh) return;
       const source = liveSource(data.source);
       // A remount can replace a selected DOM node without reloading the iframe. The bridge
@@ -1569,6 +1573,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         source: target.previewSource,
         instanceId: target.instanceId,
         originalText,
+        documentId: snapshot.previewDocumentId,
+        unique: findLayers(snapshot.layers, target.source, true).length === 1,
       });
       return;
     }
@@ -4270,10 +4276,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     verifyPreview() {
       // The browser may report load before the bridge's ready signal.
       // While the new document is unknown, block events from the previous one.
-      if (!snapshot.previewDocumentId) return verifyFrame();
-      if (!snapshot.previewReady) return;
-      verifyingLoad = true;
-      verifyFrame();
+      verifyingLoad = !!snapshot.previewDocumentId;
+      verifyFrame(true);
     },
     resetBoard() {
       leaveDocument();
@@ -4323,6 +4327,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       window.addEventListener('keydown', onKeyDown);
       window.addEventListener('paste', onPaste);
       void connectSocket();
+      verifyFrame();
       const heartbeat = setInterval(checkConnections, probeInterval);
       return () => {
         running = false;
@@ -4349,6 +4354,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     },
     select(layer: Layer, isShift = false) {
       if (snapshot.protection.invisible.has(layer.instanceId)) return;
+      if (snapshot.reconcilingPreview && layerPath(snapshot.layers, layer.instanceId))
+        cancelSelectionRecovery();
       if (snapshot.interacting) setInteractionMode(false);
       const source = liveSource(layer.id);
       layerSelection =

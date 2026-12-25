@@ -15,6 +15,7 @@ import { createRoot } from 'react-dom/client';
 function Repeated({ text }) { return <p>{text}</p>; }
 createRoot(document.getElementById('root')).render(<main>
   <h1>Preview recovery</h1>
+  {new URLSearchParams(location.search).has('extra') && <h2>New target</h2>}
   <Repeated text="First repeat" /><Repeated text="Second repeat" />
 </main>);
 `;
@@ -46,15 +47,22 @@ try {
   page.setDefaultTimeout(20000);
   await page.addInitScript(() => {
     if (window !== window.top) return;
-    window.recoveryTest = { documents: [], overlays: 0 };
+    window.recoveryTest = { documents: [], overlays: 0, mounts: 0 };
+    new MutationObserver((records) => {
+      for (const record of records)
+        for (const node of record.addedNodes) {
+          if (!(node instanceof Element)) continue;
+          const selector = 'iframe[title="App preview"]';
+          if (node.matches(selector) || node.querySelector(selector)) window.recoveryTest.mounts++;
+        }
+    }).observe(document, { childList: true, subtree: true });
     window.addEventListener('message', (event) => {
-      if (
-        window.recoveryTest.blockVerification &&
-        event.data?.type === 'tenaoshi:verified-document'
-      )
+      if (window.recoveryTest.blockVerification && event.data?.type === 'tenaoshi:preview-probed')
         event.stopImmediatePropagation();
       if (event.data?.type === 'tenaoshi:ready')
         window.recoveryTest.documents.push(event.data.documentId);
+      if (event.data?.type === 'tenaoshi:annotation-viewport')
+        window.recoveryTest.suffix = event.data.suffix;
       if (event.data?.type === 'tenaoshi:overlay' && !event.data.isHover && !event.data.refresh)
         window.recoveryTest.overlays++;
     });
@@ -125,22 +133,58 @@ try {
   await writeback.selectOption('staged');
   await title('Staged across restart');
   await btn('Review changes').waitFor();
+  const recoveredSuffix = '?view=compact&extra=1#heading';
+  assert.equal(await frame.getByRole('heading', { name: 'New target' }).count(), 0);
+  await (
+    await previewFrame()
+  ).evaluate((suffix) => history.replaceState(null, '', suffix), recoveredSuffix);
+  await page.waitForFunction((suffix) => window.recoveryTest.suffix === suffix, recoveredSuffix);
   await editor.stop();
   await status.getByText('Reconnecting editor…', { exact: true }).waitFor();
   editor = new TenaoshiServer(editorPort, appPort, undefined, root);
   await editor.start();
   await selectionReady();
-  assert.equal(await viewport(await previewFrame()), '?view=compact#heading');
+  assert.equal(await viewport(await previewFrame()), recoveredSuffix);
   assert.equal(await (await previewFrame()).evaluate(() => innerWidth), boardWidth);
   assert.equal(await page.evaluate(() => location.href), shell + '/');
   await frame.getByRole('heading', { name: 'Staged across restart', exact: true }).waitFor();
   assert.equal(await readFile(file, 'utf8'), source);
   assert.equal(writes, 0);
+  await frame.getByRole('heading', { name: 'New target', exact: true }).click();
+  await selectionReady();
+  await title('Second staged target');
   await btn('Review changes').click();
-  await btn('Apply changes').waitFor();
-  await btn('Discard changes').click();
+  await btn('Apply changes').click();
+  const appliedDraft = source
+    .replace('>Preview recovery<', '>Staged across restart<')
+    .replace('>New target<', '>Second staged target<');
+  assert.equal(
+    await pollPreview(
+      () => readFile(file, 'utf8'),
+      (text) => text === appliedDraft,
+    ),
+    appliedDraft,
+  );
+  assert.equal(writes, 1);
+  await writeFile(file, source);
   await frame.getByRole('heading', { name: 'Preview recovery', exact: true }).waitFor();
   await writeback.selectOption('instant');
+  await heading.click();
+  await selectionReady();
+
+  // Vite keeps the last page underneath the compile error overlay.
+  const mounts = () => page.evaluate(() => window.recoveryTest.mounts);
+  const beforeError = await mounts();
+  await writeFile(file, source + '\nexport const invalid = ;');
+  await status.getByText('Preview build or runtime error', { exact: true }).waitFor();
+  assert.equal(await writeback.isDisabled(), true);
+  await page.getByText('Check Project Health for recovery details.').waitFor({ timeout: 35000 });
+  assert.equal(await mounts(), beforeError + 4);
+  // The longest scheduled delay has elapsed without a fifth editor-driven reload.
+  await page.waitForTimeout(4500);
+  assert.equal(await mounts(), beforeError + 4);
+  await btn('Retry preview').click();
+  await writeFile(file, source);
   await selectionReady();
 
   // A dev-server restart is distinct from an editor socket closure.
@@ -149,14 +193,7 @@ try {
   assert.equal(await writeback.isDisabled(), true);
   await startApp(appPort);
   await selectionReady();
-  assert.equal(await viewport(await previewFrame()), '?view=compact#heading');
-
-  // Vite keeps the last page underneath the compile error overlay.
-  await writeFile(file, source + '\nexport const invalid = ;');
-  await status.getByText('Preview build or runtime error', { exact: true }).waitFor();
-  assert.equal(await writeback.isDisabled(), true);
-  await writeFile(file, source);
-  await selectionReady();
+  assert.equal(await viewport(await previewFrame()), recoveredSuffix);
 
   await page.evaluate(() => {
     window.recoveryTest.blockVerification = true;
@@ -203,7 +240,7 @@ try {
   await page.waitForFunction((id) => window.recoveryTest.documents.at(-1) !== id, repeatedDocument);
   await unmatched.waitFor();
   assert.equal(await page.locator('.save-hint').count(), 0);
-  assert.equal(writes, 0);
+  assert.equal(writes, 1);
 
   await heading.click();
   await selectionReady();
@@ -219,7 +256,7 @@ try {
   );
   await unmatched.waitFor();
   await frame.getByRole('heading', { name: 'Saved once', exact: true }).waitFor();
-  assert.equal(writes, 1);
+  assert.equal(writes, 2);
   assert.equal(await page.locator('.save-hint').count(), 0);
   console.log(
     'PASS: Vite preview recovery, staged draft, repeated targets, stale document, and unconfirmed save',

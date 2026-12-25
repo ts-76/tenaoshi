@@ -524,7 +524,7 @@ function connect(
     documentNumber++;
     dispatch(data);
     const { challenge } = posted.at(-1)!;
-    dispatch({ type: 'tenaoshi:verified-document', challenge });
+    dispatch({ type: 'tenaoshi:preview-probed', challenge });
   }
   server({ type: 'authenticated' });
   preview({ type: 'tenaoshi:ready' });

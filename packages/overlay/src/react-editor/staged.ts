@@ -52,6 +52,8 @@ export interface PreviewTarget {
   source: string;
   instanceId: string;
   originalText?: string;
+  documentId?: string;
+  unique?: boolean;
 }
 
 interface Draft {
@@ -347,7 +349,7 @@ export function createStagedChanges(options: {
     return change?.type === 'stylex' ? change.styles : {};
   }
 
-  function replay(resolveInstance?: (source: string, knownInstance: string) => string | undefined) {
+  function replay(resolveInstance?: (target: PreviewTarget) => string | undefined) {
     if (replayBlocked) {
       deferredReplay = resolveInstance;
       return;
@@ -360,7 +362,7 @@ export function createStagedChanges(options: {
       }
       const resolved = new Map<string, PreviewTarget>();
       for (const target of draft.targets) {
-        const id = resolveInstance(target.source, target.instanceId);
+        const id = resolveInstance(target);
         if (id) {
           target.instanceId = id;
           resolved.set(id, target);
