@@ -5,7 +5,7 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Selector } from '@astryxdesign/core/Selector';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { parseColor } from '@tenaoshi/core';
+import { hasErrorCode, parseColor } from '@tenaoshi/core';
 import { RotateCcw } from 'lucide-react';
 import type { EditorSession } from './session.js';
 import type { Selection, StyleProperty } from './editor-model.js';
@@ -43,8 +43,8 @@ export function useStyleAction({ editor, selection, property, styleAccess }: Fie
   const reason = styleAccess?.reason?.(property);
   const block = styleAccess?.block?.(property);
   const [value, showPendingValue] = useOptimistic(observed);
-  const [error, action, pending] = useActionState(
-    async (_: string | null, command: StyleCommand) => {
+  const [failure, action, pending] = useActionState(
+    async (_: Error | null, command: StyleCommand) => {
       try {
         if ('reset' in command) await styleAccess?.reset?.(property);
         else {
@@ -60,24 +60,26 @@ export function useStyleAction({ editor, selection, property, styleAccess }: Fie
         command.onSaved?.();
         return null;
       } catch (error) {
-        return error instanceof Error ? error.message : 'Tenaoshi could not save this value.';
+        return error instanceof Error ? error : new Error('Tenaoshi could not save this value.');
       }
     },
     null,
   );
   return {
     value,
-    error,
+    error: failure?.message,
     pending,
     reason,
     block,
-    conflict: error?.startsWith('STALE_DIGEST:')
-      ? {
-          kind: 'conflict' as const,
-          message: error,
-          recovery: { label: 'Recheck selected source', run: editor.recheckSelectedSource },
-        }
-      : undefined,
+    conflict:
+      failure &&
+      (hasErrorCode(failure, 'STALE_DIGEST') || hasErrorCode(failure, 'RECOVERY_CONFLICT'))
+        ? {
+            kind: 'conflict' as const,
+            message: failure.message,
+            recovery: { label: 'Recheck selected source', run: editor.recheckSelectedSource },
+          }
+        : undefined,
     save(resolveValue: () => string, onSaved?: () => void) {
       if (reason) return;
       startTransition(() =>
