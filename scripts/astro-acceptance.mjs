@@ -32,7 +32,7 @@ export default {vite:{plugins:[tenaoshiSourceStamping()]}};`,
   fs.writeFileSync(
     entry,
     `import {dev} from "astro";
-export default await dev({root: new URL(".", import.meta.url),server:{host:"127.0.0.1",port:4321}});`,
+export default await dev({root: new URL(".", import.meta.url),server:{host:"127.0.0.1",port:0}});`,
   );
   process.env.ASTRO_TELEMETRY_DISABLED = '1';
   server = (await import(pathToFileURL(entry).href)).default;

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
-import { createServer as createPortReservation } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
@@ -36,16 +35,6 @@ let vite;
 let tenaoshi;
 let browser;
 
-async function reservePort() {
-  const reservation = createPortReservation();
-  await new Promise((resolve, reject) =>
-    reservation.once('error', reject).listen(0, '127.0.0.1', resolve),
-  );
-  const { port } = reservation.address();
-  await new Promise((resolve) => reservation.close(resolve));
-  return port;
-}
-
 try {
   await writeFile(
     join(root, 'index.html'),
@@ -72,6 +61,7 @@ try {
   await writeFile(filename, original);
   vite = await createViteServer({
     root,
+    cacheDir: '.vite',
     configFile: false,
     esbuild: { jsxFactory: 'h' },
     plugins: [
@@ -90,9 +80,9 @@ try {
     server: { host: '127.0.0.1', port: 0, watch: { usePolling: true } },
   });
   await vite.listen();
-  const port = await reservePort();
-  tenaoshi = new TenaoshiServer(port, vite.httpServer.address().port, undefined, root);
+  tenaoshi = new TenaoshiServer(0, vite.httpServer.address().port, undefined, root);
   await tenaoshi.start();
+  const { port } = tenaoshi.server.address();
   const origin = `http://127.0.0.1:${port}`;
 
   async function rpc(method, params = {}, expectError = false) {
