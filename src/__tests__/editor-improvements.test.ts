@@ -5,10 +5,14 @@ import { HistoryStore } from '../../packages/server/src/history-manager.js';
 import { writeMotion, inspectMotion } from '../../packages/server/src/css-motion.js';
 import { parseStylesheet } from '../../packages/server/src/css-rule-mutations.js';
 import {
+  currentArrangement,
+  editLayout,
+  latestLayouts,
   loadWorkspace,
   remember,
   workspace,
 } from '../../packages/overlay/src/react-editor/workspace.js';
+import { defaultArrangement } from '../../packages/overlay/src/react-editor/workspace-layouts.js';
 import { responsiveBoards } from '../../packages/overlay/src/react-editor/responsive-boards.js';
 const jsx = 'const App=()=> <div><span className="label">内容</span><p></p></div>';
 const target = {
@@ -142,6 +146,43 @@ test('project workspace state stays isolated and rejects malformed views', () =>
 });
 test('rotated preset uses the actual active width without adding inactive devices', () => {
   expect(responsiveBoards(1280, 'phone', 844).map((b) => b.width)).toEqual([1280, 768, 390, 844]);
+});
+
+test('named arrangements are isolated by project and preserve legacy settings', () => {
+  const storage = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => storage.get(key),
+    setItem: (key: string, value: string) => storage.set(key, value),
+  });
+  const layout = { id: 'saved-one', name: 'First', arrangement: defaultArrangement };
+  try {
+    storage.set(
+      'tenaoshi.workspace.v1.a',
+      JSON.stringify({
+        panels: { layers: false, properties: true },
+        compact: 'properties',
+        closed: ['branch'],
+        view: { zoom: 2, x: 24, y: 30 },
+      }),
+    );
+    loadWorkspace('a');
+    expect(currentArrangement().layers.shown).toBe(false);
+    expect(currentArrangement().compact).toBe('properties');
+    expect(editLayout(undefined, layout)).toEqual([layout]);
+    loadWorkspace('b');
+    expect(latestLayouts()).toEqual([]);
+    expect(currentArrangement()).toEqual(defaultArrangement);
+    loadWorkspace('a');
+    expect(latestLayouts()).toEqual([layout]);
+    expect(workspace.closed).toEqual(['branch']);
+    expect(workspace.view).toEqual({ zoom: 2, x: 24, y: 30 });
+    expect(editLayout(layout, { ...layout, name: 'Renamed' })).toMatchObject([{ name: 'Renamed' }]);
+    expect(editLayout(layout)).toBeUndefined();
+    expect(editLayout(latestLayouts()[0])).toEqual([]);
+  } finally {
+    loadWorkspace();
+    vi.unstubAllGlobals();
+  }
 });
 
 test('rejects movement across component and loop boundaries and block children inside paragraphs', () => {

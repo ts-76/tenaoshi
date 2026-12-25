@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { createServer } from 'vite';
+import { TenaoshiServer } from '../dist/index.js';
+import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
+
+const root = await mkdtemp(fileURLToPath(new URL('../.layout-fixture-', import.meta.url)));
+const stylesheet = '.sample { width: 80px; }\n';
+const put = (name, content) => writeFile(join(root, name), content);
+let app, editor, browser;
+try {
+  await put('package.json', '{"type":"module"}');
+  await put('index.html', '<div id="root"></div><script type="module" src="/App.tsx"></script>');
+  await put(
+    'App.tsx',
+    `import React from 'react';
+import {createRoot} from 'react-dom/client';
+import './app.css';
+createRoot(document.getElementById('root')).render(<button className="sample">Layout target</button>);`,
+  );
+  await put('app.css', stylesheet);
+  app = await createServer({
+    root,
+    configFile: false,
+    plugins: [tenaoshiSourceStamping({ editor: false })],
+    server: { host: '127.0.0.1', port: 0 },
+  });
+  await app.listen();
+  editor = new TenaoshiServer(0, app.httpServer.address().port, undefined, root);
+  await editor.start();
+  browser = await chromium.launch({ channel: 'chromium' });
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1500, height: 1000 } });
+  page.setDefaultTimeout(12000);
+  let popups = 0;
+  page.on('popup', () => popups++);
+  await page.goto('http://127.0.0.1:' + editor.server.address().port);
+  const frame = page.frameLocator('iframe[title="App preview"]');
+  const target = frame.getByRole('button', { name: 'Layout target' });
+  await target.waitFor();
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((name) => name.startsWith('tenaoshi.workspace.v1.'));
+    if (!key) throw new Error('Workspace key is missing.');
+    localStorage.setItem(key, JSON.stringify({ panels: { layers: false, properties: true } }));
+  });
+  await page.reload();
+  const layers = page.locator('#layers-panel');
+  await layers.waitFor({ state: 'hidden' });
+  await page.getByRole('banner').getByRole('button', { name: 'Layers', exact: true }).click();
+  const selected = page.locator('.layer-select').filter({ hasText: 'Layout target' });
+  await selected.click();
+  const width = page.getByRole('textbox', { name: 'Width', exact: true });
+  await page.getByLabel('Writeback mode').selectOption('staged');
+  await width.fill('90');
+  await width.press('Enter');
+  await page.getByRole('button', { name: 'Review changes', exact: true }).waitFor();
+  await width.fill('94');
+  await page
+    .getByRole('separator', { name: 'Resize layers panel', exact: true })
+    .press('ArrowRight');
+  const savedWidth = (await layers.boundingBox()).width;
+  const picker = page.getByRole('button', { name: 'Workspace layouts', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Workspace layouts' });
+  const layouts = dialog.getByRole('combobox', { name: 'Layout', exact: true });
+  const name = dialog.getByRole('textbox', { name: 'Layout name' });
+  async function positions() {
+    return [
+      (await layers.boundingBox()).x,
+      (await page.locator('#properties-panel').boundingBox()).x,
+    ];
+  }
+  await picker.click();
+  await dialog.getByLabel('Layers dock').selectOption('right');
+  await dialog.getByLabel('Properties dock').selectOption('left');
+  await dialog.getByLabel('Viewport comparison layout').selectOption('vertical');
+  await name.fill('Inspection');
+  await dialog.getByRole('button', { name: 'Save as new layout' }).click();
+  await layouts
+    .getByRole('option', { name: 'Inspection', exact: true })
+    .waitFor({ state: 'attached' });
+  const [layerX, propertiesX] = await positions();
+  assert.ok(layerX > propertiesX);
+  assert.equal((await layers.boundingBox()).width, savedWidth);
+  await page.locator('.canvas-stage[data-stacked=true]').waitFor();
+  await layouts.selectOption({ label: 'Preview layout' });
+  await layers.waitFor({ state: 'hidden' });
+  await layouts.selectOption({ label: 'Inspection' });
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  assert.equal(await width.inputValue(), '94');
+  await selected.and(page.locator('[data-primary=true]')).waitFor();
+  await page.getByRole('button', { name: 'Review changes', exact: true }).waitFor();
+  assert.equal(await readFile(join(root, 'app.css'), 'utf8'), stylesheet);
+
+  await page.setViewportSize({ width: 640, height: 900 });
+  await page.locator('.comparison-board').first().waitFor({ state: 'detached' });
+  await page.setViewportSize({ width: 1500, height: 1000 });
+  await page.locator('.canvas-stage[data-stacked=true]').waitFor();
+  await picker.click();
+  await name.fill('Inspection review');
+  await dialog.getByLabel('Viewport comparison layout').selectOption('horizontal');
+  await dialog.getByRole('button', { name: 'Update layout' }).click();
+  await layouts.getByRole('option', { name: 'Inspection review' }).waitFor({ state: 'attached' });
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  assert.equal(popups, 0);
+  await page.reload();
+  await target.waitFor();
+  await page.locator('.canvas-stage[data-comparing=true][data-stacked=false]').waitFor();
+  assert.equal((await layers.boundingBox()).width, savedWidth);
+  await picker.click();
+  await dialog.getByRole('button', { name: 'Delete layout' }).click();
+  await layouts.getByRole('option', { name: 'Inspection review' }).waitFor({ state: 'detached' });
+  await dialog.getByRole('button', { name: 'Reset layout' }).click();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  const [resetLayers, resetProperties] = await positions();
+  assert.ok(resetLayers < resetProperties);
+  await page.locator('.comparison-board').first().waitFor({ state: 'detached' });
+  assert.equal(await readFile(join(root, 'app.css'), 'utf8'), stylesheet);
+  console.log(
+    'PASS named layouts, legacy settings, panel widths, responsive fallback, and preservation of unsaved input',
+  );
+} finally {
+  await browser?.close();
+  await editor?.stop();
+  await app?.close();
+  await rm(root, { recursive: true, force: true });
+}
