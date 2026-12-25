@@ -3,6 +3,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { acceptanceDiagnostics } from './acceptance-diagnostics.mjs';
+import { captureAcceptance, visualAcceptance } from './acceptance-screenshot.mjs';
 import { createServer } from 'vite';
 import { TenaoshiServer } from '../dist/index.js';
 import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
@@ -20,8 +22,9 @@ createRoot(document.querySelector('#app')).render(<App/>)
 const css =
   '@media (prefers-color-scheme: dark) { body .chip { background:#111 } } .chip { display:block; background:#fff; width:180px; height:50px } .card { margin-top:1100px; margin-bottom:1400px } @media (max-width:480px) { .chip { width:130px } }';
 const read = (name = 'App.tsx') => readFile(join(root, name), 'utf8');
+const diagnostics = acceptanceDiagnostics();
 let vite, editor, browser;
-try {
+async function runAcceptance() {
   await writeFile(
     join(root, 'index.html'),
     '<html><head></head><body><div id="app"></div><script type="module" src="/App.tsx"></script></body></html>',
@@ -80,9 +83,13 @@ try {
     viewport: { width: 1500, height: 1000 },
   });
   const page = await context.newPage();
+  diagnostics.step('first visit language');
   const firstVisit = await browser.newPage({ locale: 'ja-JP' });
+  await diagnostics.observe(firstVisit);
   await firstVisit.goto('http://127.0.0.1:' + editor.server.address().port);
   await firstVisit.getByRole('combobox', { name: '表示言語', exact: true }).waitFor();
+  diagnostics.step('editor connection');
+  await diagnostics.observe(page);
   await firstVisit.close();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -118,6 +125,7 @@ try {
     await jsx.getByRole('button', { name: 'Apply changes' }).click();
     await jsx.waitFor({ state: 'hidden' });
   }
+  diagnostics.step('initial preview, insertion and workspace');
   await child.waitFor();
   {
     const png =
@@ -153,9 +161,11 @@ try {
     const copied = frame.locator('.destination strong');
     await copied.waitFor();
     const origin = await context.newPage();
+    await diagnostics.observe(origin);
     await origin.setContent('<strong>Copied</strong>');
     await origin.evaluate(() => window.getSelection().selectAllChildren(document.body));
     await origin.keyboard.press(mod + '+c');
+    await diagnostics.observe(page);
     await origin.close();
     await page.bringToFront();
     await select('Receiver');
@@ -247,13 +257,16 @@ try {
   await btn('Fit').click();
   console.log('PASS workspace pan, zoom, panel and layer state');
   // Exercise the whole keyboard path, including a filter that hides the selection.
+  diagnostics.step('responsive panels, staging, apply and Undo');
   for (const size of [320, 600, 1500]) {
     await page.setViewportSize({ width: size, height: 1000 });
     for (const lang of ['ja', 'en']) {
       const ja = lang === 'ja';
+      const captureNarrow = visualAcceptance && size === 320 && ja;
       const label = (en, jp) => (ja ? jp : en);
       await page.getByRole('combobox', { name: /^(Editor language|表示言語)$/ }).selectOption(lang);
       await page.locator('html[lang=' + lang + ']').waitFor();
+      if (captureNarrow) await page.getByLabel('外観', { exact: true }).selectOption('dark');
       const layers = btn(label('Layers', 'レイヤー'));
       const properties = btn(label('Properties', 'プロパティ'));
       const reveal = async (button) => {
@@ -327,6 +340,10 @@ try {
       await changes.press('Enter');
       const dialog = page.getByRole('dialog', { name: label('Source changes', 'ソースの変更') });
       await dialog.locator('pre').filter({ hasText: '201px' }).waitFor();
+      if (captureNarrow) {
+        await page.locator('.workbench[data-appearance=dark]').waitFor();
+        await captureAcceptance(page, 'narrow-ja-dark');
+      }
       if (size === 1500 && !ja) {
         const picker = dialog.locator('.page-impact');
         await picker.getByText(/Not visited.*pricing/).waitFor();
@@ -393,6 +410,7 @@ try {
       await undo.and(page.locator(':enabled')).press('Enter');
       await expectFile(css, 'app.css');
       await saveMode.selectOption('instant');
+      if (captureNarrow) await page.getByLabel('外観', { exact: true }).selectOption('system');
       // Leave the persisted compact panel closed for the reload check below.
       if (size <= 600) await properties.press('Enter');
       console.log('PASS keyboard layer selection, width, staged review and Undo', lang, size);
@@ -444,6 +462,7 @@ try {
   }
   await compare.click();
   console.log('PASS live and comparison previews follow the OS color scheme');
+  diagnostics.step('multiple boards and appearance');
   const settings = page.getByRole('dialog', { name: 'Page boards' });
   await btn('Page boards').click();
   await settings.getByLabel('Path 1').fill('/');
@@ -478,7 +497,12 @@ try {
   await page.getByLabel('Editor appearance').selectOption('dark');
   await checkBoard(child, homeBoard);
   await checkBoard(mirror, pricingBoard);
+  if (visualAcceptance) {
+    await page.locator('.workbench[data-appearance=dark]').waitFor();
+    await captureAcceptance(page, 'boards-dark');
+  }
   await page.getByLabel('Editor appearance').selectOption('system');
+  diagnostics.step('board movement, persistence and guides');
   await select('Static child');
   await btn('Zoom in').click();
   await scroll.evaluate((el) => el.scrollBy(10, 10));
@@ -514,6 +538,10 @@ try {
   await checkBoard(child, pricingBoard);
   await expectFile(source);
   await expectFile(css, 'app.css');
+  if (visualAcceptance) {
+    assert.deepEqual(errors, []);
+    return;
+  }
   // Equal-sized boards change origin without triggering ResizeObserver.
   await btn('Page boards').click();
   await settings.getByLabel('Width 1').fill('390');
@@ -565,6 +593,7 @@ try {
   await page.locator('.comparison-board').waitFor({ state: 'detached' });
   await select('Static child');
   console.log('PASS independent board layout, preferences, switching, restoration and reset');
+  diagnostics.step('viewport presets and source drafts');
   const viewport = async (name) => {
     await page.getByRole('combobox', { name: 'Viewport', exact: true }).click();
     await page.getByRole('option', { name, exact: true }).click();
@@ -576,10 +605,12 @@ try {
   const sizeName = sizesDialog.getByLabel('Size name');
   const beforeSizes = await read();
   const otherTab = await context.newPage();
+  await diagnostics.observe(otherTab);
   otherTab.setDefaultTimeout(10000);
   await otherTab.goto(page.url());
   const otherViewport = otherTab.getByRole('combobox', { name: 'Viewport', exact: true });
   await otherViewport.waitFor();
+  await diagnostics.observe(page);
   await page.bringToFront();
   await openSizes();
   await sizeName.fill('Desktop');
@@ -610,6 +641,7 @@ try {
   await sizeName.fill('Kiosk');
   await sizesDialog.getByLabel('Width (px)').fill('400');
   await btn('Update and use').click();
+  await diagnostics.observe(otherTab);
   await otherTab.bringToFront();
   await otherViewport.click();
   await otherTab.getByRole('option', { name: 'Tablet', exact: true }).click();
@@ -623,13 +655,16 @@ try {
   await otherDialog.getByLabel('Project sizes').selectOption({ index: 1 });
   await otherDialog.getByLabel('Width (px)').fill('401');
   await otherDialog.getByRole('button', { name: 'Update and use' }).click();
+  await diagnostics.observe(page);
   await page.bringToFront();
   assert.deepEqual(await pollPreview(dimensions, (d) => d[0] === 401), [401, 710]);
+  await diagnostics.observe(otherTab);
   await otherTab.bringToFront();
   await otherTab.getByRole('button', { name: 'Viewport sizes', exact: true }).click();
   await otherDialog.getByLabel('Width (px)').fill('400');
   await otherDialog.getByRole('button', { name: 'Update and use' }).click();
   await otherDialog.waitFor({ state: 'detached' });
+  await diagnostics.observe(page);
   await page.bringToFront();
   await page.reload();
   await select('Static child');
@@ -668,10 +703,12 @@ try {
   await sizeName.fill('Restored');
   await sizesDialog.getByLabel('Width (px)').fill('431');
   await sizesDialog.getByLabel('Height (px)').fill('723');
+  await diagnostics.observe(otherTab);
   await otherTab.bringToFront();
   await otherTab.getByRole('button', { name: 'Viewport sizes', exact: true }).click();
   await otherDialog.getByRole('button', { name: 'Delete', exact: true }).click();
   await otherViewport.filter({ hasText: 'Desktop' }).waitFor();
+  await diagnostics.observe(page);
   await page.bringToFront();
   await sizesDialog.getByRole('status').filter({ hasText: 'deleted in another tab' }).waitFor();
   assert.equal(await sizesDialog.getByLabel('Project sizes').inputValue(), '');
@@ -823,6 +860,7 @@ try {
       },
     };
   });
+  diagnostics.step('board and selection downloads');
   const rounds = Number(process.env.TENAOSHI_CAPTURE_ROUNDS ?? 1);
   assert.ok(Number.isSafeInteger(rounds) && rounds >= 1 && rounds <= 20);
   for (const target of Array.from({ length: rounds }, () => ['board', 'selection']).flat()) {
@@ -972,6 +1010,7 @@ try {
   await btn('Undo').click();
   await expectFile(source);
   console.log('PASS React park, move, restore, selection after extraction, reload and Undo');
+  diagnostics.step('scroll animation and grid interactions');
   await select('Scroll card');
   await btn('Animation').click();
   const dialog = page.getByRole('dialog', { name: 'CSS animation' });
@@ -1545,6 +1584,7 @@ try {
   }
   assert.deepEqual(errors, []);
   console.log('PASS grid tracks and gap, mobile override, reload and exact Undo');
+  diagnostics.step('narrow panels and language persistence');
   await language.selectOption('ja');
   await page.reload();
   await japanese.waitFor();
@@ -1612,7 +1652,15 @@ try {
   await btn('Add pin').waitFor();
   assert.deepEqual(errors, []);
   console.log('PASS language persistence, narrow panels, compact tabs and staged edits');
+}
+
+try {
+  await runAcceptance();
+} catch (error) {
+  await diagnostics.finish(error);
+  throw error;
 } finally {
+  await diagnostics.finish();
   await browser?.close();
   await editor?.stop();
   await vite?.close();
