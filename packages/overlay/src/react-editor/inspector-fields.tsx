@@ -219,11 +219,16 @@ export function usePropertyDraft(
   const recovered = useSyncExternalStore(editor.drafts?.subscribe ?? noSubscription, () =>
     editor.drafts?.getProperty(field || undefined),
   );
+  const [previousRecovered, setPreviousRecovered] = useState(recovered);
+  if (previousRecovered !== recovered) {
+    setPreviousRecovered(recovered);
+    if (recovered !== undefined) setInput(recovered);
+  }
   function setDraft(value: string | null) {
     setInput(value);
     if (field) editor.drafts?.setProperty(field, value);
   }
-  return [input ?? recovered ?? null, setDraft] as const;
+  return [recovered ?? input ?? null, setDraft] as const;
 }
 
 export function StyleInput({

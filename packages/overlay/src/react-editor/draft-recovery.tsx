@@ -1,11 +1,20 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import type { useAnnotations } from './annotations.js';
-import type { DraftSelection, SavedDraft, SourceRevision } from './draft-storage.js';
+import {
+  propertyDraftKey,
+  type DraftProperty,
+  type DraftSelection,
+  type DraftStorage,
+  type SavedDraft,
+  type SourceRevision,
+} from './draft-storage.js';
 import { useLanguage, useMessages } from './language.js';
 import type { EditorSession } from './session.js';
 
 type Notes = ReturnType<typeof useAnnotations>;
+type InputConflict = { saved: DraftProperty; current: DraftProperty };
+type RestoreChoice = 'review' | 'keep-current' | 'restore-saved';
 const noDraft = { offer: undefined, error: false };
 const noop = () => () => {};
 
@@ -25,7 +34,12 @@ async function openRecoveryPath(editor: EditorSession, target: DraftSelection) {
   });
 }
 
-async function reviewRecovery(editor: EditorSession, draft: SavedDraft, notes: Notes) {
+async function reviewRecovery(
+  editor: EditorSession,
+  draft: SavedDraft,
+  notes: Notes,
+  store: DraftStorage,
+) {
   const staged = draft.staged;
   const edits =
     staged?.entries.map(({ edit }) => ({ file: edit.file, digest: edit.expectedDigest })) ?? [];
@@ -101,7 +115,12 @@ async function reviewRecovery(editor: EditorSession, draft: SavedDraft, notes: N
       restoreAnnotation = undefined;
     }
   }
+  const inputConflicts = usableFields.flatMap((saved) => {
+    const current = store.conflictingProperty(saved);
+    return current ? [{ saved, current }] : [];
+  });
   return {
+    inputConflicts,
     conflicts: [...conflicts],
     staged: restoreStaged,
     annotation: restoreAnnotation,
@@ -131,7 +150,10 @@ export function DraftRecovery({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState(false);
   const [conflicts, setConflicts] = useState<string[]>([]);
+  const [inputConflicts, setInputConflicts] = useState<InputConflict[]>([]);
   const view = store?.getView();
+  const restoreDisabled =
+    busy || snapshot.connection !== 'ready' || !snapshot.previewReady || snapshot.saving;
 
   useEffect(() => {
     if (!store) return;
@@ -143,32 +165,41 @@ export function DraftRecovery({
     return editor.subscribe(saveSelection);
   }, [editor, store]);
 
-  async function restore(draft: SavedDraft, skipConflicts: boolean) {
+  async function restore(draft: SavedDraft, choice: RestoreChoice) {
     if (!store || busy) return;
     setBusy(true);
     setProblem(false);
     try {
-      const result = await reviewRecovery(editor, draft, notes);
+      const result = await reviewRecovery(editor, draft, notes, store);
       setConflicts(result.conflicts);
+      setInputConflicts(result.inputConflicts);
       if (
-        result.conflicts.length &&
-        (!skipConflicts || result.conflicts.some((file) => !conflicts.includes(file)))
+        (result.conflicts.length || result.inputConflicts.length) &&
+        (choice === 'review' ||
+          result.conflicts.some((file) => !conflicts.includes(file)) ||
+          JSON.stringify(result.inputConflicts) !== JSON.stringify(inputConflicts))
       )
         return;
+      const conflicting = new Set(
+        result.inputConflicts.map(({ saved }) => propertyDraftKey(saved)),
+      );
+      const fields =
+        choice === 'keep-current'
+          ? result.fields.filter((field) => !conflicting.has(propertyDraftKey(field)))
+          : result.fields;
       if (result.staged) {
         if (!editor.staged.restore(result.staged)) throw Error('Another draft is already open.');
         editor.replayRecoveredStage();
-      } else if (result.fields.length) {
-        editor.staged.setMode(result.fields.at(-1)?.mode ?? 'instant');
+      } else if (fields.length) {
+        editor.staged.setMode(fields.at(-1)?.mode ?? 'instant');
       }
       if (result.annotation) {
         notes.setComposer(result.annotation);
         showAnnotations();
       }
-      const layer =
-        result.layer ?? (result.fields[0] && editor.recoveryLayer(result.fields[0].target));
+      const layer = result.layer ?? (fields[0] && editor.recoveryLayer(fields[0].target));
       if (layer) editor.select(layer);
-      store.consume(result.fields);
+      store.consume(fields);
       dialog.current?.close();
     } catch {
       setProblem(true);
@@ -193,6 +224,7 @@ export function DraftRecovery({
             onClick={() => {
               setProblem(false);
               setConflicts([]);
+              setInputConflicts([]);
               dialog.current?.showModal();
             }}
           />
@@ -279,6 +311,21 @@ export function DraftRecovery({
                     </ul>
                   </div>
                 )}
+                {inputConflicts.length > 0 && (
+                  <div role="alert">
+                    <p className="staged-error">
+                      {t('Some properties have both a current and a saved input.')}
+                    </p>
+                    <ul>
+                      {inputConflicts.map(({ saved, current }) => (
+                        <li key={propertyDraftKey(saved)}>
+                          {saved.property} · {t('Current input {0}', current.value)} ·{' '}
+                          {t('Saved input {0}', saved.value)}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
                 {problem && (
                   <p role="alert" className="staged-error">
                     {t('Could not check draft sources. Try again when the editor is ready.')}
@@ -303,22 +350,37 @@ export function DraftRecovery({
                     store?.consume();
                   }}
                 />
+                {inputConflicts.length > 0 && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    label={t('Keep current inputs and restore matching items')}
+                    isDisabled={restoreDisabled}
+                    onClick={() => void restore(offer, 'keep-current')}
+                  />
+                )}
                 <Button
                   size="sm"
                   variant="primary"
                   label={t(
-                    conflicts.length
-                      ? 'Discard conflicts and restore matching items'
-                      : 'Restore draft',
+                    inputConflicts.length
+                      ? 'Replace current inputs with saved values'
+                      : conflicts.length
+                        ? 'Discard conflicts and restore matching items'
+                        : 'Restore draft',
                   )}
-                  isDisabled={
-                    busy ||
-                    snapshot.connection !== 'ready' ||
-                    !snapshot.previewReady ||
-                    snapshot.saving
-                  }
+                  isDisabled={restoreDisabled}
                   isLoading={busy}
-                  onClick={() => void restore(offer, conflicts.length > 0)}
+                  onClick={() =>
+                    void restore(
+                      offer,
+                      inputConflicts.length
+                        ? 'restore-saved'
+                        : conflicts.length
+                          ? 'keep-current'
+                          : 'review',
+                    )
+                  }
                 />
               </footer>
             </div>

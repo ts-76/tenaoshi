@@ -242,6 +242,14 @@ export async function openDraftStorage(project?: string, credential?: string) {
       change({ fields });
       notify();
     },
+    conflictingProperty(field: DraftProperty) {
+      return active.fields.find(
+        (current) =>
+          propertyDraftKey(current) === propertyDraftKey(field) &&
+          (current.value !== field.value ||
+            (current.mode ?? 'instant') !== (field.mode ?? 'instant')),
+      );
+    },
     getProperty(field?: DraftProperty) {
       if (!field) return;
       return active.fields.find(
@@ -254,11 +262,11 @@ export async function openDraftStorage(project?: string, credential?: string) {
     },
     consume(fields: DraftProperty[] = []) {
       pending = pending.slice(1);
-      const current = new Set(active.fields.map(propertyDraftKey));
+      const restored = new Set(fields.map(propertyDraftKey));
       change({
         fields: [
-          ...active.fields,
-          ...fields.filter((field) => !current.has(propertyDraftKey(field))),
+          ...active.fields.filter((field) => !restored.has(propertyDraftKey(field))),
+          ...fields,
         ],
       });
       notify();

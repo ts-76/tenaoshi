@@ -1,6 +1,12 @@
 import { projectHealthJapanese } from './project-health-messages.js';
 
 export const japanese: Readonly<Record<string, string>> = {
+  'Some properties have both a current and a saved input.':
+    '同じプロパティに現在の入力と退避した入力があります。',
+  'Current input {0}': '現在の入力 {0}',
+  'Saved input {0}': '退避した入力 {0}',
+  'Keep current inputs and restore matching items': '現在の入力を残し、一致する項目を復元',
+  'Replace current inputs with saved values': '現在の入力を退避した値で置き換える',
   'This annotation was already saved with different text.': 'この注釈は別の本文で保存済みです。',
   'Review recovered draft': '退避した下書きを確認',
   'Drafts are kept in this browser tab for 7 days. Choose Discard to delete this draft now.':

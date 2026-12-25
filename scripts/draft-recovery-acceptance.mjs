@@ -155,14 +155,51 @@ try {
   await pickTarget();
   await mode.selectOption('staged');
   await width.and(page.locator(':enabled')).waitFor();
+  await width.fill('135');
+  await hardReload();
+  await pickTarget();
+  await width.and(page.locator(':enabled')).waitFor();
+  await width.fill('180');
+  await reviewDraft.click();
+  await recovery.getByRole('button', { name: 'Restore draft', exact: true }).click();
+  await recovery.getByText(/Current input 180 · Saved input 135/).waitFor();
+  await recovery.getByRole('button', { name: 'Close', exact: true }).click();
+  assert.equal(await width.inputValue(), '180');
+  const bothInputs = JSON.stringify(await persisted());
+  assert.match(bothInputs, /"mode":"staged","value":"135"/);
+  assert.match(bothInputs, /"mode":"instant","value":"180"/);
+
+  await hardReload();
+  await reviewDraft.click();
+  await recovery.getByRole('button', { name: 'Restore draft', exact: true }).click();
+  await recovery.waitFor({ state: 'hidden' });
+  await pollPreview(
+    () => width.inputValue(),
+    (value) => value === '135',
+  );
+  await reviewDraft.click();
+  await recovery.getByRole('button', { name: 'Restore draft', exact: true }).click();
+  await recovery.getByText(/Current input 135 · Saved input 180/).waitFor();
+  await recovery
+    .getByRole('button', { name: 'Keep current inputs and restore matching items' })
+    .click();
+  await recovery.waitFor({ state: 'hidden' });
+  assert.equal(await mode.inputValue(), 'staged');
+  assert.equal(await width.inputValue(), '135');
+  await width.press('Escape');
   await width.fill('140');
   assert.match(
     JSON.stringify(await persisted()),
     /"property":"width","mode":"staged","value":"140"/,
   );
   await hardReload();
+  await pickTarget();
+  await width.and(page.locator(':enabled')).waitFor();
+  await width.fill('181');
   await reviewDraft.click();
   await recovery.getByRole('button', { name: 'Restore draft', exact: true }).click();
+  await recovery.getByText(/Current input 181 · Saved input 140/).waitFor();
+  await recovery.getByRole('button', { name: 'Replace current inputs with saved values' }).click();
   await recovery.waitFor({ state: 'hidden' });
   await width.and(page.locator(':enabled')).waitFor();
   assert.equal(await mode.inputValue(), 'staged');
@@ -170,6 +207,7 @@ try {
     () => width.inputValue(),
     (value) => value === '140',
   );
+  assert.doesNotMatch(JSON.stringify(await persisted()), /"value":"181"/);
   await width.press('Enter');
   await getButton('Review changes').waitFor();
   await unchanged();
