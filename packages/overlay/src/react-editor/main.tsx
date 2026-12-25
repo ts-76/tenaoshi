@@ -37,7 +37,10 @@ import {
   resetWorkspace,
   observeSizes,
   latestSizes,
+  currentArrangement,
 } from './workspace.js';
+import { layoutWidths, type PreviewSplit, type WorkspaceArrangement } from './workspace-layouts.js';
+import { WorkspaceLayoutPicker } from './workspace-layout-picker.js';
 import { LocalExport } from './local-export.js';
 import { captureBoard } from './preview-sharing.js';
 import { ProjectHealth } from './project-health.js';
@@ -491,6 +494,9 @@ function Canvas({
   annotations,
   onViewportChange,
   styleScope,
+  split,
+  setSplit,
+  compact,
 }: {
   editor: EditorSession;
   layout: PageLayout | null;
@@ -500,6 +506,9 @@ function Canvas({
   styleScope: StyleScope;
   annotations?: AnnotationCanvasProps;
   onViewportChange?: (size: { width: number; height: number }) => void;
+  split: PreviewSplit;
+  setSplit: (next: PreviewSplit) => void;
+  compact: boolean;
 }) {
   const t = useMessages();
 
@@ -508,7 +517,8 @@ function Canvas({
   const [labelHost, setLabelHost] = useState<HTMLDivElement | null>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [sceneSize, setSceneSize] = useState<{ width: number; height: number } | null>(null);
-  const [compareWidths, setComparing] = useState(false);
+  const compareWidths = !compact && split !== 'single';
+  const verticalComparison = compareWidths && split === 'vertical' && !layout;
   const [configure, setConfigure] = useState(false);
   const comparing = !!layout || compareWidths;
   const activePage = layout?.pages[layout.active];
@@ -573,10 +583,16 @@ function Canvas({
   const positions = layout ? boardPositions(layout.pages, viewport.height) : [];
   const totalWidth = layout
     ? Math.max(...positions.map((p) => p.x + p.width))
-    : comparing
-      ? boards.reduce((sum, board) => sum + board.width, 0)
-      : width;
-  const totalHeight = layout ? Math.max(...positions.map((p) => p.y + p.height)) : height;
+    : verticalComparison
+      ? Math.max(...boards.map((board) => board.width))
+      : comparing
+        ? boards.reduce((sum, board) => sum + board.width, 0)
+        : width;
+  const totalHeight = layout
+    ? Math.max(...positions.map((p) => p.y + p.height))
+    : verticalComparison
+      ? height * boards.length
+      : height;
   const gaps = compareWidths && !layout ? boardGap * (boards.length - 1) : 0;
 
   const [schemeWarnings, setSchemeWarnings] = useState<Record<number, string>>({});
@@ -601,7 +617,6 @@ function Canvas({
     setSchemeWarnings({});
     setBoardRevision((revision) => revision + 1);
     setConfigure(false);
-    setComparing(false);
     setLayout(next);
     remember({ pageLayout: next });
     if (fit) navigation.fit();
@@ -616,8 +631,9 @@ function Canvas({
         Math.max(
           0.1,
           Math.min(
-            (sceneSize.width - 48 - gaps) / totalWidth,
-            (sceneSize.height - 132) / totalHeight,
+            (sceneSize.width - 48 - (verticalComparison ? 0 : gaps)) / totalWidth,
+            (sceneSize.height - 132 - (verticalComparison ? gaps + 24 * (boards.length - 1) : 0)) /
+              totalHeight,
           ),
         ),
       )
@@ -974,7 +990,7 @@ function Canvas({
           }}
         />
         <IconButton
-          isDisabled={!!layout}
+          isDisabled={!!layout || compact}
           label={t('Compare viewports')}
           tooltip={t('Compare Desktop, Tablet and Mobile')}
           size="sm"
@@ -983,7 +999,7 @@ function Canvas({
           icon={<Icon icon={Columns3} size="sm" />}
           onClick={() => {
             navigation.fit();
-            setComparing(!comparing);
+            setSplit(compareWidths ? 'single' : 'horizontal');
           }}
         />
         <IconButton
@@ -1012,6 +1028,7 @@ function Canvas({
           <div
             className="canvas-stage"
             data-comparing={comparing}
+            data-stacked={verticalComparison}
             data-pages={!!layout}
             style={
               sceneSize
@@ -1395,11 +1412,20 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
   }, [language]);
   const snapshot = useSyncExternalStore(editor.subscribe, editor.getSnapshot);
   const compact = useSyncExternalStore(subscribeToLayout, isCompactLayout);
-  const [compactPanel, setCompactPanel] = useState<Panel | null>(workspace.compact ?? null);
+  const [initialArrangement] = useState(currentArrangement);
+  const [compactPanel, setCompactPanel] = useState<Panel | null>(initialArrangement.compact);
   useEffect(() => {
     if (compact) remember({ compact: compactPanel });
   }, [compact, compactPanel]);
-  const [panels, setPanels] = useState(workspace.panels ?? { layers: true, properties: true });
+  const [panels, setPanels] = useState({
+    layers: initialArrangement.layers.shown,
+    properties: initialArrangement.properties.shown,
+  });
+  const [dock, setDock] = useState({
+    layers: initialArrangement.layers.dock,
+    properties: initialArrangement.properties.dock,
+  });
+  const [split, setSplit] = useState(initialArrangement.split);
   useEffect(() => remember({ panels }), [panels]);
   const [theme, setTheme] = useState(() => {
     try {
@@ -1418,7 +1444,10 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
       /* Storage is optional. */
     }
   }, [theme]);
-  const layers = useResizable({ defaultSize: 224, minSize: 176, maxSize: 320 });
+  const layers = useResizable({
+    ...layoutWidths.layers,
+    defaultSize: initialArrangement.layers.width,
+  });
   const [rightTab, setRightTab] = useState<RightTab>('properties');
   const [sharingPreview, setSharingPreview] = useState(false);
   const [placing, setPlacing] = useState(false);
@@ -1428,7 +1457,32 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
   const capturing = useRef(false);
   const pendingAnnotationJump = useRef<string | undefined>(undefined);
   const annotations = useAnnotations(config, rightTab === 'annotations');
-  const properties = useResizable({ defaultSize: 288, minSize: 244, maxSize: 360 });
+  const properties = useResizable({
+    ...layoutWidths.properties,
+    defaultSize: initialArrangement.properties.width,
+  });
+  const arrangement = useMemo(
+    (): WorkspaceArrangement => ({
+      layers: { shown: panels.layers, width: Math.round(layers.size), dock: dock.layers },
+      properties: {
+        shown: panels.properties,
+        width: Math.round(properties.size),
+        dock: dock.properties,
+      },
+      compact: compactPanel,
+      split,
+    }),
+    [panels, layers.size, properties.size, dock, compactPanel, split],
+  );
+  useEffect(() => remember({ arrangement }), [arrangement]);
+  function applyArrangement(next: WorkspaceArrangement) {
+    setPanels({ layers: next.layers.shown, properties: next.properties.shown });
+    setDock({ layers: next.layers.dock, properties: next.properties.dock });
+    setCompactPanel(next.compact);
+    setSplit(next.split);
+    layers.resize(next.layers.width);
+    properties.resize(next.properties.width);
+  }
   const showLayers = compact ? compactPanel === 'layers' : panels.layers;
   const showProperties = compact ? compactPanel === 'properties' : panels.properties;
   const name = snapshot.saving
@@ -1578,6 +1632,8 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
         className="workbench"
         data-appearance={appearance}
         data-compact={compact}
+        data-layers-dock={dock.layers}
+        data-properties-dock={dock.properties}
         padding={0}
         height="fill"
         header={
@@ -1689,6 +1745,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                 <Button size="sm" label={t('Reload')} onClick={() => location.reload()} />
               )}
               <ProjectHealth editor={editor} snapshot={snapshot} sharing={sharingPreview} />
+              <WorkspaceLayoutPicker arrangement={arrangement} apply={applyArrangement} />
               <select
                 aria-label={t('Editor language')}
                 value={language}
@@ -1746,8 +1803,10 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
             </LayoutPanel>
             {showLayers && !compact && (
               <ResizeHandle
+                className="layers-dock-handle"
                 resizable={layers.props}
                 label={t('Resize layers panel')}
+                isReversed={dock.layers === 'right'}
                 isAlwaysVisible={false}
                 pillPlacement="center"
               />
@@ -1762,6 +1821,9 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
             viewport={config.viewport}
             snapshot={snapshot}
             styleScope={styleScope}
+            split={split}
+            setSplit={setSplit}
+            compact={compact}
             onViewportChange={setPreviewViewport}
             annotations={
               config.annotationsUrl && rightTab === 'annotations'
@@ -1782,9 +1844,10 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
           <>
             {showProperties && !compact && (
               <ResizeHandle
+                className="properties-dock-handle"
                 resizable={properties.props}
                 label={t('Resize properties panel')}
-                isReversed
+                isReversed={dock.properties === 'right'}
                 isAlwaysVisible={false}
                 pillPlacement="center"
               />
