@@ -73,12 +73,15 @@ try {
 
   let loseApplyReply = false;
   let transaction;
+  let navigationWrites;
   await context.routeWebSocket(
     (url) => url.port === String(port) && url.pathname === '/',
     (socket) => {
       const server = socket.connectToServer();
       socket.onMessage((data) => {
         const message = JSON.parse(data);
+        if (message.type === 'edit' || message.type === 'batch-edit')
+          navigationWrites?.push(message.type);
         if (loseApplyReply && message.type === 'batch-edit') transaction = message.transactionId;
         server.send(data);
       });
@@ -708,10 +711,25 @@ try {
   await destinationPreview.locator('body').evaluate(() => window.location.assign('/alternate'));
   await destinationPreview.getByText('Alternate page marker').waitFor();
   await target(destinations).and(destinations.locator('[data-primary=true]')).waitFor();
-  await destinationWidth.and(destinations.locator(':enabled')).waitFor();
-  const alternateValue = await destinationWidth.inputValue();
-  await destinationWidth.press('Enter');
-  assert.equal(alternateValue, '210px');
+  const readyWidth = destinationWidth.and(destinations.locator(':enabled'));
+  await readyWidth.waitFor();
+  const initialWidth = await readyWidth.inputValue();
+  navigationWrites = [];
+  await readyWidth.press('Enter');
+  assert.notEqual(initialWidth, '175');
+  assert.equal(
+    await pollPreview(
+      () => readyWidth.inputValue(),
+      (value) => value === '210px',
+    ),
+    '210px',
+  );
+  assert.equal(
+    await destinationPreview
+      .locator('button.alternate')
+      .evaluate((button) => getComputedStyle(button).width),
+    '210px',
+  );
   assert.equal(await otherSheet(), css);
   const destinationInputs = (await persisted(destinations)).flatMap(
     (entry) => entry.draft?.fields ?? [],
@@ -720,6 +738,8 @@ try {
     destinationInputs.map(({ target, value }) => [target.path, value]),
     [['/', '175']],
   );
+  assert.deepEqual(navigationWrites, []);
+  navigationWrites = undefined;
   await destinations.close();
   console.log('PASS Enter after navigation does not save a different page’s unfinished input');
 
