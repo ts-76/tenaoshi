@@ -30,7 +30,7 @@ import {
 } from '@tenaoshi/core';
 import { arrangement, type Arrangement, type LayerBox } from './arrange.js';
 import { workspace } from './workspace.js';
-import { matchingWidths } from './responsive-boards.js';
+import { comparisonUrl, matchingWidths } from './responsive-boards.js';
 import { createMutationTransport } from '../mutation-transport.js';
 import { createSourceMapping, type SelectionRemap } from '../source-mapping.js';
 import {
@@ -923,7 +923,9 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         replayStaged = false;
         if (!staged.getSnapshot().applying)
           staged.replay((source, knownInstance) => {
-            const matches = findLayers(data.tree, source);
+            // A clean review may release this replay after a later render.
+            if (!snapshot.previewReady || replayStaged) return;
+            const matches = findLayers(snapshot.layers, source);
             return matches.length === 1
               ? matches[0].instanceId
               : matches.find((layer) => layer.instanceId === knownInstance)?.instanceId;
@@ -2081,14 +2083,14 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     const widthAtReview = frame?.clientWidth || context.width;
     const styleRulesAtReview = snapshot.styleRulesRevision;
     const previewStylesAtReview = snapshot.previewStylesRevision;
-    if (visibleScopeStillCurrent) {
+    async function readCurrentDestination(): Promise<DestinationContext> {
       const latest = await readAutoStyleContext(
         ref,
         target.instanceId,
         widthAtReview,
         readStyleSources(target),
       );
-      context = {
+      return {
         ...latest,
         preferred: shown.preferred,
         state: shown.state,
@@ -2099,13 +2101,9 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         stylexValues: shown.stylexValues,
       };
     }
-    const inline =
-      target.inlineStyle !== undefined || properties.some(context.inlineHas)
-        ? await inspectInline(ref, target.inlineStyle)
-        : [];
-    if (context.preferred === 'auto' && context.matchedRules) {
-      const mixedRoutes = await mixedStyleRoutes(
-        context,
+    const readRoutes = (current: DestinationContext) =>
+      mixedStyleRoutes(
+        current,
         target.styles,
         async (traceNames) =>
           (
@@ -2113,11 +2111,18 @@ export function createEditorSession(config: EditorConfig, location: Location) {
               type: 'tenaoshi:inspector-rules',
               instanceId: target.instanceId,
               traceNames,
-              traceState: context.state,
+              traceState: current.state,
             })
           ).trace,
         properties,
       );
+    if (visibleScopeStillCurrent) context = await readCurrentDestination();
+    const inline =
+      target.inlineStyle !== undefined || properties.some(context.inlineHas)
+        ? await inspectInline(ref, target.inlineStyle)
+        : [];
+    if (context.preferred === 'auto' && context.matchedRules) {
+      const mixedRoutes = await readRoutes(context);
       for (const property of properties) {
         if (context.mixedRoutes && context.mixedRoutes.get(property) !== mixedRoutes.get(property))
           throw new Error(mixedStyleReason);
@@ -2172,6 +2177,23 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         }))
       )
         throw new Error(translate('Save canceled. Your input is still available.'));
+      if (changed.length) {
+        // CSSOM changes during confirmation need not bump the editor's revision counters.
+        const current = await readCurrentDestination();
+        if (current.preferred === 'auto' && current.matchedRules)
+          current.mixedRoutes = await readRoutes(current);
+        for (const property of properties) {
+          if (
+            destinationKey(summarizeDestination(target, current, property)) !==
+            destinationKey(summarizeDestination(target, context, property))
+          )
+            throw new Error(
+              translate(
+                'The writeback destination changed during review. Review it again before saving.',
+              ),
+            );
+        }
+      }
     }
     const edits: StagedEdit[] = [];
     const width = styles.width != null && resolveStyleDestination(context, 'width');
@@ -3588,8 +3610,11 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     staged,
     reloadStagedPreview() {
       if (frame) {
+        const ready = snapshot.previewReady;
         update({ previewReady: false });
-        frame.setAttribute('src', frame.src);
+        // Reassigning a URL with a fragment can cause a same-document navigation.
+        if (ready) sendToPreview({ type: 'tenaoshi:reload-preview' });
+        else frame.src = comparisonUrl(preview.href, snapshot.previewPath, snapshot.previewSuffix);
       }
       void staged.review();
     },

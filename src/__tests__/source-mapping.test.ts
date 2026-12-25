@@ -3,6 +3,7 @@ import { afterEach, expect, test } from 'vite-plus/test';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { selectionSourceLocation } from '../../packages/overlay/src/react-editor/destination-summary.js';
 import { createSourceMapping } from '../../packages/overlay/src/source-mapping.js';
 import {
   computeNodeHash,
@@ -31,6 +32,14 @@ test.each(['class', 'style', 'text'])(
     expect(result).toContain(kind === 'class' ? 'p-4' : kind === 'style' ? 'red' : '>New</button>');
   },
 );
+
+test('recovery excerpts follow the mapped file and line even with numeric hashes', () => {
+  expect(selectionSourceLocation({ source: 'App.tsx:12:3:12345678' })).toEqual({
+    file: 'App.tsx',
+    line: 12,
+  });
+  expect(selectionSourceLocation({ source: 'App.tsx:0:1' })).toBeUndefined();
+});
 
 test('normalizes Windows paths and zero-based tree columns without confusing numeric hashes', () => {
   const mapping = createSourceMapping();

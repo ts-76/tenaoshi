@@ -53,13 +53,63 @@ try {
   page.on('request', (request) => {
     if (request.method() === 'POST' && request.url().includes('annotation')) annotationPosts++;
   });
+  // Make the next save stale without racing the file watcher or changing the fixture.
+  let staleSave = false;
+  await page.routeWebSocket(
+    (url) => url.port === String(editor.server.address().port),
+    (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((data) => {
+        if (staleSave && typeof data === 'string') {
+          const message = JSON.parse(data);
+          if (message.type === 'batch-edit') {
+            staleSave = false;
+            message.edits[0].expectedDigest = '0'.repeat(message.edits[0].expectedDigest.length);
+            server.send(JSON.stringify(message));
+            return;
+          }
+        }
+        server.send(data);
+      });
+    },
+  );
   await page.goto('http://127.0.0.1:' + editor.server.address().port);
   const layer = (name) => page.locator('.layer-select').filter({ hasText: name }).last();
   const width = page.getByRole('textbox', { name: 'Width', exact: true });
+  async function checkSizeRecovery(field, recovery) {
+    const explanation = recovery.locator('p.field-error');
+    const id = await explanation.getAttribute('id');
+    assert.ok(id);
+    assert.equal(await field.getAttribute('aria-describedby'), id);
+    const row = recovery.locator('xpath=ancestor::*[contains(@class,"inspector-row")][1]');
+    const box = await recovery.boundingBox();
+    const input = await field.boundingBox();
+    assert.ok(box.y >= input.y + input.height);
+    assert.ok(box.width >= (await row.boundingBox()).width - 1);
+    for (const action of await recovery.getByRole('button').all()) {
+      assert.ok(
+        await action.evaluate((el) =>
+          [el, ...el.querySelectorAll('*')].every(
+            (node) => !node.clientWidth || node.scrollWidth <= node.clientWidth + 1,
+          ),
+        ),
+        await action.innerText(),
+      );
+    }
+  }
   await layer('Dynamic').click();
   const dynamic = page.locator('[data-cause="dynamic"]').filter({ hasText: 'tokens.width' });
   await dynamic.getByText('Dynamic value', { exact: true }).waitFor();
   assert.ok(await width.isDisabled());
+  await checkSizeRecovery(width, dynamic);
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.locator('.workbench[data-compact="true"]').waitFor();
+  const properties = page.getByRole('button', { name: 'Properties', exact: true });
+  if ((await properties.getAttribute('aria-expanded')) !== 'true') await properties.click();
+  await dynamic.waitFor();
+  await checkSizeRecovery(width, dynamic);
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await page.locator('.workbench[data-compact="false"]').waitFor();
   await dynamic.getByRole('button', { name: 'View source excerpt' }).press('Enter');
   const excerpt = page.getByRole('dialog', { name: 'Source excerpt' });
   await excerpt.getByText(/stylex\.create\(\{ card: \{ width: tokens\.width/).waitFor();
@@ -79,9 +129,24 @@ try {
   const shared = page.locator('.inspector-size-controls [data-cause="shared"]').first();
   await shared.getByText('Shared source needs review', { exact: true }).waitFor();
   assert.ok(await width.isDisabled());
+  await checkSizeRecovery(width, shared);
+  await checkSizeRecovery(
+    page.getByRole('textbox', { name: 'Height', exact: true }),
+    page.locator('.inspector-size-controls [data-cause="shared"]').nth(1),
+  );
   await shared.getByRole('button', { name: 'Switch to Instant' }).press('Enter');
   await width.and(page.locator(':enabled')).waitFor();
   await layer('Shared one').and(page.locator('[data-primary=true]')).waitFor();
+  await unchanged();
+
+  staleSave = true;
+  await width.fill('142');
+  await width.press('Enter');
+  const conflict = page.locator('.inspector-size-controls [data-cause="conflict"]');
+  await conflict.waitFor();
+  await checkSizeRecovery(width, conflict);
+  await conflict.getByRole('button', { name: 'Recheck selected source' }).press('Enter');
+  await width.and(page.locator(':enabled')).waitFor();
   await unchanged();
 
   await page.getByRole('tab', { name: 'Annotations', exact: true }).click();

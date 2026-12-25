@@ -83,6 +83,8 @@ export function createStagedChanges(options: {
   const drafts = new Map<string, Draft>();
   const listeners = new Set<() => void>();
   let draftId: string | undefined;
+  let replayBlocked = false;
+  let deferredReplay: Parameters<typeof replay>[0];
   let state: StagedSnapshot = {
     mode: 'instant',
     count: 0,
@@ -91,6 +93,10 @@ export function createStagedChanges(options: {
   };
 
   function update(change: Partial<StagedSnapshot>) {
+    // A replacement element can have the same source coordinates after a reload.
+    if (!drafts.size) replayBlocked = false;
+    else if (change.review?.status === 'ready') replayBlocked = Boolean(change.review.conflict);
+    else if (change.review && change.review.status !== 'idle') replayBlocked = true;
     state = { ...state, ...change, count: drafts.size };
     options.onChange?.(state);
     for (const listener of listeners) listener();
@@ -342,6 +348,11 @@ export function createStagedChanges(options: {
   }
 
   function replay(resolveInstance?: (source: string, knownInstance: string) => string | undefined) {
+    if (replayBlocked) {
+      deferredReplay = resolveInstance;
+      return;
+    }
+    deferredReplay = undefined;
     for (const draft of drafts.values()) {
       if (!resolveInstance) {
         show(draft);
@@ -362,6 +373,7 @@ export function createStagedChanges(options: {
   function clear(keep: boolean) {
     if (draftId) options.release(draftId);
     draftId = undefined;
+    deferredReplay = undefined;
     options.postToPreview({ type: 'tenaoshi:clear-preview', channel: 'staged', keep });
     options.postToPreview({ type: 'tenaoshi:clear-text-preview', keep });
     drafts.clear();
@@ -388,6 +400,7 @@ export function createStagedChanges(options: {
             }
           : { status: 'error', error: result.error },
       });
+      if (!replayBlocked && deferredReplay) replay(deferredReplay);
     } catch (error) {
       if (state.review === pending)
         update({ review: { status: 'error', error: errorMessage(error) } });

@@ -588,6 +588,9 @@ try {
   await expectTarget('Auto · .responsive · (width <= 600px)');
   const details = page.locator('.property-details');
   await details.locator('> summary').click();
+  // Properties follows the last focused field (Height) across viewport changes.
+  await details.getByRole('combobox', { name: 'Inspect property' }).click();
+  await page.getByRole('option', { name: 'width', exact: true }).click();
   await details.getByText('220px', { exact: true }).waitFor();
   await details.locator('dt:has-text("Override") + dd').filter({ hasText: '150px' }).waitFor();
   const removeWidth = details.getByRole('button', { name: 'Remove width override' });

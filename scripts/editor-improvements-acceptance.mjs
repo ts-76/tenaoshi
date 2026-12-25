@@ -271,7 +271,11 @@ try {
       await overview.filter({ hasText: 'app.css' }).waitFor();
       assert.match(await overview.innerText(), ja ? /適用元/ : /Source/);
       assert.match(await overview.innerText(), ja ? /保存先/ : /Save to/);
-      assert.match(await overview.innerText(), ja ? /共有ルール/ : /Shared rule/);
+      for (const text of ja
+        ? ['ファイル', '影響範囲', '複数の要素で共有']
+        : ['File', 'Impact', 'Shared']) {
+        await overview.getByText(text, { exact: true }).waitFor();
+      }
       const saveMode = page.getByLabel(label('Writeback mode', '保存方法'), { exact: true });
       await saveMode.selectOption('staged');
       const field = page.getByRole('textbox', { name: label('Width', '幅'), exact: true });

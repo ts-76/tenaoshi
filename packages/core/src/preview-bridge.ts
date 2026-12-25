@@ -1497,6 +1497,10 @@ export function tenaoshiBridge(
     // the page navigates; ancestorOrigins names the embedding page for the whole session.
     if (!trustedWindowMessage(e, window.parent, getEditorUrl())) return;
     if (!e.data) return;
+    if (e.data.type === 'tenaoshi:reload-preview') {
+      window.location.reload();
+      return;
+    }
     if (e.data.type === 'tenaoshi:watch-states') {
       watchingStates = e.data.enabled === true;
       // Opening details with the keyboard may already be inside a hover.

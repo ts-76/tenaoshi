@@ -1,4 +1,5 @@
 import { baseStyleSelector } from '@tenaoshi/core';
+import { createSourceMapping } from '../source-mapping.js';
 import type { Selection } from './editor-model.js';
 import {
   componentScope,
@@ -8,9 +9,11 @@ import {
   type DestinationContext,
 } from './style-destinations.js';
 
-export function selectionSourceLocation(selection: Selection) {
-  const source = /^(.*):(\d+):\d+(?::[a-f0-9-]+)?$/i.exec(selection.source);
-  return source ? { file: source[1], line: Number(source[2]) } : undefined;
+const mapping = createSourceMapping();
+
+export function selectionSourceLocation(selection: Pick<Selection, 'source'>) {
+  const ref = mapping.parse(selection.source);
+  return ref ? { file: ref.file, line: ref.line } : undefined;
 }
 
 export function summarizeDestination(
