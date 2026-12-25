@@ -70,9 +70,12 @@ server
   .start()
   .then(() => {
     const host = config.remoteAccess ? 'localhost' : '127.0.0.1';
-    console.log(`[Tenaoshi] Visual design workspace server listening on ws://${host}:${port}`);
+    const listeningPort = server.servedPort();
     console.log(
-      `[Tenaoshi] Editor: http://${host}:${port}  (preview of the dev server on port ${targetPort})`,
+      `[Tenaoshi] Visual design workspace server listening on ws://${host}:${listeningPort}`,
+    );
+    console.log(
+      `[Tenaoshi] Editor: http://${host}:${listeningPort}  (preview of the dev server on port ${targetPort})`,
     );
   })
   .catch((err: any) => {

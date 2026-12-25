@@ -53,11 +53,5 @@ jobs:
       - name: Install Chromium and Firefox
         run: vp exec playwright install --with-deps chromium firefox
 
-      - name: Grid clipping in Chromium and Firefox
-        run: node scripts/grid-clipping-acceptance.mjs
-
-      - name: Combined editing regression
-        run: vp run test:combined
-
       - name: Browser acceptance checks
-        run: vp run test:consumer && vp run test:hosted && vp run test:next
+        run: vp run test:acceptance

@@ -37,6 +37,7 @@ for (const version of [3, 4]) {
       await writeFile(join(root, name), code);
     vite = await createServer({
       root,
+      cacheDir: '.vite',
       configFile: false,
       plugins: [
         tenaoshiSourceStamping({ editor: false }),

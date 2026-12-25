@@ -1,0 +1,71 @@
+name: Visual regression
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      probe:
+        description: Simulate a failure on the first HMR attempt
+        type: choice
+        options: [none, shift, timeout]
+        default: none
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VP_GIT_HOOKS: 0
+  TZ: UTC
+
+jobs:
+  visual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Vite+
+        uses: voidzero-dev/setup-vp@v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: true
+          run-install: '{ args: ["--frozen-lockfile"] }'
+
+      - name: Build bundled editor
+        run: vp run build
+
+      - name: Install Chromium and screenshot fonts
+        run: |
+          vp exec playwright install --with-deps chromium
+          sudo apt-get install -y fonts-liberation fonts-noto-cjk
+          fc-match Arial
+          fc-match 'sans-serif:lang=ja'
+
+      - name: Compare screenshots
+        id: visual
+        env:
+          TENAOSHI_VISUAL_PROBE: ${{ inputs.probe || 'none' }}
+        run: |
+          args=()
+          case "$TENAOSHI_VISUAL_PROBE" in
+            shift|timeout) args+=(--grep project-health) ;;
+          esac
+          vp exec playwright test --config scripts/visual-regression.config.mjs --fail-on-flaky-tests "${args[@]}"
+
+      - name: Upload visual failures and retry diagnostics
+        if: always() && steps.visual.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-regression-${{ github.run_attempt }}
+          path: .tmp/visual-regression/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
