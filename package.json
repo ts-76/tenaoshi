@@ -84,8 +84,8 @@
     "@babel/parser": "^7.24.0",
     "@babel/traverse": "^7.24.0",
     "@babel/types": "^7.24.0",
-    "@hono/node-server": "2.1.11",
-    "@modelcontextprotocol/server": "2.5.0",
+    "@hono/node-server": "2.1.13",
+    "@modelcontextprotocol/server": "2.6.0",
     "@vue/compiler-sfc": "^3.5.46",
     "chokidar": "^3.6.0",
     "hono": "4.13.23",
@@ -123,7 +123,7 @@
     "@types/ws": "^8.18.2",
     "esbuild": "^0.28.2",
     "lucide-react": "^1.84.0",
-    "playwright": "1.65.1",
+    "playwright": "1.66.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "rollup": "^4.69.1",
@@ -131,7 +131,7 @@
     "tailwind-v3": "npm:tailwindcss@3.4.17",
     "tailwind-v4": "npm:tailwindcss@4.1.18",
     "typescript": "^5.4.2",
-    "vite-plus": "1.9.0"
+    "vite-plus": "1.11.0"
   },
   "devEngines": {
     "packageManager": {
