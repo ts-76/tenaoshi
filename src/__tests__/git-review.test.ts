@@ -4,6 +4,7 @@ import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GitReview } from '../../packages/server/src/git-review.js';
+import { gitReviewTest } from './fixtures/git-review.js';
 
 test('review binds selected literal paths to the commit and preserves the index', async () => {
   const root = mkdtempSync(join(tmpdir(), 'git-review-'));
@@ -66,26 +67,9 @@ test('review binds selected literal paths to the commit and preserves the index'
   }
 }, 20000);
 
-function fixture() {
-  const root = mkdtempSync(join(tmpdir(), 'git-hooks-'));
-  const git = (...args: string[]) =>
-    execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
-  git('init', '-q', '-b', 'main');
-  git('config', 'user.email', 'test@example.com');
-  git('config', 'user.name', 'Test');
-  git('config', 'commit.gpgsign', 'false');
-  git('config', 'core.hooksPath', '.git/hooks');
-  writeFileSync(join(root, 'file'), 'base');
-  git('add', 'file');
-  git('commit', '-qm', 'base');
-  const head = git('rev-parse', 'HEAD');
-  const service = new GitReview(root);
-  return { root, git, head, service, revision: head + ':main' };
-}
-
-test('a restaging formatter requires fresh review before moving HEAD', async () => {
-  const { root, git, head, service, revision } = fixture();
-  try {
+gitReviewTest(
+  'a restaging formatter requires fresh review before moving HEAD',
+  async ({ repo: { root, git, head, service, revision } }) => {
     writeFileSync(join(root, 'other'), 'staged');
     git('add', 'other');
     const index = git('ls-files', '--stage');
@@ -111,13 +95,11 @@ test('a restaging formatter requires fresh review before moving HEAD', async () 
     await commit(updated.review);
     expect(git('show', 'HEAD:file')).toBe('formatted');
     expect(git('diff', '--cached', '--name-only')).toBe('other');
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-test('submodule log format cannot hide a gitlink update', async () => {
-  const { root, git, service } = fixture();
-  try {
+  },
+);
+gitReviewTest(
+  'submodule log format cannot hide a gitlink update',
+  async ({ repo: { git, service } }) => {
     git('clone', '-q', '.', 'module');
     git('add', 'module');
     git('commit', '-qm', 'gitlink');
@@ -140,10 +122,8 @@ test('submodule log format cannot hide a gitlink update', async () => {
     await expect(
       service.execute({ action: 'git', operation: 'preview', revision, paths: ['module'] }),
     ).rejects.toThrow(/submodule/);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+  },
+);
 
 async function reviewedFile(service: GitReview, root: string, revision: string) {
   writeFileSync(join(root, 'file'), 'edited');
@@ -154,9 +134,9 @@ async function reviewedFile(service: GitReview, root: string, revision: string) 
     service.execute({ ...input, operation: 'commit', text: 'edit', review: result.review });
 }
 
-test('a checkout at the same HEAD just before index locking aborts the commit', async () => {
-  const { root, git, service, revision, head } = fixture();
-  try {
+gitReviewTest(
+  'a checkout at the same HEAD just before index locking aborts the commit',
+  async ({ repo: { root, git, service, revision, head } }) => {
     git('branch', 'other');
     const commit = await reviewedFile(service, root, revision);
     const original = service['exec'].bind(service);
@@ -170,13 +150,11 @@ test('a checkout at the same HEAD just before index locking aborts the commit', 
     expect(git('rev-parse', 'main')).toBe(head);
     expect(git('diff', '--cached', '--name-only')).toBe('');
     expect(git('diff', '--name-only')).toBe('file');
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-test('commit hooks receive the noninteractive editor marker', async () => {
-  const { root, git, service, revision } = fixture();
-  try {
+  },
+);
+gitReviewTest(
+  'commit hooks receive the noninteractive editor marker',
+  async ({ repo: { root, git, service, revision } }) => {
     for (const hook of ['pre-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit']) {
       writeFileSync(
         join(root, '.git/hooks', hook),
@@ -194,13 +172,11 @@ test('commit hooks receive the noninteractive editor marker', async () => {
       'commit-msg',
       'post-commit',
     ]);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-test('commit-msg cannot leave a blank subject and its replacement is cleaned', async () => {
-  const { root, git, service, revision, head } = fixture();
-  try {
+  },
+);
+gitReviewTest(
+  'commit-msg cannot leave a blank subject and its replacement is cleaned',
+  async ({ repo: { root, git, service, revision, head } }) => {
     const commit = await reviewedFile(service, root, revision);
     const hook = join(root, '.git/hooks/commit-msg');
     writeFileSync(hook, '#!/bin/sh\nprintf "  \\n\\t\\n" > "$1"\n', { mode: 0o755 });
@@ -210,14 +186,12 @@ test('commit-msg cannot leave a blank subject and its replacement is cleaned', a
     writeFileSync(hook, '#!/bin/sh\nprintf "\\n\\nRevised   \\n\\n\\nbody\\n" > "$1"\n');
     await commit();
     expect(git('log', '-1', '--format=%B')).toBe('Revised\n\nbody');
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+  },
+);
 
-test('a checkout finishing after the index check cannot publish to the old branch', async () => {
-  const { root, git, service, revision, head } = fixture();
-  try {
+gitReviewTest(
+  'a checkout finishing after the index check cannot publish to the old branch',
+  async ({ repo: { root, git, service, revision, head } }) => {
     git('branch', 'other');
     const commit = await reviewedFile(service, root, revision);
     const original = service['exec'].bind(service);
@@ -232,13 +206,11 @@ test('a checkout finishing after the index check cannot publish to the old branc
     expect(git('rev-parse', 'other')).toBe(head);
     expect(git('diff', '--cached', '--name-only')).toBe('');
     expect(git('diff', '--name-only')).toBe('file');
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-test('hook message bytes survive cleanup with a legacy commit encoding', async () => {
-  const { root, git, service, revision } = fixture();
-  try {
+  },
+);
+gitReviewTest(
+  'hook message bytes survive cleanup with a legacy commit encoding',
+  async ({ repo: { root, git, service, revision } }) => {
     git('config', 'i18n.commitEncoding', 'ISO-8859-1');
     writeFileSync(
       join(root, '.git/hooks/commit-msg'),
@@ -250,81 +222,69 @@ test('hook message bytes survive cleanup with a legacy commit encoding', async (
     )();
     expect(git('log', '-1', '--encoding=UTF-8', '--format=%s')).toBe('café');
     expect(git('reflog', '-1', '--encoding=UTF-8', '--format=%gs')).toBe('commit: café');
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-test.each(['verbose', 'slow'])(
+  },
+);
+gitReviewTest.for(['verbose', 'slow'])(
   'a %s committed reference hook leaves the index usable',
-  async (mode) => {
-    const { root, git, revision } = fixture();
+  { timeout: 10000 },
+  async (mode, { repo: { root, git, revision } }) => {
     const service = new GitReview(root, 1000);
-    try {
-      writeFileSync(join(root, 'other'), 'unrelated');
-      git('add', 'other');
-      writeFileSync(
-        join(root, '.git/hooks/reference-transaction'),
-        '#!/bin/sh\nif test "$1" = committed; then\n' +
-          (mode === 'verbose' ? 'head -c 2097152 /dev/zero >&2' : 'sleep 3') +
-          '\nfi\n',
-        { mode: 0o755 },
-      );
-      const commit = await reviewedFile(service, root, revision);
-      const result = await commit();
-      expect(result).toMatchObject({ branch: 'main', head: git('rev-parse', 'HEAD') });
-      expect(git('show', 'HEAD:file')).toBe('edited');
-      expect(git('diff', '--cached', '--name-only')).toBe('other');
-      expect(git('diff', '--name-only')).toBe('');
-      await expect(service.execute({ action: 'git', operation: 'status' })).resolves.toMatchObject({
-        branch: 'main',
-      });
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    writeFileSync(join(root, 'other'), 'unrelated');
+    git('add', 'other');
+    writeFileSync(
+      join(root, '.git/hooks/reference-transaction'),
+      '#!/bin/sh\nif test "$1" = committed; then\n' +
+        (mode === 'verbose' ? 'head -c 2097152 /dev/zero >&2' : 'sleep 3') +
+        '\nfi\n',
+      { mode: 0o755 },
+    );
+    const commit = await reviewedFile(service, root, revision);
+    const result = await commit();
+    expect(result).toMatchObject({ branch: 'main', head: git('rev-parse', 'HEAD') });
+    expect(git('show', 'HEAD:file')).toBe('edited');
+    expect(git('diff', '--cached', '--name-only')).toBe('other');
+    expect(git('diff', '--name-only')).toBe('');
+    await expect(service.execute({ action: 'git', operation: 'status' })).resolves.toMatchObject({
+      branch: 'main',
+    });
   },
-  10000,
 );
 
-test.each(['acknowledged', 'interrupted', 'in-progress'])(
+gitReviewTest.for(['acknowledged', 'interrupted', 'in-progress'])(
   'branch rename preserves the reviewed index (%s)',
-  async (mode) => {
-    const { root, git, revision } = fixture();
+  { timeout: 15000 },
+  async (mode, { repo: { root, git, revision } }) => {
     const service = new GitReview(root, mode === 'acknowledged' ? 10000 : 1000);
-    try {
-      writeFileSync(join(root, 'other'), 'staged');
-      git('add', 'other');
-      writeFileSync(join(root, 'other'), 'unstaged');
-      writeFileSync(
-        join(root, '.git/hooks/reference-transaction'),
-        '#!/bin/sh\nif test "$1" = committed; then\n' +
-          (mode === 'in-progress'
-            ? // Reproduce the gap between moving the ref and retargeting HEAD.
-              'git -c core.hooksPath=/dev/null branch renamed\n' +
-              'git -c core.hooksPath=/dev/null update-ref -d refs/heads/main\n' +
-              'sleep 1.3\n' +
-              'git -c core.hooksPath=/dev/null symbolic-ref HEAD refs/heads/renamed\n'
-            : 'git -c core.hooksPath=/dev/null branch -m renamed\n') +
-          (mode === 'interrupted' ? 'sleep 3\n' : '') +
-          'fi\n',
-        { mode: 0o755 },
-      );
-      const commit = await reviewedFile(service, root, revision);
-      const result = await commit();
-      expect(result).toMatchObject({ branch: 'renamed', head: git('rev-parse', 'HEAD') });
-      expect(git('show', 'HEAD:file')).toBe('edited');
-      expect(git('show', ':file')).toBe('edited');
-      expect(git('show', ':other')).toBe('staged');
-      expect(git('status', '--porcelain')).toBe('AM other');
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    writeFileSync(join(root, 'other'), 'staged');
+    git('add', 'other');
+    writeFileSync(join(root, 'other'), 'unstaged');
+    writeFileSync(
+      join(root, '.git/hooks/reference-transaction'),
+      '#!/bin/sh\nif test "$1" = committed; then\n' +
+        (mode === 'in-progress'
+          ? // Reproduce the gap between moving the ref and retargeting HEAD.
+            'git -c core.hooksPath=/dev/null branch renamed\n' +
+            'git -c core.hooksPath=/dev/null update-ref -d refs/heads/main\n' +
+            'sleep 1.3\n' +
+            'git -c core.hooksPath=/dev/null symbolic-ref HEAD refs/heads/renamed\n'
+          : 'git -c core.hooksPath=/dev/null branch -m renamed\n') +
+        (mode === 'interrupted' ? 'sleep 3\n' : '') +
+        'fi\n',
+      { mode: 0o755 },
+    );
+    const commit = await reviewedFile(service, root, revision);
+    const result = await commit();
+    expect(result).toMatchObject({ branch: 'renamed', head: git('rev-parse', 'HEAD') });
+    expect(git('show', 'HEAD:file')).toBe('edited');
+    expect(git('show', ':file')).toBe('edited');
+    expect(git('show', ':other')).toBe('staged');
+    expect(git('status', '--porcelain')).toBe('AM other');
   },
-  15000,
 );
 
-test('binary marker text in a hunk stays reviewable while binary patches are refused', async () => {
-  const { root, git, service, revision } = fixture();
-  try {
+gitReviewTest(
+  'binary marker text in a hunk stays reviewable while binary patches are refused',
+  async ({ repo: { root, git, service, revision } }) => {
     const input = { action: 'git' as const, revision, paths: ['file'] };
     const preview = () => service.execute({ ...input, operation: 'preview' });
     writeFileSync(join(root, 'file'), 'binary\0data');
@@ -341,14 +301,12 @@ test('binary marker text in a hunk stays reviewable while binary patches are ref
     expect(result.diff).toContain('+' + line);
     await service.execute({ ...input, operation: 'commit', text: 'edit', review: result.review });
     expect(git('show', 'HEAD:file')).toBe(line);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+  },
+);
 
-test('refuses lossy Latin-1 patches before preview and commit', async () => {
-  const { root, git, service } = fixture();
-  try {
+gitReviewTest(
+  'refuses lossy Latin-1 patches before preview and commit',
+  async ({ repo: { root, git, service } }) => {
     writeFileSync(join(root, 'file'), Buffer.from('cafè', 'latin1'));
     git('commit', '-qam', 'Latin-1 base');
     const head = git('rev-parse', 'HEAD');
@@ -366,7 +324,5 @@ test('refuses lossy Latin-1 patches before preview and commit', async () => {
     }
     expect(git('rev-parse', 'HEAD')).toBe(head);
     expect(git('diff', '--cached', '--name-only')).toBe('');
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+  },
+);

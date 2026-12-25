@@ -259,6 +259,7 @@ async function runBuild() {
   });
 
   // 2. CLI entry point
+  const requireFromCli = createRequire(path.join(projectRoot, 'packages/cli/package.json'));
   await build({
     entryPoints: [path.join(projectRoot, 'packages/cli/src/index.ts')],
     outfile: path.join(distDir, 'cli.js'),
@@ -270,7 +271,11 @@ async function runBuild() {
       js: esmBanner,
     },
     external: externals,
-    alias: workspaceAlias,
+    alias: {
+      ...workspaceAlias,
+      // The UMD entry requires internal paths at runtime when bundled by esbuild.
+      'jsonc-parser': requireFromCli.resolve('jsonc-parser/lib/esm/main.js'),
+    },
     plugins: [workspaceGuardPlugin],
   });
 
