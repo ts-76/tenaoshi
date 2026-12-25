@@ -1,10 +1,8 @@
-import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { expect, test } from 'playwright/test';
+import { runVisualAcceptance } from './visual-acceptance-process.mjs';
 
-const run = promisify(execFile);
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const cases = {
   'first-edit': ['first-edit-en-light'],
@@ -29,27 +27,17 @@ for (const [fixture, snapshots] of Object.entries(cases)) {
     const testInfo = test.info();
     const output = testInfo.outputPath('acceptance');
     const probe = testInfo.retry === 0 ? process.env.TENAOSHI_VISUAL_PROBE : '';
-    try {
-      await run(process.execPath, ['scripts/' + fixture + '-acceptance.mjs'], {
-        cwd: repo,
-        env: {
-          ...env,
-          TZ: 'UTC',
-          TENAOSHI_VISUAL_CAPTURE: '1',
-          TENAOSHI_ACCEPTANCE_OUTPUT: output,
-          TENAOSHI_VISUAL_PROBE: probe ?? '',
-        },
-        timeout: 220_000,
-      });
-    } catch {
-      // Child output may include arbitrary application log messages.
-      const steps = await readFile(testInfo.outputPath('acceptance', 'steps.json'), 'utf8').catch(
-        () => '{}',
-      );
-      const last = JSON.parse(steps).stages?.at(-1);
-      const location = last ? ` at "${last.name}" (${last.status}, ${last.durationMs} ms)` : '';
-      throw new Error(`${fixture} acceptance failed${location}. See the acceptance artifacts.`);
-    }
+    await runVisualAcceptance(['scripts/' + fixture + '-acceptance.mjs'], output, {
+      cwd: repo,
+      env: {
+        ...env,
+        TZ: 'UTC',
+        TENAOSHI_VISUAL_CAPTURE: '1',
+        TENAOSHI_ACCEPTANCE_OUTPUT: output,
+        TENAOSHI_VISUAL_PROBE: probe ?? '',
+      },
+      timeout: 220_000,
+    });
     for (const name of snapshots) {
       const image = await readFile(testInfo.outputPath('acceptance', name + '.png'));
       expect.soft(image).toMatchSnapshot(name + '.png', { maxDiffPixels: pixelBudgets[name] ?? 0 });

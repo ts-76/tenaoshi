@@ -34,7 +34,8 @@ If an appearance change is intentional, inspect the expected, actual and diff PN
 Download the `visual-regression-<run attempt>` artifact. Outputs are grouped by fixture and Playwright retry so the initial failure is available even if the retry passes.
 
 - For an image mismatch, open the expected, actual and diff PNGs.
-- For an acceptance failure, open `acceptance/steps.json` to see the last stage, duration, and allowlisted console and connection event types. View `failure.png` and open `trace.zip` with `vp exec playwright show-trace <path>` when present.
+- For an acceptance failure, open `acceptance/steps.json` to see the last stage, completed stage durations, and allowlisted console and connection event types. View the active page in `failure.png` and open its `trace.zip` with `vp exec playwright show-trace <path>` when present.
+- For a child process that reached the runner deadline, `acceptance/runner.json` records `child-timeout`, the measured child runtime, the limit, and the last entered stage. The stage remains marked `running` in `steps.json` because the child exited before it could report a duration.
 
 The workflow retains artifacts for seven days. Tracing is opt-in and limited to the synthetic scenarios. The runner omits arbitrary console text, URLs and stacks from its diagnostic log, disables trace source collection, and forwards a small allowlist of environment variables. Traces still contain browser activity and DOM snapshots from these fixtures. Keep real project files, credentials, and personal data out of captured fixtures.
 

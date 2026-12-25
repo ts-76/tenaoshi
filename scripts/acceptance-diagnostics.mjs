@@ -17,7 +17,7 @@ export function acceptanceDiagnostics() {
   const observedPages = new WeakSet();
   const elapsed = (since) => Math.round(performance.now() - since);
 
-  function report(status, artifacts = {}, durationMs = elapsed(phaseStart)) {
+  function report(status, artifacts = {}, durationMs) {
     try {
       mkdirSync(output, { recursive: true, mode: 0o700 });
       writeFileSync(
