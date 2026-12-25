@@ -17,6 +17,7 @@ const checks = [
   ['hosted', 'astro'],
   ['ci', 'grid-clipping'],
   ['ci', 'combined-editing'],
+  ['ci', 'whats-new'],
   ['hosted', 'template'],
   ['hosted', 'workspace-layout'],
   ['hosted', 'cascade'],
@@ -26,6 +27,8 @@ const checks = [
   ['hosted', 'tailwind-motion'],
   ['hosted', 'component-library'],
   ['consumer', 'init'],
+  // Playground asserts its port is closed after reset or shutdown.
+  ['consumer', 'playground', 'serial'],
 ];
 
 const suite = process.argv[2];

@@ -7,6 +7,7 @@ import { createRequire } from 'module';
 import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
+import manifest from '../package.json' with { type: 'json' };
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -230,7 +231,10 @@ async function runBuild() {
     platform: 'browser',
     target: 'es2022',
     jsx: 'automatic',
-    define: { 'process.env.NODE_ENV': '"production"' },
+    define: {
+      'process.env.NODE_ENV': '"production"',
+      __TENAOSHI_VERSION__: JSON.stringify(manifest.version),
+    },
     banner: {
       js: licenseBanner([metaLicense, ...editorLicenses]),
       css: licenseBanner([metaLicense]),

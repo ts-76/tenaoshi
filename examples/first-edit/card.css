@@ -1,10 +1,21 @@
+:root {
+  --button-accent: #4338ca;
+  --button-margin: 48px;
+}
+
 .card {
   width: 180px;
-  margin: 48px;
+  margin: var(--button-margin);
   padding: 16px;
   border: none;
   border-radius: 8px;
   color: white;
-  background: #4338ca;
+  background: var(--button-accent);
   font: 600 16px system-ui;
+}
+
+@media (max-width: 480px) {
+  :root {
+    --button-margin: 16px;
+  }
 }

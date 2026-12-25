@@ -1,0 +1,189 @@
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { useLanguage } from './language.js';
+import data from './release-notes.json' with { type: 'json' };
+import './whats-new.css';
+
+declare const __TENAOSHI_VERSION__: string;
+const currentVersion = __TENAOSHI_VERSION__;
+const { releases, headings } = data;
+const current = releases.find((release) => release.version === currentVersion);
+const versions = current
+  ? [current, ...releases.filter((release) => release !== current)]
+  : releases;
+const sections = Object.keys(headings) as (keyof typeof headings)[];
+const storagePrefix = 'tenaoshi.whats-new.read.';
+
+type ReleaseNote = { en: string; ja: string; prs: number[]; feature?: string };
+
+const labels = {
+  en: {
+    title: "What's New",
+    version: 'Release',
+    current: 'Installed',
+    unread: 'Unread',
+    missing: 'Release notes for v{version} are unavailable.',
+    annotations: 'Open Annotations',
+    close: 'Close',
+  },
+  ja: {
+    title: 'リリース履歴',
+    version: 'リリース',
+    current: '利用中',
+    unread: '未読',
+    missing: 'v{version} のリリースノートは同梱されていません。',
+    annotations: '注釈を開く',
+    close: '閉じる',
+  },
+};
+
+function readVersions() {
+  try {
+    return new Set(
+      versions
+        .filter(({ version }) => localStorage.getItem(storagePrefix + version) === '1')
+        .map(({ version }) => version),
+    );
+  } catch {
+    return new Set<string>();
+  }
+}
+
+function NoteText({ text }: { text: string }) {
+  return text
+    .split(/(`[^`]+`)/)
+    .map((part, index) => (
+      <Fragment key={index}>
+        {part.startsWith('`') && part.endsWith('`') && part.length > 2 ? (
+          <code>{part.slice(1, -1)}</code>
+        ) : (
+          part
+        )}
+      </Fragment>
+    ));
+}
+
+export function WhatsNew({ openAnnotations }: { openAnnotations?: () => void }) {
+  const language = useLanguage();
+  const t = labels[language];
+  const titleId = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const notes = useRef<HTMLDivElement>(null);
+  const [read, setRead] = useState(readVersions);
+  const [selected, setSelected] = useState(versions[0]?.version ?? '');
+  const release = versions.find(({ version }) => version === selected);
+  const unread = versions.filter(({ version }) => !read.has(version)).length;
+
+  useEffect(() => {
+    function sync(event: StorageEvent) {
+      if (event.key === null || event.key.startsWith(storagePrefix)) setRead(readVersions());
+    }
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, []);
+
+  function markRead(version: string) {
+    if (!version || read.has(version)) return;
+    setRead((previous) => new Set(previous).add(version));
+    try {
+      localStorage.setItem(storagePrefix + version, '1');
+    } catch {
+      // Keep the read state for this session if storage is unavailable.
+    }
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        className="whats-new-trigger"
+        aria-haspopup="dialog"
+        aria-label={unread ? `${t.title} · ${t.unread} ${unread}` : t.title}
+        onClick={() => {
+          dialog.current?.showModal();
+          markRead(selected);
+        }}
+      >
+        {t.title}
+        {unread > 0 && <span aria-hidden="true">{unread}</span>}
+      </button>
+      <dialog
+        ref={dialog}
+        className="staged-dialog whats-new"
+        aria-labelledby={titleId}
+        aria-modal="true"
+      >
+        <div className="whats-new-layout">
+          <header>
+            <h2 id={titleId}>{t.title}</h2>
+            <button type="button" onClick={() => dialog.current?.close()}>
+              {t.close}
+            </button>
+          </header>
+          <div className="whats-new-notes" ref={notes}>
+            {!current && <p>{t.missing.replace('{version}', currentVersion)}</p>}
+            {release && (
+              <>
+                <div className="whats-new-version">
+                  <label>
+                    {t.version}
+                    <select
+                      value={selected}
+                      onChange={(event) => {
+                        setSelected(event.target.value);
+                        markRead(event.target.value);
+                        if (notes.current) notes.current.scrollTop = 0;
+                      }}
+                    >
+                      {versions.map(({ version }) => (
+                        <option key={version} value={version}>
+                          v{version}
+                          {version === currentVersion ? ` · ${t.current}` : ''}
+                          {!read.has(version) ? ` · ${t.unread}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <time dateTime={release.date}>{release.date}</time>
+                </div>
+                {sections.map((section) => {
+                  const entries: ReleaseNote[] = release.notes[section];
+                  if (!entries.length) return null;
+                  return (
+                    <section key={section}>
+                      <h3>{headings[section][language]}</h3>
+                      <ul>
+                        {entries.map((note) => (
+                          <li key={note.en}>
+                            <NoteText text={note[language]} />
+                            {note.prs.length > 0 && (
+                              <span className="whats-new-prs">
+                                {' '}
+                                {note.prs.map((pr) => `#${pr}`).join(', ')}
+                              </span>
+                            )}
+                            {note.feature === 'annotations' && openAnnotations && (
+                              <button
+                                type="button"
+                                className="whats-new-action"
+                                onClick={() => {
+                                  dialog.current?.close();
+                                  openAnnotations();
+                                }}
+                              >
+                                {t.annotations}
+                              </button>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  );
+                })}
+              </>
+            )}
+          </div>
+        </div>
+      </dialog>
+    </>
+  );
+}
