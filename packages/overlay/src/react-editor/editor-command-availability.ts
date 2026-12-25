@@ -23,4 +23,5 @@ export function historyCommandBlock(snapshot: EditorSnapshot, action: 'undo' | '
 
 export function stagedReviewBlock(snapshot: EditorSnapshot) {
   if (!snapshot.hasDraft) return 'There are no staged changes to review.';
+  if (snapshot.firstEditActive) return 'Review the draft from the first edit guide.';
 }

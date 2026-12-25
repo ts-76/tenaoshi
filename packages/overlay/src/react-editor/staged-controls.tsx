@@ -100,6 +100,7 @@ export function StagedControls({
     kind: string;
     confirm: string;
     apply: string;
+    conflict: string;
     applied(receipt: HistoryReceipt | void): void;
   };
 }) {
@@ -225,6 +226,7 @@ export function StagedControls({
                   )}
                   {conflict.file && <> · {conflict.file}</>}
                 </p>
+                {guided && conflict.reason && <p>{guide.conflict}</p>}
                 <h3>{t('Original → draft')}</h3>
                 {conflict.draft.length ? (
                   <SourceDiff files={conflict.draft} />
@@ -275,13 +277,15 @@ export function StagedControls({
                   isDisabled={applying}
                   onClick={() => setOpen(false)}
                 />
-                <Button
-                  label={t('Reload preview and compare')}
-                  size="sm"
-                  variant="secondary"
-                  isDisabled={disabled || applying}
-                  onClick={editor.reloadStagedPreview}
-                />
+                {!guided && (
+                  <Button
+                    label={t('Reload preview and compare')}
+                    size="sm"
+                    variant="secondary"
+                    isDisabled={disabled || applying}
+                    onClick={editor.reloadStagedPreview}
+                  />
+                )}
               </>
             )}
             {review.status === 'ready' && !conflict?.reason ? (

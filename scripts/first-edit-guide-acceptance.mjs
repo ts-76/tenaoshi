@@ -17,6 +17,35 @@ export async function checkFirstEditGuide(browser, url, root, playground) {
   writeFileSync(jsx, fixture);
 
   const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1500, height: 900 } });
+  await page.addInitScript(() => {
+    window.addEventListener(
+      'message',
+      (event) => {
+        const html = document.documentElement;
+        if (
+          event.data?.type !== 'tenaoshi:inline-text-edit' ||
+          html.dataset.inlineEditDelivery !== 'hold'
+        )
+          return;
+        event.stopImmediatePropagation();
+        html.dataset.inlineEditDelivery = 'held';
+        document.addEventListener(
+          'release-inline-edit',
+          () => {
+            window.dispatchEvent(
+              new MessageEvent('message', {
+                data: event.data,
+                origin: event.origin,
+                source: event.source,
+              }),
+            );
+          },
+          { once: true },
+        );
+      },
+      true,
+    );
+  });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const frame = (view) => view.frameLocator('iframe[title="App preview"]');
@@ -35,10 +64,13 @@ export async function checkFirstEditGuide(browser, url, root, playground) {
     assert.equal(readFileSync(jsx, 'utf8'), fixture);
   };
   const ready = (view) => view.locator('.connection-label[data-state="ready"]').waitFor();
-  const change = async (view, value, label = 'Width') => {
+  const change = async (view, value, label = 'Width', before = 200) => {
     await sample(view).click();
+    await expect(view.locator('.selection-heading strong')).toHaveText('First edit');
     const field = view.getByRole('textbox', { name: label, exact: true });
+    await expect(field).toHaveValue(new RegExp(`^${before}(?:px)?$`));
     await field.fill(String(value));
+    await expect(field).toHaveValue(String(value));
     await field.press('Enter');
   };
   const help = async (ja = false) => {
@@ -62,7 +94,7 @@ export async function checkFirstEditGuide(browser, url, root, playground) {
     await page.goto(url);
     await ready(page);
     await frame(page).getByText('Another layer', { exact: true }).waitFor();
-    await change(page, 200);
+    await change(page, 200, 'Width', 180);
     await hasWidth(200);
 
     const writeback = page.getByRole('combobox', { name: 'Writeback mode' });
@@ -81,26 +113,15 @@ export async function checkFirstEditGuide(browser, url, root, playground) {
     await expect(button(page, 'Undo')).toBeDisabled();
 
     for (const delayed of [false, true]) {
-      if (delayed) {
-        await page.evaluate(() => {
-          function hold(event) {
-            if (event.data?.type !== 'tenaoshi:inline-text-edit') return;
-            window.removeEventListener('message', hold, true);
-            event.stopImmediatePropagation();
-            document.documentElement.dataset.heldInlineEdit = 'true';
-            document.addEventListener('release-inline-edit', () => window.dispatchEvent(event), {
-              once: true,
-            });
-          }
-          window.addEventListener('message', hold, true);
-        });
-      }
+      await expect(button(guide, 'Skip guide')).toBeVisible();
+      if (delayed)
+        await page.evaluate(() => (document.documentElement.dataset.inlineEditDelivery = 'hold'));
       await sample(page).dblclick();
       const editable = frame(page).locator('button[contenteditable="plaintext-only"]');
       await editable.fill('Skipped inline edit');
       await editable.press('Enter');
       if (delayed)
-        await expect(page.locator('html')).toHaveAttribute('data-held-inline-edit', 'true');
+        await expect(page.locator('html')).toHaveAttribute('data-inline-edit-delivery', 'held');
       await button(guide, delayed ? 'Skip guide' : 'Skip and discard guide draft').click();
       await expect(writeback).toHaveValue('instant');
       if (delayed)
@@ -116,17 +137,52 @@ export async function checkFirstEditGuide(browser, url, root, playground) {
     await frame(page).getByText('Another layer', { exact: true }).click();
     await expect(guide).toContainText('Change a value in Properties');
     await expect(button(guide, 'Review guided diff')).toHaveCount(0);
+    await change(page, 222);
+    await button(await review(200, 222), 'Close').click();
+    const external = initial.replace('180px', '185px').replace('48px', '49px');
+    writeFileSync(css, external);
+    await expect
+      .poll(() => sample(page).evaluate((element) => getComputedStyle(element).marginTop))
+      .toBe('49px');
+    await button(guide, 'Check save destination').click();
+    await button(guide, 'Review guided diff').click();
+    const conflict = page.getByRole('dialog', { name: 'Source changes' });
+    await expect(conflict).toContainText('The draft and current source change the same property');
+    await expect(button(conflict, 'Reload preview and compare')).toHaveCount(0);
+    await button(conflict, 'Keep draft').click();
+    await button(guide, 'Review guided diff').click();
+    await expect(conflict).toContainText('222px');
+    await button(conflict, 'Discard changes').click();
+    assert.equal(readFileSync(css, 'utf8'), external);
+    writeFileSync(css, initial.replace('180px', '200px'));
+    await expect
+      .poll(() => sample(page).evaluate((element) => getComputedStyle(element).marginTop))
+      .toBe('48px');
     await change(page, 230);
     await button(guide, 'Skip and discard guide draft').click();
+    await expect(writeback).toHaveValue('instant');
     await hasWidth(200);
     await page.reload();
     await ready(page);
     await expect(guide).toHaveCount(0);
 
     await page.getByRole('combobox', { name: 'Editor language' }).selectOption('ja');
-    await button(await help(true), '初回編集ガイドを再開').click();
+    const japaneseHelp = await help(true);
+    await expect(japaneseHelp).toContainText('初回編集ガイドを再開');
+    await button(japaneseHelp, '初回編集ガイドを再開').click();
     await change(page, 240, '幅');
     await expect(button(guide, '保存先を確認')).toBeVisible();
+    await button(page, 'コマンドパレット').click();
+    const palette = page.getByRole('dialog', { name: 'コマンドパレット' });
+    const search = palette.getByRole('combobox');
+    await search.fill('ステージ済みの変更を確認');
+    const reviewCommand = palette
+      .getByRole('option')
+      .filter({ hasText: 'ステージ済みの変更を確認' });
+    await expect(reviewCommand).toHaveAttribute('aria-disabled', 'true');
+    await expect(reviewCommand).toContainText('初回編集ガイドから下書きを確認してください。');
+    await search.press('Escape');
+    await expect(palette).toBeHidden();
     await page.reload();
     await ready(page);
     await expect(guide).toContainText('レイヤーを選んでください');
@@ -153,11 +209,19 @@ export async function checkFirstEditGuide(browser, url, root, playground) {
       playground ? 'Apply to sample files' : 'Apply to project files',
     ).click();
     await hasWidth(245);
+    if (!playground) {
+      await page.setViewportSize({ width: 790, height: 900 });
+      await expect(page.locator('.workbench')).toHaveAttribute('data-compact', 'true');
+      const layers = page.getByRole('complementary', { name: 'Layers panel' });
+      if (!(await layers.isVisible())) await button(page, 'Layers').click();
+      await expect(button(layers, 'Git changes')).toBeDisabled();
+      await page.setViewportSize({ width: 1500, height: 900 });
+    }
     const other = await browser.newPage({ locale: 'en-US' });
     try {
       await other.goto(url);
       await ready(other);
-      await change(other, 260);
+      await change(other, 260, 'Width', 245);
       await hasWidth(260);
       await expect(guide).toContainText('The history changed after this save');
       await expect(button(guide, 'Undo guided edit')).toHaveCount(0);
@@ -174,6 +238,10 @@ export async function checkFirstEditGuide(browser, url, root, playground) {
     console.log(
       `PASS: ${playground ? 'Playground' : 'project'} first edit guide in English and Japanese, with draft isolation, reload, target change and guarded Undo`,
     );
+  } catch (error) {
+    console.error('Guide:', await guide.allTextContents());
+    console.error('Editor alerts:', await page.getByRole('alert').allTextContents());
+    throw error;
   } finally {
     await page.close();
     writeFileSync(jsx, source);

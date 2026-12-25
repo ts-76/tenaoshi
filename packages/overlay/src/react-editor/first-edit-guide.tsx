@@ -39,6 +39,8 @@ const messages = {
     destinations: 'Save to',
     compare: 'Compare the diff and check which layers the change can affect.',
     recover: 'Review the draft to see what needs to change before it can be applied.',
+    conflict:
+      'Discard the guide draft to edit the current source, or keep it to read the diff again.',
     noChange: 'The draft matches the source. Change the value or discard the draft.',
     discard: 'Discard guide draft',
     confirm: 'Check the files and affected layers before applying this diff.',
@@ -80,6 +82,8 @@ const messages = {
     destinations: '保存先',
     compare: '差分を見て、影響を受けるレイヤーを確認してください。',
     recover: '下書きを確認し、適用できる状態にしてください。',
+    conflict:
+      '現在のソースを編集し直すには下書きを破棄してください。差分を見直す場合は下書きを保持できます。',
     noChange: '下書きとソースに差分がありません。値を変更するか、下書きを破棄してください。',
     discard: 'ガイドの下書きを破棄',
     confirm: '変更されるファイルとレイヤーを確認してから、差分を適用してください。',
@@ -322,6 +326,7 @@ export function useFirstEditGuide({
       kind,
       confirm: text.confirm,
       apply: config.playground ? text.applySample : text.applyProject,
+      conflict: text.conflict,
       applied(saved: HistoryReceipt | void) {
         if (saved) remember({ status: 'active', receipt: saved });
       },

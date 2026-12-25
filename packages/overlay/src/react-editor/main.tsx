@@ -401,10 +401,7 @@ function Layers({
       <div className="panel-header">
         <h2>{t('Layers')}</h2>
         {gitConfig?.gitEnabled && gitConfig.annotationsUrl && (
-          <GitReview
-            config={gitConfig}
-            disabled={snapshot.connection !== 'ready' || snapshot.saving || snapshot.hasDraft}
-          />
+          <GitReview config={gitConfig} snapshot={snapshot} />
         )}
       </div>
       <div className="layer-search">
@@ -1728,15 +1725,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                 {sharingPreview ? t('MCP sharing') : name}
               </span>
               {!compact && config.gitEnabled && config.annotationsUrl && (
-                <GitReview
-                  config={config}
-                  disabled={
-                    snapshot.connection !== 'ready' ||
-                    snapshot.saving ||
-                    snapshot.hasDraft ||
-                    !!snapshot.firstEditActive
-                  }
-                />
+                <GitReview config={config} snapshot={snapshot} />
               )}
               {config.annotationsUrl && (
                 <DesignTokens
