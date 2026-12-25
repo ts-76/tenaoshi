@@ -1,6 +1,7 @@
 import { projectHealthJapanese } from './project-health-messages.js';
 
 export const japanese: Readonly<Record<string, string>> = {
+  'The watched CSS declaration is missing.': '監視中のCSS宣言が見つかりません。',
   'Watch CSS declaration': 'CSS宣言を監視',
   'Watch selected JSX': '選択中のJSXを監視',
   Changes: '変更差分',

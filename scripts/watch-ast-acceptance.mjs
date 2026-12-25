@@ -19,6 +19,8 @@ const App = () => (
     <button id="alpha" className="sample">Alpha</button>
     <button id="beta">Beta</button>
     <input aria-label="Preview input" />
+    <p>First unkeyed</p>
+    <p>Second unkeyed</p>
   </main>
 );
 createRoot(document.querySelector('#app')).render(<App />);`;
@@ -144,6 +146,16 @@ try {
   await position('app.css', 3, 3);
   await view('Source');
   await line(3, 'width: 135px;');
+  await button('Pin target', drawer).click();
+  await write('app.css', css.replace('  width: 120px;\n', ''));
+  await drawer.getByText(/Stale result.*CSS declaration is missing/).waitFor();
+  await line(3, 'width: 135px;');
+  assert.equal(await button('Copy position', drawer).isDisabled(), true);
+  assert.equal(await drawer.getByRole('link', { name: 'Open in VS Code' }).count(), 0);
+  await write('app.css', css);
+  await position('app.css', 2, 3);
+  await drawer.getByRole('link', { name: 'Open in VS Code' }).waitFor();
+  await button('Unpin target', drawer).click();
 
   await select('Beta');
   await position('App.tsx', 8, 5);
@@ -216,6 +228,19 @@ try {
   await version.locator('option[value="AI proposal"]:disabled').waitFor({ state: 'attached' });
   await position('App.tsx', 9, 5);
   assert.equal(await read('App.tsx'), content);
+
+  await page.getByLabel('Writeback mode').selectOption('instant');
+  await select('First unkeyed');
+  await view('AST');
+  await drawer.getByText('JSXText · First unkeyed', { exact: true }).waitFor();
+  await button('Pin target', drawer).click();
+  await preview.getByText('First unkeyed', { exact: true }).dblclick();
+  const editable = preview.locator('p[contenteditable="plaintext-only"]');
+  await editable.fill('Saved unkeyed');
+  await editable.press('Enter');
+  await drawer.getByText('JSXText · Saved unkeyed', { exact: true }).waitFor();
+  await drawer.getByRole('link', { name: 'Open in VS Code' }).waitFor();
+  assert.match(await read('App.tsx'), /<p>Saved unkeyed<\/p>/);
 
   console.log(
     'PASS Watch AST follows JSX and CSS, pinned and stale targets, staged edits, Undo, proposals, and input-safe shortcuts',

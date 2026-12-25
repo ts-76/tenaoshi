@@ -110,6 +110,24 @@ function useWatchSource(editor: EditorSession, input: WatchRequest, ready: boole
     target?: WatchTarget;
     draftId?: string;
   }>({});
+  useEffect(
+    () =>
+      editor.onWatchSave((remaps) => {
+        const { source } = cache.current;
+        const anchor = source?.anchor;
+        if (!source || !anchor) return;
+        const id = source.absolute.replaceAll('\\', '/') + ':' + anchor.line + ':' + anchor.column;
+        const move = remaps.find(
+          (entry) => entry.oldSourceId === id && entry.oldHash === anchor.hash,
+        );
+        if (move)
+          cache.current.source = {
+            ...source,
+            anchor: { ...move.newCoordinates, hash: move.newHash, digest: move.newDigest },
+          };
+      }),
+    [editor],
+  );
   useEffect(() => {
     if (!ready) return;
     const { target, pinned, batch, draftId } = input;
@@ -117,11 +135,12 @@ function useWatchSource(editor: EditorSession, input: WatchRequest, ready: boole
     const timeout = setTimeout(async () => {
       const { signal } = controller;
       const previous = cache.current;
+      const savedAnchor = previous.source?.anchor;
       const anchor: WatchAnchor | undefined =
-        pinned || previous.target === target ? previous.source?.anchor : undefined;
+        pinned || previous.target === target ? savedAnchor : undefined;
       try {
         const source = await editor.readWatch(target, anchor, batch, signal);
-        if (signal.aborted) return;
+        if (signal.aborted || cache.current.source?.anchor !== savedAnchor) return;
         cache.current = {
           target,
           draftId,
@@ -299,7 +318,9 @@ function WatchDetails({
           {fallback ? t('Stale result. {0}', detailError(error)) : detailError(error)}
         </p>
       )}
-      {displayed && <WatchContent view={view} version={displayed} />}
+      {displayed && (
+        <WatchContent view={view} version={view === 'Changes' && active ? active : displayed} />
+      )}
       {!displayed && !analysis.updating && !error && (
         <p>
           {t(

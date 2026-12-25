@@ -1,5 +1,10 @@
 import { afterEach, expect, test } from 'vite-plus/test';
 import { computeNodeHash } from '@tenaoshi/core';
+import { AnnotationStore } from '../../packages/server/src/annotation-store.js';
+import { HistoryStore } from '../../packages/server/src/history-manager.js';
+import { MutationService } from '../../packages/server/src/mutation-service.js';
+import { ProjectPaths } from '../../packages/server/src/project-paths.js';
+import { readWatchSource } from '../../packages/server/src/watch-source.js';
 import { closeTestProjects, request, startTestProject } from './server-fixture.js';
 
 afterEach(closeTestProjects);
@@ -104,6 +109,19 @@ test('uses the CSS declaration location and follows saved writes and undo', asyn
   const shifted = await watch();
   expect(shifted.node.location.line).toBe(7);
   expect(shifted.changes).toBeUndefined();
+
+  const removed = await request(
+    client,
+    project.edit({ type: 'css-rule', value: { ...target, value: null } }, '.', 'app.css'),
+  );
+  expect(removed.success, removed.error).toBe(true);
+  const missing = await watch();
+  expect(missing.node).toBeUndefined();
+  expect(missing.error).toBe('The watched CSS declaration is missing.');
+  expect(missing.changes[0].hunks[0].lines).toContainEqual({
+    kind: 'remove',
+    text: '    width: 180px;',
+  });
 });
 
 test('keeps a changed staged sibling tied to the writer remap', async () => {
@@ -143,4 +161,50 @@ test('keeps a changed staged sibling tied to the writer remap', async () => {
     }),
   );
   expect(project.read()).toContain('<button>A</button><button>B</button>');
+});
+
+test.each([
+  ['<button>Revised A</button>', true],
+  ['<button>B</button><button>Revised A</button>', false],
+])('only follows unambiguous literal edits in proposals (%s)', async (replacement, follows) => {
+  const project = await startTestProject();
+  const before = project.read();
+  const { line, column } = project.edit({ type: 'text', value: 'Revised A' });
+  const target = {
+    kind: 'jsx' as const,
+    file: 'App.tsx',
+    line,
+    column,
+    hash: computeNodeHash('<button>A</button>'),
+  };
+  const paths = new ProjectPaths(project.root);
+  const history = new HistoryStore();
+  const annotations = new AnnotationStore(project.root, new MutationService(project.root));
+  const note = annotations.create('Revise the opening label', {
+    url: '/',
+    x: 0,
+    y: 0,
+    viewportWidth: 800,
+    viewportHeight: 600,
+    source: 'App.tsx:' + line + ':' + column,
+  });
+  const { batchId } = annotations.submit([note.id]);
+  const source = annotations.readSource(batchId, 'App.tsx');
+  const content = before.replace('<button>A</button>', replacement);
+  annotations.report(
+    batchId,
+    [{ id: note.id, status: 'done', message: 'Updated JSX.' }],
+    [{ file: source.file, expectedDigest: source.expectedDigest, content }],
+  );
+  const watch = readWatchSource(paths, target, undefined, { history, annotations, batch: batchId });
+  expect(watch.proposals[0].changes).toHaveLength(1);
+  if (follows) {
+    expect(watch.proposals[0].node?.children).toContainEqual(
+      expect.objectContaining({ type: 'JSXText', label: 'Revised A' }),
+    );
+  } else {
+    expect(watch.proposals[0].node).toBeUndefined();
+    expect(watch.proposals[0].error).toContain('could not be matched');
+  }
+  expect(project.read()).toBe(before);
 });

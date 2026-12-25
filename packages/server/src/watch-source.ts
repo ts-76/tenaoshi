@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { VISITOR_KEYS, type Node } from '@babel/types';
+import { isJSXText, VISITOR_KEYS, type Node } from '@babel/types';
 import type { Declaration } from 'postcss';
 import {
   computeNodeHash,
@@ -94,6 +94,27 @@ function jsxNode(
   };
 }
 
+// A literal edit inside a confirmed text child cannot replace or reorder its JSX element.
+function textEditTarget(before: string, after: string, target: WatchTarget, anchor?: WatchAnchor) {
+  if (target.kind !== 'jsx' || !anchor || before === after) return;
+  const original = jsxElements(before).find(
+    ({ element }) =>
+      element.loc?.start.line === anchor.line && element.loc.start.column + 1 === anchor.column,
+  );
+  const child = original?.element.children.find((child) => {
+    if (!isJSXText(child) || child.start == null || child.end == null) return false;
+    const prefix = before.slice(0, child.start);
+    const suffix = before.slice(child.end);
+    return (
+      after.startsWith(prefix) &&
+      after.endsWith(suffix) &&
+      after.length >= prefix.length + suffix.length &&
+      !/[<>{}]/.test(after.slice(prefix.length, after.length - suffix.length))
+    );
+  });
+  if (child) return { ...target, line: anchor.line, column: anchor.column, hash: null };
+}
+
 function cssNode(source: string, file: string, target: Extract<WatchTarget, { kind: 'css' }>) {
   const rule = findRule(parseStylesheet(source, file), target, file);
   const declarations = (rule.nodes ?? []).filter(
@@ -104,6 +125,7 @@ function cssNode(source: string, file: string, target: Extract<WatchTarget, { ki
   const important = declarations.filter((node) => node.important);
   const candidates = important.length ? important : declarations;
   const declaration = candidates.at(-1);
+  if (!declaration) throw new Error('The watched CSS declaration is missing.');
   const location = (node: typeof rule | NonNullable<typeof declaration>) => {
     const { start, end } = node.source!;
     return { line: start!.line, column: start!.column, endLine: end!.line };
@@ -116,7 +138,6 @@ function cssNode(source: string, file: string, target: Extract<WatchTarget, { ki
         : '@' + rule.name + ' ' + rule.params.slice(0, 160),
     location: location(rule),
   };
-  if (!declaration) return { node: parent, context: undefined };
   const node: WatchNode = {
     type: 'Declaration',
     label: (
@@ -268,7 +289,12 @@ export function readWatchSource(
       digest: remap.newDigest,
       hash: remap.newHash,
     };
-    const { anchor: _, ...result } = inspect(buffer.after, file, target, next ?? track);
+    let inspected = inspect(buffer.after, file, target, next ?? track);
+    if (inspected.error && !next) {
+      const textTarget = textEditTarget(buffer.before, buffer.after, target, start);
+      if (textTarget) inspected = inspect(buffer.after, file, textTarget);
+    }
+    const { anchor: _, ...result } = inspected;
     return withChanges({ id, label, ...result }, buffer, original);
   }
   const write = options.history.recentWrite(absolute);

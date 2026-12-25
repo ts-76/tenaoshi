@@ -92,6 +92,8 @@ import {
   type StyleProperty,
 } from './editor-model.js';
 
+type SavedRemap = SelectionRemap & { newDigest: string };
+
 type PreviewReply = SourcePreviewResult & { watch?: WatchSource };
 
 type Point = { x: number; y: number };
@@ -197,6 +199,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   const scopeRevisions = new WeakMap<StyleSources, number>();
   const restoredFiles = new Set<string>();
   const listeners = new Set<() => void>();
+  const watchSaveListeners = new Set<(remaps: SavedRemap[]) => void>();
   const watchSourceListeners = new Set<(target?: WatchTarget) => void>();
   const commandPaletteListeners = new Set<() => void>();
   const canvasDragListeners = new Set<(event: WorkbenchDrag) => void>();
@@ -720,8 +723,11 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       if (message.success) {
         const files: ChangedFile[] = message.changedFiles || [];
         for (const file of files) digests.set(canonical(file.path), file.newDigest);
-        const remaps = message.selectionRemaps || [];
-        if (remaps.length) remapsWaitingForRender.push(remaps);
+        const remaps: SavedRemap[] = message.selectionRemaps || [];
+        if (remaps.length) {
+          remapsWaitingForRender.push(remaps);
+          watchSaveListeners.forEach((advance) => advance(remaps));
+        }
         const selection = snapshot.selection;
         if (selection)
           update({
@@ -3519,6 +3525,12 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   }
 
   return {
+    onWatchSave(advance: (remaps: SavedRemap[]) => void) {
+      watchSaveListeners.add(advance);
+      return () => {
+        watchSaveListeners.delete(advance);
+      };
+    },
     onWatchSource(open: (target?: WatchTarget) => void) {
       watchSourceListeners.add(open);
       return () => {
