@@ -43,6 +43,14 @@ try {
   assert.equal(await version.inputValue(), manifest.version);
   assert.equal(await version.locator('option').first().getAttribute('value'), manifest.version);
   assert.match(await version.locator('option:checked').textContent(), /Installed$/);
+  const close = dialog.getByRole('button', { name: 'Close', exact: true });
+  assert.equal(await close.evaluate((element) => document.activeElement === element), true);
+  const zoomShortcutAllowed = await close.evaluate((element) =>
+    element.dispatchEvent(
+      new KeyboardEvent('keydown', { key: '=', ctrlKey: true, bubbles: true, cancelable: true }),
+    ),
+  );
+  assert.equal(zoomShortcutAllowed, true, 'The modal leaves the browser zoom shortcut available');
 
   await version.selectOption('0.2.0');
   await dialog.getByRole('heading', { name: 'Breaking changes' }).waitFor();

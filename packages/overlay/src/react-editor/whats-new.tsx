@@ -106,7 +106,12 @@ export function WhatsNew({ openAnnotations }: { openAnnotations?: () => void }) 
         {t.title}
         {unread > 0 && <span aria-hidden="true">{unread}</span>}
       </button>
-      <dialog ref={dialog} className="staged-dialog whats-new" aria-labelledby={titleId}>
+      <dialog
+        ref={dialog}
+        className="staged-dialog whats-new"
+        aria-labelledby={titleId}
+        aria-modal="true"
+      >
         <div className="whats-new-layout">
           <header>
             <h2 id={titleId}>{t.title}</h2>
