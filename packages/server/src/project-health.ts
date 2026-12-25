@@ -91,5 +91,10 @@ export async function projectHealth(
     git,
     mcpAvailable,
     version: runningVersion(),
+    environment: {
+      mode: ports.hosted ? 'hosted' : 'proxy',
+      platform: process.platform,
+      nodeMajor: Number(process.versions.node.split('.')[0]),
+    },
   };
 }

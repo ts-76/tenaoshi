@@ -1,5 +1,18 @@
 export const projectHealthJapanese = {
   'Project Health': 'プロジェクト診断',
+  'Diagnostic report': '診断レポート',
+  'Include in report': 'レポートに含める項目',
+  'Environment and version': '実行環境とバージョン',
+  'Connection status': '接続状態',
+  'Diagnostic checks': '診断項目',
+  'Error codes': 'エラーコード',
+  'Processing time': '処理時間',
+  'Report JSON': 'レポートの JSON',
+  'Copy JSON': 'JSON をコピー',
+  'Save JSON': 'JSON を保存',
+  'Report copied.': 'レポートをコピーしました。',
+  'Could not copy the report. Select the JSON or save it.':
+    'レポートをコピーできませんでした。JSON を選択するか、ファイルに保存してください。',
   'Diagnose again': '再診断',
   Healthy: '正常',
   'Needs attention': '要対応',

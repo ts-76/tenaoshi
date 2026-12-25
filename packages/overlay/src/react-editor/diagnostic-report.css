@@ -1,0 +1,33 @@
+.diagnostic-report {
+  width: min(620px, calc(100% - 24px));
+}
+.diagnostic-report fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 8px 0;
+  border: 0;
+  font-size: 12px;
+}
+.diagnostic-report legend {
+  padding: 0;
+  font-weight: 650;
+}
+.diagnostic-report label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.diagnostic-report pre {
+  max-block-size: 40vh;
+  overflow: auto;
+  margin: 8px 0;
+  padding: 12px;
+  border: 1px solid var(--editor-border);
+  border-radius: 4px;
+  font-size: 12px;
+}
+.diagnostic-report footer {
+  justify-content: flex-end;
+}
