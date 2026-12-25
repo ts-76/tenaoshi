@@ -4,9 +4,10 @@ import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
   applyEdits,
+  createScanner,
   findNodeAtLocation,
-  modify,
   parseTree,
+  SyntaxKind,
   type Node,
   type ParseError,
 } from 'jsonc-parser';
@@ -214,8 +215,25 @@ export function insertEntry(config: Target, source: string | null, value: object
 
 export function deleteEntry(config: Target, source: string, value: object) {
   if (!config.toml) {
-    const path = bareEntry(config, source) ? ['tenaoshi'] : ['mcpServers', 'tenaoshi'];
-    return applyEdits(source, modify(source, path, undefined, {}));
+    const { existing, servers } = parseConfig(config, source);
+    const property = existing?.parent;
+    if (!property || !servers?.children)
+      throw new McpConfigError('The installed JSON property could not be located.');
+
+    const edits = [{ offset: property.offset, length: property.length, content: '' }];
+    const scanner = createScanner(source, true);
+    scanner.setPosition(property.offset + property.length);
+    let separator = scanner.scan();
+    if (separator !== SyntaxKind.CommaToken) {
+      const previous = servers.children[servers.children.indexOf(property) - 1];
+      if (previous) {
+        scanner.setPosition(previous.offset + previous.length);
+        separator = scanner.scan();
+      }
+    }
+    if (separator === SyntaxKind.CommaToken)
+      edits.push({ offset: scanner.getTokenOffset(), length: 1, content: '' });
+    return applyEdits(source, edits);
   }
   // Remove an intact TOML block, then check that only this server disappeared. The
   // same text could also appear in an unrelated multiline string.

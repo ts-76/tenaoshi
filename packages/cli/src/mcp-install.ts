@@ -41,8 +41,19 @@ type Receipt = {
   complete: boolean;
 };
 
-function digest(value: unknown) {
-  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+function sortObjectKeys(_key: string, value: unknown) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .map((key) => [key, (value as Record<string, unknown>)[key]]),
+  );
+}
+
+function digest(value: unknown, orderKeys = false) {
+  return createHash('sha256')
+    .update(JSON.stringify(value, orderKeys ? sortObjectKeys : undefined))
+    .digest('hex');
 }
 
 function missing(error: unknown) {
@@ -146,7 +157,7 @@ export function planInstall(config: Target, desired: object | null) {
     const receipt: Receipt = {
       before: digest(previous.source),
       after: digest(next),
-      entry: digest(desired),
+      entry: digest(desired, !config.toml),
       offset,
       length: text.length,
       created: previous.source === null,
@@ -188,7 +199,11 @@ export function planInstall(config: Target, desired: object | null) {
   const record = snapshot(receiptPath);
   const receipt = loadReceipt(record.source);
   const exact = receipt?.after === digest(previous.source);
-  if (!receipt || receipt.entry !== digest(current) || (!receipt.complete && !exact))
+  if (
+    !receipt ||
+    (receipt.entry !== digest(current, !config.toml) && receipt.entry !== digest(current)) ||
+    (!receipt.complete && !exact)
+  )
     throw new McpConfigError(
       'This entry was not added by Tenaoshi or has changed. Review it manually.',
     );

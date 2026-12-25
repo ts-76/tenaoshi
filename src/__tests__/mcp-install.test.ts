@@ -177,6 +177,44 @@ test.each(['codex', 'cursor'])('removal preserves unrelated edits to %s', async 
   expect(restored).not.toContain(endpoint);
 });
 
+test('Cursor removal preserves a leading comment on the next server after unrelated edits', async () => {
+  const flags = ['--client', 'cursor', '--scope', 'project'];
+  const path = join(directory, '.cursor/mcp.json');
+  mkdirSync(dirname(path));
+  const original =
+    '{\n  "mcpServers": {\n    // keep with other\n    "other": {"command": "test"},\n  },\n}\n';
+  writeFileSync(path, original);
+  expect(await run(['install', ...flags, '--url', editorUrl])).toBe(true);
+  const installed = readFileSync(path, 'utf8');
+  writeFileSync(path, installed.replace('"mcpServers"', '"newSetting": true,\n  "mcpServers"'));
+  expect(await run(['remove', ...flags])).toBe(true);
+  const next = readFileSync(path, 'utf8');
+  expect(next).toContain('"newSetting": true,');
+  expect(next).toContain('// keep with other\n    "other": {"command": "test"},');
+  expect(next).not.toContain('"tenaoshi"');
+});
+
+test('removal recognizes a JSON entry after key reordering', async () => {
+  const flags = ['--client', 'claude', '--scope', 'user'];
+  const path = join(home, '.claude.json');
+  const install = ['install', ...flags, '--url', editorUrl];
+  expect(await run(install)).toBe(true);
+  const { type, url, headers } = JSON.parse(readFileSync(path, 'utf8')).mcpServers.tenaoshi;
+  writeFileSync(
+    path,
+    JSON.stringify({
+      mcpServers: { other: { command: 'test' }, tenaoshi: { headers, url, type } },
+    }),
+  );
+  const approve = vi.fn(async () => true);
+  expect(await run(install, approve)).toBe(true);
+  expect(approve).not.toHaveBeenCalled();
+  expect(await run(['remove', ...flags])).toBe(true);
+  expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({
+    mcpServers: { other: { command: 'test' } },
+  });
+});
+
 test('refuses to replace or remove an edited entry', async () => {
   const flags = ['--client', 'claude', '--scope', 'user'];
   const path = join(home, '.claude.json');
