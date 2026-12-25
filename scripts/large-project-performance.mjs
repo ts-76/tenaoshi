@@ -28,6 +28,7 @@ const root = await mkdtemp(join(scratch, 'large-project-'));
 let vite, editor, browser;
 let browserVersion;
 let heap;
+const selectionSoakCount = 20;
 try {
   const put = (file, source) => writeFile(join(root, file), source);
   const readSheet = () => readFile(join(root, 'style.css'), 'utf8');
@@ -311,6 +312,14 @@ export function ${name}() {
     if (i + 1 === Math.ceil(trials / 2)) heap.mid = await heapUsed();
   }
   heap.last = await heapUsed();
+
+  // Keep one document alive to catch retention that page reloads would hide.
+  for (let i = 0; i < selectionSoakCount; i++) {
+    const next = layer(i % 2 ? 'Edit target' : 'Other target');
+    await next.click();
+    await next.and(page.locator('[data-primary=true]')).waitFor();
+  }
+  heap.afterSelectionSoak = await heapUsed();
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();
@@ -350,7 +359,7 @@ const report = JSON.stringify(
       loadBefore,
       loadAfter: loadavg(),
     },
-    fixture: { componentCount, layerCount, trials },
+    fixture: { componentCount, layerCount, trials, selectionSoakCount },
     first: group(samples.slice(0, 1)),
     repeat: group(samples.slice(1)),
     heap,
