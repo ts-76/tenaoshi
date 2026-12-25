@@ -1,4 +1,21 @@
 export const japanese: Readonly<Record<string, string>> = {
+  'The Git checkout changed after editing began.':
+    '編集開始後にGitのチェックアウト先が変わりました。',
+  'The file or its source path no longer exists.': 'ファイルまたは元のパスが見つかりません。',
+  'The draft and current source change the same property or text.':
+    '下書きと現在のソースで同じプロパティまたはテキストが変更されています。',
+  'The original target could not be matched safely in the current source.':
+    '現在のソースから元の編集対象を特定できませんでした。',
+  'These edits can be applied to the current source while keeping the external changes.':
+    '外部の変更を保持したまま、現在のソースに下書きを適用できます。',
+  'Source changed during review. Compare the draft again before applying it.':
+    '確認中にソースが変更されました。適用する前に下書きを比較し直してください。',
+  'Original → draft': '編集開始時 → 下書き',
+  'Original → current source': '編集開始時 → 現在のソース',
+  'Current source → proposed result': '現在のソース → 適用結果の案',
+  'Keep draft': '下書きを保持',
+  'Reload preview and compare': 'プレビューを再読み込みして比較',
+  'Apply to current source': '現在のソースに適用',
   Selection: '選択範囲',
   Board: 'ボード',
   Format: '形式',

@@ -447,8 +447,10 @@ export function createEditorSession(config: EditorConfig, location: Location) {
 
   const staged = createStagedChanges({
     postToPreview: sendToPreview,
-    requestPreview: previewBatch,
-    apply: (edits) => submit({ type: 'batch-edit', edits }, () => {}),
+    capture: (draftId, files) => send({ type: 'capture-staged-source', draftId, files }),
+    release: (draftId) => send({ type: 'release-staged-source', draftId }),
+    requestPreview: (edits, draftId) => requestDiff({ type: 'preview-batch', edits, draftId }),
+    apply: (edits, reviewId) => submit({ type: 'batch-edit', edits, reviewId }, () => {}),
     onChange: (state) => update({ stagedMode: state.mode === 'staged', hasDraft: state.count > 0 }),
   });
 
@@ -3502,6 +3504,13 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       frame.src = target.href;
     },
     staged,
+    reloadStagedPreview() {
+      if (frame) {
+        update({ previewReady: false });
+        frame.setAttribute('src', frame.src);
+      }
+      void staged.review();
+    },
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => {
