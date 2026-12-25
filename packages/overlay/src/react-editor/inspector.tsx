@@ -23,6 +23,8 @@ import {
 } from './inspector-fields.js';
 import { FlexLayoutControls } from './inspector-layout.js';
 import { inspectorSelectionKey, useInspectorSource, type StyleScope } from './inspector-source.js';
+import { EditRecovery } from './edit-recovery.js';
+import { selectionSourceLocation } from './destination-summary.js';
 import {
   proportionalSize,
   sizeMode,
@@ -833,17 +835,30 @@ function InspectorView({ editor, snapshot, styleScope, hasHeader = true }: Inspe
                     : 'Changes apply to all of them.'}
               </p>
             )}
-            {snapshot.error && (
+            {snapshot.error && snapshot.sourceReady && (
               <p role="alert" className="field-error">
                 {notice(snapshot.error)}
               </p>
             )}
-            {!snapshot.sourceReady && !snapshot.error && (
-              <p className="panel-message">
-                {selection.source.startsWith('__tenaoshi_cst_')
-                  ? 'No editable source mapping'
-                  : 'Loading source mapping…'}
-              </p>
+            {!snapshot.sourceReady && (
+              <EditRecovery
+                editor={editor}
+                block={{
+                  kind: 'stale',
+                  message:
+                    snapshot.error ??
+                    (selectionSourceLocation(selection)
+                      ? 'Waiting for an editable source mapping.'
+                      : 'The selected element has no editable source mapping. Select an authored layer.'),
+                  ...(snapshot.connection === 'ready' &&
+                    selectionSourceLocation(selection) && {
+                      recovery: {
+                        label: 'Recheck selected source',
+                        run: editor.recheckSelectedSource,
+                      },
+                    }),
+                }}
+              />
             )}
           </section>
           {sourceControl}

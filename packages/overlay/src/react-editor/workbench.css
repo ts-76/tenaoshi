@@ -648,6 +648,19 @@ body {
   grid-column: 1 / -1;
   justify-self: start;
 }
+.edit-recovery-actions {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.edit-recovery textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 8em;
+  color: var(--color-text-primary);
+  background: var(--panel-field);
+  font: inherit;
+}
 .property-overview,
 .property-details dl {
   display: grid;

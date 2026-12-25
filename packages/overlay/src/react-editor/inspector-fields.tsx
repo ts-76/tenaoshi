@@ -1,5 +1,5 @@
 import { notice, useMessages } from './language.js';
-import { startTransition, useActionState, useOptimistic, useState } from 'react';
+import { startTransition, useActionState, useId, useOptimistic, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
 import { IconButton } from '@astryxdesign/core/IconButton';
@@ -9,6 +9,7 @@ import { parseColor } from '@tenaoshi/core';
 import { RotateCcw } from 'lucide-react';
 import type { EditorSession } from './session.js';
 import type { Selection, StyleProperty } from './editor-model.js';
+import { EditRecovery, type EditBlock } from './edit-recovery.js';
 
 export interface FieldContext {
   editor: EditorSession;
@@ -19,6 +20,7 @@ export interface FieldContext {
     write(property: StyleProperty, value: string): Promise<void>;
     writeMany?(styles: Partial<Record<StyleProperty, string>>): Promise<void>;
     reason?(property: StyleProperty): string | undefined;
+    block?(property: StyleProperty): EditBlock | undefined;
     /** The edit can be saved, but the canvas would not show it. */
     warning?(property: StyleProperty): string | undefined;
     inspect?(property: StyleProperty): void;
@@ -39,6 +41,7 @@ export function useStyleAction({ editor, selection, property, styleAccess }: Fie
   const observed =
     styleAccess?.read(property) ?? (authoredSize || selection.styles[property] || '');
   const reason = styleAccess?.reason?.(property);
+  const block = styleAccess?.block?.(property);
   const [value, showPendingValue] = useOptimistic(observed);
   const [error, action, pending] = useActionState(
     async (_: string | null, command: StyleCommand) => {
@@ -67,6 +70,14 @@ export function useStyleAction({ editor, selection, property, styleAccess }: Fie
     error,
     pending,
     reason,
+    block,
+    conflict: error?.startsWith('STALE_DIGEST:')
+      ? {
+          kind: 'conflict' as const,
+          message: error,
+          recovery: { label: 'Recheck selected source', run: editor.recheckSelectedSource },
+        }
+      : undefined,
     save(resolveValue: () => string, onSaved?: () => void) {
       if (reason) return;
       startTransition(() =>
@@ -169,6 +180,7 @@ export function StyleInput({
   placeholder,
   stylesForValue,
   hideWarning,
+  hideRecovery,
   ...props
 }: FieldProps & {
   axis?: string;
@@ -177,9 +189,12 @@ export function StyleInput({
   stylesForValue?(value: string): StyleValues;
   /** Set when the surrounding row shows the warning once for several fields. */
   hideWarning?: boolean;
+  hideRecovery?: boolean;
 }) {
   const t = useMessages();
-  const { value, pending, error, reason, saveStyles, reset } = useStyleAction(props);
+  const { value, pending, error, reason, block, conflict, saveStyles, reset } =
+    useStyleAction(props);
+  const reasonId = useId();
   const [draft, setDraft] = useState<string | null>(null);
   const observed = inputValue(value, format);
   const visual = draft ?? observed;
@@ -219,7 +234,7 @@ export function StyleInput({
   return (
     <div
       className="metric-field"
-      title={reason}
+      title={block ? undefined : reason}
       onFocus={() => props.styleAccess?.inspect?.(props.property)}
     >
       <div
@@ -244,6 +259,7 @@ export function StyleInput({
           />
         )}
         <TextInput
+          aria-describedby={!hideRecovery && (conflict || block) ? reasonId : undefined}
           label={props.label}
           isLabelHidden
           size="sm"
@@ -293,7 +309,11 @@ export function StyleInput({
           )}
         </div>
       )}
-      {error && (
+      {conflict && <EditRecovery id={reasonId} block={conflict} editor={props.editor} />}
+      {!conflict && block && !hideRecovery && (
+        <EditRecovery id={reasonId} block={block} editor={props.editor} />
+      )}
+      {error && !conflict && (
         <p role="alert" className="field-error">
           {notice(error)}
         </p>
@@ -313,19 +333,21 @@ export function StyleSelect({
   options: { value: string; label: string }[];
   placeholder?: string;
 }) {
-  const { value, pending, error, reason, save, reset } = useStyleAction(props);
+  const { value, pending, error, reason, block, conflict, save, reset } = useStyleAction(props);
+  const reasonId = useId();
   const disabled = props.disabled || pending || !!reason;
   const current = value === 'flex-start' ? 'start' : value === 'flex-end' ? 'end' : value;
   return (
     <div
       className="inspector-row"
-      title={reason}
+      title={block ? undefined : reason}
       onFocus={() => props.styleAccess?.inspect?.(props.property)}
     >
       <span>{props.label}</span>
       <div>
         <div className="metric-control" data-reset={!!reset}>
           <Selector
+            aria-describedby={conflict || block ? reasonId : undefined}
             label={props.label}
             isLabelHidden
             size="sm"
@@ -341,7 +363,9 @@ export function StyleSelect({
           />
           {reset && <ResetButton label={props.label} disabled={disabled} onClick={() => reset()} />}
         </div>
-        {error && (
+        {conflict && <EditRecovery id={reasonId} block={conflict} editor={props.editor} />}
+        {!conflict && block && <EditRecovery id={reasonId} block={block} editor={props.editor} />}
+        {error && !conflict && (
           <p role="alert" className="field-error">
             {notice(error)}
           </p>
@@ -363,8 +387,19 @@ export function MetricRow({
   format?: FieldFormat;
   context: FieldContext;
 }) {
+  const reasons = fields.flatMap(([property]) => {
+    const block = context.styleAccess?.block?.(property);
+    return block ? [block] : [];
+  });
+  const blocks = [...new Map(reasons.map((block) => [block.message, block])).values()];
+  const groupReason = useId();
   return (
-    <div className="inspector-row" role="group" aria-label={label}>
+    <div
+      className="inspector-row"
+      role="group"
+      aria-label={label}
+      aria-describedby={blocks.length ? groupReason : undefined}
+    >
       <span>{label}</span>
       <div>
         <div className="metrics">
@@ -374,9 +409,17 @@ export function MetricRow({
               {...context}
               {...{ property, label, axis, format }}
               hideWarning
+              hideRecovery
             />
           ))}
         </div>
+        {blocks.length > 0 && (
+          <div id={groupReason}>
+            {blocks.map((block) => (
+              <EditRecovery key={block.message} block={block} editor={context.editor} />
+            ))}
+          </div>
+        )}
         <StyleWarning
           styleAccess={context.styleAccess}
           properties={fields.map(([property]) => property)}
