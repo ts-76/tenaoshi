@@ -11,7 +11,7 @@ The Visual regression workflow compares the bundled editor in Chromium on an x64
 | `proposal-ja`                         | Japanese review of a synthetic agent proposal                                   |
 | `proposal-applied`, `proposal-undone` | Editor and preview after applying and undoing the proposal, with source checks  |
 
-Chromium comes from the Playwright version in the lockfile. The workflow installs Liberation and Noto CJK and logs the selected fonts. Captures wait for the checkpoint's existing browser assertions, frame fonts, and two rendering frames. They use CSS pixels, UTC, a fixed date, disabled animations, and a hidden caret. Every baseline uses Playwright's image comparator with zero color threshold and zero allowed differing pixels.
+Chromium comes from the Playwright version in the lockfile. The workflow installs Liberation and Noto CJK and logs the selected fonts. Captures wait for the checkpoint's browser assertions, frame fonts, and two rendering frames. They use CSS pixels, UTC, a fixed date, disabled animations, and a hidden caret. Machine-specific inspector paths and native overlay scrollbars are suppressed during capture. Every baseline uses Playwright's image comparator with zero color threshold and zero allowed differing pixels.
 
 ## Reproduce and review a baseline update
 

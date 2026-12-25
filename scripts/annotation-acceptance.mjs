@@ -880,9 +880,16 @@ async function runAcceptance() {
   await requestRow.getByRole('button', { name: '承認待ちの提案を確認' }).click();
   const jaReview = page.getByRole('dialog', { name: '注釈への変更案' });
   await jaReview.getByRole('button', { name: '変更を適用' }).waitFor();
-  await captureAcceptance(page, 'proposal-ja');
   await jaReview.getByRole('button', { name: '閉じる' }).click();
   await toggleActivity.click();
+  if (visualAcceptance) {
+    // Open the same proposal with the activity feed (request ID and time) collapsed.
+    await activity.locator('summary').waitFor();
+    await page.getByRole('button', { name: '変更を確認', exact: true }).click();
+    await jaReview.locator('pre').filter({ hasText: 'Updated heading' }).waitFor();
+    await captureAcceptance(page, 'proposal-ja');
+    await jaReview.getByRole('button', { name: '閉じる' }).click();
+  }
   await japanese.selectOption('en');
   await page.getByRole('button', { name: 'Review changes', exact: true }).click();
   const review = page.getByRole('dialog', { name: 'Annotation changes' });
