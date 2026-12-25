@@ -391,10 +391,17 @@ export class MutationService {
           [...buffers.values()].map((buffer) => ({ ...buffer, file: relative(buffer.file) })),
           { impact: buffers.size === 1 },
         );
-      const conflict =
-        reason || external.length
-          ? { reason, file: conflictFile, draft: diff(baseline), external: sourcePreview(external) }
-          : undefined;
+      let conflict: StagedConflict | undefined;
+      if (reason || external.length) {
+        conflict = { reason, file: conflictFile, draft: diff(baseline), external: [] };
+        try {
+          conflict.external = sourcePreview(external);
+        } catch (error) {
+          // Never grant approval when the external diff could not be shown.
+          if (!reason || !hasErrorCode(error, 'PREVIEW_LIMIT')) throw error;
+          conflict.externalOmitted = true;
+        }
+      }
       if (reason) return { result: { success: true, files: [], conflict } };
       const { buffers } = this.prepare(proposed, undefined, true);
       const reviewed = {

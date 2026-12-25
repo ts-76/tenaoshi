@@ -129,6 +129,7 @@ export interface EditorSnapshot {
   selectedStyles: Record<string, Selection['styles'] & Pick<Selection, 'inlineStyle'>>;
   hovered: string | null;
   previewReady: boolean;
+  previewDocumentId?: string;
   previewPath: string;
   previewSuffix?: string;
   previewScroll: { x: number; y: number };

@@ -3,6 +3,7 @@ import { chmod, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { pollPreview } from './acceptance-poll.mjs';
 import { createServer } from 'vite';
 import { TenaoshiServer } from '../dist/index.js';
 import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
@@ -12,6 +13,7 @@ const manifest = '{"type":"module","dependencies":{"vite":"*","react":"*","tenao
 const source = `import React from 'react';
 import {createRoot} from 'react-dom/client';
 import './app.css';
+import './hot.js';
 createRoot(document.getElementById('root')).render(<button className="sample">Health sample</button>);
 `;
 const stylesheet = '.sample { width: 80px; }\n';
@@ -21,6 +23,9 @@ try {
   await put('package.json', manifest);
   await put('index.html', '<div id="root"></div><script type="module" src="/App.tsx"></script>');
   await put('App.tsx', source);
+  const hotModule =
+    "document.body.dataset.hot = 'original'; if (import.meta.hot) import.meta.hot.accept();";
+  await put('hot.js', hotModule);
   await put('app.css', stylesheet);
   await put(
     'vite.config.js',
@@ -54,7 +59,49 @@ try {
   await health.getByText('The selected file and its directory are writable.').waitFor();
   assert.equal(await readFile(join(root, 'App.tsx'), 'utf8'), source);
   assert.equal(await readFile(join(root, 'app.css'), 'utf8'), stylesheet);
+  const { version } = JSON.parse(
+    await readFile(new URL('../package.json', import.meta.url), 'utf8'),
+  );
+  await health.getByText(version, { exact: true }).waitFor();
   const filesBefore = await readdir(root);
+  const sample = page.frameLocator('iframe[title="App preview"]').locator('.sample');
+  const refresh = health.getByRole('button', { name: 'Diagnose again' });
+  await sample.evaluate((el) => {
+    const style = el.ownerDocument.createElement('style');
+    style.textContent = '.sample { color: red; }';
+    el.ownerDocument.head.append(style);
+  });
+  await refresh.click();
+  await health.getByText('The bridge is responding.', { exact: false }).waitFor();
+  await health.getByText(/No hot update was confirmed/).waitFor();
+  // Vite also emits afterUpdate when the replacement module throws.
+  const failed = page.waitForEvent('console', (message) =>
+    /Failed to reload .*hot\.js/.test(message.text()),
+  );
+  await put(
+    'hot.js',
+    "throw new Error('fixture update failed');\n" + hotModule.replace('original', 'replacement'),
+  );
+  await failed;
+  assert.equal(await sample.evaluate((el) => el.ownerDocument.body.dataset.hot), 'original');
+  const hmr = health
+    .locator('[data-health-state="unknown"]')
+    .filter({ hasText: 'Hot reload (HMR)' });
+  await refresh.click();
+  await hmr.getByText(/Vite attempted a hot update/).waitFor();
+  await put('hot.js', hotModule);
+  // The app can apply a CSS update, but the event alone cannot prove success.
+  await put('app.css', stylesheet.replace('80px', '95px'));
+  assert.equal(
+    await pollPreview(
+      () => sample.evaluate((el) => el.offsetWidth),
+      (width) => width === 95,
+    ),
+    95,
+  );
+  await refresh.click();
+  await hmr.getByText(/Vite attempted a hot update/).waitFor();
+  await put('app.css', stylesheet);
   if (process.platform !== 'win32') {
     await chmod(join(root, 'App.tsx'), 0o444);
     await health.getByRole('button', { name: 'Diagnose again' }).click();
@@ -63,9 +110,23 @@ try {
       .waitFor();
     await chmod(join(root, 'App.tsx'), 0o644);
   }
+  // Keep the app listening but replace the document with one without a bridge.
+  await sample.evaluate((el) => el.ownerDocument.defaultView.location.replace('about:blank'));
+  await sample.waitFor({ state: 'detached' });
+  await refresh.click();
+  await health.locator('[aria-busy="false"]').waitFor();
+  await health
+    .locator('[data-health-state="unknown"]')
+    .filter({ hasText: 'Preview server and bridge' })
+    .waitFor();
+  await health.getByText(/No hot update was confirmed/).waitFor();
   await app.close();
   await health.getByRole('button', { name: 'Diagnose again' }).click();
   await health.getByText(/is not listening/).waitFor();
+  await health
+    .locator('[data-health-state="unknown"]')
+    .filter({ hasText: 'CSS resolution' })
+    .waitFor();
   app = await startApp(port, false);
   await health.getByRole('button', { name: 'Close', exact: true }).click();
   await page.reload();

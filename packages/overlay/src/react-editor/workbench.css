@@ -683,10 +683,15 @@ body {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px 6px;
 }
-.sizing-fields {
-  display: grid;
-  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr);
+.inspector-row.sizing-fields {
+  grid-template-columns: 72px minmax(0, 0.9fr) minmax(0, 1fr);
   gap: 6px;
+}
+.sizing-fields > .metric-field {
+  display: contents;
+}
+.sizing-fields :is(.edit-recovery, .field-error, .field-warning) {
+  grid-column: 1 / -1;
 }
 .metric-control {
   position: relative;
@@ -1115,7 +1120,7 @@ body {
 :lang(ja).workbench .annotation-tab {
   padding-inline: 5px;
 }
-@media (max-width: 380px) {
+@media (max-width: 450px) {
   .workbench[data-compact='true'] {
     --editor-header-height: 112px;
   }

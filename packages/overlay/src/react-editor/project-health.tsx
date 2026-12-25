@@ -58,13 +58,24 @@ export function ProjectHealth({
     refresh,
     snapshot.connection,
     instance,
+    snapshot.selection?.source,
+    snapshot.selectedIds.length,
     snapshot.previewReady,
+    snapshot.previewDocumentId,
     snapshot.sourceReady,
   ]);
 
   const server = report?.server;
-  const css = report?.css;
-  const previewConnected = snapshot.previewReady && server?.previewListening !== false;
+  const previewConnected =
+    snapshot.previewReady &&
+    server?.previewListening === true &&
+    !!snapshot.previewDocumentId &&
+    report?.bridge?.documentId === snapshot.previewDocumentId;
+  const hotUpdateAttempted = previewConnected && report?.bridge?.hotUpdateAttempted === true;
+  const css = previewConnected ? report?.css : undefined;
+  // Without a mapped selection the server can only check the project directory.
+  const writable = snapshot.selection && !snapshot.sourceReady ? 'unverified' : server?.writable;
+  const hasSourceIds = open && previewConnected && editor.hasPreviewSourceIds();
   const rows: Row[] = [
     {
       label: 'Static configuration (doctor)',
@@ -119,14 +130,14 @@ export function ProjectHealth({
       label: 'Source identifiers',
       state: !previewConnected
         ? 'unknown'
-        : !editor.hasPreviewSourceIds()
+        : !hasSourceIds
           ? 'action'
           : instance && !snapshot.sourceReady
             ? 'action'
             : 'ok',
       detail: !previewConnected
         ? t('Connect the preview to check its source identifiers.')
-        : !editor.hasPreviewSourceIds()
+        : !hasSourceIds
           ? t(
               'No source identifiers were observed. Check the stamping integration and reload the preview.',
             )
@@ -136,25 +147,22 @@ export function ProjectHealth({
     },
     {
       label: 'Hot reload (HMR)',
-      state: previewConnected && snapshot.previewStylesRevision > 0 ? 'ok' : 'unknown',
-      detail:
-        previewConnected && snapshot.previewStylesRevision > 0
-          ? t('The preview has reported a live stylesheet update.')
-          : t(
-              'A live stylesheet update has not been observed in this session. Check HMR in the dev server.',
-            ),
+      state: 'unknown',
+      detail: hotUpdateAttempted
+        ? t('Vite attempted a hot update. Check the preview to confirm the change was applied.')
+        : t('No hot update was confirmed for this preview. Check HMR in the dev server.'),
     },
     {
       label: 'Source write access',
-      state: server?.writable === 'yes' ? 'ok' : server?.writable === 'no' ? 'action' : 'unknown',
+      state: writable === 'yes' ? 'ok' : writable === 'no' ? 'action' : 'unknown',
       detail:
-        server?.writable === 'yes'
+        writable === 'yes'
           ? t(
               instance
                 ? 'The selected file and its directory are writable.'
                 : 'The project directory is writable. Select a layer to check its source file.',
             )
-          : server?.writable === 'no'
+          : writable === 'no'
             ? t('Check write permissions on the file and its containing directory.')
             : t('Select a layer with a current source identifier to check write permissions.'),
     },
@@ -243,17 +251,18 @@ export function ProjectHealth({
               </p>
             )}
             <dl>
-              {rows.map(({ label, state, detail, raw }) => (
-                <div key={label} data-health-state={state}>
-                  <dt>
-                    {t(label)} <span>{t(stateLabel[state])}</span>
-                  </dt>
-                  <dd>
-                    {detail}
-                    {raw && <p className="project-health-doctor">{raw}</p>}
-                  </dd>
-                </div>
-              ))}
+              {open &&
+                rows.map(({ label, state, detail, raw }) => (
+                  <div key={label} data-health-state={state}>
+                    <dt>
+                      {t(label)} <span>{t(stateLabel[state])}</span>
+                    </dt>
+                    <dd>
+                      {detail}
+                      {raw && <p className="project-health-doctor">{raw}</p>}
+                    </dd>
+                  </div>
+                ))}
             </dl>
           </div>
           <footer>

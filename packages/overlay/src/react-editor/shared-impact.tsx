@@ -17,7 +17,8 @@ export function useClassImpact(
       ? /^\.([a-zA-Z_-][\w-]{0,255})$/.exec(rule.selector)?.[1]
       : undefined;
   const media = rule?.media ?? null;
-  const key = JSON.stringify([rule?.file, name, media, revision]);
+  const [generation, setGeneration] = useState(0);
+  const key = JSON.stringify([rule?.file, name, media, revision, generation]);
   const [found, setFound] = useState<{ key: string; result: Result }>();
   useEffect(() => {
     if (!enabled || !name) return;
@@ -27,7 +28,11 @@ export function useClassImpact(
     });
     return () => controller.abort();
   }, [editor, enabled, key, media, name]);
-  return { name, result: enabled && found?.key === key ? found.result : undefined };
+  return {
+    name,
+    result: enabled && found?.key === key ? found.result : undefined,
+    refresh: () => setGeneration((value) => value + 1),
+  };
 }
 
 export function SharedImpact({
@@ -74,7 +79,12 @@ function Impact({
     <details
       className="shared-impact"
       ref={detailsRef}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
+      onToggle={(event) => {
+        const expanded = event.currentTarget.open;
+        setOpen(expanded);
+        // DOM-only changes need not invalidate the source revision used by the overview.
+        if (expanded) preloaded?.refresh();
+      }}
     >
       <summary>
         {t('Check impact')} · {rule.selector} · {rule.media ?? t('Base')}

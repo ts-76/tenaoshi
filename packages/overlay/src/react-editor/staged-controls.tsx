@@ -197,7 +197,9 @@ export function StagedControls({
                   <p>{t('No source changes.')}</p>
                 )}
                 <h3>{t('Original → current source')}</h3>
-                {conflict.external.length ? (
+                {conflict.externalOmitted ? (
+                  <p>{t('The external diff is too large to display.')}</p>
+                ) : conflict.external.length ? (
                   <SourceDiff files={conflict.external} />
                 ) : (
                   <p>{t('No source changes.')}</p>
