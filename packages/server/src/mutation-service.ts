@@ -245,6 +245,7 @@ export interface ReviewedStagedSource {
   checkout: string | null;
   operations: MutationOperation[];
   output: Map<string, string>;
+  guided?: boolean;
 }
 
 /** Apply edits in memory before any file write. */
@@ -272,7 +273,7 @@ export class MutationService {
         diffs: { file: string; before: string; after: string }[],
         operations: MutationOperation[],
         annotationIds?: readonly string[],
-        reviewed?: boolean,
+        guided?: boolean,
       ) => HistoryReceipt | void;
       /** Tailwind theme for class edits; defaults to the project's own theme. */
       theme?: () => TailwindTheme;
@@ -1632,7 +1633,7 @@ export class MutationService {
           written.map(({ file, before, after }) => ({ file, before, after })),
           operations,
           restoration?.annotationIds,
-          Boolean(reviewed),
+          reviewed?.guided,
         );
       const result: MutationResult = {
         transactionId,
@@ -1645,7 +1646,7 @@ export class MutationService {
         operationResults: operations.map((op) => ({ operationId: op.operationId, ok: true })),
         selectionRemaps,
         deletedSourceIds,
-        ...(reviewed && historyReceipt && { historyReceipt }),
+        ...(reviewed?.guided && historyReceipt && { historyReceipt }),
       };
       this.completed.set(transactionId, { signature, result });
       // Results are kept only so a retried request gets the same answer; drop the oldest in a long session.

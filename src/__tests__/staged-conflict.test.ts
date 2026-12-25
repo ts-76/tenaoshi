@@ -27,8 +27,8 @@ function staged(
         { type: 'preview-batch', requestId: randomUUID(), edits, draftId },
         'source-preview',
       ),
-    apply: (reviewId: string) =>
-      request(client, { type: 'batch-edit', transactionId: randomUUID(), reviewId, edits }),
+    apply: (reviewId: string, guided = false) =>
+      request(client, { type: 'batch-edit', transactionId: randomUUID(), reviewId, edits, guided }),
   };
 }
 
@@ -42,9 +42,17 @@ test('guarded Undo restores only the reviewed edit and rejects newer history', a
   const other = await f.connect();
   expect((await request(client, f.edit({ type: 'text', value: 'Prior ' }))).success).toBe(true);
   const prior = f.read();
+  const unreviewed = await request(client, {
+    type: 'batch-edit',
+    transactionId: randomUUID(),
+    guided: true,
+    edits: [f.edit({ type: 'text', value: 'Unreviewed' })],
+  });
+  expect(unreviewed.code).toBe('STALE_DIGEST');
+  expect(f.read()).toBe(prior);
   const save = async (value: string) => {
     const draft = staged(client, f.edit({ type: 'text', value }));
-    const result = await draft.apply((await draft.review()).reviewId);
+    const result = await draft.apply((await draft.review()).reviewId, true);
     expect(result.success, result.error).toBe(true);
     return result.historyReceipt;
   };

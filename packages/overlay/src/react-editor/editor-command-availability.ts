@@ -8,6 +8,7 @@ export function sourceCommandBlock(snapshot: EditorSnapshot) {
 export function insertCommandBlock(snapshot: EditorSnapshot) {
   const blocked = sourceCommandBlock(snapshot);
   if (blocked) return blocked;
+  if (snapshot.firstEditActive) return 'Finish or skip the first edit guide first.';
   if (snapshot.hasDraft) return 'Apply or discard staged changes first.';
   if (snapshot.interacting) return 'Exit interaction mode first.';
   if (!snapshot.previewReady) return 'Wait for the preview to load.';

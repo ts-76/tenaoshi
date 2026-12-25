@@ -405,7 +405,7 @@ export class TenaoshiServer {
   ) {
     this.projectPaths = new ProjectPaths(projectRoot);
     this.mutations = new MutationService(this.projectPaths.root, {
-      onPersist: (diffs, operations, annotationIds, reviewed) => {
+      onPersist: (diffs, operations, annotationIds, guided) => {
         if (!diffs.length) return;
         const receipt = this.history.push(
           {
@@ -433,8 +433,8 @@ export class TenaoshiServer {
               })
               .join(', '),
             diffs,
-            // A reviewed draft must have its own undo step, even if it edits recently typed text.
-            ...(!reviewed && typingStep(operations)),
+            // A guided save must have its own Undo step, even if it edits recently typed text.
+            ...(!guided && typingStep(operations)),
           },
           annotationIds,
         );
@@ -612,6 +612,7 @@ export class TenaoshiServer {
                 workspaceId: createHash('sha256').update(this.projectPaths.root).digest('hex'),
                 previewOrigin,
                 annotationsUrl: annotationListener ? '/__tenaoshi/api/annotations' : undefined,
+                playground: process.env.TENAOSHI_PLAYGROUND === '1',
               }),
             );
             return;
@@ -1280,7 +1281,7 @@ export class TenaoshiServer {
     }
     let operations = this.sourceOperations(edits, transactionId);
     let reviewed: ReviewedStagedSource | null | undefined;
-    if (message.reviewId !== undefined) {
+    if (message.reviewId !== undefined || message.guided === true) {
       reviewed = null;
       if (
         message.type === 'batch-edit' &&
@@ -1288,7 +1289,7 @@ export class TenaoshiServer {
         review.id === message.reviewId &&
         review.signature === stagedSignature(operations)
       ) {
-        reviewed = review.reviewed;
+        reviewed = { ...review.reviewed, guided: message.guided === true };
         operations = reviewed.operations.map((op, index) => ({
           ...op,
           operationId: operations[index].operationId,

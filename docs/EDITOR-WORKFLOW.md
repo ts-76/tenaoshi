@@ -1,5 +1,9 @@
 # From layer selection to Undo
 
+Open **What's New → Help → Start first edit guide** in your project, or start the guide
+from the banner in `tenaoshi playground`. Review the save destination and diff before
+applying. The guide's Undo checks that its save is still the latest history entry.
+
 The comparison starts at `47db342`. Both paths edit the same React element in the
 [editor acceptance fixture](../scripts/editor-improvements-acceptance.mjs).
 The editor window changes size while the app stays on its Desktop board.
