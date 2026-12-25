@@ -78,7 +78,16 @@ try {
 
   await context.setOffline(true);
   assert.equal(await page.evaluate(() => navigator.onLine), false);
-  await page.setViewportSize({ width: 480, height: 720 });
+  await page.setViewportSize({ width: 320, height: 720 });
+  assert.ok(
+    await page
+      .locator('.workbench-header')
+      .evaluate(
+        (header) =>
+          header.scrollWidth <= header.clientWidth && header.scrollHeight <= header.clientHeight,
+      ),
+    'Editor controls fit in the 320 px header',
+  );
   await page.getByRole('button', { name: /^リリース履歴/ }).click();
   const japanese = page.getByRole('dialog', { name: 'リリース履歴', exact: true });
   const japaneseVersion = japanese.getByRole('combobox', { name: 'リリース', exact: true });
