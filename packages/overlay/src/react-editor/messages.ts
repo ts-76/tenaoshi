@@ -16,6 +16,8 @@ export const japanese: Readonly<Record<string, string>> = {
   'Keep draft': '下書きを保持',
   'Reload preview and compare': 'プレビューを再読み込みして比較',
   'Apply to current source': '現在のソースに適用',
+  'Preview sharing is off. Turn on Share with MCP in this tab to capture a board.':
+    'プレビューの共有は停止中です。ボードを撮影するには、このタブの「MCPで共有」をオンにしてください。',
   'Dynamic value': '動的な値',
   'Read-only source': '読み取り専用のソース',
   'Selection needs verification': '選択の再確認が必要',
