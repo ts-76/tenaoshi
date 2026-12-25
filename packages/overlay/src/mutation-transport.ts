@@ -91,7 +91,12 @@ export function createMutationTransport(options: TransportOptions) {
         queue.push({
           id,
           history: false,
-          message: { type: 'batch-edit', batchId: id, edits: captured },
+          message: {
+            type: 'batch-edit',
+            batchId: id,
+            edits: captured,
+            ...(message.reviewId !== undefined && { reviewId: message.reviewId }),
+          },
         });
       }
       if (!active) transmit();

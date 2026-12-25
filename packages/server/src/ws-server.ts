@@ -53,6 +53,10 @@ interface SocketDraft {
   review?: { id: string; signature: string; reviewed: ReviewedStagedSource };
 }
 
+function stagedSignature(operations: MutationOperation[]) {
+  return contentDigest(JSON.stringify(operations.map(({ operationId: _, ...op }) => op)));
+}
+
 function findProjectEntryFile(projectDir: string): string | null {
   try {
     const regPath = path.join(projectDir, 'tenaoshi-components.json');
@@ -889,14 +893,15 @@ export class TenaoshiServer {
                     );
                     return;
                   }
+                  const operations = this.sourceOperations(edits, requestId);
                   const { result, reviewed } = this.mutations.reviewStaged(
                     staged.source,
-                    this.sourceOperations(edits, requestId),
+                    operations,
                   );
                   const reviewId = reviewed && randomUUID();
                   staged.review =
                     reviewId && reviewed
-                      ? { id: reviewId, signature: contentDigest(JSON.stringify(edits)), reviewed }
+                      ? { id: reviewId, signature: stagedSignature(operations), reviewed }
                       : undefined;
                   ws.send(
                     JSON.stringify({ type: 'source-preview', requestId, ...result, reviewId }),
@@ -1233,7 +1238,7 @@ export class TenaoshiServer {
         message.type === 'batch-edit' &&
         review &&
         review.id === message.reviewId &&
-        review.signature === contentDigest(JSON.stringify(edits))
+        review.signature === stagedSignature(operations)
       ) {
         reviewed = review.reviewed;
         operations = reviewed.operations.map((op, index) => ({
