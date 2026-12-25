@@ -83,6 +83,7 @@ export function createStagedChanges(options: {
   const drafts = new Map<string, Draft>();
   const listeners = new Set<() => void>();
   let draftId: string | undefined;
+  let replayBlocked = false;
   let state: StagedSnapshot = {
     mode: 'instant',
     count: 0,
@@ -91,6 +92,10 @@ export function createStagedChanges(options: {
   };
 
   function update(change: Partial<StagedSnapshot>) {
+    // A replacement element can have the same source coordinates after a reload.
+    if (!drafts.size) replayBlocked = false;
+    else if (change.review?.status === 'ready') replayBlocked = Boolean(change.review.conflict);
+    else if (change.review && change.review.status !== 'idle') replayBlocked = true;
     state = { ...state, ...change, count: drafts.size };
     options.onChange?.(state);
     for (const listener of listeners) listener();
@@ -342,6 +347,7 @@ export function createStagedChanges(options: {
   }
 
   function replay(resolveInstance?: (source: string, knownInstance: string) => string | undefined) {
+    if (replayBlocked) return;
     for (const draft of drafts.values()) {
       if (!resolveInstance) {
         show(draft);

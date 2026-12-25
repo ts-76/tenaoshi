@@ -30,7 +30,7 @@ import {
 } from '@tenaoshi/core';
 import { arrangement, type Arrangement, type LayerBox } from './arrange.js';
 import { workspace } from './workspace.js';
-import { matchingWidths } from './responsive-boards.js';
+import { comparisonUrl, matchingWidths } from './responsive-boards.js';
 import { createMutationTransport } from '../mutation-transport.js';
 import { createSourceMapping, type SelectionRemap } from '../source-mapping.js';
 import {
@@ -3507,7 +3507,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     reloadStagedPreview() {
       if (frame) {
         update({ previewReady: false });
-        frame.setAttribute('src', frame.src);
+        frame.src = comparisonUrl(preview.href, snapshot.previewPath, snapshot.previewSuffix);
       }
       void staged.review();
     },
