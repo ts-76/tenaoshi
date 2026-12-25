@@ -313,42 +313,42 @@ function ModeSizeRow({
     );
   }
   return (
-    <div className="inspector-row" title={reason} {...inspectOnActivation(context, axis)}>
+    <div
+      className="inspector-row sizing-fields"
+      title={reason}
+      {...inspectOnActivation(context, axis)}
+    >
       <span>{label}</span>
-      <div>
-        <div className="sizing-fields">
-          <Selector
-            label={label + (japanese ? 'の指定方法' : ' mode')}
-            isLabelHidden
-            size="sm"
-            width="100%"
-            options={(mode === 'source' ? sizeOptionsWithSource : sizeOptions).map((option) => ({
-              ...option,
-              label: option.label === 'Fill' && japanese ? t('Fill space') : t(option.label),
-            }))}
-            value={mode}
-            isDisabled={disabled || pending || !!reason}
-            isLoading={pending}
-            onChange={(next) => {
-              if (next === 'fixed' || next === 'hug' || next === 'fill') changeMode(next);
-            }}
-          />
-          <StyleInput
-            {...context}
-            property={axis}
-            label={label}
-            stylesForValue={stylesForValue}
-            disabled={disabled || pending || mode === 'hug' || mode === 'fill'}
-            hideWarning
-          />
-        </div>
-        {error && (
-          <p role="alert" className="field-error">
-            {error}
-          </p>
-        )}
-        <StyleWarning styleAccess={context.styleAccess} properties={[axis]} />
-      </div>
+      <Selector
+        label={label + (japanese ? 'の指定方法' : ' mode')}
+        isLabelHidden
+        size="sm"
+        width="100%"
+        options={(mode === 'source' ? sizeOptionsWithSource : sizeOptions).map((option) => ({
+          ...option,
+          label: option.label === 'Fill' && japanese ? t('Fill space') : t(option.label),
+        }))}
+        value={mode}
+        isDisabled={disabled || pending || !!reason}
+        isLoading={pending}
+        onChange={(next) => {
+          if (next === 'fixed' || next === 'hug' || next === 'fill') changeMode(next);
+        }}
+      />
+      <StyleInput
+        {...context}
+        property={axis}
+        label={label}
+        stylesForValue={stylesForValue}
+        disabled={disabled || pending || mode === 'hug' || mode === 'fill'}
+        hideWarning
+      />
+      {error && (
+        <p role="alert" className="field-error">
+          {error}
+        </p>
+      )}
+      <StyleWarning styleAccess={context.styleAccess} properties={[axis]} />
     </div>
   );
 }
