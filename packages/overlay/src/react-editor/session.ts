@@ -169,6 +169,7 @@ type InspectorResponse = {
   point?: AnnotationPoint;
   sources?: StyleSources;
   excerpt?: { file: string; line: number; first: number; lines: string[] };
+  health?: import('@tenaoshi/core').ProjectHealthReport;
 };
 type ChangedFile = { path: string; newDigest: string };
 type Applied = (remaps: SelectionRemap[], files: ChangedFile[]) => void;
@@ -636,6 +637,10 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         historyNotice:
           'Changed outside Tenaoshi · ' + message.file + '. Saved diffs describe earlier writes.',
       });
+      return;
+    }
+    if (message.type === 'project-health') {
+      receiveInspector('server', message);
       return;
     }
     if (message.type === 'direct-token')
@@ -3608,6 +3613,46 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         actionError: null,
       });
       refreshMapping();
+    },
+    async readProjectHealth(signal: AbortSignal) {
+      const selection = snapshot.selection;
+      const file = selection && sourceRef(selection.source)?.file;
+      const [server, css] = await Promise.all([
+        readInspector('server', { type: 'inspect-project-health', ...(file && { file }) }, signal),
+        selection &&
+        snapshot.sourceReady &&
+        snapshot.previewReady &&
+        snapshot.selectedIds.length === 1
+          ? Promise.all([
+              readStyleSources(selection, signal),
+              styleRules(selection.instanceId, signal),
+            ])
+              .then(async ([sources, preview]) => {
+                const rules = await readAuthoredCssRules(
+                  preview.rules,
+                  sources,
+                  frame?.clientWidth ?? 0,
+                  signal,
+                );
+                return {
+                  authored: rules.filter((item) => item.destination).length,
+                  alternative:
+                    sources.tailwind.available ||
+                    sources.stylex.some((item) => item.editable) ||
+                    sources.stylesheets.some((item) => !item.reason),
+                  incomplete: preview.cascadeIncomplete,
+                };
+              })
+              .catch(() => undefined)
+          : undefined,
+      ]);
+      if (!server.health) throw new Error('Project Health did not receive a diagnostic report.');
+      return { server: server.health, css };
+    },
+    hasPreviewSourceIds() {
+      const hasSource = (layers: Layer[]): boolean =>
+        layers.some((layer) => !!sourceRef(layer.id) || hasSource(layer.children));
+      return hasSource(snapshot.layers);
     },
     subscribe(listener: () => void) {
       listeners.add(listener);
