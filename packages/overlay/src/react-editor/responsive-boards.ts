@@ -132,6 +132,13 @@ export function validPagePath(path: string) {
   );
 }
 
+export function normalizePagePath(path: string) {
+  if (!validPagePath(path)) return undefined;
+  return new URL(path, 'https://preview.invalid').pathname.replace(/%[\da-f]{2}/gi, (part) =>
+    part.toUpperCase(),
+  );
+}
+
 function safeDecodedPath(path: string) {
   try {
     const decoded = decodeURIComponent(path);

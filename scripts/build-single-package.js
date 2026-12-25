@@ -7,6 +7,7 @@ import { createRequire } from 'module';
 import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
+import manifest from '../package.json' with { type: 'json' };
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -230,7 +231,10 @@ async function runBuild() {
     platform: 'browser',
     target: 'es2022',
     jsx: 'automatic',
-    define: { 'process.env.NODE_ENV': '"production"' },
+    define: {
+      'process.env.NODE_ENV': '"production"',
+      __TENAOSHI_VERSION__: JSON.stringify(manifest.version),
+    },
     banner: {
       js: licenseBanner([metaLicense, ...editorLicenses]),
       css: licenseBanner([metaLicense]),
@@ -259,6 +263,7 @@ async function runBuild() {
   });
 
   // 2. CLI entry point
+  const requireFromCli = createRequire(path.join(projectRoot, 'packages/cli/package.json'));
   await build({
     entryPoints: [path.join(projectRoot, 'packages/cli/src/index.ts')],
     outfile: path.join(distDir, 'cli.js'),
@@ -270,7 +275,11 @@ async function runBuild() {
       js: esmBanner,
     },
     external: externals,
-    alias: workspaceAlias,
+    alias: {
+      ...workspaceAlias,
+      // The UMD entry requires internal paths at runtime when bundled by esbuild.
+      'jsonc-parser': requireFromCli.resolve('jsonc-parser/lib/esm/main.js'),
+    },
     plugins: [workspaceGuardPlugin],
   });
 

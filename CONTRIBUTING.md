@@ -38,6 +38,23 @@ vp run test:artifact
 
 Run the artifact check after building. The [test guide](src/__tests__/README.md) points to the suites for source mutation, framework templates and browser integration. `vp run verify:release` also runs the packed consumer and hosted browser checks. Install Chromium with `vp exec playwright install chromium` first. The consumer checks require pnpm 12 on PATH. They install the tarball in a fresh copy of the [React sample](examples/first-edit), edit the button width in Chromium and verify the saved CSS after reload. Include the relevant regression test and verification results in your PR.
 
+## Release notes
+
+Add the release version, UTC publication date, and English and Japanese notes to
+[`release-notes.json`](packages/overlay/src/react-editor/release-notes.json). Keep releases newest
+first, and use related pull request numbers in `prs`. The editor bundles this file. A note may use
+the `annotations` feature ID to offer a shortcut to that panel when it is available.
+
+```sh
+node scripts/release-notes.mjs --write
+node scripts/release-notes.mjs --release v0.2.0
+```
+
+Commit the regenerated `CHANGELOG.md`. The second command prints the bilingual GitHub Releases
+body for the requested tag. The release checks require notes for the package version and compare
+the changelog with the generated Markdown. Run `vp run verify:release` before tagging or publishing.
+Publishing the workspace package to npm also runs this release-note check via `prepublishOnly`.
+
 ## Conventions
 
 - Formatting belongs to Oxfmt through `vp fmt` (100 columns, single quotes; settings in `vite.config.ts`). Do not hand-format around it.

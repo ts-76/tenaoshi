@@ -12,15 +12,20 @@ export {
 export type { AIEnvironmentInfo, InstallOptions, InstallResult } from './installer.js';
 
 const args = process.argv.slice(2);
-if (args.includes('--help') || args.includes('-h')) {
+if (args[0] === 'mcp' && !args.includes('--version') && !args.includes('-v')) {
+  const { runMcp } = await import('./mcp.js');
+  if (!(await runMcp(args.slice(1)))) process.exitCode = 1;
+} else if (args.includes('--help') || args.includes('-h')) {
   console.log(`Tenaoshi ${VERSION} — Code-native visual editor
 
 Usage: tenaoshi [target-port]            Start the editor for the dev server on that port.
                                       With no port, Tenaoshi looks for the dev server.
        tenaoshi doctor [app-directory]   Check local setup without starting a server.
        tenaoshi init [app-directory]     Review dependencies and configure a supported app interactively.
+       tenaoshi playground               Try editing in a temporary sample project.
        tenaoshi setup [--apply <hash>]   Preview a React + Vite config change or apply the reviewed diff.
        tenaoshi install-skills [options] Copy the Tenaoshi skills for AI coding agents into this project.
+       tenaoshi mcp --help              Install, remove or diagnose an AI client's MCP connection.
 
 Options:
   -h, --help        Show this help and exit
@@ -39,6 +44,14 @@ PORT sets the editor port. Project settings are read from tenaoshi.config.json.`
   } else {
     const { init } = await import('./init.js');
     if (!(await init(args[1] ?? process.cwd(), VERSION))) process.exitCode = 1;
+  }
+} else if (args[0] === 'playground') {
+  if (args.length !== 1) {
+    console.error('Usage: tenaoshi playground');
+    process.exitCode = 1;
+  } else {
+    const { playground } = await import('./playground.js');
+    await playground();
   }
 } else if (args[0] === 'setup') {
   const { setup } = await import('./setup.js');
