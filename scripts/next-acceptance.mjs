@@ -99,6 +99,12 @@ try {
     .locator('html[data-tenaoshi-design-mode]')
     .waitFor({ state: 'attached', timeout: 15000 });
   await heading.click();
+  await page.getByRole('button', { name: 'Project Health', exact: true }).click();
+  const health = page.getByRole('dialog', { name: 'Project Health' });
+  await health.getByText(/Next.js App Router:/).waitFor();
+  await health.getByText('The preview reports authored source identifiers.').waitFor();
+  assert.equal(source(), before);
+  await health.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Animation', exact: true }).click();
   const motion = page.getByRole('dialog', { name: 'CSS animation' });
   await motion.getByRole('button', { name: 'Review changes' }).click();

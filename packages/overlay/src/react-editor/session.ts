@@ -169,6 +169,9 @@ type InspectorResponse = {
   point?: AnnotationPoint;
   sources?: StyleSources;
   excerpt?: { file: string; line: number; first: number; lines: string[] };
+  documentId?: string;
+  hotUpdateAttempted?: boolean;
+  health?: import('@tenaoshi/core').ProjectHealthReport;
 };
 type ChangedFile = { path: string; newDigest: string };
 type Applied = (remaps: SelectionRemap[], files: ChangedFile[]) => void;
@@ -638,6 +641,10 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       });
       return;
     }
+    if (message.type === 'project-health') {
+      receiveInspector('server', message);
+      return;
+    }
     if (message.type === 'direct-token')
       return update({
         direct: message.grant,
@@ -780,6 +787,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       return;
     }
     if (
+      data.type === 'tenaoshi:health-result' ||
       data.type === 'tenaoshi:impact-pages-result' ||
       data.type === 'tenaoshi:class-impact-result' ||
       data.type === 'tenaoshi:inspector-rules-result' ||
@@ -815,6 +823,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     }
     if (data.type === 'tenaoshi:document-departed') {
       sharing.departed(data.documentId);
+      if (snapshot.previewDocumentId === data.documentId) update({ previewDocumentId: undefined });
       return;
     }
     if (data.type === 'tenaoshi:verified-document') {
@@ -841,6 +850,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           : undefined;
       update({
         previewReady: true,
+        previewDocumentId: data.documentId,
         hovered: null,
         sourceReady: false,
         selectedIds: [],
@@ -3633,6 +3643,51 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         actionError: null,
       });
       refreshMapping();
+    },
+    async readProjectHealth(signal: AbortSignal) {
+      const selection = snapshot.selection;
+      const file = selection && sourceRef(selection.source)?.file;
+      const [bridge, server, css] = await Promise.all([
+        snapshot.previewReady && snapshot.previewDocumentId
+          ? readInspector('preview', { type: 'tenaoshi:health-check' }, signal).catch(
+              () => undefined,
+            )
+          : undefined,
+        readInspector('server', { type: 'inspect-project-health', ...(file && { file }) }, signal),
+        selection &&
+        snapshot.sourceReady &&
+        snapshot.previewReady &&
+        snapshot.selectedIds.length === 1
+          ? Promise.all([
+              readStyleSources(selection, signal),
+              styleRules(selection.instanceId, signal),
+            ])
+              .then(async ([sources, preview]) => {
+                const rules = await readAuthoredCssRules(
+                  preview.rules,
+                  sources,
+                  frame?.clientWidth ?? 0,
+                  signal,
+                );
+                return {
+                  authored: rules.filter((item) => item.destination).length,
+                  alternative:
+                    sources.tailwind.available ||
+                    sources.stylex.some((item) => item.editable) ||
+                    sources.stylesheets.some((item) => !item.reason),
+                  incomplete: preview.cascadeIncomplete,
+                };
+              })
+              .catch(() => undefined)
+          : undefined,
+      ]);
+      if (!server.health) throw new Error('Project Health did not receive a diagnostic report.');
+      return { server: server.health, bridge, css };
+    },
+    hasPreviewSourceIds() {
+      const hasSource = (layers: Layer[]): boolean =>
+        layers.some((layer) => !!sourceRef(layer.id) || hasSource(layer.children));
+      return hasSource(snapshot.layers);
     },
     subscribe(listener: () => void) {
       listeners.add(listener);

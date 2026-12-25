@@ -1511,6 +1511,18 @@ export function tenaoshiBridge(
       }
       return;
     }
+    if (e.data.type === 'tenaoshi:health-check' && readyStateSent) {
+      window.parent.postMessage(
+        {
+          type: 'tenaoshi:health-result',
+          requestId: e.data.requestId,
+          documentId: previewDocumentId,
+          hotUpdateAttempted: window.__tenaoshi_hot_update_attempted__ === true,
+        },
+        e.origin,
+      );
+      return;
+    }
     if (e.data.type === 'tenaoshi:impact-pages') {
       const paths = new Set();
       for (const link of Array.from(document.links).slice(0, 200)) {

@@ -45,6 +45,7 @@ import { ProjectPaths } from './project-paths.js';
 import { trustedRequest, validateMessage } from './session-security.js';
 import { getEditorAsset } from './editor-assets.js';
 import { maintainRegistryFile } from './registry-file.js';
+import { projectHealth } from './project-health.js';
 import type { EditCallback, EditChange } from '@tenaoshi/core';
 
 interface SocketDraft {
@@ -840,6 +841,23 @@ export class TenaoshiServer {
               }
               if (message.type === 'release-staged-source') {
                 if (staged?.id === message.draftId) staged = undefined;
+                return;
+              }
+              if (message.type === 'inspect-project-health') {
+                const { requestId, file } = message;
+                if (typeof requestId !== 'string' || !/^[\w-]{1,128}$/.test(requestId)) return;
+                const health = await projectHealth(
+                  this.projectPaths,
+                  {
+                    editor: this.servedPort(),
+                    preview: this.hosted ? this.servedPort() : this.targetPort,
+                    hosted: !!this.hosted,
+                  },
+                  typeof file === 'string' ? file : undefined,
+                  !!annotationStore,
+                );
+                if (ws.readyState === WebSocket.OPEN)
+                  ws.send(JSON.stringify({ type: 'project-health', requestId, health }));
                 return;
               }
               if (

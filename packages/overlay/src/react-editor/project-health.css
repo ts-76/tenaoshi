@@ -1,0 +1,35 @@
+.project-health {
+  width: min(620px, calc(100% - 24px));
+}
+.project-health dl {
+  display: grid;
+  gap: 0;
+  margin: 0;
+}
+.project-health dl > div {
+  padding: 9px 0;
+  border-block-end: 1px solid var(--editor-border);
+}
+.project-health dt {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.project-health dt span,
+.project-health dd {
+  color: var(--editor-muted);
+  font-size: 12px;
+}
+.project-health [data-health-state='action'] dt span {
+  color: var(--color-text-error);
+}
+.project-health dd {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+.project-health .project-health-doctor {
+  margin: 4px 0 0;
+}

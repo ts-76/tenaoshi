@@ -1,3 +1,5 @@
+import { projectHealthJapanese } from './project-health-messages.js';
+
 export const japanese: Readonly<Record<string, string>> = {
   'The Git checkout changed after editing began.':
     '編集開始後にGitのチェックアウト先が変わりました。',
@@ -60,6 +62,7 @@ export const japanese: Readonly<Record<string, string>> = {
     '保存を取り消しました。入力した値は保持されています。',
   'The writeback destination changed during review. Review it again before saving.':
     '確認中に保存先が変わりました。保存する前に確認し直してください。',
+  ...projectHealthJapanese,
   Selection: '選択範囲',
   Board: 'ボード',
   Format: '形式',

@@ -1,0 +1,280 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import { Icon } from '@astryxdesign/core/Icon';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { Activity } from 'lucide-react';
+import { useMessages } from './language.js';
+import type { EditorSnapshot } from './editor-model.js';
+import type { EditorSession } from './session.js';
+import './project-health.css';
+
+const stateLabel = {
+  ok: 'Healthy',
+  action: 'Needs attention',
+  unknown: 'Unverified',
+  off: 'Optional feature off',
+};
+type Row = { label: string; state: keyof typeof stateLabel; detail: string; raw?: string };
+type Report = Awaited<ReturnType<EditorSession['readProjectHealth']>>;
+
+export function ProjectHealth({
+  editor,
+  snapshot,
+  sharing,
+}: {
+  editor: EditorSession;
+  snapshot: EditorSnapshot;
+  sharing: boolean;
+}) {
+  const t = useMessages();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useId();
+  const [open, setOpen] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const [report, setReport] = useState<Report>();
+  const [error, setError] = useState(false);
+  const instance = snapshot.selection?.instanceId;
+  useEffect(() => {
+    if (!open || snapshot.connection !== 'ready') {
+      setReport(undefined);
+      setError(false);
+      return;
+    }
+    const controller = new AbortController();
+    setError(false);
+    setReport(undefined);
+    void editor.readProjectHealth(controller.signal).then(
+      (current) => {
+        if (!controller.signal.aborted) setReport(current);
+      },
+      () => {
+        if (!controller.signal.aborted) setError(true);
+      },
+    );
+    return () => controller.abort();
+  }, [
+    editor,
+    open,
+    refresh,
+    snapshot.connection,
+    instance,
+    snapshot.selection?.source,
+    snapshot.selectedIds.length,
+    snapshot.previewReady,
+    snapshot.previewDocumentId,
+    snapshot.sourceReady,
+  ]);
+
+  const server = report?.server;
+  const previewConnected =
+    snapshot.previewReady &&
+    server?.previewListening === true &&
+    !!snapshot.previewDocumentId &&
+    report?.bridge?.documentId === snapshot.previewDocumentId;
+  const hotUpdateAttempted = previewConnected && report?.bridge?.hotUpdateAttempted === true;
+  const css = previewConnected ? report?.css : undefined;
+  // Without a mapped selection the server can only check the project directory.
+  const writable = snapshot.selection && !snapshot.sourceReady ? 'unverified' : server?.writable;
+  const hasSourceIds = open && previewConnected && editor.hasPreviewSourceIds();
+  const rows: Row[] = [
+    {
+      label: 'Static configuration (doctor)',
+      state: !server ? 'unknown' : server.doctor.status === 'configured' ? 'ok' : 'action',
+      detail: !server
+        ? t('Connect to the editor to read setup diagnostics.')
+        : t(
+            {
+              configured: 'Doctor verified the project configuration.',
+              missing:
+                'A dependency or integration is missing. Follow the doctor output and rerun it in the app folder.',
+              unsupported: 'Check the supported framework and the selected app folder.',
+              review:
+                'Doctor requires a manual check. Verify the active integration and then diagnose again.',
+            }[server.doctor.status],
+          ),
+      raw: server?.doctor.message,
+    },
+    {
+      label: 'Editor server',
+      state:
+        snapshot.connection === 'ready'
+          ? 'ok'
+          : snapshot.connection === 'connecting'
+            ? 'unknown'
+            : 'action',
+      detail: server
+        ? t('Connected on port {0}.', server.editorPort)
+        : snapshot.connection === 'ready'
+          ? t('Connected. Port is unverified.')
+          : t('Start the editor server and reload the editor to reconnect.'),
+    },
+    {
+      label: 'Preview server and bridge',
+      state:
+        server?.previewListening === false
+          ? 'action'
+          : previewConnected && server
+            ? 'ok'
+            : 'unknown',
+      detail:
+        server?.previewListening === false
+          ? t(
+              'Port {0} is not listening. Start the app dev server and reload the preview.',
+              server.previewPort,
+            )
+          : previewConnected && server
+            ? t('The bridge is responding. App port {0}.', server.previewPort)
+            : t('Wait for the preview to report its bridge, or reload it after starting the app.'),
+    },
+    {
+      label: 'Source identifiers',
+      state: !previewConnected
+        ? 'unknown'
+        : !hasSourceIds
+          ? 'action'
+          : instance && !snapshot.sourceReady
+            ? 'action'
+            : 'ok',
+      detail: !previewConnected
+        ? t('Connect the preview to check its source identifiers.')
+        : !hasSourceIds
+          ? t(
+              'No source identifiers were observed. Check the stamping integration and reload the preview.',
+            )
+          : instance && !snapshot.sourceReady
+            ? t('The selected source is not verified. Select an authored layer again.')
+            : t('The preview reports authored source identifiers.'),
+    },
+    {
+      label: 'Hot reload (HMR)',
+      state: 'unknown',
+      detail: hotUpdateAttempted
+        ? t('Vite attempted a hot update. Check the preview to confirm the change was applied.')
+        : t('No hot update was confirmed for this preview. Check HMR in the dev server.'),
+    },
+    {
+      label: 'Source write access',
+      state: writable === 'yes' ? 'ok' : writable === 'no' ? 'action' : 'unknown',
+      detail:
+        writable === 'yes'
+          ? t(
+              instance
+                ? 'The selected file and its directory are writable.'
+                : 'The project directory is writable. Select a layer to check its source file.',
+            )
+          : writable === 'no'
+            ? t('Check write permissions on the file and its containing directory.')
+            : t('Select a layer with a current source identifier to check write permissions.'),
+    },
+    {
+      label: 'CSS resolution',
+      state: !css
+        ? 'unknown'
+        : css.authored || css.alternative
+          ? 'ok'
+          : css.incomplete
+            ? 'unknown'
+            : 'action',
+      detail: css?.authored
+        ? t('Resolved {0} authored CSS rules for the selected layer.', css.authored)
+        : css?.alternative
+          ? t('The selected layer has an available stylesheet or style authoring method.')
+          : css && !css.incomplete
+            ? t('No editable target was found. Check stylesheet imports and Edit in.')
+            : t('Select a layer with authored styles to verify CSS resolution.'),
+    },
+    {
+      label: 'Git',
+      state: server?.git === 'worktree' ? 'ok' : server?.git === 'none' ? 'off' : 'unknown',
+      detail:
+        server?.git === 'worktree'
+          ? t('A Git worktree was detected.')
+          : server?.git === 'none'
+            ? t('This app is outside a Git worktree. The editor can run without Git.')
+            : t('Check Git availability from the app directory.'),
+    },
+    {
+      label: 'MCP preview sharing',
+      state: !server ? 'unknown' : server.mcpAvailable && sharing ? 'ok' : 'off',
+      detail:
+        server?.mcpAvailable && sharing
+          ? t('Preview sharing is enabled in this tab.')
+          : server?.mcpAvailable
+            ? t('Preview sharing is off in this tab. Enable it in Annotations only when needed.')
+            : t('MCP preview sharing is unavailable until annotations are available.'),
+    },
+    {
+      label: 'Running version',
+      state: server?.version ? 'ok' : 'unknown',
+      detail: server?.version ?? t('The running package version could not be read.'),
+    },
+  ];
+  return (
+    <>
+      <IconButton
+        label={t('Project Health')}
+        tooltip={t('Project Health')}
+        size="sm"
+        variant="ghost"
+        aria-haspopup="dialog"
+        icon={<Icon icon={Activity} size="sm" />}
+        onClick={() => {
+          dialog.current?.showModal();
+          setOpen(true);
+        }}
+      />
+      <dialog
+        ref={dialog}
+        className="staged-dialog project-health"
+        aria-labelledby={heading}
+        onClose={() => setOpen(false)}
+      >
+        <div className="staged-dialog-body">
+          <header>
+            <h2 id={heading}>{t('Project Health')}</h2>
+            <Button
+              label={t('Close')}
+              size="sm"
+              variant="ghost"
+              onClick={() => dialog.current?.close()}
+            />
+          </header>
+          <div
+            className="staged-review"
+            aria-busy={open && snapshot.connection === 'ready' && !report && !error}
+          >
+            {error && (
+              <p role="alert" className="staged-error">
+                {t(
+                  'Project Health could not read the server report. Check the connection and try again.',
+                )}
+              </p>
+            )}
+            <dl>
+              {open &&
+                rows.map(({ label, state, detail, raw }) => (
+                  <div key={label} data-health-state={state}>
+                    <dt>
+                      {t(label)} <span>{t(stateLabel[state])}</span>
+                    </dt>
+                    <dd>
+                      {detail}
+                      {raw && <p className="project-health-doctor">{raw}</p>}
+                    </dd>
+                  </div>
+                ))}
+            </dl>
+          </div>
+          <footer>
+            <Button
+              label={t('Diagnose again')}
+              size="sm"
+              variant="secondary"
+              onClick={() => setRefresh((value) => value + 1)}
+            />
+          </footer>
+        </div>
+      </dialog>
+    </>
+  );
+}
