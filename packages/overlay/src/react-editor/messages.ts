@@ -1,6 +1,7 @@
 import { projectHealthJapanese } from './project-health-messages.js';
 
 export const japanese: Readonly<Record<string, string>> = {
+  'This annotation was already saved with different text.': 'この注釈は別の本文で保存済みです。',
   'Review recovered draft': '退避した下書きを確認',
   'Drafts are kept in this browser tab for 7 days. Choose Discard to delete this draft now.':
     '下書きはこのブラウザータブで7日間保持されます。すぐに削除するには「破棄」を選んでください。',

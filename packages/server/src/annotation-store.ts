@@ -521,7 +521,11 @@ export class AnnotationStore {
     if (note.anchor.source && sourceDigest) note.sourceDigest = sourceDigest;
     return this.change((state) => {
       const existing = state.annotations.find((item) => item.id === draftId);
-      if (existing) return existing;
+      if (existing) {
+        if (existing.text !== note.text)
+          throw new Error('This annotation was already saved with different text.');
+        return existing;
+      }
       state.annotations.push(note);
       return note;
     });

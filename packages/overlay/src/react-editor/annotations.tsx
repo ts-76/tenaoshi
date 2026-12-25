@@ -311,7 +311,8 @@ export function useAnnotations(config: EditorConfig, visible: boolean, editor: E
     async checkComposer(draft: DraftAnnotation) {
       const { annotations: list } = await request();
       const saved = list.find((note) => note.id === (draft.id ?? draft.createId));
-      if (saved && (!draft.id || saved.text === draft.text.trim())) return 'saved';
+      if (saved?.text === draft.text.trim()) return 'saved';
+      if (!draft.id && saved) return 'conflict';
       if (draft.id && (saved?.status !== 'draft' || saved.text !== draft.originalText))
         return 'conflict';
       return 'ready';
