@@ -2,7 +2,7 @@ import { defineConfig } from 'playwright/test';
 
 export default defineConfig({
   testDir: '.',
-  testMatch: 'visual-regression.spec.mjs',
+  testMatch: ['visual-regression.spec.mjs', 'visual-diagnostics.spec.mjs'],
   outputDir: '../.tmp/visual-regression',
   snapshotPathTemplate: '{testDir}/visual-baselines/{platform}/{arg}{ext}',
   updateSnapshots: 'none',

@@ -83,11 +83,13 @@ async function runAcceptance() {
     viewport: { width: 1500, height: 1000 },
   });
   const page = await context.newPage();
-  diagnostics.step('editor connection and language');
-  await diagnostics.observe(page);
+  diagnostics.step('first visit language');
   const firstVisit = await browser.newPage({ locale: 'ja-JP' });
+  await diagnostics.observe(firstVisit);
   await firstVisit.goto('http://127.0.0.1:' + editor.server.address().port);
   await firstVisit.getByRole('combobox', { name: '表示言語', exact: true }).waitFor();
+  diagnostics.step('editor connection');
+  await diagnostics.observe(page);
   await firstVisit.close();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -159,9 +161,11 @@ async function runAcceptance() {
     const copied = frame.locator('.destination strong');
     await copied.waitFor();
     const origin = await context.newPage();
+    await diagnostics.observe(origin);
     await origin.setContent('<strong>Copied</strong>');
     await origin.evaluate(() => window.getSelection().selectAllChildren(document.body));
     await origin.keyboard.press(mod + '+c');
+    await diagnostics.observe(page);
     await origin.close();
     await page.bringToFront();
     await select('Receiver');
@@ -601,10 +605,12 @@ async function runAcceptance() {
   const sizeName = sizesDialog.getByLabel('Size name');
   const beforeSizes = await read();
   const otherTab = await context.newPage();
+  await diagnostics.observe(otherTab);
   otherTab.setDefaultTimeout(10000);
   await otherTab.goto(page.url());
   const otherViewport = otherTab.getByRole('combobox', { name: 'Viewport', exact: true });
   await otherViewport.waitFor();
+  await diagnostics.observe(page);
   await page.bringToFront();
   await openSizes();
   await sizeName.fill('Desktop');
@@ -635,6 +641,7 @@ async function runAcceptance() {
   await sizeName.fill('Kiosk');
   await sizesDialog.getByLabel('Width (px)').fill('400');
   await btn('Update and use').click();
+  await diagnostics.observe(otherTab);
   await otherTab.bringToFront();
   await otherViewport.click();
   await otherTab.getByRole('option', { name: 'Tablet', exact: true }).click();
@@ -648,13 +655,16 @@ async function runAcceptance() {
   await otherDialog.getByLabel('Project sizes').selectOption({ index: 1 });
   await otherDialog.getByLabel('Width (px)').fill('401');
   await otherDialog.getByRole('button', { name: 'Update and use' }).click();
+  await diagnostics.observe(page);
   await page.bringToFront();
   assert.deepEqual(await pollPreview(dimensions, (d) => d[0] === 401), [401, 710]);
+  await diagnostics.observe(otherTab);
   await otherTab.bringToFront();
   await otherTab.getByRole('button', { name: 'Viewport sizes', exact: true }).click();
   await otherDialog.getByLabel('Width (px)').fill('400');
   await otherDialog.getByRole('button', { name: 'Update and use' }).click();
   await otherDialog.waitFor({ state: 'detached' });
+  await diagnostics.observe(page);
   await page.bringToFront();
   await page.reload();
   await select('Static child');
@@ -693,10 +703,12 @@ async function runAcceptance() {
   await sizeName.fill('Restored');
   await sizesDialog.getByLabel('Width (px)').fill('431');
   await sizesDialog.getByLabel('Height (px)').fill('723');
+  await diagnostics.observe(otherTab);
   await otherTab.bringToFront();
   await otherTab.getByRole('button', { name: 'Viewport sizes', exact: true }).click();
   await otherDialog.getByRole('button', { name: 'Delete', exact: true }).click();
   await otherViewport.filter({ hasText: 'Desktop' }).waitFor();
+  await diagnostics.observe(page);
   await page.bringToFront();
   await sizesDialog.getByRole('status').filter({ hasText: 'deleted in another tab' }).waitFor();
   assert.equal(await sizesDialog.getByLabel('Project sizes').inputValue(), '');

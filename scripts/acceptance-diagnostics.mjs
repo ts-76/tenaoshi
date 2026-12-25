@@ -12,8 +12,9 @@ export function acceptanceDiagnostics() {
   let phase = 'fixture setup';
   let phaseStart = start;
   let page;
-  let tracing = false;
+  let tracedContext;
   let finished = false;
+  const observedPages = new WeakSet();
   const elapsed = (since) => Math.round(performance.now() - since);
 
   function report(status, artifacts = {}, durationMs = elapsed(phaseStart)) {
@@ -56,6 +57,15 @@ export function acceptanceDiagnostics() {
     async observe(browserPage) {
       if (!output) return;
       page = browserPage;
+      const context = page.context();
+      if (tracedContext !== context) {
+        await tracedContext?.tracing.stop();
+        tracedContext = undefined;
+        await context.tracing.start({ screenshots: false, snapshots: true, sources: false });
+        tracedContext = context;
+      }
+      if (observedPages.has(page)) return;
+      observedPages.add(page);
       // Console bodies, URLs, errors and stacks can carry tokens or personal paths.
       page.on('console', (message) => {
         const type = message.type();
@@ -68,8 +78,6 @@ export function acceptanceDiagnostics() {
         socket.on('close', () => record('WebSocket closed'));
         socket.on('socketerror', () => record('WebSocket error'));
       });
-      await page.context().tracing.start({ screenshots: false, snapshots: true, sources: false });
-      tracing = true;
     },
     async finish(error) {
       if (!output || finished) return;
@@ -95,9 +103,9 @@ export function acceptanceDiagnostics() {
           artifacts.screenshot = 'unavailable';
         }
       }
-      if (tracing) {
+      if (tracedContext) {
         try {
-          await page.context().tracing.stop({ path: join(output, 'trace.zip') });
+          await tracedContext.tracing.stop({ path: join(output, 'trace.zip') });
           artifacts.trace = 'trace.zip';
         } catch {
           artifacts.trace = 'unavailable';

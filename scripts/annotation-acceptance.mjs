@@ -158,13 +158,14 @@ async function runAcceptance() {
   });
   const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1400, height: 950 } });
   runDiagnostics.step('editor connection and preview sharing');
-  await runDiagnostics.observe(page);
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
   page.setDefaultTimeout(10000);
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
   // Simulate the secure-context API missing on an allowed remote HTTP origin.
+  runDiagnostics.step('preview without secure UUIDs');
   const insecure = await browser.newPage({ locale: 'en-US' });
+  await runDiagnostics.observe(insecure);
   insecure.on('pageerror', (error) => pageErrors.push(error.message));
   await insecure.addInitScript(() =>
     Object.defineProperty(crypto, 'randomUUID', { value: undefined }),
@@ -177,6 +178,8 @@ async function runAcceptance() {
   assert.ok(await insecure.getByRole('checkbox', { name: 'Share with MCP' }).isDisabled());
   await insecure.locator('.annotation-activity summary').click();
   await insecure.getByText('No MCP tool calls since startup').waitFor();
+  runDiagnostics.step('connect main annotation editor');
+  await runDiagnostics.observe(page);
   await insecure.close();
   console.log('PASS: preview loads without secure UUIDs while sharing stays disabled');
   await page.bringToFront();
