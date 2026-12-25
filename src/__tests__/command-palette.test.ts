@@ -103,6 +103,43 @@ test('keeps same-named layers distinct and identifies their hierarchy and source
   ]);
 });
 
+test('finds layout wrappers by the same name as the layers panel', () => {
+  const catalog = paletteEntries(
+    [{ ...layer('wrapper', 'div', 2), autoLayout: true }],
+    '/',
+    new Map(),
+    undefined,
+    [],
+  );
+  for (const query of ['Auto layout', 'オートレイアウト']) {
+    expect(searchPalette(catalog, query, [])).toMatchObject([
+      { category: 'Layer', title: 'Auto layout' },
+    ]);
+  }
+});
+
+test('combines board, visited and recent paths that differ only in URL encoding', () => {
+  const raw = '/日本語.html';
+  const encoded = '/%E6%97%A5%E6%9C%AC%E8%AA%9E.html';
+  const catalog = paletteEntries(
+    [],
+    '/',
+    new Map([
+      [encoded, '日本語ページ'],
+      [raw, ''],
+    ]),
+    undefined,
+    ['page:' + raw, 'page:' + encoded.toLowerCase()],
+  );
+  const matches = searchPalette(catalog, raw, []);
+  expect(matches).toMatchObject([
+    { title: '日本語ページ', target: { kind: 'page', path: encoded } },
+  ]);
+  expect(
+    searchPalette(catalog, '', ['page:' + raw, 'page:' + encoded]).map(({ id }) => id),
+  ).toEqual(['page:' + encoded]);
+});
+
 test('retains disabled entries and explains draft, history and connection state', () => {
   const [undo] = searchPalette(entries(), 'undo', []);
   const state = {

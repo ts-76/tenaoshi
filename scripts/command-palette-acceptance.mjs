@@ -32,6 +32,7 @@ try {
   );
   await put('App.tsx', app);
   await put('second.html', '<!doctype html><title>Second page</title><h1>Another page</h1>');
+  await put('日本語.html', '<!doctype html><title>日本語ページ</title><h1>日本語のページ</h1>');
   await put('app.css', ':root { --brand-accent: #123456; }\n');
   await put(
     'Status.tsx',
@@ -185,6 +186,22 @@ try {
     await focused(trigger);
   }
 
+  await put(
+    'Status.tsx',
+    "import React from 'react';\n" +
+      '\n'.repeat(14) +
+      'export const Status = () => <aside>Moved definition</aside>;\n',
+  );
+  await open();
+  const moved = await find('部品 Status');
+  await moved.getByText(/Status\.tsx:16:/).waitFor();
+  await search.press('Enter');
+  const movedExcerpt = page.getByRole('dialog', { name: 'Source excerpt' });
+  await movedExcerpt.getByRole('heading', { name: 'Status.tsx:16' }).waitFor();
+  await movedExcerpt.getByText(/Moved definition/).waitFor();
+  await page.keyboard.press('Escape');
+  await movedExcerpt.waitFor({ state: 'hidden' });
+
   const draftTrigger = button('Review changes');
   const width = page.getByRole('textbox', { name: 'Width', exact: true });
   await page.getByLabel('Writeback mode').selectOption('staged');
@@ -242,6 +259,7 @@ try {
       pages: [
         { path: '/', width: 1280 },
         { path: '/second.html', width: 600 },
+        { path: '/日本語.html', width: 600 },
       ],
     };
     localStorage.setItem(key, JSON.stringify(stored));
@@ -267,6 +285,49 @@ try {
     ),
     'page:/second.html',
   );
+
+  async function navigate(query, expectedPath, heading) {
+    await open();
+    const options = await find(query);
+    await options.first().waitFor();
+    const pages = options.filter({ has: page.getByText('Page', { exact: true }) });
+    assert.equal(await pages.count(), 1, (await options.allInnerTexts()).join('\n'));
+    assert.equal(
+      await search.getAttribute('aria-activedescendant'),
+      await pages.getAttribute('id'),
+    );
+    await search.press('Enter');
+    await dialog.waitFor({ state: 'hidden' });
+    await frame.getByRole('heading', { name: heading, exact: true }).waitFor();
+    assert.equal(
+      await frame.locator('body').evaluate(() => location.pathname),
+      '/__tenaoshi_proxy__' + expectedPath,
+    );
+    assert.equal(
+      await page.evaluate((key) => JSON.parse(localStorage.getItem(key))[0], storageKey),
+      'page:' + expectedPath,
+    );
+  }
+
+  await open();
+  const secondTitle = await find('Second page');
+  await secondTitle.getByText('/second.html', { exact: true }).waitFor();
+  assert.equal(
+    await secondTitle.filter({ has: page.getByText('Page', { exact: true }) }).count(),
+    1,
+    (await secondTitle.allInnerTexts()).join('\n'),
+  );
+  await search.press('Escape');
+  await open();
+  const home = await find('Fixture home');
+  await home.first().waitFor();
+  assert.equal(await home.filter({ has: page.getByText('Page', { exact: true }) }).count(), 1);
+  await search.press('Enter');
+  await dialog.waitFor({ state: 'hidden' });
+  await ready();
+  await navigate('Second page', '/second.html', 'Another page');
+  await navigate('ページ /日本語.html', '/%E6%97%A5%E6%9C%AC%E8%AA%9E.html', '日本語のページ');
+
   await open();
   await find('言語 日本語');
   await search.press('Enter');
