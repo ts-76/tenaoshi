@@ -54,6 +54,10 @@ try {
   await health.getByText('The selected file and its directory are writable.').waitFor();
   assert.equal(await readFile(join(root, 'App.tsx'), 'utf8'), source);
   assert.equal(await readFile(join(root, 'app.css'), 'utf8'), stylesheet);
+  const { version } = JSON.parse(
+    await readFile(new URL('../package.json', import.meta.url), 'utf8'),
+  );
+  await health.getByText(version, { exact: true }).waitFor();
   const filesBefore = await readdir(root);
   if (process.platform !== 'win32') {
     await chmod(join(root, 'App.tsx'), 0o444);
