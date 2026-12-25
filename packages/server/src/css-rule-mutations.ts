@@ -285,6 +285,25 @@ const stagedPropertyFamilies = [
   /^box-shadow$/,
 ];
 
+// Only separate properties known to be independent. Shorthands and logical
+// aliases stay in the conservative family comparison unless listed here.
+const independentLonghands = [
+  /^(?:padding|margin)-(?:top|right|bottom|left)$/,
+  /^(?:font-(?:size|weight|style|family)|line-height)$/,
+  /^(?:grid-template-(?:rows|columns|areas)|grid-auto-(?:rows|columns|flow))$/,
+  /^(?:top|right|bottom|left)$/,
+  /^overflow-[xy]$/,
+  /^flex-(?:grow|shrink|basis)$/,
+];
+
+function independentProperties(a: string, b: string) {
+  if (a === b) return false;
+  if (independentLonghands.some((group) => group.test(a) && group.test(b))) return true;
+  const gap = /^(?:grid-)?(?:(?:column|row)-)?gap$/;
+  const track = /^grid-(?:template|auto)(?:-|$)/;
+  return (gap.test(a) && track.test(b)) || (gap.test(b) && track.test(a));
+}
+
 export function compareStagedRule(
   before: string,
   current: string,
@@ -314,14 +333,18 @@ export function compareStagedRule(
         return [
           {
             family: stagedPropertyFamilies.findIndex((group) => group.test(property)),
-            declaration: [property, node.value, !!node.important],
+            declaration: [property, node.value, !!node.important] as const,
           },
         ];
       }) ?? [];
     return {
       scope: JSON.stringify([scope, rule.type, rule.type === 'rule' ? rule.selector : rule.params]),
       relevant: JSON.stringify(
-        declarations.filter(({ family }) => family < 0 || family === editedFamily),
+        declarations.filter(
+          ({ family, declaration }) =>
+            family < 0 ||
+            (family === editedFamily && !independentProperties(target.property, declaration[0])),
+        ),
       ),
     };
   };

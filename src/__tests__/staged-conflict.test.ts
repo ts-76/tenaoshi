@@ -206,3 +206,41 @@ test('does not transfer a draft to a new sibling after an identity change', asyn
   expect(review.reviewId).toBeUndefined();
   expect(f.read()).toBe(external);
 });
+
+test.each([
+  ['font-size', '12px', '16px', 'font-weight: 700'],
+  ['padding-left', '1px', '2px', 'padding-right: 5px'],
+  ['grid-template-columns', '1fr', '2fr', 'gap: 4px'],
+])('allows an independent longhand alongside %s', async (property, from, to, other) => {
+  const f = await startTestProject();
+  const client = await f.connect();
+  const before = `.card { ${property}: ${from}; }\n`;
+  f.write('style.css', before);
+  const draft = staged(client, f.edit(cssEdit(property, to), '.card', 'style.css'));
+  expect((await draft.review()).reviewId).toBeTruthy();
+  const external = before.replace('}', other + '; }');
+  f.write('style.css', external);
+  const review = await draft.review();
+  expect(review.reviewId).toBeTruthy();
+  expect((await draft.apply(review.reviewId)).success).toBe(true);
+  expect(f.read('style.css')).toBe(external.replace(from, to));
+});
+
+test.each([
+  ['padding-left', 'padding'],
+  ['padding-left', 'padding-inline-start'],
+  ['font-size', 'font'],
+  ['grid-template-columns', 'grid-template'],
+  ['gap', 'grid-gap'],
+])('keeps shorthand or alias conflicts for %s and %s', async (property, other) => {
+  const f = await startTestProject();
+  const client = await f.connect();
+  const before = `.card { ${property}: 10px; }\n`;
+  f.write('style.css', before);
+  const draft = staged(client, f.edit(cssEdit(property, '20px'), '.card', 'style.css'));
+  expect((await draft.review()).reviewId).toBeTruthy();
+  f.write('style.css', before.replace('}', other + ': initial; }'));
+  const review = await draft.review();
+  expect(review.conflict.reason).toBe('overlap');
+  expect(review.reviewId).toBeUndefined();
+});
