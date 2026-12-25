@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { getEditorHTML } from '../dist/index.js';
+import './check-mcp-cli-artifact.mjs';
 
 // Run after vp run build. This verifies the bundled served editor, not a fresh install.
 const html = getEditorHTML({ defaultViewport: { width: 800, height: 600 } }, 'token', {

@@ -1,0 +1,246 @@
+import { serve } from '@hono/node-server';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
+import { runMcp } from '../../packages/cli/src/mcp.js';
+import { createAnnotationRoutes } from '../../packages/server/src/annotation-routes.js';
+import { AnnotationStore } from '../../packages/server/src/annotation-store.js';
+import { MutationService } from '../../packages/server/src/mutation-service.js';
+
+const editorUrl = 'http://127.0.0.1:7777/__tenaoshi/';
+const endpoint = 'http://127.0.0.1:7777/__tenaoshi/mcp';
+const token = 'mcp-fixture-token';
+const legacyHeader = 'existing-fixture-secret';
+let home: string;
+let directory: string;
+let output: string[];
+
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), 'tenaoshi-mcp-install-'));
+  directory = join(home, 'project');
+  mkdirSync(directory);
+  vi.stubEnv('HOME', home);
+  vi.stubEnv('USERPROFILE', home);
+  vi.stubEnv('CODEX_HOME', join(home, 'custom-codex'));
+  vi.stubEnv('COPILOT_HOME', join(home, 'custom-copilot'));
+  vi.stubEnv('TENAOSHI_MCP_TOKEN', token);
+  output = [];
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(home, { recursive: true, force: true });
+});
+
+function run(args: string[], approve = vi.fn(async () => true)) {
+  return runMcp(args, { approve, directory, print: (message) => output.push(message) });
+}
+
+const cases = [
+  ['claude', 'project', 'project/.mcp.json', '${TENAOSHI_MCP_TOKEN}'],
+  ['claude', 'user', '.claude.json', '${TENAOSHI_MCP_TOKEN}'],
+  ['codex', 'project', 'project/.codex/config.toml', 'bearer_token_env_var = "TENAOSHI_MCP_TOKEN"'],
+  ['codex', 'user', 'custom-codex/config.toml', 'bearer_token_env_var = "TENAOSHI_MCP_TOKEN"'],
+  ['cursor', 'project', 'project/.cursor/mcp.json', '${env:TENAOSHI_MCP_TOKEN}'],
+  ['cursor', 'user', '.cursor/mcp.json', '${env:TENAOSHI_MCP_TOKEN}'],
+  ['vscode', 'project', 'project/.mcp.json', '${TENAOSHI_MCP_TOKEN}'],
+  ['vscode', 'user', 'custom-copilot/mcp-config.json', '${TENAOSHI_MCP_TOKEN}'],
+] as const;
+
+test.each(cases)(
+  '%s %s reviews, installs once and restores configuration',
+  async (client, scope, relative, auth) => {
+    const path = join(home, relative);
+    mkdirSync(dirname(path), { recursive: true });
+    const original =
+      client === 'codex'
+        ? `# Existing config\r\n[mcp_servers.other]\r\ncommand = "${legacyHeader}"`
+        : client === 'cursor'
+          ? `{\n  // existing config\n  "mcpServers": { "other": {"command": "${legacyHeader}"}, },\n}\n`
+          : `{"mcpServers":{"other":{"command":"${legacyHeader}"}},"unrelated":true}\n`;
+    writeFileSync(path, original, { mode: 0o640 });
+    const flags = ['--client', client, '--scope', scope];
+    const install = ['install', ...flags, '--url', editorUrl];
+    const remove = ['remove', ...flags];
+    const declined = vi.fn(async () => false);
+    expect(await run([...install, '--dry-run'], declined)).toBe(true);
+    expect(declined).not.toHaveBeenCalled();
+    expect(await run(install, declined)).toBe(true);
+    expect(declined).toHaveBeenCalledOnce();
+    expect(readFileSync(path, 'utf8')).toBe(original);
+    expect(existsSync(join(home, '.tenaoshi'))).toBe(false);
+
+    expect(await run(install)).toBe(true);
+    const installed = readFileSync(path, 'utf8');
+    expect(installed).toContain(legacyHeader);
+    expect(installed).toContain(endpoint);
+    expect(installed).toContain(auth);
+    expect(installed).not.toContain(token);
+    expect(statSync(path).mode & 0o777).toBe(0o640);
+    const transcript = output.join('\n');
+    expect(transcript).toContain(path);
+    expect(transcript).toContain('Scope: ' + scope);
+    expect(transcript).toContain('Proposed configuration diff:');
+    expect(transcript).not.toContain(legacyHeader);
+    expect(transcript).not.toContain(token);
+
+    const approve = vi.fn(async () => true);
+    expect(await run(install, approve)).toBe(true);
+    expect(approve).not.toHaveBeenCalled();
+    expect(readFileSync(path, 'utf8')).toBe(installed);
+    expect(await run(remove, declined)).toBe(true);
+    expect(readFileSync(path, 'utf8')).toBe(installed);
+    expect(await run(remove)).toBe(true);
+    expect(readFileSync(path, 'utf8')).toBe(original);
+
+    rmSync(path);
+    expect(await run(install)).toBe(true);
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    expect(await run(remove)).toBe(true);
+    expect(existsSync(path)).toBe(false);
+  },
+);
+
+test.each(['codex', 'cursor'])('removal preserves unrelated edits to %s', async (client) => {
+  const flags = ['--client', client, '--scope', 'user'];
+  const path = join(home, client === 'codex' ? 'custom-codex/config.toml' : '.cursor/mcp.json');
+  expect(await run(['install', ...flags, '--url', editorUrl])).toBe(true);
+  const initial = readFileSync(path, 'utf8');
+  const updated =
+    client === 'codex'
+      ? initial + '\n[mcp_servers.other]\ncommand = "test"\n'
+      : initial.replace(
+          '"tenaoshi":',
+          '// preserve this comment\n    "other": {"command":"test"},\n    "tenaoshi":',
+        );
+  writeFileSync(path, updated);
+  expect(await run(['remove', ...flags])).toBe(true);
+  const restored = readFileSync(path, 'utf8');
+  expect(restored).toContain('other');
+  expect(restored).toContain('command');
+  if (client === 'cursor') expect(restored).toContain('// preserve this comment');
+  expect(restored).not.toContain(endpoint);
+});
+
+test('refuses to replace or remove an edited entry', async () => {
+  const flags = ['--client', 'claude', '--scope', 'user'];
+  const path = join(home, '.claude.json');
+  const install = ['install', ...flags, '--url', editorUrl];
+  expect(await run(install)).toBe(true);
+  const changed = readFileSync(path, 'utf8').replace(
+    endpoint,
+    'https://different.example/__tenaoshi/mcp',
+  );
+  writeFileSync(path, changed);
+  expect(await run(['remove', ...flags])).toBe(false);
+  expect(await run(install)).toBe(false);
+  expect(readFileSync(path, 'utf8')).toBe(changed);
+});
+
+test('an identical manually installed entry does not gain a removal record', async () => {
+  const flags = ['--client', 'claude', '--scope', 'user'];
+  const path = join(home, '.claude.json');
+  const original = JSON.stringify({
+    mcpServers: {
+      tenaoshi: {
+        type: 'http',
+        url: endpoint,
+        headers: { Authorization: 'Bearer ${TENAOSHI_MCP_TOKEN}' },
+      },
+    },
+  });
+  writeFileSync(path, original);
+  const approve = vi.fn(async () => true);
+  expect(await run(['install', ...flags, '--url', editorUrl], approve)).toBe(true);
+  expect(await run(['remove', ...flags], approve)).toBe(false);
+  expect(approve).not.toHaveBeenCalled();
+  expect(readFileSync(path, 'utf8')).toBe(original);
+});
+
+test('approval is invalidated by concurrent changes on install and remove', async () => {
+  const flags = ['--client', 'claude', '--scope', 'user'];
+  const path = join(home, '.claude.json');
+  const install = ['install', ...flags, '--url', editorUrl];
+  const other = '{"fromOtherProcess":true}';
+  const changeFile = vi.fn(async () => {
+    writeFileSync(path, other);
+    return true;
+  });
+  expect(await run(install, changeFile)).toBe(false);
+  expect(readFileSync(path, 'utf8')).toBe(other);
+  expect(output.join('\n')).toContain('changed after preview');
+  expect(await run(install)).toBe(true);
+  expect(await run(['remove', ...flags], changeFile)).toBe(false);
+  expect(readFileSync(path, 'utf8')).toBe(other);
+});
+
+test.each([
+  '{"mcpServers": false}',
+  '{"mcpServers": {}, "mcpServers": {}}',
+  '{"mcpServers": {},}',
+  '{"mcpServers": ',
+])('unsupported Claude configuration %s gets manual steps without a write', async (source) => {
+  const path = join(home, '.claude.json');
+  writeFileSync(path, source);
+  const approve = vi.fn(async () => true);
+  expect(
+    await run(['install', '--client', 'claude', '--scope', 'user', '--url', editorUrl], approve),
+  ).toBe(false);
+  expect(approve).not.toHaveBeenCalled();
+  expect(output.join('\n')).toContain('configuration editor');
+  expect(readFileSync(path, 'utf8')).toBe(source);
+});
+
+test('manual setup prints the endpoint and token variable, and rejects a credential in a URL', async () => {
+  const approve = vi.fn(async () => true);
+  const flags = ['install', '--client', 'manual', '--scope', 'user', '--url'];
+  expect(await run([...flags, editorUrl], approve)).toBe(true);
+  expect(approve).not.toHaveBeenCalled();
+  expect(output.join('\n')).toContain('Streamable HTTP');
+  expect(output.join('\n')).toContain(endpoint);
+  expect(output.join('\n')).not.toContain(token);
+  expect(existsSync(join(home, '.tenaoshi'))).toBe(false);
+  const url = 'https://user:credential@example.com/__tenaoshi/mcp';
+  expect(await run([...flags, url])).toBe(false);
+  expect(output.join('\n')).not.toContain(url);
+});
+
+test('doctor lists catalogs from a real authenticated Tenaoshi endpoint', async () => {
+  const store = new AnnotationStore(directory, new MutationService(directory));
+  const app = createAnnotationRoutes({ store, editorToken: 'editor-fixture', mcpToken: token });
+  const server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' });
+  try {
+    const port = await new Promise<number>((resolve, reject) => {
+      server.once('listening', () => {
+        const address = server.address();
+        if (address && typeof address !== 'string') resolve(address.port);
+        else reject(Error('No TCP address'));
+      });
+      server.once('error', reject);
+    });
+    const args = ['--client', 'codex', '--scope', 'user', '--url', 'http://127.0.0.1:' + port];
+    expect(await run(['install', ...args])).toBe(true);
+    expect(await run(['doctor', ...args])).toBe(true);
+    expect(output.join('\n')).toContain('Configuration: expected entry found.');
+    for (const catalog of ['Tools', 'Resources', 'Prompts'])
+      expect(output.join('\n')).toMatch(new RegExp(catalog + ': listed \\([1-9]'));
+    expect(output.join('\n')).toContain('Actual client: unverified.');
+    expect(output.join('\n')).toContain('ask in chat');
+    vi.stubEnv('TENAOSHI_MCP_TOKEN', 'wrong-fixture-token');
+    output.length = 0;
+    expect(await run(['doctor', ...args])).toBe(false);
+    expect(output.join('\n')).toContain('authentication rejected');
+    expect(output.join('\n')).not.toContain('wrong-fixture-token');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
