@@ -71,6 +71,7 @@ try {
   const sample = page.frameLocator('iframe[title="App preview"]').locator('.first');
   await sample.waitFor();
   await page.locator('.layer-select').filter({ hasText: 'Sample' }).last().click();
+  const overview = page.locator('.property-overview');
   const details = page.locator('.property-details');
   await details.locator('> summary').click();
   const trace = details.locator('.declaration-trace');
@@ -193,17 +194,12 @@ try {
       .locator('.layer-select[data-primary="true"]')
       .filter({ hasText: 'Unavailable' })
       .waitFor();
-    await details
-      .locator('.property-overview strong')
-      .filter({ hasText: '.control:disabled' })
-      .first()
-      .waitFor();
-    const state = () =>
-      details.evaluate((el) => ({
-        open: el.open,
-        source: el.querySelector('.property-overview')?.textContent,
-        rows: el.querySelectorAll('.declaration-trace li').length,
-      }));
+    await overview.locator('strong').filter({ hasText: '.control:disabled' }).first().waitFor();
+    const state = async () => ({
+      open: await details.evaluate((el) => el.open),
+      source: await overview.textContent(),
+      rows: await trace.locator('li').count(),
+    });
     console.log('Disabled selected', await state());
     if (!(await state()).open) await details.locator('> summary').click();
     await page.locator('.property-details[open]').waitFor();
@@ -214,7 +210,7 @@ try {
     assert.equal(await button.evaluate((el) => getComputedStyle(el).width), '130px');
     assert.match(await winner.innerText(), /130px/);
   } catch (e) {
-    console.error(await details.innerText(), errors);
+    console.error(await overview.allInnerTexts(), await details.allInnerTexts(), errors);
     throw e;
   }
   const layer = (name) => page.locator('.layer-select').filter({ hasText: name }).last();

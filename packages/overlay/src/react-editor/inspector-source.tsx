@@ -28,6 +28,8 @@ import {
   type Selection,
 } from './editor-model.js';
 import {
+  authoredInlineDeclarations,
+  overlappingInlineDeclarations,
   equivalentProperties,
   inlineDeclarations,
   inlineOverrides,
@@ -631,6 +633,7 @@ export function useInspectorSource(
   const draftInline = selection ? editor.inlineValues(selection) : {};
   const inlineSource = inline?.key === selectionKey ? inline : undefined;
   const authored = { ...inlineSource?.declarations, ...draftInline };
+  const inlineRules = authoredInlineDeclarations(authored, selection?.inlineStyle);
   const inlineCss = useMemo(
     () => inlineDeclarations(selection?.inlineStyle),
     [selection?.inlineStyle],
@@ -658,6 +661,10 @@ export function useInspectorSource(
     stylesheets: scope.stylesheets,
     inlineHas(property) {
       if (Object.hasOwn(authored, property)) return authored[property] != null;
+      // A shorthand can migrate an individual inline side even when its computed
+      // shorthand value is empty. Match the declarations moved by destinationEdits.
+      if (inlineRules.length && overlappingInlineDeclarations(inlineRules, [property]).length)
+        return true;
       return equivalentProperties(camelToKebab(property)).some((name) =>
         inlineOverrides(inlineCss, name),
       );

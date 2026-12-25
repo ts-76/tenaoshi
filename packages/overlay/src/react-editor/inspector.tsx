@@ -17,6 +17,7 @@ import {
   StyleInput,
   StyleSelect,
   StyleWarning,
+  inspectOnActivation,
   useStyleAction,
   ValueRow,
   type FieldContext,
@@ -312,7 +313,7 @@ function ModeSizeRow({
     );
   }
   return (
-    <div className="inspector-row" title={reason}>
+    <div className="inspector-row" title={reason} {...inspectOnActivation(context, axis)}>
       <span>{label}</span>
       <div>
         <div className="sizing-fields">
@@ -429,7 +430,11 @@ function GradientBuilder(context: FieldContext) {
   const valid = CSS.supports('background-image', gradient);
   const disabled = context.disabled || pending || !!reason;
   return (
-    <details className="inspector-details" title={reason}>
+    <details
+      className="inspector-details"
+      title={reason}
+      {...inspectOnActivation(context, 'backgroundImage')}
+    >
       <summary>Build gradient</summary>
       <div className="inspector-details-content">
         <div
@@ -535,7 +540,11 @@ function ShadowBuilder(context: FieldContext) {
   const disabled = context.disabled || pending || !!reason;
 
   return (
-    <details className="inspector-details" title={reason}>
+    <details
+      className="inspector-details"
+      title={reason}
+      {...inspectOnActivation(context, 'boxShadow')}
+    >
       <summary>Build shadow</summary>
       <div className="inspector-details-content">
         {['Shadow X', 'Shadow Y', 'Blur', 'Spread'].map((label, index) => (
