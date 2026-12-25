@@ -962,6 +962,9 @@ export function tenaoshiBridge(
           Array.prototype.some.call(el.childNodes, function (node) {
             return node.nodeType === 3;
           }),
+        applicationText:
+          (el instanceof HTMLElement && el.isContentEditable) ||
+          !!el.closest('input, textarea, select, [role~="textbox"]'),
         textContent: getElementTextContent(el),
       },
       '*',

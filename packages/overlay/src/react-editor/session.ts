@@ -71,6 +71,7 @@ import {
   overlappingInlineDeclarations,
 } from './style-cascade.js';
 import {
+  canRecoverText,
   canEditCanvasSelection,
   canInsert,
   insertTools,
@@ -1111,6 +1112,7 @@ export function createEditorSession(
               : 'Element',
           text: typeof data.textContent === 'string' ? data.textContent : undefined,
           textEditable: data.textEditable === true,
+          applicationText: data.applicationText === true,
           sharedInstances: findLayers(snapshot.layers, source, true).length,
         },
         selectedIds,
@@ -1286,7 +1288,7 @@ export function createEditorSession(
         source: target.previewSource,
         instanceId: target.instanceId,
         originalText,
-        omitFromRecovery: change.type === 'text' && /^(input|textarea|select)$/i.test(target.tag),
+        omitFromRecovery: change.type === 'text' && !canRecoverText(target),
       });
       return;
     }

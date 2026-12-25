@@ -112,7 +112,7 @@ export function propertyDraftKey({ target, scope, property, mode }: DraftPropert
 }
 
 export function safeDraftText(value: string) {
-  return !/(?:-----BEGIN [A-Z ]*PRIVATE KEY-----|\bBearer\s+\S+|\b(?:password|passwd|api[_-]?key|access[_-]?token|secret)\s*[:=]\s*\S+|\b(?:gh[pousr]_|github_pat_|sk-(?:proj-)?|AKIA)[\w-]{12,}|\beyJ[\w-]+\.[\w-]+\.[\w-]+|https?:\/\/[^\s/]+@|[?&#](?:token|key|code|signature|session|auth)=[^\s&#]+)/i.test(
+  return !/(?:-----BEGIN [A-Z ]*PRIVATE KEY-----|\bBearer\s+\S+|\bAuthorization(?:\\?["'])?\s*:\s*(?:\\?["'])?Basic\s+\S+|\b(?:password|passwd|api[_-]?key|access[_-]?token|secret)(?:\\?["'])?\s*[:=]\s*\S+|\b(?:gh[pousr]_|github_pat_|sk-(?:proj-)?|AKIA)[\w-]{12,}|\beyJ[\w-]+\.[\w-]+\.[\w-]+|https?:\/\/[^\s/]+@|[?&#](?:token|key|code|signature|session|auth)=[^\s&#]+)/i.test(
     value,
   );
 }

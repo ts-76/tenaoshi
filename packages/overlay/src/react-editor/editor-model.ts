@@ -112,7 +112,12 @@ export interface Selection {
   tag: string;
   text?: string;
   textEditable: boolean;
+  applicationText?: boolean;
   sharedInstances: number;
+}
+
+export function canRecoverText(selection: Selection) {
+  return !selection.applicationText && !/^(input|textarea|select)$/i.test(selection.tag);
 }
 
 export interface EditorSnapshot {

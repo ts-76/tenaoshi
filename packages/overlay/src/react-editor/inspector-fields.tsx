@@ -15,7 +15,7 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { hasErrorCode, parseColor } from '@tenaoshi/core';
 import { RotateCcw } from 'lucide-react';
 import type { EditorSession } from './session.js';
-import type { Selection, StyleProperty } from './editor-model.js';
+import { canRecoverText, type Selection, type StyleProperty } from './editor-model.js';
 import { EditRecovery, type EditBlock } from './edit-recovery.js';
 import type { SourceRevision } from './draft-storage.js';
 
@@ -207,9 +207,17 @@ export function usePropertyDraft(
   const source =
     property === 'text' ? { scope: 'text', revisions: [] } : styleAccess?.recovery?.(property);
   const mode = editor.staged.getSnapshot().mode;
-  const field = target && source && { ...source, target, property, mode, value: '' };
+  const field = target &&
+    source &&
+    (property !== 'text' || canRecoverText(selection)) && {
+      ...source,
+      target,
+      property,
+      mode,
+      value: '',
+    };
   const recovered = useSyncExternalStore(editor.drafts?.subscribe ?? noSubscription, () =>
-    editor.drafts?.getProperty(field),
+    editor.drafts?.getProperty(field || undefined),
   );
   function setDraft(value: string | null) {
     setInput(value);
