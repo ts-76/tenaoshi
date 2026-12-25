@@ -145,10 +145,10 @@ export function CommandPalette({
     return paletteEntries(layers, previewPath, pages, catalog, recent);
   }, [open, layers, previewPath, previewReady, title, layout, catalog, recent]);
   const results = useMemo(() => searchPalette(entries, query, recent), [entries, query, recent]);
-  const activeIndex = Math.max(
-    0,
-    results.findIndex((entry) => entry.id === activeId),
-  );
+  const selectedIndex = results.findIndex((entry) => entry.id === activeId);
+  const waitingForRecent =
+    scan.status === 'loading' && !query.trim() && recent.length > 0 && results[0]?.id !== recent[0];
+  const activeIndex = waitingForRecent ? selectedIndex : Math.max(0, selectedIndex);
   const active = results[activeIndex];
   const optionId = (index: number) => listId + '-' + index;
   const recentVisible = !query.trim() && results.some((entry) => recent.includes(entry.id));
@@ -314,7 +314,12 @@ export function CommandPalette({
     } else if (results.length && (key === 'ArrowDown' || key === 'ArrowUp')) {
       event.preventDefault();
       const step = key === 'ArrowDown' ? 1 : -1;
-      const index = (activeIndex + step + results.length) % results.length;
+      const index =
+        activeIndex < 0
+          ? key === 'ArrowDown'
+            ? 0
+            : results.length - 1
+          : (activeIndex + step + results.length) % results.length;
       setActiveId(results[index].id);
       setFeedback('');
     }
