@@ -14,12 +14,10 @@ const original = `import React from 'react';
 import { createRoot } from 'react-dom/client';
 import './app.css';
 function TwinTargets() {
-  const [showSecond, setShowSecond] = React.useState(true);
   return <main>
-    {(showSecond ? ['First twin', 'Second twin'] : ['First twin']).map(name => (
+    {['First twin', 'Second twin'].map(name => (
       <button key={name} className="target">{name}</button>
     ))}
-    <button onClick={() => setShowSecond(false)}>Hide second twin</button>
   </main>;
 }
 createRoot(document.getElementById('root')).render(
@@ -545,7 +543,13 @@ try {
   await routeDialog.waitFor({ state: 'hidden' });
   await routePreview.getByText('Second page marker').waitFor();
   await routeHeight.and(routes.locator(':enabled')).waitFor();
-  assert.equal(await routeHeight.inputValue(), '90');
+  assert.equal(
+    await pollPreview(
+      () => routeHeight.inputValue(),
+      (value) => value === '90',
+    ),
+    '90',
+  );
   await routeHeight.press('Enter');
   const otherSheet = () => readFile(join(other, 'app.css'), 'utf8');
   assert.equal(
@@ -582,7 +586,13 @@ try {
   await missingDialog.waitFor({ state: 'hidden' });
   await missingPreview.getByText('First page marker').waitFor();
   await missingWidth.and(missing.locator(':enabled')).waitFor();
-  assert.equal(await missingWidth.inputValue(), '173');
+  assert.equal(
+    await pollPreview(
+      () => missingWidth.inputValue(),
+      (value) => value === '173',
+    ),
+    '173',
+  );
   await missingReview.click();
   await missingDialog.getByText(/height · 81/).waitFor();
   assert.doesNotMatch(await missingDialog.innerText(), /width · 173/);
@@ -606,8 +616,8 @@ try {
     await twinWidth.and(twins.locator(':enabled')).fill(value);
   }
   await twinPreview
-    .getByRole('button', { name: 'Hide second twin' })
-    .evaluate((button) => button.click());
+    .getByRole('button', { name: 'Second twin', exact: true })
+    .evaluate((node) => node.remove());
   await twins
     .locator('.layer-select')
     .filter({ hasText: 'Second twin' })
