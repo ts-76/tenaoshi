@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from '@astryxdesign/core/Button';
+import { Icon } from '@astryxdesign/core/Icon';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { ArchiveRestore } from 'lucide-react';
 import type { useAnnotations } from './annotations.js';
 import {
   propertyDraftKey,
@@ -169,6 +172,14 @@ export function DraftRecovery({
   const restoreDisabled =
     busy || snapshot.connection !== 'ready' || !snapshot.previewReady || snapshot.saving;
 
+  function openReview() {
+    setProblem(false);
+    setWaiting(false);
+    setConflicts([]);
+    setInputConflicts([]);
+    dialog.current?.showModal();
+  }
+
   useEffect(() => {
     if (!store) return;
     function saveSelection() {
@@ -267,16 +278,20 @@ export function DraftRecovery({
       {offer && (
         <>
           <Button
+            className="draft-recovery-wide"
             size="sm"
             variant="ghost"
             label={t('Review recovered draft')}
-            onClick={() => {
-              setProblem(false);
-              setWaiting(false);
-              setConflicts([]);
-              setInputConflicts([]);
-              dialog.current?.showModal();
-            }}
+            onClick={openReview}
+          />
+          <IconButton
+            className="draft-recovery-compact"
+            size="sm"
+            variant="ghost"
+            label={t('Review recovered draft')}
+            tooltip={t('Review recovered draft')}
+            icon={<Icon icon={ArchiveRestore} size="sm" />}
+            onClick={openReview}
           />
           <dialog
             ref={dialog}
