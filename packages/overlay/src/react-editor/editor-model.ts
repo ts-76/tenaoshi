@@ -130,6 +130,11 @@ export interface EditorSnapshot {
   canvasParent?: string;
   contextMenu: { x: number; y: number; instanceId?: string } | null;
   connection: 'connecting' | 'ready' | 'disconnected';
+  reconnecting?: boolean;
+  previewIssue?: 'connection' | 'build' | 'timeout';
+  previewRetrying?: boolean;
+  previewReload?: { revision: number; url: string };
+  reconcilingPreview?: boolean;
   layers: Layer[];
   selection: Selection | null;
   selectedIds: string[];

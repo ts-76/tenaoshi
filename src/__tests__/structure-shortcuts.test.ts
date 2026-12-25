@@ -62,9 +62,11 @@ function connect(layers: Layer[]) {
   const win = new EventTarget();
   const sent: any[] = [];
   const posted: any[] = [];
+  let connections = 0;
   const socket = {
     readyState: 1,
     onopen: () => {},
+    onclose: (_event: CloseEvent) => {},
     onmessage: (_event: MessageEvent) => {},
     send: (value: string) => sent.push(JSON.parse(value)),
     close() {},
@@ -74,6 +76,7 @@ function connect(layers: Layer[]) {
     'WebSocket',
     Object.assign(
       function () {
+        connections++;
         return socket;
       },
       { OPEN: 1 },
@@ -131,7 +134,18 @@ function connect(layers: Layer[]) {
   server({ type: 'authenticated' });
   preview({ type: 'tenaoshi:ready' });
   preview({ type: 'tenaoshi:dom-tree', tree: layers, rendered: true });
-  return { editor, stop, sent, posted, server, preview, select, saved };
+  return {
+    editor,
+    stop,
+    sent,
+    posted,
+    server,
+    preview,
+    select,
+    saved,
+    connections: () => connections,
+    disconnect: () => socket.onclose({ code: 1006 } as CloseEvent),
+  };
 }
 
 test('groups adjacent siblings via a single transaction, then selects the wrapper after render', async () => {
@@ -710,5 +724,29 @@ test('ignores old iframe replies after a new document is verified on the same wi
     });
   } finally {
     f.stop();
+  }
+});
+
+test('limits automatic reconnects and accepts a deliberate manual retry', async () => {
+  vi.useFakeTimers();
+  const f = connect([]);
+  try {
+    f.disconnect();
+    for (const delay of [500, 1000, 2000, 4000]) {
+      await vi.advanceTimersByTimeAsync(delay);
+      f.disconnect();
+    }
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(f.connections()).toBe(5);
+    expect(f.editor.getSnapshot()).toMatchObject({
+      connection: 'disconnected',
+      reconnecting: false,
+    });
+    f.editor.retryPreview();
+    expect(f.connections()).toBe(6);
+    expect(f.editor.getSnapshot().reconnecting).toBe(true);
+  } finally {
+    f.stop();
+    vi.useRealTimers();
   }
 });

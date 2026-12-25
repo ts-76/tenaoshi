@@ -174,6 +174,8 @@ export function createMutationTransport(options: TransportOptions) {
     },
     disconnected() {
       ready = false;
+      active = null;
+      cancelQueue();
     },
     pending() {
       return (active ? 1 : 0) + queue.length;

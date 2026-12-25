@@ -34,7 +34,8 @@ export function buildBridgeScript(
   // Replacer functions insert the names literally; a replacement string would expand `$&`.
   // An SSR layout can wait for a client effect before the editor touches hydrated DOM.
   const start = `(function(start){
-    if (document.documentElement?.hasAttribute?.('data-tenaoshi-defer') && !window.__tenaoshiHydrated)
+    if (document.documentElement?.hasAttribute?.('data-tenaoshi-defer') &&
+        !document.querySelector('meta[name="tenaoshi-build-error"]') && !window.__tenaoshiHydrated)
       window.addEventListener('tenaoshi:hydrated', start, { once: true });
     else start();
   })(function(){${call}});`;
@@ -1308,6 +1309,7 @@ export function tenaoshiBridge(
       return editorShortcuts && !interactionMode;
     },
     editorUrl: getEditorUrl,
+    documentId: previewDocumentId,
     selectedAttribute: '__TENAOSHI_SELECTED_ATTR__',
     navigationKey: canvasNavigationKey,
     trustedMessage: trustedWindowMessage,
@@ -1693,7 +1695,13 @@ export function tenaoshiBridge(
       postToEditor({ type: 'tenaoshi:css-result', ok, impact }, e.origin);
       return;
     }
-    if (e.data.type === 'tenaoshi:verify-document' && readyStateSent) {
+    if (e.data.type === 'tenaoshi:verify-document') {
+      const nextOverlay = document.querySelector('nextjs-portal')?.shadowRoot;
+      const buildError =
+        !!document.querySelector(
+          'vite-error-overlay, template[data-next-error-message], meta[name="tenaoshi-build-error"]',
+        ) || !!nextOverlay?.querySelector('[data-nextjs-dialog-overlay], [data-nextjs-dialog]');
+      if (!readyStateSent && !buildError) return;
       postToEditor(
         {
           type: 'tenaoshi:verified-document',
@@ -1702,11 +1710,17 @@ export function tenaoshiBridge(
           ...(e.data.currentDocument !== undefined && {
             ...annotationViewport(),
             title: document.title,
+            buildError,
           }),
         },
         e.origin,
       );
-      if (e.data.currentDocument !== undefined && e.data.currentDocument !== previewDocumentId)
+      if (
+        readyStateSent &&
+        !buildError &&
+        e.data.currentDocument !== undefined &&
+        e.data.currentDocument !== previewDocumentId
+      )
         sendDOMTree(true);
       return;
     }

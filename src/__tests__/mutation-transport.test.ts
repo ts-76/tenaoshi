@@ -30,14 +30,11 @@ function fixture() {
   transport.connected();
   return { transport, sent, errors, rejected, edit };
 }
-test('serializes edits, remaps queued targets, and retries the exact transaction on reconnect', () => {
+test('serializes edits and remaps queued targets after an acknowledged write', () => {
   const f = fixture();
   f.edit();
   f.edit();
   expect(f.sent).toHaveLength(1);
-  f.transport.disconnected();
-  f.transport.connected();
-  expect(f.sent[1]).toEqual(f.sent[0]);
   f.transport.accept({
     type: 'status',
     transactionId: 'tx-1',
@@ -52,13 +49,29 @@ test('serializes edits, remaps queued targets, and retries the exact transaction
       },
     ],
   });
-  expect(f.sent[2].edits[0]).toMatchObject({
+  expect(f.sent[1].edits[0]).toMatchObject({
     line: 2,
     column: 7,
     hash: 'bbbbbbbb',
     expectedDigest: 'after',
   });
   expect(f.errors).toEqual([]);
+});
+test('does not send an unconfirmed mutation or its queued successors after reconnecting', () => {
+  const f = fixture();
+  f.edit();
+  f.edit();
+  f.transport.disconnected();
+  expect(f.transport.pending()).toBe(0);
+  expect(f.rejected).toEqual(['tx-2']);
+  f.transport.connected();
+  f.transport.accept({ type: 'status', transactionId: 'tx-1', success: true });
+  expect(f.sent).toHaveLength(1);
+  f.edit(10);
+  expect(f.sent.at(-1)).toMatchObject({
+    batchId: 'tx-3',
+    edits: [{ column: 10 }],
+  });
 });
 test('does not commit queued changes after a rejected revision', () => {
   const f = fixture();

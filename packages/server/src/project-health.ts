@@ -6,7 +6,7 @@ import { dirname } from 'node:path';
 import { diagnoseProject, type ProjectHealthReport } from '@tenaoshi/core';
 import type { ProjectPaths } from './project-paths.js';
 
-function previewListening(port: number) {
+export function previewListening(port: number) {
   return new Promise<boolean>((resolve) => {
     const connection = createConnection({ host: 'localhost', port });
     const finish = (listening: boolean) => {

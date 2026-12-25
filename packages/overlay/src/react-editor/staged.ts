@@ -454,6 +454,20 @@ export function createStagedChanges(options: {
     inlineValues,
     stylexValues,
     tailwindValues,
+    recapture() {
+      if (draftId)
+        options.capture(draftId, [
+          ...new Map(
+            [...drafts.values()].map(({ edit }) => [
+              edit.file,
+              { filePath: edit.file, expectedDigest: edit.expectedDigest },
+            ]),
+          ).values(),
+        ]);
+    },
+    previewTargets() {
+      return [...drafts.values()].flatMap(({ targets }) => targets);
+    },
     invalidateReview() {
       if (drafts.size && !state.applying) update({ review: { status: 'stale' } });
     },
