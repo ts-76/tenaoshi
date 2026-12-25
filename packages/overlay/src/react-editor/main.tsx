@@ -40,6 +40,7 @@ import {
 } from './workspace.js';
 import { LocalExport } from './local-export.js';
 import { captureBoard } from './preview-sharing.js';
+import { ProjectHealth } from './project-health.js';
 import { JsxTools } from './jsx-tools.js';
 import { ToiHost } from '@praha/toi';
 import { createRoot } from 'react-dom/client';
@@ -1687,6 +1688,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
               {snapshot.connection === 'disconnected' && (
                 <Button size="sm" label={t('Reload')} onClick={() => location.reload()} />
               )}
+              <ProjectHealth editor={editor} snapshot={snapshot} sharing={sharingPreview} />
               <select
                 aria-label={t('Editor language')}
                 value={language}
