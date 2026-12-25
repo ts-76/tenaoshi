@@ -509,8 +509,23 @@ function connect(
   editor.attachFrame({ contentWindow } as unknown as HTMLIFrameElement);
   const stop = editor.start();
   const server = (data: object) => socket.onmessage({ data: JSON.stringify(data) } as MessageEvent);
-  const preview = (data: object) =>
-    win.dispatchEvent(Object.assign(new Event('message'), { source: contentWindow, origin, data }));
+  let documentNumber = 0;
+  function dispatch(data: object) {
+    win.dispatchEvent(
+      Object.assign(new Event('message'), {
+        source: contentWindow,
+        origin,
+        data: { documentId: 'document-' + documentNumber, ...data },
+      }),
+    );
+  }
+  function preview(data: { type: string; [key: string]: unknown }) {
+    if (data.type !== 'tenaoshi:ready') return dispatch(data);
+    documentNumber++;
+    dispatch(data);
+    const { challenge } = posted.at(-1)!;
+    dispatch({ type: 'tenaoshi:verified-document', challenge });
+  }
   server({ type: 'authenticated' });
   preview({ type: 'tenaoshi:ready' });
   const layer = {

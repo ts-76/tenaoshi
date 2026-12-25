@@ -89,8 +89,22 @@ function connect(layers: Layer[]) {
   function server(data: object) {
     socket.onmessage({ data: JSON.stringify(data) } as MessageEvent);
   }
-  function preview(data: object) {
-    win.dispatchEvent(Object.assign(new Event('message'), { source: contentWindow, origin, data }));
+  let documentNumber = 0;
+  function dispatch(data: object) {
+    win.dispatchEvent(
+      Object.assign(new Event('message'), {
+        source: contentWindow,
+        origin,
+        data: { documentId: 'document-' + documentNumber, ...data },
+      }),
+    );
+  }
+  function preview(data: { type: string; [key: string]: unknown }) {
+    if (data.type !== 'tenaoshi:ready') return dispatch(data);
+    documentNumber++;
+    dispatch(data);
+    const { challenge } = posted.at(-1)!;
+    dispatch({ type: 'tenaoshi:verified-document', challenge });
   }
   function select(target: Layer, isShift = false) {
     preview({
@@ -488,7 +502,7 @@ test('clears preview markers when all selected instances are replaced', () => {
       rendered: true,
     });
     expect(f.editor.getSnapshot().selectedIds).toEqual([]);
-    expect(f.posted).toContainEqual({ type: 'tenaoshi:clear-selection' });
+    expect(f.posted).toContainEqual({ type: 'tenaoshi:clear-selection', documentId: 'document-1' });
   } finally {
     f.stop();
   }
@@ -664,6 +678,36 @@ test.each([
     expect(f.editor.batchReason(['a', 'b'])).toBeUndefined();
     expect(f.editor.canRunStructureAction('duplicate')).toBe(allowed);
     expect(f.editor.canRunStructureAction('delete')).toBe(allowed);
+  } finally {
+    f.stop();
+  }
+});
+
+test('ignores old iframe replies after a new document is verified on the same window', () => {
+  const current = layer('current', 7);
+  const stale = layer('stale', 20);
+  const f = connect([current]);
+  try {
+    f.preview({ type: 'tenaoshi:ready' });
+    f.preview({ type: 'tenaoshi:dom-tree', tree: [current], rendered: true });
+    f.preview({
+      type: 'tenaoshi:dom-tree',
+      documentId: 'document-1',
+      tree: [stale],
+      rendered: true,
+    });
+    f.preview({
+      type: 'tenaoshi:overlay',
+      documentId: 'document-1',
+      instanceId: stale.instanceId,
+      source: stale.id,
+      computedStyles: { tagName: stale.name },
+    });
+    expect(f.editor.getSnapshot()).toMatchObject({
+      previewDocumentId: 'document-2',
+      layers: [current],
+      selection: null,
+    });
   } finally {
     f.stop();
   }

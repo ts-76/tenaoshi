@@ -211,6 +211,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     | { start: Point; hit: Promise<ContainerHit | undefined>; source?: string }
     | undefined;
   let frame: HTMLIFrameElement | null = null;
+  let documentChallenge: string | undefined;
+  let challengeSequence = 0;
   let socket: WebSocket | null = null;
   let remapsWaitingForRender: SelectionRemap[][] = [];
   let held: MessageEvent[] = [];
@@ -392,7 +394,35 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       ).measurement,
   );
   const sendToPreview = (message: object) =>
-    frame?.contentWindow?.postMessage(message, preview.origin);
+    frame?.contentWindow?.postMessage(
+      { ...message, documentId: snapshot.previewDocumentId },
+      preview.origin,
+    );
+
+  function verifyFrame() {
+    if (!frame) return;
+    const challenge = globalThis.crypto?.randomUUID?.() ?? String(++challengeSequence);
+    documentChallenge = challenge;
+    frame.contentWindow?.postMessage(
+      {
+        type: 'tenaoshi:verify-document',
+        challenge,
+        currentDocument: snapshot.previewDocumentId ?? '',
+      },
+      preview.origin,
+    );
+  }
+
+  function leaveDocument() {
+    documentChallenge = undefined;
+    if (snapshot.previewDocumentId) sharing.departed(snapshot.previewDocumentId);
+    inspectorReads.forEach((request) => {
+      if (request.channel === 'preview') request.finish();
+    });
+    landingQueries.forEach((complete) => complete());
+    containerQueries.forEach((complete) => complete());
+    update({ previewDocumentId: undefined, previewReady: false, sourceReady: false });
+  }
 
   function previewBatch(edits: StagedEdit[]) {
     return requestDiff({ type: 'preview-batch', edits });
@@ -774,9 +804,69 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     return title.trim().slice(0, 120) || 'Live preview';
   }
 
+  function acceptDocument(data: {
+    documentId: string;
+    path?: string;
+    suffix?: string;
+    title?: string;
+  }) {
+    leaveDocument();
+    sharing.ready(data.documentId);
+    replayStaged = true;
+    const selected = snapshot.selection;
+    // The bridge assigns new identities on a full iframe reload. Restore the same source occurrence,
+    // unless a structural edit is choosing the layer to select once the new tree renders.
+    restoreIndex =
+      selected && !selectAfterRender && !restoringStructure()
+        ? Math.max(
+            0,
+            findLayers(snapshot.layers, selected.source, true).findIndex(
+              (layer) => layer.instanceId === selected.instanceId,
+            ),
+          )
+        : undefined;
+    update({
+      ...previewViewport(data),
+      previewReady: true,
+      previewDocumentId: data.documentId,
+      hovered: null,
+      sourceReady: false,
+      selectedIds: [],
+      contextMenu: null,
+      previewScrolling: false,
+      title: previewTitle(typeof data.title === 'string' ? data.title : ''),
+    });
+    sendToPreview({ type: 'tenaoshi:enable-editor-shortcuts' });
+    syncOverlayMode();
+    if (snapshot.interacting)
+      sendToPreview({ type: 'tenaoshi:set-interaction-mode', enabled: true });
+    sharing.verify(sendToPreview);
+  }
+
   function receivePreview(event: MessageEvent) {
     if (!trustedWindowMessage(event, frame?.contentWindow, preview.href)) return;
     const data = event.data;
+    if (data.type === 'tenaoshi:ready') {
+      if (data.documentId !== snapshot.previewDocumentId) verifyFrame();
+      return;
+    }
+    if (data.type === 'tenaoshi:verified-document') {
+      sharing.verified(data.documentId, data.challenge);
+      if (
+        !documentChallenge ||
+        data.challenge !== documentChallenge ||
+        typeof data.documentId !== 'string'
+      )
+        return;
+      documentChallenge = undefined;
+      if (data.documentId !== snapshot.previewDocumentId) acceptDocument(data);
+      return;
+    }
+    if (!snapshot.previewDocumentId || data.documentId !== snapshot.previewDocumentId) return;
+    if (data.type === 'tenaoshi:document-departed') {
+      leaveDocument();
+      return;
+    }
     if (data.type === 'tenaoshi:asset-paste') {
       pasteAsset(data);
       return;
@@ -786,7 +876,6 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       return;
     }
     if (data.type === 'tenaoshi:annotation-viewport') {
-      if (data.documentId && data.documentId !== snapshot.previewDocumentId) return;
       const viewport = previewViewport(data);
       if (!viewport || !Number.isFinite(data.x) || !Number.isFinite(data.y)) return;
       const title = typeof data.title === 'string' ? previewTitle(data.title) : snapshot.title;
@@ -826,59 +915,12 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     if (
       pending &&
       (pending.history || held.length || (data.type === 'tenaoshi:dom-tree' && data.rendered)) &&
-      [
-        'tenaoshi:ready',
-        'tenaoshi:dom-tree',
-        'tenaoshi:overlay',
-        'tenaoshi:clear-selection',
-      ].includes(data.type)
+      ['tenaoshi:dom-tree', 'tenaoshi:overlay', 'tenaoshi:clear-selection'].includes(data.type)
     ) {
       held.push(event);
       return;
     }
-    if (data.type === 'tenaoshi:document-departed') {
-      sharing.departed(data.documentId);
-      if (snapshot.previewDocumentId === data.documentId) update({ previewDocumentId: undefined });
-      return;
-    }
-    if (data.type === 'tenaoshi:verified-document') {
-      sharing.verified(data.documentId, data.challenge);
-      return;
-    }
-    if (data.type === 'tenaoshi:ready') {
-      if (data.documentId) {
-        sharing.ready(data.documentId);
-        sharing.verify(sendToPreview);
-      }
-      replayStaged = true;
-      const selected = snapshot.selection;
-      // The bridge assigns new identities on a full iframe reload. Restore the same source occurrence,
-      // unless a structural edit is choosing the layer to select once the new tree renders.
-      restoreIndex =
-        selected && !selectAfterRender && !restoringStructure()
-          ? Math.max(
-              0,
-              findLayers(snapshot.layers, selected.source, true).findIndex(
-                (layer) => layer.instanceId === selected.instanceId,
-              ),
-            )
-          : undefined;
-      update({
-        ...previewViewport(data),
-        previewReady: true,
-        previewDocumentId: data.documentId,
-        hovered: null,
-        sourceReady: false,
-        selectedIds: [],
-        contextMenu: null,
-        previewScrolling: false,
-        title: previewTitle(typeof data.title === 'string' ? data.title : ''),
-      });
-      sendToPreview({ type: 'tenaoshi:enable-editor-shortcuts' });
-      syncOverlayMode();
-      if (snapshot.interacting)
-        sendToPreview({ type: 'tenaoshi:set-interaction-mode', enabled: true });
-    } else if (data.type === 'tenaoshi:dom-tree' && Array.isArray(data.tree)) {
+    if (data.type === 'tenaoshi:dom-tree' && Array.isArray(data.tree)) {
       sharing.tree(data.documentId);
       if (data.rendered) {
         remapsWaitingForRender = [];
@@ -3871,9 +3913,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     },
     prepareLayerMove,
     reorderLayer,
-    verifyPreview() {
-      sharing.verify(sendToPreview);
-    },
+    verifyPreview: verifyFrame,
     resetBoard() {
       layerSelection =
         menuAfterSelect =
@@ -3899,6 +3939,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       });
     },
     attachFrame(element: HTMLIFrameElement | null) {
+      if (frame && frame !== element) leaveDocument();
       frame = element;
     },
     start() {
