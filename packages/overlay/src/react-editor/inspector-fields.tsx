@@ -226,6 +226,8 @@ export function usePropertyDraft(
     property,
     source?.scope,
   ]);
+  // A stored draft owns the field. Do not keep a second value that can reappear in another mode.
+  if (recovered !== undefined && input?.key === key) setInput(null);
   function setDraft(value: string | null) {
     setInput((current) =>
       value !== null ? { key, value } : current?.key === key ? null : current,

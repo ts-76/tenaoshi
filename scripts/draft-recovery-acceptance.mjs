@@ -275,6 +275,18 @@ try {
     (value) => value === '140',
   );
   assert.doesNotMatch(JSON.stringify(await persisted()), /"value":"181"/);
+  await mode.selectOption('instant');
+  assert.equal(await width.inputValue(), '120px');
+  await width.press('Enter');
+  await unchanged();
+  await mode.selectOption('staged');
+  assert.equal(
+    await pollPreview(
+      () => width.inputValue(),
+      (value) => value === '140',
+    ),
+    '140',
+  );
   await width.press('Enter');
   await getButton('Review changes').waitFor();
   await unchanged();
