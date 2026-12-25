@@ -50,8 +50,10 @@ jobs:
         run: vp run test:artifact
 
       # The release gate runs these too; running them here keeps a browser failure out of release day.
-      - name: Install Chromium and Firefox
-        run: vp exec playwright install --with-deps chromium firefox
+      - name: Install browsers and test release history
+        run: |
+          vp exec playwright install --with-deps chromium firefox
+          vp run test:whats-new
 
       - name: Grid clipping in Chromium and Firefox
         run: node scripts/grid-clipping-acceptance.mjs
