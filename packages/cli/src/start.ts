@@ -12,11 +12,7 @@ import {
 export { promptOrInstallSkills, installSkills, detectAIEnvironments, getSkillsSourceDir };
 
 // Handle standalone skill install command
-if (
-  process.argv.includes('--install-skills') ||
-  process.argv.includes('install-skills') ||
-  process.argv.includes('init')
-) {
+if (process.argv.includes('--install-skills') || process.argv.includes('install-skills')) {
   await promptOrInstallSkills(process.cwd(), process.argv);
   process.exit(0);
 }

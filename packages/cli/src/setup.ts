@@ -13,7 +13,7 @@ import { diagnose, inspectConfig, type ViteTarget } from './doctor.js';
 
 function manual(reason: string) {
   return {
-    ok: false,
+    ok: false as const,
     message:
       reason +
       '\nCheck your active Vite config manually. If absent, add import { tenaoshiSourceStamping } from "tenaoshi/vite-plugin"; and put tenaoshiSourceStamping() first in plugins. Run pnpm exec tenaoshi doctor.',
@@ -44,14 +44,14 @@ function preview(file: string, source: string, edits: { start: number; text: str
   return stripVTControlCharacters(lines.join('\n').replaceAll('\r', ''));
 }
 
-export function setup(directory: string, approval?: string) {
+export function planSetup(directory: string, beforeInstall = false) {
   try {
     const root = realpathSync(directory);
-    const target: ViteTarget = {};
+    const target: ViteTarget = { beforeInstall };
     const diagnosis = diagnose(root, target);
     const { file, source, insertion } = target;
     if (!file || !source) return manual(diagnosis.message);
-    if (diagnosis.status === 'configured') return { ok: true, message: diagnosis.message };
+    if (diagnosis.status === 'configured') return { ok: true as const, message: diagnosis.message };
     if (!insertion) return manual('Cannot safely edit this configuration.');
     const path = join(root, file);
     const stat = lstatSync(path);
@@ -72,13 +72,26 @@ export function setup(directory: string, approval?: string) {
     const hash = createHash('sha256')
       .update(JSON.stringify([root, file, source, next]))
       .digest('hex');
+    return {
+      ok: true as const,
+      message: preview(file, source, edits),
+      change: { path, file, source, next, hash, stat },
+    };
+  } catch {
+    return manual('Cannot read or verify the config. Check syntax and permissions.');
+  }
+}
+
+export function setup(directory: string, approval?: string) {
+  try {
+    const plan = planSetup(directory);
+    if (!('change' in plan) || !plan.change) return { ok: plan.ok, message: plan.message };
+    const { path, file, source, next, hash, stat } = plan.change;
     if (approval === undefined)
       return {
         ok: true,
         message:
-          preview(file, source, edits) +
-          '\n\nTo apply this diff, run pnpm exec tenaoshi setup --apply ' +
-          hash,
+          plan.message + '\n\nTo apply this diff, run pnpm exec tenaoshi setup --apply ' + hash,
       };
     if (approval !== hash)
       return manual('Config changed or incorrect hash. Run tenaoshi setup again.');
