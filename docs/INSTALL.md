@@ -50,6 +50,12 @@ project code, installing skills, starting a server or writing files.
 The last three results exit with code 1. A custom setup can work even when
 the check cannot confirm it. Avoid registering the plugin twice.
 
+For a running editor, open **Project Health → Diagnostic report** to preview the
+JSON for an issue report. Clear any sections you want to leave out, then copy
+the JSON or save it locally. The report includes selected environment and
+connection details, diagnostic states, error codes and the duration of the most
+recent check. Copying and saving happen in the browser.
+
 ## Preview a React + Vite setup
 
 After installing Tenaoshi, check that `pnpm exec tenaoshi --help` lists `setup`. If your version lacks this command, use the manual steps below. From the app directory, run:
