@@ -499,8 +499,33 @@ try {
     /"property":"height","mode":"instant","value":"79"/,
   );
   assert.equal(await readFile(join(other, 'app.css'), 'utf8'), css);
+  await routePreview.locator('body').evaluate(() => window.location.assign('/second'));
+  await routePreview.getByText('Second page marker').waitFor();
+  await pickTarget(routes);
+  await routeHeight.and(routes.locator(':enabled')).waitFor();
+  await routeHeight.fill('90');
+  const revisitedInputs = (await persisted(routes)).flatMap((entry) => entry.draft?.fields ?? []);
+  assert.deepEqual(
+    revisitedInputs.filter((field) => field.property === 'height').map(({ value }) => value),
+    ['90'],
+  );
+  await routes.reload();
+  await routeReview.click();
+  await routeDialog.getByRole('button', { name: 'Restore draft', exact: true }).click();
+  await routeDialog.waitFor({ state: 'hidden' });
+  await routePreview.getByText('Second page marker').waitFor();
+  await routeHeight.and(routes.locator(':enabled')).waitFor();
+  assert.equal(await routeHeight.inputValue(), '90');
+  await routeHeight.press('Enter');
+  const otherSheet = () => readFile(join(other, 'app.css'), 'utf8');
+  assert.equal(
+    await pollPreview(otherSheet, (value) => value.includes('height: 90px')),
+    css.replace('48px', '90px'),
+  );
+  await writeFile(join(other, 'app.css'), css);
   await routes.close();
   console.log('PASS inputs from different pages are restored in their own pages');
+  console.log('PASS the latest revisited input is saved after recovery');
 
   await pickTarget();
   await compose('An expired draft');

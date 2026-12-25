@@ -104,6 +104,16 @@ export function propertyDraftKey({ target, scope, property }: DraftProperty) {
   return JSON.stringify([target.path, target.source, target.instanceId, scope, property]);
 }
 
+export function latestPropertyDrafts(fields: DraftProperty[]) {
+  const latest = new Map<string, DraftProperty>();
+  for (const field of fields) {
+    const key = propertyDraftKey(field);
+    latest.delete(key);
+    latest.set(key, field);
+  }
+  return [...latest.values()];
+}
+
 export function safeDraftText(value: string) {
   return !/(?:-----BEGIN [A-Z ]*PRIVATE KEY-----|\bBearer\s+\S+|\bAuthorization(?:\\?["'])?\s*:\s*(?:\\?["'])?Basic\s+\S+|\b(?:password|passwd|api[_-]?key|access[_-]?token|secret)(?:\\?["'])?\s*[:=]\s*\S+|\b(?:gh[pousr]_|github_pat_|sk-(?:proj-)?|AKIA)[\w-]{12,}|\beyJ[\w-]+\.[\w-]+\.[\w-]+|https?:\/\/[^\s/]+@|[?&#](?:token|key|code|signature|session|auth)=[^\s&#]+)/i.test(
     value,
@@ -225,6 +235,18 @@ export async function openDraftStorage(project?: string, credential?: string) {
             ? next
             : undefined,
       });
+    },
+    rebindProperties(resolveInstance: (target: DraftSelection) => string | undefined) {
+      const fields = active.fields.map((field) => {
+        const instanceId = resolveInstance(field.target);
+        return instanceId && instanceId !== field.target.instanceId
+          ? { ...field, target: { ...field.target, instanceId } }
+          : field;
+      });
+      if (fields.some((field, index) => field !== active.fields[index])) {
+        change({ fields: latestPropertyDrafts(fields) });
+        notify();
+      }
     },
     setProperty(field: DraftProperty, value: string | null) {
       const id = propertyDraftKey(field);

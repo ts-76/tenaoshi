@@ -5,6 +5,7 @@ import { IconButton } from '@astryxdesign/core/IconButton';
 import { ArchiveRestore } from 'lucide-react';
 import type { useAnnotations } from './annotations.js';
 import {
+  latestPropertyDrafts,
   propertyDraftKey,
   type DraftProperty,
   type DraftSelection,
@@ -104,15 +105,17 @@ async function reviewRecovery(
       : lastField?.target;
   const pageReady = target && (await openRecoveryPath(editor, target));
   const deferredFields: DraftProperty[] = [];
-  const fields = validFields.flatMap((field) => {
-    const layer = pageReady && editor.recoveryLayer(field.target);
-    if (!layer) {
-      // A matching source can be absent from the current page or render.
-      deferredFields.push(field);
-      return [];
-    }
-    return [{ ...field, target: { ...field.target, instanceId: layer.instanceId } }];
-  });
+  const fields = latestPropertyDrafts(
+    validFields.flatMap((field) => {
+      const layer = pageReady && editor.recoveryLayer(field.target);
+      if (!layer) {
+        // A matching source can be absent from the current page or render.
+        deferredFields.push(field);
+        return [];
+      }
+      return [{ ...field, target: { ...field.target, instanceId: layer.instanceId } }];
+    }),
+  );
   const layer = selection && pageReady ? editor.recoveryLayer(selection) : undefined;
   const deferredSelection = layer ? undefined : selection;
   let restoreAnnotation = annotation;
@@ -182,8 +185,18 @@ export function DraftRecovery({
 
   useEffect(() => {
     if (!store) return;
+    let previous = editor.getSnapshot();
     function saveSelection() {
-      const { selection, sourceReady, previewReady } = editor.getSnapshot();
+      const next = editor.getSnapshot();
+      const { selection, sourceReady, previewReady } = next;
+      const frameChanged =
+        !previous.previewReady ||
+        previous.previewDocumentId !== next.previewDocumentId ||
+        previous.previewPath !== next.previewPath ||
+        previous.layers !== next.layers;
+      previous = next;
+      if (previewReady && frameChanged)
+        store?.rebindProperties((target) => editor.recoveryLayer(target)?.instanceId);
       if (!previewReady || (selection && !sourceReady)) return;
       store?.setSelection(selection ? editor.recoverySelection(selection) : undefined);
     }
