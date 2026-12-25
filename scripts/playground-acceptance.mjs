@@ -21,10 +21,41 @@ const posix = process.platform !== 'win32';
 let browser, unrelated, cli, cliExit;
 let output = '';
 
-function stopCli() {
-  if (!cli?.pid || cli.exitCode !== null || cli.signalCode !== null) return;
-  if (posix) process.kill(-cli.pid, 'SIGINT');
-  else cli.kill();
+function startCli(command, args, settings = {}) {
+  output = '';
+  cli = spawn(command, args, {
+    cwd: origin,
+    env: {
+      ...process.env,
+      TMPDIR: scratch,
+      TMP: scratch,
+      TEMP: scratch,
+      TENAOSHI_ANNOTATION_STATE_DIR: path.join(origin, 'unexpected-state'),
+      ...settings,
+    },
+    detached: posix,
+    shell: !posix && command === 'pnpm',
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  cliExit = once(cli, 'close');
+  cliExit.catch(() => {});
+  cli.stdin.on('error', () => {});
+  for (const stream of [cli.stdout, cli.stderr]) stream.on('data', (chunk) => (output += chunk));
+}
+
+async function closeCli() {
+  if (cli?.pid && cli.exitCode === null && cli.signalCode === null) {
+    if (posix) {
+      process.kill(-cli.pid, 'SIGINT');
+    } else {
+      // The test launches a shell on Windows. Kill its tree only to tear down the fixture.
+      execFileSync('taskkill.exe', ['/pid', String(cli.pid), '/t', '/f'], {
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+    }
+  }
+  await cliExit?.catch(() => {});
 }
 
 try {
@@ -89,23 +120,7 @@ try {
     assert.match(await (await fetch(realUrl)).text(), /Existing development server/);
   await assertUnrelatedServing();
 
-  cli = spawn('pnpm', ['--package', tarball, 'dlx', 'tenaoshi', 'playground'], {
-    cwd: origin,
-    env: {
-      ...process.env,
-      TMPDIR: scratch,
-      TMP: scratch,
-      TEMP: scratch,
-      TENAOSHI_ANNOTATION_STATE_DIR: path.join(origin, 'unexpected-state'),
-    },
-    detached: posix,
-    shell: !posix,
-    stdio: ['pipe', 'pipe', 'pipe'],
-  });
-  cliExit = once(cli, 'close');
-  cliExit.catch(() => {});
-  cli.stdin.on('error', () => {});
-  for (const stream of [cli.stdout, cli.stderr]) stream.on('data', (chunk) => (output += chunk));
+  startCli('pnpm', ['--package', tarball, 'dlx', 'tenaoshi', 'playground']);
   const waitForEditor = async (offset = 0) => {
     const url = await pollPreview(
       () => {
@@ -216,28 +231,44 @@ try {
   assert.deepEqual(errors, []);
   console.log('PASS: reset removes only generated edits and keeps the existing development server');
 
-  stopCli();
-  await cliExit;
-  assert.deepEqual(
-    await pollPreview(
-      () => fs.existsSync(session),
-      (exists) => !exists,
-    ),
-    false,
-  );
-  await assert.rejects(fetch(resetUrl));
+  await closeCli();
+  if (posix) {
+    assert.equal(
+      await pollPreview(
+        () => fs.existsSync(session),
+        (exists) => !exists,
+      ),
+      false,
+    );
+    await assert.rejects(fetch(resetUrl));
+    console.log('PASS: Ctrl+C removes temporary files and closes the playground port');
+  } else {
+    console.log('SKIP: Ctrl+C cleanup requires a Windows console interrupt harness');
+  }
   assertOriginUnchanged();
   await assertUnrelatedServing();
-  console.log(
-    'PASS: Ctrl+C removes temporary files and leaves the existing project and server intact',
-  );
+
+  // Pass these settings to the CLI itself, after pnpm dlx would have installed the package.
+  startCli(process.execPath, [path.join(repo, 'dist', 'cli.js'), 'playground'], {
+    pnpm_config_lockfile_dir: origin,
+    pnpm_config_modules_dir: path.join(origin, 'node_modules'),
+    pnpm_config_virtual_store_dir: path.join(origin, 'virtual-store'),
+  });
+  await waitForEditor();
+  assertOriginUnchanged();
+  await closeCli();
+  assertOriginUnchanged();
+  await assertUnrelatedServing();
+  console.log('PASS: inherited pnpm paths leave the calling project unchanged');
 } catch (error) {
   console.error(output);
   throw error;
 } finally {
-  stopCli();
-  await cliExit?.catch(() => {});
-  await browser?.close();
-  await unrelated?.close();
-  fs.rmSync(temp, { recursive: true, force: true });
+  try {
+    await closeCli();
+  } finally {
+    await browser?.close();
+    await unrelated?.close();
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
 }
