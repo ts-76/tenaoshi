@@ -25,14 +25,15 @@ function TwinTargets() {
 createRoot(document.getElementById('root')).render(
   location.pathname.endsWith('/twins') ? <TwinTargets /> : <main>
     {!(location.pathname.endsWith('/second') && localStorage.getItem('draft-fixture-hide-target')) && (
-      <button className="target">Draft target</button>
+      <button className={location.pathname.endsWith('/alternate') ? 'alternate' : 'target'}>Draft target</button>
     )}<input aria-label="App secret" />
     <span>{location.pathname.split('/').filter(Boolean).at(-1) === 'second' ? 'Second page marker' : 'First page marker'}</span>
+    {location.pathname.endsWith('/alternate') && <span>Alternate page marker</span>}
     <div contentEditable suppressContentEditableWarning role="textbox" aria-label="Editable app content">Live text</div>
   </main>,
 );
 `;
-const css = '.target { width: 120px; height: 48px; }\n';
+const css = '.target { width: 120px; height: 48px; }\n.alternate { width: 210px; height: 48px; }\n';
 const note = 'Give this button more space.';
 const project = join(fixture, 'app');
 const other = join(fixture, 'other');
@@ -635,6 +636,30 @@ try {
   assert.equal(await otherSheet(), css);
   await twins.close();
   console.log('PASS inputs for JSX siblings remain separate after one disappears');
+
+  const destinations = await context.newPage();
+  await destinations.goto(origin);
+  await pickTarget(destinations);
+  const destinationWidth = destinations.getByRole('textbox', { name: 'Width', exact: true });
+  const destinationPreview = destinations.frameLocator('iframe[title="App preview"]');
+  await destinationWidth.and(destinations.locator(':enabled')).fill('175');
+  await destinationPreview.locator('body').evaluate(() => window.location.assign('/alternate'));
+  await destinationPreview.getByText('Alternate page marker').waitFor();
+  await target(destinations).and(destinations.locator('[data-primary=true]')).waitFor();
+  await destinationWidth.and(destinations.locator(':enabled')).waitFor();
+  const alternateValue = await destinationWidth.inputValue();
+  await destinationWidth.press('Enter');
+  assert.equal(alternateValue, '210px');
+  assert.equal(await otherSheet(), css);
+  const destinationInputs = (await persisted(destinations)).flatMap(
+    (entry) => entry.draft?.fields ?? [],
+  );
+  assert.deepEqual(
+    destinationInputs.map(({ target, value }) => [target.path, value]),
+    [['/', '175']],
+  );
+  await destinations.close();
+  console.log('PASS Enter after navigation does not save a different page’s unfinished input');
 
   await pickTarget();
   await compose('An expired draft');

@@ -202,7 +202,7 @@ export function usePropertyDraft(
   { editor, selection, styleAccess }: FieldContext,
   property: StyleProperty | 'text',
 ) {
-  const [input, setInput] = useState<string | null>(null);
+  const [input, setInput] = useState<{ key: string; value: string } | null>(null);
   const target = editor.recoverySelection(selection);
   const source =
     property === 'text' ? { scope: 'text', revisions: [] } : styleAccess?.recovery?.(property);
@@ -219,16 +219,20 @@ export function usePropertyDraft(
   const recovered = useSyncExternalStore(editor.drafts?.subscribe ?? noSubscription, () =>
     editor.drafts?.getProperty(field || undefined),
   );
-  const [previousRecovered, setPreviousRecovered] = useState(recovered);
-  if (previousRecovered !== recovered) {
-    setPreviousRecovered(recovered);
-    if (recovered !== undefined) setInput(recovered);
-  }
+  const key = JSON.stringify([
+    editor.getSnapshot().previewPath,
+    selection.instanceId,
+    selection.source,
+    property,
+    source?.scope,
+  ]);
   function setDraft(value: string | null) {
-    setInput(value);
+    setInput((current) =>
+      value !== null ? { key, value } : current?.key === key ? null : current,
+    );
     if (field) editor.drafts?.setProperty(field, value);
   }
-  return [recovered ?? input ?? null, setDraft] as const;
+  return [recovered ?? (input?.key === key ? input.value : null), setDraft] as const;
 }
 
 export function StyleInput({
