@@ -18,6 +18,7 @@ import { layerPath, type EditorSnapshot } from './editor-model.js';
 import { detailError, useLanguage, useMessages } from './language.js';
 import { normalizePagePath, type PageLayout } from './responsive-boards.js';
 import {
+  isCatalogEntryId,
   loadProjectCatalog,
   paletteBlock,
   paletteEntries,
@@ -147,7 +148,7 @@ export function CommandPalette({
   const results = useMemo(() => searchPalette(entries, query, recent), [entries, query, recent]);
   const selectedIndex = results.findIndex((entry) => entry.id === activeId);
   const waitingForRecent =
-    scan.status === 'loading' && !query.trim() && recent.length > 0 && results[0]?.id !== recent[0];
+    scan.status === 'loading' && !query.trim() && isCatalogEntryId(recent[0]);
   const activeIndex = waitingForRecent ? selectedIndex : Math.max(0, selectedIndex);
   const active = results[activeIndex];
   const optionId = (index: number) => listId + '-' + index;

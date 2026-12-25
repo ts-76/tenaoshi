@@ -75,6 +75,10 @@ export async function loadProjectCatalog(config: EditorConfig, signal: AbortSign
 const sourceMapping = createSourceMapping();
 const fileName = (file: string) => file.split(/[\\/]/).at(-1) ?? file;
 
+export function isCatalogEntryId(id: string | undefined) {
+  return id !== undefined && /^(?:file:|\["(?:component|token)",)/.test(id);
+}
+
 function layerEntries(layers: Layer[], path: string, files: ReadonlySet<string>): PaletteEntry[] {
   const entries: PaletteEntry[] = [];
   function projectFile(file: string) {
