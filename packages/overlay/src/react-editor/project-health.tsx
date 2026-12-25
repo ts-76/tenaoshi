@@ -58,13 +58,17 @@ export function ProjectHealth({
     refresh,
     snapshot.connection,
     instance,
+    snapshot.selection?.source,
+    snapshot.selectedIds.length,
     snapshot.previewReady,
     snapshot.sourceReady,
   ]);
 
   const server = report?.server;
-  const css = report?.css;
   const previewConnected = snapshot.previewReady && server?.previewListening !== false;
+  const css = previewConnected ? report?.css : undefined;
+  // Without a mapped selection the server can only check the project directory.
+  const writable = snapshot.selection && !snapshot.sourceReady ? 'unverified' : server?.writable;
   const rows: Row[] = [
     {
       label: 'Static configuration (doctor)',
@@ -146,15 +150,15 @@ export function ProjectHealth({
     },
     {
       label: 'Source write access',
-      state: server?.writable === 'yes' ? 'ok' : server?.writable === 'no' ? 'action' : 'unknown',
+      state: writable === 'yes' ? 'ok' : writable === 'no' ? 'action' : 'unknown',
       detail:
-        server?.writable === 'yes'
+        writable === 'yes'
           ? t(
               instance
                 ? 'The selected file and its directory are writable.'
                 : 'The project directory is writable. Select a layer to check its source file.',
             )
-          : server?.writable === 'no'
+          : writable === 'no'
             ? t('Check write permissions on the file and its containing directory.')
             : t('Select a layer with a current source identifier to check write permissions.'),
     },

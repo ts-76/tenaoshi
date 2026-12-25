@@ -66,6 +66,10 @@ try {
   await app.close();
   await health.getByRole('button', { name: 'Diagnose again' }).click();
   await health.getByText(/is not listening/).waitFor();
+  await health
+    .locator('[data-health-state="unknown"]')
+    .filter({ hasText: 'CSS resolution' })
+    .waitFor();
   app = await startApp(port, false);
   await health.getByRole('button', { name: 'Close', exact: true }).click();
   await page.reload();
