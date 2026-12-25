@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { acceptanceDiagnostics } from './acceptance-diagnostics.mjs';
 import { pollPreview } from './acceptance-poll.mjs';
+import { captureAcceptance } from './acceptance-screenshot.mjs';
 import { createServer as createViteServer } from 'vite';
 import { TenaoshiServer } from '../dist/index.js';
 import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
@@ -879,6 +880,7 @@ try {
   await requestRow.getByRole('button', { name: '承認待ちの提案を確認' }).click();
   const jaReview = page.getByRole('dialog', { name: '注釈への変更案' });
   await jaReview.getByRole('button', { name: '変更を適用' }).waitFor();
+  await captureAcceptance(page, 'proposal-ja');
   await jaReview.getByRole('button', { name: '閉じる' }).click();
   await toggleActivity.click();
   await japanese.selectOption('en');
@@ -974,6 +976,7 @@ try {
   assert.equal(await readFile(filename, 'utf8'), replacement);
   assert.equal(await readFile(tokensFile, 'utf8'), tokenCss.replace('#123456', '#abcdef'));
   assert.deepEqual(await frame.locator('h1').evaluate(inspectHeading), afterHeading);
+  await captureAcceptance(page, 'proposal-applied');
   diagnostics.step('Undo proposal and verify restored files');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await heading.waitFor();
@@ -981,6 +984,7 @@ try {
 
   assert.equal(await readFile(tokensFile, 'utf8'), tokenCss);
   assert.deepEqual(await heading.evaluate(inspectHeading), beforeHeading);
+  await captureAcceptance(page, 'proposal-undone');
   console.log('PASS: static JSX order, text and CSS comparison, close, apply and Undo');
   diagnostics.step('remaining proposal and sharing regressions');
   const extra = join(root, 'Whitespace.tsx');

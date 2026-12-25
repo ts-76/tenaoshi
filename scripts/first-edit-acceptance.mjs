@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { acceptanceDiagnostics } from './acceptance-diagnostics.mjs';
 import { pollPreview } from './acceptance-poll.mjs';
+import { captureAcceptance, visualAcceptance } from './acceptance-screenshot.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tenaoshi-first-edit-')));
@@ -395,6 +396,11 @@ try {
   diagnostics.step('reload saved width');
   await page.reload();
   assert.equal(await pollPreview(width, (value) => value === '240px'), '240px');
+  if (visualAcceptance) {
+    await button.click();
+    await field.waitFor();
+    await captureAcceptance(page, 'first-edit-en-light');
+  }
   diagnostics.step('review and commit saved CSS');
   fs.writeFileSync(path.join(app, 'other.txt'), 'leave staged');
   git('add', 'other.txt');

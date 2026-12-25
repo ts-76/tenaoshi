@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { acceptanceDiagnostics } from './acceptance-diagnostics.mjs';
 import { pollPreview } from './acceptance-poll.mjs';
+import { captureAcceptance, visualAcceptance } from './acceptance-screenshot.mjs';
 import { createServer } from 'vite';
 import { TenaoshiServer } from '../dist/index.js';
 import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
@@ -107,6 +108,14 @@ try {
   );
   await refresh.click();
   await hmr.getByText(/Vite attempted a hot update/).waitFor();
+  if (visualAcceptance) {
+    diagnostics.step('render recovered preview');
+    await health.getByRole('button', { name: 'Close', exact: true }).click();
+    await health.waitFor({ state: 'hidden' });
+    await captureAcceptance(page, 'hmr-recovered');
+    await open.click();
+    await health.getByText(/Vite attempted a hot update/).waitFor();
+  }
   diagnostics.step('file permissions and preview disconnect');
   await put('app.css', stylesheet);
   if (process.platform !== 'win32') {

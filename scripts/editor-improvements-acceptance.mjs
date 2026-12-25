@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { acceptanceDiagnostics } from './acceptance-diagnostics.mjs';
+import { captureAcceptance, visualAcceptance } from './acceptance-screenshot.mjs';
 import { createServer } from 'vite';
 import { TenaoshiServer } from '../dist/index.js';
 import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
@@ -485,6 +486,10 @@ try {
   await page.getByLabel('Editor appearance').selectOption('dark');
   await checkBoard(child, homeBoard);
   await checkBoard(mirror, pricingBoard);
+  if (visualAcceptance) {
+    await page.locator('.workbench[data-appearance=dark]').waitFor();
+    await captureAcceptance(page, 'boards-dark');
+  }
   await page.getByLabel('Editor appearance').selectOption('system');
   diagnostics.step('board movement, persistence and guides');
   await select('Static child');
@@ -1620,6 +1625,11 @@ try {
   await btn('プロパティ').click();
   await page.getByRole('tab', { name: '注釈' }).click();
   await btn('インライン指定を探す…').click({ trial: true });
+  if (visualAcceptance) {
+    await page.getByLabel('外観', { exact: true }).selectOption('dark');
+    await page.locator('.workbench[data-appearance=dark]').waitFor();
+    await captureAcceptance(page, 'narrow-ja-dark');
+  }
   await japanese.selectOption('en');
   await btn('Add pin').waitFor();
   assert.deepEqual(errors, []);
