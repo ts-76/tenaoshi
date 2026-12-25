@@ -530,12 +530,10 @@ try {
   await page.mouse.down();
   await page.waitForFunction(() => !!window.releaseHit);
   await page.mouse.up();
-  const prompt = page.waitForEvent('dialog');
-  const released = page.evaluate(() => window.releaseHit());
-  const confirmation = await prompt;
-  const message = confirmation.message();
-  await confirmation.dismiss();
-  await released;
+  await page.evaluate(() => window.releaseHit());
+  const confirmation = page.getByRole('alertdialog');
+  const message = await confirmation.innerText();
+  await confirmation.getByRole('button', { name: 'Cancel' }).click();
   assert.match(message, /Insert <div> inside .*article/);
   await page.getByLabel('Place frame on canvas', { exact: true }).waitFor({ state: 'detached' });
   assert.equal(await readFile(filename, 'utf8'), original);

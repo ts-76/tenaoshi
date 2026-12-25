@@ -1,3 +1,4 @@
+import { confirmAction } from './confirm-dialog.js';
 import { useMessages, detailError } from './language.js';
 import { useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
@@ -185,18 +186,16 @@ export function GitReview({ config, disabled }: { config: EditorConfig; disabled
                         isDisabled={
                           locked || state.head === flow.start || flow.pushed === state.head
                         }
-                        onClick={() => {
-                          if (
-                            window.confirm(
-                              t(
-                                'Push commits {0}…{1} to origin/{2}?',
-                                flow.start.slice(0, 8),
-                                state.head.slice(0, 8),
-                                state.branch,
-                              ),
-                            )
-                          )
-                            void request('push');
+                        onClick={async () => {
+                          const question = t(
+                            'Push commits {0}…{1} to origin/{2}?',
+                            flow.start.slice(0, 8),
+                            state.head.slice(0, 8),
+                            state.branch,
+                          );
+                          // The request carries this render's revision; the server rejects a newer one.
+                          if (await confirmAction({ question, action: t('Push branch') }))
+                            await request('push');
                         }}
                       />
                     </div>
@@ -217,13 +216,14 @@ export function GitReview({ config, disabled }: { config: EditorConfig; disabled
                           size="sm"
                           label={t('Create PR')}
                           isDisabled={locked || flow.pushed !== state.head || !title.trim()}
-                          onClick={() => {
-                            if (
-                              window.confirm(
-                                t('Open a GitHub PR from {0} into {1}?', state.branch, flow.base),
-                              )
-                            )
-                              void request('pr', title);
+                          onClick={async () => {
+                            const question = t(
+                              'Open a GitHub PR from {0} into {1}?',
+                              state.branch,
+                              flow.base,
+                            );
+                            if (await confirmAction({ question, action: t('Create PR') }))
+                              await request('pr', title);
                           }}
                         />
                       </div>

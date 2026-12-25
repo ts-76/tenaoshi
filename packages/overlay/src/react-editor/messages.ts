@@ -518,6 +518,8 @@ export const japanese: Readonly<Record<string, string>> = {
   'Selected layer': '選択中のレイヤー',
   'Insert layer': 'レイヤーを追加',
   Cancel: 'キャンセル',
+  Reject: '却下',
+  Insert: '挿入',
   Tag: 'タグ',
   'HTML tag': 'HTMLタグ',
   'Frame tag': 'フレームのタグ',

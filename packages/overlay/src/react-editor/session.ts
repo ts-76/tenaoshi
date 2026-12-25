@@ -1,5 +1,6 @@
 import { mixedStyleRoutes } from './mixed-styles.js';
 import { translate } from './language.js';
+import { confirmAction } from './confirm-dialog.js';
 import { createPreviewSharing } from './preview-sharing.js';
 import { layerProtection, lockReason, type LayerToggle } from './layer-protection.js';
 import {
@@ -2028,15 +2029,16 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     const shared = sharedOverrideWidths(rule.media, context.width);
     if (
       shared &&
-      !window.confirm(
-        translate(
+      !(await confirmAction({
+        question: translate(
           'Remove {0} from {1} in {2}? This changes the shared rule for all matching widths, including {3}.',
           key,
           rule.selector,
           rule.media,
           shared,
         ),
-      )
+        action: translate('Remove'),
+      }))
     )
       return;
     await saveStyleEdits([cssEdit(source, rule.selector, rule.media, key, null)]);
@@ -3269,9 +3271,11 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           .join(' › ');
         const tag = tool === 'frame' ? frameTag : tool === 'text' ? 'span' : 'div';
         if (
-          !window.confirm(
-            translate('Insert <{0}> inside {1}?', tag, destination || parent.name) + '\n' + source,
-          )
+          !(await confirmAction({
+            question: translate('Insert <{0}> inside {1}?', tag, destination || parent.name),
+            detail: source,
+            action: translate('Insert'),
+          }))
         )
           return;
       }

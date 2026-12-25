@@ -1,0 +1,22 @@
+.confirm-dialog {
+  width: min(420px, calc(100% - 24px));
+}
+.confirm-dialog-body {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.staged-dialog .confirm-dialog-body p {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.confirm-dialog code {
+  color: var(--editor-muted);
+  font-size: 11px;
+}
+.staged-dialog.confirm-dialog footer {
+  justify-content: flex-end;
+}

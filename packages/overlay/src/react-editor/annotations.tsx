@@ -1,3 +1,4 @@
+import { confirmAction } from './confirm-dialog.js';
 import { useMessages, detailError } from './language.js';
 import { CssComparison } from './css-comparison.js';
 import {
@@ -1035,8 +1036,9 @@ export function AnnotationReview({
                     variant="ghost"
                     label={t('Reject this CSS change')}
                     isDisabled={pending}
-                    onClick={() => {
-                      if (window.confirm(t('Reject this change and keep applied CSS?')))
+                    onClick={async () => {
+                      const question = t('Reject this change and keep applied CSS?');
+                      if (await confirmAction({ question, action: t('Reject') }))
                         notes.send({
                           action: 'reject-css',
                           batchId: review.batchId,
@@ -1050,8 +1052,9 @@ export function AnnotationReview({
                     size="sm"
                     label={t('Reject JSX proposal')}
                     isDisabled={pending}
-                    onClick={() => {
-                      if (window.confirm(t('Reject this proposal without editing the source?')))
+                    onClick={async () => {
+                      const question = t('Reject this proposal without editing the source?');
+                      if (await confirmAction({ question, action: t('Reject') }))
                         notes.send({
                           action: 'reject-jsx',
                           batchId: review.batchId,
