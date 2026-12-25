@@ -27,13 +27,19 @@ export function WorkspaceLayoutPicker({
   const dialog = useRef<HTMLDialogElement>(null);
   const [layouts, setLayouts] = useState(latestLayouts);
   const [active, setActive] = useState(workspace.activeLayout ?? '');
-  const [name, setName] = useState('');
+  const [selection, setSelection] = useState(() => layouts.find(({ id }) => id === active));
+  const [name, setName] = useState(selection?.name ?? '');
   const [error, setError] = useState('');
   useEffect(() => observeSizes(() => setLayouts(latestLayouts())), []);
-  const selected = layouts.find(({ id }) => id === active);
+  // Keep the revision the user actually selected, even when another tab refreshes the list.
+  const current = layouts.find(({ id }) => id === active);
+  const changed = selection && JSON.stringify(selection) !== JSON.stringify(current);
+  const selected = changed ? undefined : selection;
   function select(id: string, next: WorkspaceArrangement) {
     setActive(id);
-    setName(layouts.find((layout) => layout.id === id)?.name ?? '');
+    const saved = layouts.find((layout) => layout.id === id);
+    setSelection(saved);
+    setName(saved?.name ?? '');
     setError('');
     remember({ activeLayout: id });
     apply(next);
@@ -63,6 +69,7 @@ export function WorkspaceLayoutPicker({
       }
       setLayouts(updated);
       setError('');
+      setSelection(next);
       setName(next?.name ?? '');
       setActive(next?.id ?? '');
       remember({ activeLayout: next?.id ?? '' });
@@ -176,9 +183,9 @@ export function WorkspaceLayoutPicker({
                 onChange={(event) => setName(event.currentTarget.value)}
               />
             </label>
-            {error && (
+            {(error || changed) && (
               <p className="staged-error" role="alert">
-                {t(error)}
+                {t(error || 'This layout changed in another tab. Select it again to reload it.')}
               </p>
             )}
           </div>

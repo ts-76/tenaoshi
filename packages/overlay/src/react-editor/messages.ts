@@ -74,6 +74,8 @@ export const japanese: Readonly<Record<string, string>> = {
   'Viewport comparison layout': 'ビューポート比較の配置',
   'Side by side': '左右に並べる',
   'Stacked vertically': '上下に並べる',
+  'This layout changed in another tab. Select it again to reload it.':
+    '別のタブでレイアウトが変更されました。再度選択すると最新の内容を読み込めます。',
   'Layout name': 'レイアウト名',
   'Reset layout': '初期レイアウトに戻す',
   'Delete layout': 'レイアウトを削除',

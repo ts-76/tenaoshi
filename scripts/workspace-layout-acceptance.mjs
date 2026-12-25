@@ -32,7 +32,11 @@ createRoot(document.getElementById('root')).render(<button className="sample">La
   editor = new TenaoshiServer(0, app.httpServer.address().port, undefined, root);
   await editor.start();
   browser = await chromium.launch({ channel: 'chromium' });
-  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1500, height: 1000 } });
+  const context = await browser.newContext({
+    locale: 'en-US',
+    viewport: { width: 1500, height: 1000 },
+  });
+  const page = await context.newPage();
   page.setDefaultTimeout(12000);
   let popups = 0;
   page.on('popup', () => popups++);
@@ -109,8 +113,24 @@ createRoot(document.getElementById('root')).render(<button className="sample">La
   await page.locator('.canvas-stage[data-comparing=true][data-stacked=false]').waitFor();
   assert.equal((await layers.boundingBox()).width, savedWidth);
   await picker.click();
+  assert.equal(await name.inputValue(), 'Inspection review');
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await other.evaluate(() => {
+    const key = Object.keys(localStorage).find((name) => name.startsWith('tenaoshi.workspace.v1.'));
+    const saved = JSON.parse(localStorage.getItem(key));
+    saved.namedLayouts[0].name = 'Other tab';
+    localStorage.setItem(key, JSON.stringify(saved));
+  });
+  await layouts.getByRole('option', { name: 'Other tab' }).waitFor({ state: 'attached' });
+  assert.equal(await layouts.inputValue(), '');
+  assert.equal(await dialog.getByRole('button', { name: 'Update layout' }).count(), 0);
+  assert.equal(await dialog.getByRole('button', { name: 'Delete layout' }).count(), 0);
+  await other.close();
+  await layouts.selectOption({ label: 'Other tab' });
+  assert.equal(await name.inputValue(), 'Other tab');
   await dialog.getByRole('button', { name: 'Delete layout' }).click();
-  await layouts.getByRole('option', { name: 'Inspection review' }).waitFor({ state: 'detached' });
+  await layouts.getByRole('option', { name: 'Other tab' }).waitFor({ state: 'detached' });
   await dialog.getByRole('button', { name: 'Reset layout' }).click();
   await dialog.getByRole('button', { name: 'Close' }).click();
   const [resetLayers, resetProperties] = await positions();
