@@ -1,45 +1,89 @@
 import { useMessages } from './language.js';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type Ref } from 'react';
 import type { EditorSession } from './session.js';
 import './shared-impact.css';
 
 type Rule = { file: string; selector: string; media: string | null };
 type Result = Awaited<ReturnType<EditorSession['classImpact']>>;
 
-export function SharedImpact({ editor, rule }: { editor: EditorSession; rule: Rule }) {
+export function useClassImpact(
+  editor: EditorSession,
+  rule?: Rule,
+  enabled = true,
+  revision?: string,
+) {
+  const name =
+    rule && !/\.module\.(css|scss)$/i.test(rule.file)
+      ? /^\.([a-zA-Z_-][\w-]{0,255})$/.exec(rule.selector)?.[1]
+      : undefined;
+  const media = rule?.media ?? null;
+  const [generation, setGeneration] = useState(0);
+  const key = JSON.stringify([rule?.file, name, media, revision, generation]);
+  const [found, setFound] = useState<{ key: string; result: Result }>();
+  useEffect(() => {
+    if (!enabled || !name) return;
+    const controller = new AbortController();
+    void editor.classImpact(name, media, controller.signal).then((result) => {
+      if (!controller.signal.aborted) setFound({ key, result });
+    });
+    return () => controller.abort();
+  }, [editor, enabled, key, media, name]);
+  return {
+    name,
+    result: enabled && found?.key === key ? found.result : undefined,
+    refresh: () => setGeneration((value) => value + 1),
+  };
+}
+
+export function SharedImpact({
+  editor,
+  rule,
+  detailsRef,
+  preloaded,
+}: {
+  editor: EditorSession;
+  rule: Rule;
+  detailsRef?: Ref<HTMLDetailsElement>;
+  preloaded?: ReturnType<typeof useClassImpact>;
+}) {
   return (
     <Impact
       key={JSON.stringify([rule.file, rule.selector, rule.media])}
       editor={editor}
       rule={rule}
+      detailsRef={detailsRef}
+      preloaded={preloaded}
     />
   );
 }
 
-function Impact({ editor, rule }: { editor: EditorSession; rule: Rule }) {
+function Impact({
+  editor,
+  rule,
+  detailsRef,
+  preloaded,
+}: {
+  editor: EditorSession;
+  rule: Rule;
+  detailsRef?: Ref<HTMLDetailsElement>;
+  preloaded?: ReturnType<typeof useClassImpact>;
+}) {
   const t = useMessages();
 
   const [open, setOpen] = useState(false);
-  const [result, setResult] = useState<Result>();
-  const name =
-    !/\.module\.(css|scss)$/i.test(rule.file) &&
-    /^\.([a-zA-Z_-][\w-]{0,255})$/.exec(rule.selector)?.[1];
-  useEffect(() => {
-    if (!open || !name) return;
-    const controller = new AbortController();
-    void editor.classImpact(name, rule.media, controller.signal).then((data) => {
-      if (!controller.signal.aborted) setResult(data);
-    });
-    return () => controller.abort();
-  }, [editor, name, rule.media, open]);
+  const queried = useClassImpact(editor, rule, open && !preloaded);
+  const { name, result } = preloaded ?? queried;
   const live = result?.live;
   const scan = result?.scan;
   return (
     <details
       className="shared-impact"
+      ref={detailsRef}
       onToggle={(event) => {
-        setOpen(event.currentTarget.open);
-        if (!event.currentTarget.open) setResult(undefined);
+        const expanded = event.currentTarget.open;
+        setOpen(expanded);
+        // DOM-only changes need not invalidate the source revision used by the overview.
+        if (expanded) preloaded?.refresh();
       }}
     >
       <summary>

@@ -14,15 +14,17 @@ import {createRoot} from 'react-dom/client'
 import stylex from '@stylexjs/stylex'
 import moduleStyles from './Card.module.css'
 import './app.css'
+import './layout-controls.css'
 const styles = stylex.create({ card: { width: 180 } })
 createRoot(document.querySelector('#app')).render(<main>
+  <div className="layout row">Layout sample</div>
   <div className="card w-12 hover:w-16">Utility</div>
   <div className="responsive w-12 hover:w-16">Responsive</div>
   <div className="early w-12">Earlier</div>
   <div {...stylex.props(styles.card)} className={moduleStyles.card}>Module</div>
 </main>)`;
 const css =
-  '.responsive { width: 120px; }\n@media (max-width: 480px) { .responsive { height: 25px; } }\n@media (max-width: 480px) { .early { height: 30px; } }\n.early { width: 120px; }\n.card { width: 120px; }\n@media (max-width: 480px) { .card { width: 96px; } }\n';
+  '.responsive { width: 120px; }\n@media (max-width: 480px) { .responsive { height: 25px; } }\n@media (max-width: 480px) { .early { height: 30px; } }\n.early { width: 120px; }\n.card { width: 120px; }\n@media (max-width: 480px) { .card { width: 96px; } }\n.layout { width: 180px; }\n';
 const moduleCss = '.card { width: 140px; }\n';
 // Use fixed compiler output so the order can be reversed without installing a toolchain.
 const generated =
@@ -62,6 +64,10 @@ try {
   await write('App.tsx', source);
   await write('Card.module.css', moduleCss);
   await write('app.css', css);
+  await write(
+    'layout-controls.css',
+    '.row { display: flex; flex-direction: row; flex-wrap: nowrap; }',
+  );
   vite = await createServer({
     root,
     configFile: false,
@@ -79,6 +85,7 @@ try {
   const frame = page.frameLocator('iframe[title="App preview"]');
   const sample = frame.locator('.card');
   const details = page.locator('.property-details');
+  const overview = page.locator('.property-overview');
   const width = page.getByRole('textbox', { name: 'Width', exact: true });
   const button = (name) => page.getByRole('button', { name, exact: true });
   const select = async (text) => {
@@ -112,13 +119,93 @@ try {
     );
   }
   try {
+    await select('Layout sample');
+    await saveTo('app.css');
+    const display = page.getByRole('combobox', { name: 'Display', exact: true });
+    await display.scrollIntoViewIfNeeded();
+    const trigger = await display.boundingBox();
+    await page.mouse.move(trigger.x + trigger.width / 2, trigger.y + trigger.height / 2);
+    await page.mouse.down();
+    assert.equal((await display.boundingBox()).y, trigger.y);
+    await page.mouse.up();
+    await page.getByRole('option', { name: 'Flex', exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await saveTo('layout-controls.css');
+    await width.focus();
+    await saveTo('app.css');
+    await display.focus();
+    await saveTo('layout-controls.css');
+    await display.press('Enter');
+    await page.getByRole('option', { name: 'Flex', exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await width.focus();
+    await saveTo('app.css');
+    const vertical = page
+      .getByRole('group', { name: 'Direction' })
+      .getByRole('button', { name: 'Vertical' });
+    await vertical.focus();
+    await saveTo('layout-controls.css');
+    await vertical.press('Space');
+    assert.match(
+      await pollPreview(
+        () => read('layout-controls.css'),
+        (text) => text.includes('column'),
+      ),
+      /flex-direction: column/,
+    );
+    await files();
+    await page.reload();
     await select('Utility');
     await saveTo('app.css');
+    await overview.getByText(/app\.css:5$/).waitFor();
+    await overview.getByText('Instant', { exact: true }).waitFor();
     await choose('Style state', 'hover');
     await saveTo('Tailwind');
     await choose('Style state', 'Default');
+    await saveTo('app.css');
+    const previousWidth = await frame.locator('.card').evaluate((element) => {
+      for (const sheet of element.ownerDocument.styleSheets) {
+        for (const rule of sheet.cssRules) {
+          if (rule.selectorText === '.card' && rule.style.width === '120px') {
+            return rule.style.removeProperty('width');
+          }
+        }
+      }
+      return '';
+    });
+    assert.equal(previousWidth, '120px');
+    await rendered(48);
+    await width.fill('116');
+    await width.press('Enter');
+    const confirm = page.getByRole('alertdialog');
+    await confirm.getByText(/Current: .*Tailwind/).waitFor();
+    await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+    assert.equal(await width.inputValue(), '116');
+    await files();
+    await width.fill('118');
+    await width.press('Enter');
+    await confirm.getByText(/Current: .*Tailwind/).waitFor();
+    // CSSOM updates do not emit a file-change event while the dialog is open.
+    await sample.evaluate((el) => {
+      for (const sheet of el.ownerDocument.styleSheets) {
+        for (const rule of sheet.cssRules) {
+          if (rule.selectorText === '.card') rule.style.width = '120px';
+        }
+      }
+    });
+    await rendered(120);
+    await confirm.getByRole('button', { name: 'Save to current destination' }).click();
+    await page
+      .getByText(/destination changed during review/)
+      .first()
+      .waitFor();
+    assert.equal(await width.inputValue(), '118');
+    await files();
+    await page.reload();
+    await select('Utility');
     await choose('Viewport', 'iPhone 14');
     await saveTo('max-width');
+    await overview.getByText(/app\.css:6$/).waitFor();
     await rendered(96);
     await width.fill('110');
     await width.press('Enter');
@@ -217,6 +304,19 @@ try {
     await page.reload();
     await select('Module');
     await saveTo('Card.module.css');
+    await overview.getByText(/Card\.module\.css:1$/).waitFor();
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.locator('.workbench[data-compact="true"]').waitFor();
+    const properties = button('Properties');
+    if ((await properties.getAttribute('aria-expanded')) !== 'true') await properties.click();
+    await overview.getByText(/Card\.module\.css:1$/).waitFor();
+    assert.ok(
+      await overview.evaluate(
+        (el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth,
+      ),
+    );
+    await page.setViewportSize({ width: 1500, height: 1000 });
+    await page.locator('.workbench[data-compact="false"]').waitFor();
     const moduleWidth = async (n) =>
       assert.equal(
         await pollPreview(
@@ -251,7 +351,7 @@ try {
     await saveTo('Tailwind');
     await rendered(48);
     await select('Module');
-    await details.getByText(/Auto cannot verify/).waitFor();
+    await overview.getByText('Unavailable', { exact: true }).waitFor();
     await button('Resize from the right edge').press('Shift+ArrowRight');
     await page
       .locator('[role="alert"]')

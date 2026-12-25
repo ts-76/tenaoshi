@@ -49,6 +49,11 @@ import {
   componentScope,
   type DestinationContext,
 } from './style-destinations.js';
+import {
+  destinationKey,
+  formatDestinationSummary,
+  summarizeDestination,
+} from './destination-summary.js';
 import type { EditorConfig } from '../editor-html.js';
 import { canReparentLayer } from './layer-reorder.js';
 import { createStagedChanges, type StagedEdit } from './staged.js';
@@ -2059,17 +2064,36 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     target: Selection,
     context: DestinationContext,
     styles: Styles,
+    visibleScopeStillCurrent?: () => boolean,
   ) {
     const choice = snapshot.componentScopeChoice;
     const ref = selectedEdit(target);
-    const inline =
-      target.inlineStyle !== undefined || Object.keys(styles).some(context.inlineHas)
-        ? await inspectInline(ref, target.inlineStyle)
-        : [];
-    if (context.preferred === 'auto' && context.matchedRules) {
-      const properties = Object.keys(styles);
-      const mixedRoutes = await mixedStyleRoutes(
-        context,
+    const shown = context;
+    const properties = Object.keys(styles);
+    const widthAtReview = frame?.clientWidth || context.width;
+    const styleRulesAtReview = snapshot.styleRulesRevision;
+    const previewStylesAtReview = snapshot.previewStylesRevision;
+    async function readCurrentDestination(): Promise<DestinationContext> {
+      const latest = await readAutoStyleContext(
+        ref,
+        target.instanceId,
+        widthAtReview,
+        readStyleSources(target),
+      );
+      return {
+        ...latest,
+        preferred: shown.preferred,
+        state: shown.state,
+        tailwindScope: shown.tailwindScope,
+        inlineHas: shown.inlineHas,
+        inlineImportant: shown.inlineImportant,
+        tailwindValues: shown.tailwindValues,
+        stylexValues: shown.stylexValues,
+      };
+    }
+    const readRoutes = (current: DestinationContext) =>
+      mixedStyleRoutes(
+        current,
         target.styles,
         async (traceNames) =>
           (
@@ -2077,11 +2101,18 @@ export function createEditorSession(config: EditorConfig, location: Location) {
               type: 'tenaoshi:inspector-rules',
               instanceId: target.instanceId,
               traceNames,
-              traceState: context.state,
+              traceState: current.state,
             })
           ).trace,
         properties,
       );
+    if (visibleScopeStillCurrent) context = await readCurrentDestination();
+    const inline =
+      target.inlineStyle !== undefined || properties.some(context.inlineHas)
+        ? await inspectInline(ref, target.inlineStyle)
+        : [];
+    if (context.preferred === 'auto' && context.matchedRules) {
+      const mixedRoutes = await readRoutes(context);
       for (const property of properties) {
         if (context.mixedRoutes && context.mixedRoutes.get(property) !== mixedRoutes.get(property))
           throw new Error(mixedStyleReason);
@@ -2103,6 +2134,55 @@ export function createEditorSession(config: EditorConfig, location: Location) {
               route.destination !== primary.destination))
         )
           throw new Error(mixedStyleReason);
+      }
+    }
+    if (visibleScopeStillCurrent) {
+      const changed = properties.flatMap((property) => {
+        const previous = summarizeDestination(target, shown, property);
+        const next = summarizeDestination(target, context, property);
+        if (destinationKey(previous) === destinationKey(next)) return [];
+        if (!next)
+          throw new Error(
+            translate(
+              'The current writeback destination is unavailable. Your input is still available.',
+            ),
+          );
+        return [
+          translate(
+            '{0}\nShown: {1}\nCurrent: {2}',
+            camelToKebab(property),
+            formatDestinationSummary(previous, translate),
+            formatDestinationSummary(next, translate),
+          ),
+        ];
+      });
+      if (
+        changed.length &&
+        !(await confirmAction({
+          question: translate(
+            'The writeback destination changed. Save to the current destination?',
+          ),
+          action: translate('Save to current destination'),
+          detail: changed.join('\n\n'),
+        }))
+      )
+        throw new Error(translate('Save canceled. Your input is still available.'));
+      if (changed.length) {
+        // CSSOM changes during confirmation need not bump the editor's revision counters.
+        const current = await readCurrentDestination();
+        if (current.preferred === 'auto' && current.matchedRules)
+          current.mixedRoutes = await readRoutes(current);
+        for (const property of properties) {
+          if (
+            destinationKey(summarizeDestination(target, current, property)) !==
+            destinationKey(summarizeDestination(target, context, property))
+          )
+            throw new Error(
+              translate(
+                'The writeback destination changed during review. Review it again before saving.',
+              ),
+            );
+        }
       }
     }
     const edits: StagedEdit[] = [];
@@ -2130,6 +2210,18 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       throw new Error('The selected source changed before saving. Try again.');
     if (choice !== snapshot.componentScopeChoice)
       throw new Error('The component scope changed before saving. Try again.');
+    if (
+      visibleScopeStillCurrent &&
+      (!visibleScopeStillCurrent() ||
+        widthAtReview !== (frame?.clientWidth || context.width) ||
+        styleRulesAtReview !== snapshot.styleRulesRevision ||
+        previewStylesAtReview !== snapshot.previewStylesRevision)
+    )
+      throw new Error(
+        translate(
+          'The writeback destination changed during review. Review it again before saving.',
+        ),
+      );
     await saveStyleEdits(edits);
   }
 

@@ -3,6 +3,7 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, WrapText } from 'lucide-reac
 import {
   ResetButton,
   StyleWarning,
+  inspectOnActivation,
   useStyleAction,
   type FieldContext,
 } from './inspector-fields.js';
@@ -77,7 +78,12 @@ export function FlexLayoutControls(context: FieldContext) {
       <div className="inspector-row">
         <span>Direction</span>
         <div className="inspector-direction">
-          <div className="inspector-segments" role="group" aria-label="Direction">
+          <div
+            className="inspector-segments"
+            role="group"
+            aria-label="Direction"
+            {...inspectOnActivation(context, 'flexDirection')}
+          >
             <button
               type="button"
               className="inspector-layout-button"
@@ -116,6 +122,7 @@ export function FlexLayoutControls(context: FieldContext) {
             type="button"
             className="inspector-layout-button"
             aria-label="Wrap"
+            {...inspectOnActivation(context, 'flexWrap')}
             aria-pressed={wrapping}
             title={
               wrap.reason ??
@@ -127,21 +134,29 @@ export function FlexLayoutControls(context: FieldContext) {
             <WrapText size={14} aria-hidden="true" />
           </button>
           {direction.reset && (
-            <ResetButton
-              label="Direction"
-              disabled={disabled}
-              onClick={() => direction.reset?.()}
-            />
+            <span {...inspectOnActivation(context, 'flexDirection')}>
+              <ResetButton
+                label="Direction"
+                disabled={disabled}
+                onClick={() => direction.reset?.()}
+              />
+            </span>
           )}
           {wrap.reset && (
-            <ResetButton label="Wrap" disabled={disabled} onClick={() => wrap.reset?.()} />
+            <span {...inspectOnActivation(context, 'flexWrap')}>
+              <ResetButton label="Wrap" disabled={disabled} onClick={() => wrap.reset?.()} />
+            </span>
           )}
         </div>
       </div>
       <div className="inspector-row">
         <span>Alignment</span>
         <div>
-          <div className="inspector-layout-control" title={alignmentReason}>
+          <div
+            className="inspector-layout-control"
+            title={alignmentReason}
+            {...inspectOnActivation(context, 'justifyContent')}
+          >
             <AlignmentGrid
               key={currentDirection + ':' + distributed.includes(justify)}
               direction={currentDirection}
@@ -154,11 +169,13 @@ export function FlexLayoutControls(context: FieldContext) {
               }
             />
             {alignment.reset && (
-              <ResetButton
-                label="Align items"
-                disabled={disabled}
-                onClick={() => alignment.reset?.()}
-              />
+              <span {...inspectOnActivation(context, 'alignItems')}>
+                <ResetButton
+                  label="Align items"
+                  disabled={disabled}
+                  onClick={() => alignment.reset?.()}
+                />
+              </span>
             )}
           </div>
           {error && (

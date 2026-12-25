@@ -1046,6 +1046,7 @@ export class MutationService {
             ? stylexSources(code, line, column).map((ref) => ({
                 variable: ref.variable,
                 key: ref.key,
+                line: ref.createLine ?? undefined,
                 order: ref.order,
                 conditional: ref.conditional,
                 editable: ref.editable,
