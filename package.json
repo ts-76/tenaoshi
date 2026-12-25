@@ -78,7 +78,8 @@
     "test:next": "node scripts/next-acceptance.mjs",
     "verify:release": "node scripts/release-notes.mjs --check && vp fmt --check && vp lint && vp run build && vp run typecheck && vp test && vp run test:artifact && vp run test:whats-new && vp run test:consumer && vp run test:combined && vp run test:hosted && vp run test:next",
     "publish:npm": "vp pm publish --access public",
-    "release": "vp run publish:npm"
+    "release": "vp run publish:npm",
+    "prepublishOnly": "node scripts/release-notes.mjs --check"
   },
   "dependencies": {
     "@babel/generator": "^7.24.0",

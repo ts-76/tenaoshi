@@ -52,7 +52,8 @@ node scripts/release-notes.mjs --release v0.2.0
 
 Commit the regenerated `CHANGELOG.md`. The second command prints the bilingual GitHub Releases
 body for the requested tag. The release checks require notes for the package version and compare
-the changelog with the generated Markdown.
+the changelog with the generated Markdown. Run `vp run verify:release` before tagging or publishing.
+Publishing the workspace package to npm also runs this release-note check via `prepublishOnly`.
 
 ## Conventions
 
