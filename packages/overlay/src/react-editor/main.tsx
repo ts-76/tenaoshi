@@ -41,6 +41,7 @@ import {
 import { LocalExport } from './local-export.js';
 import { captureBoard } from './preview-sharing.js';
 import { JsxTools } from './jsx-tools.js';
+import { ToiHost } from '@praha/toi';
 import { createRoot } from 'react-dom/client';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
@@ -1718,6 +1719,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                 onClick={() => togglePanel('properties')}
               />
             </div>
+            <ToiHost />
           </LayoutHeader>
         }
         start={

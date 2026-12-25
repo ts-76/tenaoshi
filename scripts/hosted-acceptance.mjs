@@ -593,13 +593,21 @@ try {
   const removeWidth = details.getByRole('button', { name: 'Remove width override' });
   // The mobile rule also applies to the named phone presets.
   const sharedWidth = details.getByRole('button', { name: 'Remove shared width override…' });
-  const acceptedRemoval = page.waitForEvent('dialog').then(async (dialog) => {
-    const message = dialog.message();
-    await dialog.accept();
-    return message;
-  });
+  const removal = page.getByRole('alertdialog');
   await sharedWidth.click();
-  assert.match(await acceptedRemoval, /Mobile .*iPhone 14 .*Pixel 7/);
+  assert.match(await removal.innerText(), /Mobile .*iPhone 14 .*Pixel 7/);
+  // Neither canvas nor editing shortcuts reach the page behind the question.
+  const hand = page.getByRole('button', { name: 'Hand tool', exact: true, includeHidden: true });
+  const handBefore = await hand.getAttribute('aria-pressed');
+  await page.keyboard.press('h');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('ControlOrMeta+z');
+  assert.equal(await hand.getAttribute('aria-pressed'), handBefore);
+  await page.keyboard.press('Escape');
+  await removal.waitFor({ state: 'detached' });
+  assert.equal(read('responsive.css'), beforeDraft);
+  await sharedWidth.click();
+  await removal.getByRole('button', { name: 'Remove', exact: true }).click();
   await waitForSource(
     (css) => css === beforeDraft.replace('width: 150px; height: 42px;', 'height: 42px;'),
     'remove only the mobile width',
@@ -640,13 +648,10 @@ try {
   await details.getByText(/Shared rule for Tablet .*Mobile/).waitFor();
   assert.equal(await removeWidth.count(), 0);
   const beforeCorner = read('responsive.css');
-  const dialogMessage = page.waitForEvent('dialog').then(async (dialog) => {
-    const message = dialog.message();
-    await dialog.dismiss();
-    return message;
-  });
   await sharedWidth.click();
-  assert.match(await dialogMessage, /Tablet .*Mobile/);
+  assert.match(await removal.innerText(), /Tablet .*Mobile/);
+  await removal.getByRole('button', { name: 'Cancel' }).click();
+  await removal.waitFor({ state: 'detached' });
   assert.equal(read('responsive.css'), beforeCorner);
   const corner = page.getByRole('button', {
     name: 'Resize from the bottom-right edge',

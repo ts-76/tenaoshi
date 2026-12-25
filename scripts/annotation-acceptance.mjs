@@ -1233,8 +1233,11 @@ try {
     await review.getByLabel('Diff for App.tsx').waitFor();
     assert.equal(await readFile(filename, 'utf8'), beforeJsx);
     if (decision === 'reject') {
-      page.once('dialog', (d) => d.accept());
       await review.getByRole('button', { name: 'Reject JSX proposal' }).click();
+      await page
+        .getByRole('alertdialog')
+        .getByRole('button', { name: 'Reject', exact: true })
+        .click();
       await openReview.waitFor({ state: 'hidden' });
       await toggleActivity.click();
       const rejected = activity
@@ -1299,8 +1302,11 @@ try {
     await open.click();
     assert.match(await partialDiff.innerText(), /16px/);
     assert.doesNotMatch(await partialDiff.innerText(), /red/);
-    page.once('dialog', (d) => d.accept());
     await review.getByRole('button', { name: 'Reject this CSS change' }).click();
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: 'Reject', exact: true })
+      .click();
     await review.waitFor({ state: 'hidden' });
     await article.getByText(/1 of 2 applied · 1 rejected/).waitFor();
     assert.equal(await readFile(file, 'utf8'), applied);

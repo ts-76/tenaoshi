@@ -202,6 +202,7 @@ async function runBuild() {
     [['react-dom', 'scheduler'], 'LICENSE'],
     [['@stylexjs/stylex', 'styleq'], 'LICENSE'],
     [['lucide-react'], 'LICENSE'],
+    [['@praha/toi'], 'LICENSE'],
     [['@astryxdesign/core', 'intl-messageformat'], 'LICENSE.md'],
     [['@astryxdesign/core', 'intl-messageformat', '@formatjs/fast-memoize'], 'LICENSE.md'],
     [

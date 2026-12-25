@@ -104,6 +104,7 @@
     "@astryxdesign/core": "^0.7.17",
     "@astryxdesign/theme-neutral": "^0.7.17",
     "@jridgewell/trace-mapping": "^0.3.31",
+    "@praha/toi": "^1.1.0",
     "@stylexjs/stylex": "^0.19.2",
     "@tenaoshi/adapter-astro": "workspace:*",
     "@tenaoshi/adapter-svelte": "workspace:*",

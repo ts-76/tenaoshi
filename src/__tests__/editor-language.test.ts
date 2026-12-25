@@ -35,6 +35,7 @@ test('detail controls use translated text, accessible labels and dictionary keys
     'inline-migration',
     'annotations',
     'preview-access',
+    'confirm-dialog',
     'design-tokens',
   ];
   for (const name of modules) {
