@@ -12,25 +12,20 @@ Continue with [Vite or Astro](#add-to-an-existing-app) or [Next.js App Router](#
 
 ## Try a first edit
 
-Run these commands in an empty directory outside any workspace. The clone supplies the preconfigured [React sample](../examples/first-edit). You can skip building Tenaoshi.
+Run the playground from any directory. It installs the [React sample](../examples/first-edit) in a temporary directory and prints its path.
 
 ```sh
-git clone --depth 1 https://github.com/ts-76/tenaoshi.git
-cd tenaoshi
-cp -R examples/first-edit ../tenaoshi-first-edit
-cd ../tenaoshi-first-edit
-pnpm add -D tenaoshi
-pnpm exec tenaoshi doctor
-pnpm run dev
+pnpm dlx tenaoshi playground
 ```
-
-Installing agent skills is optional.
 
 1. Open the URL after `[Tenaoshi] Editor:`. Choose **Desktop** and **Instant**.
 2. Click **First edit** in the preview, set **Width** to `240` and press Enter.
 3. Check that `card.css` changes from `180px` to `240px` and `App.jsx` stays unchanged.
 4. Choose **Open Live Preview**. Reload only the new tab and verify the button is still 240px wide.
-5. Return to the original editor tab and click **Undo**. Verify that the button in both tabs and the width in `card.css` return to `180px`. Stop the server with Ctrl+C.
+5. Return to the original editor tab and click **Undo**. Verify that the button in both tabs and the width in `card.css` return to `180px`.
+6. Switch to **Mobile** to see the smaller button margin. Open **Design tokens** and try changing `--button-accent`. Select the button, open **Annotations**, and use **Annotate layer** to create a local draft.
+
+Type `reset` and press Enter in the terminal to discard this sample's edits and drafts. Reopen the editor URL printed after reset. Ctrl+C stops the playground and removes its temporary files.
 
 See [framework support](../README.md#edit-the-canvas) and [contributing](../CONTRIBUTING.md#verify-a-change).
 
@@ -69,7 +64,7 @@ Only the apply command writes the config. It checks the reviewed file again and 
 
 ## Next.js App Router
 
-Run these commands from the Tenaoshi repository root. If you need the samples, run just the clone and `cd tenaoshi` commands in [Try a first edit](#try-a-first-edit) first. Tested locally with Next.js 16.5.1, React 19.3.1 and Node.js 24.
+Run these commands from the Tenaoshi repository root. Tested locally with Next.js 16.5.1, React 19.3.1 and Node.js 24.
 
 ```sh
 cp -R examples/next-app ../tenaoshi-next

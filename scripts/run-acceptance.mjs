@@ -27,6 +27,8 @@ const checks = [
   ['hosted', 'tailwind-motion'],
   ['hosted', 'component-library'],
   ['consumer', 'init'],
+  // Playground asserts its port is closed after reset or shutdown.
+  ['consumer', 'playground', 'serial'],
 ];
 
 const suite = process.argv[2];

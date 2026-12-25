@@ -37,6 +37,7 @@
     "dist/skills/*/SKILL.md",
     "dist/skills/*/references/**/*.md",
     "dist/skills/*/scripts/**/*.mjs",
+    "examples/first-edit/{App.jsx,card.css,index.html,package.json,vite.config.js}",
     "skills/*/SKILL.md",
     "skills/*/references/**/*.md",
     "skills/*/scripts/**/*.mjs",
