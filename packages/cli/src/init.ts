@@ -188,14 +188,14 @@ const manual = 'https://github.com/ts-76/tenaoshi/blob/main/docs/INSTALL.md';
 
 export async function init(directory: string, version: string) {
   const controller = new AbortController();
-  const stop = () => controller.abort(new Error('Initialization canceled.'));
   const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
   const replies = input[Symbol.asyncIterator]();
-  process.on('SIGINT', stop);
-  input.on('SIGINT', () => {
-    stop();
+  const stop = () => {
+    controller.abort(new Error('Initialization canceled.'));
     input.close();
-  });
+  };
+  process.on('SIGINT', stop);
+  input.on('SIGINT', stop);
   const print = (text: string) => console.log(stripVTControlCharacters(text));
   async function ask(prompt: string) {
     print(prompt);

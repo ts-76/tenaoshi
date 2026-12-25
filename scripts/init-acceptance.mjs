@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
@@ -27,6 +28,25 @@ function run(app, input, failure = '') {
       INIT_FIXTURE_FAILURE: failure,
     },
   });
+}
+async function interruptPrompt(app, prompt) {
+  const child = spawn(process.execPath, [cli, 'init'], {
+    cwd: app,
+    timeout: 5000,
+    killSignal: 'SIGKILL',
+    env: { ...process.env, PATH: commands + delimiter + process.env.PATH },
+  });
+  // Keep stdin open so neither EOF nor a newline can release the prompt.
+  let output = '';
+  let interrupted = false;
+  child.stdout.setEncoding('utf8').on('data', (chunk) => {
+    output += chunk;
+    if (!interrupted && output.includes(prompt)) interrupted = child.kill('SIGINT');
+  });
+  const [code, signal] = await once(child, 'close');
+  assert.ok(interrupted, output);
+  assert.equal(signal, null, output);
+  assert.equal(code, 0, output);
 }
 function vite(name, source = config) {
   const app = join(root, name);
@@ -63,6 +83,10 @@ if (args.includes('--lockfile-only') || args.includes('--package-lock-only')) {
   for (const command of ['npm', 'pnpm'])
     writeFileSync(join(commands, command), install, { mode: 0o755 });
   const app = vite('first');
+  await interruptPrompt(app, 'Apply these changes?');
+  assert.deepEqual(readdirSync(app).sort(), ['package.json', 'vite.config.js']);
+  assert.equal(readFileSync(join(app, 'package.json'), 'utf8'), initial);
+  assert.equal(readFileSync(join(app, 'vite.config.js'), 'utf8'), config);
   let reply = run(app, 'n\n');
   assert.equal(reply.status, 0, reply.stderr + reply.stdout);
   assert.match(reply.stdout, /--- a\/vite\.config\.js/);
@@ -100,6 +124,7 @@ if (args.includes('--lockfile-only') || args.includes('--package-lock-only')) {
   write(join(next, 'app', 'layout.jsx'), 'export default function Layout() {}\n');
   write(join(monorepo, 'package.json'), '{"private":true,"packageManager":"pnpm@12.25.1"}\n');
   write(join(monorepo, 'pnpm-workspace.yaml'), "packages:\n  - 'apps/*'\n");
+  await interruptPrompt(monorepo, 'Select an app number');
   reply = run(web, 'n\n');
   assert.equal(reply.status, 0, reply.stdout);
   assert.match(reply.stdout, /apps\/web · Vite · pnpm/);
