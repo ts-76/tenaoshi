@@ -26,6 +26,8 @@ export interface StylexStyleSource {
   /** The `stylex.create` binding and key, e.g. `styles.card`. */
   variable: string;
   key: string;
+  /** Line of the local StyleX create call, when it can be resolved. */
+  line?: number;
   /** Later arguments of stylex.props win. */
   order: number;
   conditional: boolean;

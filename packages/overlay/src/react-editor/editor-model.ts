@@ -189,6 +189,7 @@ export interface InspectorSource {
   staticClasses?: string[];
   classNames?: string[];
   ruleOffset?: number;
+  ruleLine?: number;
   insertionOffsets?: { base: number; media: { condition: string; offset: number }[] };
 }
 

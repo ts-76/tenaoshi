@@ -426,6 +426,7 @@ export function inspectCssRule(source: string, target: CssRuleTarget, file = 'st
   }
   return {
     ruleOffset: rule.source?.start?.offset,
+    ruleLine: rule.source?.start?.line,
     declarations: Object.fromEntries(
       [...declarations].filter(([property]) => !ambiguous.has(property)),
     ),
