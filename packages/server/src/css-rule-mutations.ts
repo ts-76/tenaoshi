@@ -265,6 +265,72 @@ function findRule(root: Root, target: CssRuleTarget, file: string): RuleContaine
   return matches[0].container;
 }
 
+// Unknown properties are treated conservatively. Logical and physical
+// longhands share a family wherever a shorthand or writing mode can join them.
+const stagedPropertyFamilies = [
+  /^(?:min-|max-)?width$/,
+  /^(?:min-|max-)?height$/,
+  /^padding(?:-|$)/,
+  /^margin(?:-|$)/,
+  /^border(?:-|$)/,
+  /^background(?:-|$)/,
+  /^(?:font(?:-|$)|line-height)$/,
+  /^(?:grid(?:-|$)|gap|(?:column|row)-gap)$/,
+  /^flex(?:-|$)/,
+  /^(?:inset(?:-|$)|top|right|bottom|left)$/,
+  /^(?:overflow(?:-|$)|text-overflow)$/,
+  /^color$/,
+  /^opacity$/,
+  /^display$/,
+  /^box-shadow$/,
+];
+
+export function compareStagedRule(
+  before: string,
+  current: string,
+  file: string,
+  target: CssRuleTarget & { property: string; createBase?: boolean; createScoped?: boolean },
+) {
+  if (target.createBase || target.createScoped || /\.scss$/i.test(file)) return 'unmatched';
+  const editedFamily = stagedPropertyFamilies.findIndex((group) => group.test(target.property));
+  if (editedFamily < 0) return 'unmatched';
+  const snapshot = (code: string) => {
+    const root = parseStylesheet(code, file);
+    const rule = findRule(root, target, file);
+    const scope: string[] = [];
+    for (
+      let ancestor = rule.parent;
+      ancestor && ancestor.type !== 'root';
+      ancestor = ancestor.parent
+    ) {
+      if (ancestor.type === 'atrule') scope.unshift(ancestor.name + ' ' + ancestor.params);
+      if (ancestor.type === 'rule') scope.unshift(ancestor.selector);
+    }
+    const declarations =
+      rule.nodes?.flatMap((node) => {
+        if (node.type === 'comment') return [];
+        if (node.type !== 'decl') throw new Error('Nested rule cannot be compared.');
+        const property = node.prop.toLowerCase();
+        return [
+          {
+            family: stagedPropertyFamilies.findIndex((group) => group.test(property)),
+            declaration: [property, node.value, !!node.important],
+          },
+        ];
+      }) ?? [];
+    return {
+      scope: JSON.stringify([scope, rule.type, rule.type === 'rule' ? rule.selector : rule.params]),
+      relevant: JSON.stringify(
+        declarations.filter(({ family }) => family < 0 || family === editedFamily),
+      ),
+    };
+  };
+  const base = snapshot(before);
+  const latest = snapshot(current);
+  if (base.scope !== latest.scope) return 'unmatched';
+  if (base.relevant !== latest.relevant) return 'overlap';
+}
+
 // CSS calls retain their authored value in Sass. Unknown and namespaced calls
 // are treated conservatively since a local or loaded Sass function may own them.
 const cssFunctions = new Set(

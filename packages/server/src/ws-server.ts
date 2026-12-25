@@ -24,6 +24,7 @@ import {
   loadTailwindTheme,
   buildBridgeScript,
   errorReply,
+  MAX_STAGED_FILES,
   MAX_STAGED_OPERATIONS,
   SourceError,
 } from '@tenaoshi/core';
@@ -33,12 +34,24 @@ import { parseJSXElements } from '@tenaoshi/ast-writer';
 import { createAnnotationRoutes } from './annotation-routes.js';
 import { AnnotationStore } from './annotation-store.js';
 import { HistoryStore } from './history-manager.js';
-import { MutationService, contentDigest, type MutationOperation } from './mutation-service.js';
+import {
+  MutationService,
+  contentDigest,
+  type MutationOperation,
+  type ReviewedStagedSource,
+  type StagedSource,
+} from './mutation-service.js';
 import { ProjectPaths } from './project-paths.js';
 import { trustedRequest, validateMessage } from './session-security.js';
 import { getEditorAsset } from './editor-assets.js';
 import { maintainRegistryFile } from './registry-file.js';
 import type { EditCallback, EditChange } from '@tenaoshi/core';
+
+interface SocketDraft {
+  id: string;
+  source: StagedSource;
+  review?: { id: string; signature: string; reviewed: ReviewedStagedSource };
+}
 
 function findProjectEntryFile(projectDir: string): string | null {
   try {
@@ -745,6 +758,7 @@ export class TenaoshiServer {
         }
 
         this.wss.on('connection', (ws: WebSocket) => {
+          let staged: SocketDraft | undefined;
           ws.on('error', (err) => {
             console.error('[Tenaoshi WS] Client connection error:', err);
           });
@@ -800,6 +814,30 @@ export class TenaoshiServer {
                 return;
               }
               if (previewReads.receive(ws, message)) return;
+              if (message.type === 'capture-staged-source') {
+                const { draftId, files } = message;
+                if (
+                  typeof draftId === 'string' &&
+                  /^[\w-]{1,128}$/.test(draftId) &&
+                  Array.isArray(files) &&
+                  files.length <= MAX_STAGED_FILES &&
+                  files.every(
+                    (item) =>
+                      typeof item?.filePath === 'string' &&
+                      typeof item?.expectedDigest === 'string',
+                  )
+                ) {
+                  if (staged?.id !== draftId)
+                    staged = { id: draftId, source: this.mutations.beginStaged() };
+                  staged.review = undefined;
+                  this.mutations.captureStaged(staged.source, files);
+                }
+                return;
+              }
+              if (message.type === 'release-staged-source') {
+                if (staged?.id === message.draftId) staged = undefined;
+                return;
+              }
               if (
                 [
                   'edit',
@@ -812,7 +850,7 @@ export class TenaoshiServer {
                   'arrange',
                 ].includes(message.type)
               ) {
-                await this.handleSourceMutation(ws, message);
+                await this.handleSourceMutation(ws, message, staged?.review);
                 return;
               }
 
@@ -828,8 +866,43 @@ export class TenaoshiServer {
                 return;
               }
               if (message.type === 'preview-batch') {
-                const { requestId, edits } = message;
+                const { requestId, edits, draftId } = message;
                 if (typeof requestId !== 'string' || !/^[\w-]{1,128}$/.test(requestId)) return;
+                if (
+                  draftId !== undefined &&
+                  Array.isArray(edits) &&
+                  edits.length <= MAX_STAGED_OPERATIONS
+                ) {
+                  if (!staged || staged.id !== draftId) {
+                    ws.send(
+                      JSON.stringify({
+                        type: 'source-preview',
+                        requestId,
+                        success: false,
+                        ...errorReply(
+                          new SourceError(
+                            'STALE_DIGEST',
+                            'The source at the start of editing is unavailable. Keep or discard the draft.',
+                          ),
+                        ),
+                      }),
+                    );
+                    return;
+                  }
+                  const { result, reviewed } = this.mutations.reviewStaged(
+                    staged.source,
+                    this.sourceOperations(edits, requestId),
+                  );
+                  const reviewId = reviewed && randomUUID();
+                  staged.review =
+                    reviewId && reviewed
+                      ? { id: reviewId, signature: contentDigest(JSON.stringify(edits)), reviewed }
+                      : undefined;
+                  ws.send(
+                    JSON.stringify({ type: 'source-preview', requestId, ...result, reviewId }),
+                  );
+                  return;
+                }
                 const result =
                   Array.isArray(edits) && edits.length > 0 && edits.length <= MAX_STAGED_OPERATIONS
                     ? await this.mutations.preview(this.sourceOperations(edits, requestId))
@@ -1102,7 +1175,11 @@ export class TenaoshiServer {
     }
   }
 
-  private async handleSourceMutation(ws: WebSocket, message: any): Promise<void> {
+  private async handleSourceMutation(
+    ws: WebSocket,
+    message: any,
+    review?: SocketDraft['review'],
+  ): Promise<void> {
     const transactionId = message.batchId || message.transactionId;
     let edits: any[];
     if (message.type === 'batch-edit') {
@@ -1148,8 +1225,24 @@ export class TenaoshiServer {
         },
       ];
     }
-    const operations = this.sourceOperations(edits, transactionId);
-    const result = await this.mutations.execute(transactionId, operations);
+    let operations = this.sourceOperations(edits, transactionId);
+    let reviewed: ReviewedStagedSource | null | undefined;
+    if (message.reviewId !== undefined) {
+      reviewed = null;
+      if (
+        message.type === 'batch-edit' &&
+        review &&
+        review.id === message.reviewId &&
+        review.signature === contentDigest(JSON.stringify(edits))
+      ) {
+        reviewed = review.reviewed;
+        operations = reviewed.operations.map((op, index) => ({
+          ...op,
+          operationId: operations[index].operationId,
+        }));
+      }
+    }
+    const result = await this.mutations.execute(transactionId, operations, reviewed);
     if (result.success && !this.notifiedTransactions.has(transactionId)) {
       this.notifiedTransactions.add(transactionId);
       if (this.notifiedTransactions.size > 200)
