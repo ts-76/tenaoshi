@@ -1497,6 +1497,10 @@ export function tenaoshiBridge(
     // the page navigates; ancestorOrigins names the embedding page for the whole session.
     if (!trustedWindowMessage(e, window.parent, getEditorUrl())) return;
     if (!e.data) return;
+    if (e.data.type === 'tenaoshi:reload-preview') {
+      window.location.reload();
+      return;
+    }
     if (e.data.type === 'tenaoshi:watch-states') {
       watchingStates = e.data.enabled === true;
       // Opening details with the keyboard may already be inside a hover.
@@ -1505,6 +1509,18 @@ export function tenaoshiBridge(
         lastSentRect = null;
         sendMsg('tenaoshi:element-selected', selected, false, true);
       }
+      return;
+    }
+    if (e.data.type === 'tenaoshi:health-check' && readyStateSent) {
+      window.parent.postMessage(
+        {
+          type: 'tenaoshi:health-result',
+          requestId: e.data.requestId,
+          documentId: previewDocumentId,
+          hotUpdateAttempted: window.__tenaoshi_hot_update_attempted__ === true,
+        },
+        e.origin,
+      );
       return;
     }
     if (e.data.type === 'tenaoshi:impact-pages') {

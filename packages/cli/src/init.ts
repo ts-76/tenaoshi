@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import {
   existsSync,
   globSync,
@@ -69,7 +69,9 @@ function workspace(project: Project) {
   const block = /^packages:\s*\r?\n((?:[ \t]+[^\r\n]*\r?\n?)+)/m.exec(text)?.[1];
   const patterns = block?.split(/\r?\n/).flatMap((line) => {
     const match = /^[ \t]+-\s*(['"]?)([!\w.*?/{},-]+)\1\s*(?:#.*)?$/.exec(line);
-    return match ? [match[2]] : [];
+    if (match) return [match[2]];
+    if (!line.trim() || line.trimStart().startsWith('#')) return [];
+    throw new Error('Unsupported workspace patterns. Configure the app manually.');
   });
   if (!patterns?.length && /^packages:/m.test(text))
     throw new Error(
@@ -107,6 +109,10 @@ function workspaceProjects(root: Project, patterns?: string[]) {
   const members = [...directories].sort().flatMap((directory) => {
     if (directory === '.' || excluded.has(directory)) return [];
     const absolute = join(root.directory, directory);
+    const path = relative(root.directory, absolute);
+    if (!path) return [];
+    if (path === '..' || path.startsWith('..' + sep) || isAbsolute(path))
+      throw new Error('Workspace member outside the project. Configure the app manually.');
     if (!lstatSync(absolute).isDirectory() || realpathSync(absolute) !== absolute) return [];
     const member = readManifest(absolute);
     return member ? [member] : [];
@@ -182,14 +188,14 @@ const manual = 'https://github.com/ts-76/tenaoshi/blob/main/docs/INSTALL.md';
 
 export async function init(directory: string, version: string) {
   const controller = new AbortController();
-  const stop = () => controller.abort(new Error('Initialization canceled.'));
   const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
   const replies = input[Symbol.asyncIterator]();
-  process.on('SIGINT', stop);
-  input.on('SIGINT', () => {
-    stop();
+  const stop = () => {
+    controller.abort(new Error('Initialization canceled.'));
     input.close();
-  });
+  };
+  process.on('SIGINT', stop);
+  input.on('SIGINT', stop);
   const print = (text: string) => console.log(stripVTControlCharacters(text));
   async function ask(prompt: string) {
     print(prompt);
@@ -200,11 +206,13 @@ export async function init(directory: string, version: string) {
     const candidates = projects.filter(framework);
     if (!candidates.length)
       throw new Error('No Vite, Astro or Next.js App Router app was found. See ' + manual);
-    let selected =
-      nearest.directory !== root.directory && candidates.includes(nearest)
-        ? nearest
-        : candidates[0];
-    if (candidates.length > 1 && nearest.directory === root.directory) {
+    let selected = candidates[0];
+    if (nearest.directory !== root.directory) {
+      const member = candidates.find((candidate) => candidate.directory === nearest.directory);
+      if (!member)
+        throw new Error('Run init from a supported workspace app or the workspace root.');
+      selected = member;
+    } else if (candidates.length > 1) {
       candidates.forEach((app, index) =>
         print(
           `${index + 1}. ${relative(root.directory, app.directory) || '.'} (${framework(app)})`,
@@ -306,6 +314,8 @@ export async function init(directory: string, version: string) {
           const args = declared
             ? ['install', ...dry]
             : [manager === 'pnpm' ? 'add' : 'install', '-D', ...dry, 'tenaoshi@' + version];
+          if (manager === 'pnpm' && !declared && config.exists && app === root.directory)
+            args.push('--workspace-root');
           await command(manager, args, scratchPath(app), controller.signal);
           const stagedManifest = readInitFile(scratchPath(selected.file.path));
           const stagedLock = readInitFile(scratchPath(lock.path));

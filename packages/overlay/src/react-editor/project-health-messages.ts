@@ -37,10 +37,10 @@ export const projectHealthJapanese = {
   'The preview reports authored source identifiers.':
     'プレビューからソース識別子を確認できました。',
   'Hot reload (HMR)': 'ホットリロード（HMR）',
-  'The preview has reported a live stylesheet update.':
-    'プレビューのスタイルシートが更新されたことを確認しました。',
-  'A live stylesheet update has not been observed in this session. Check HMR in the dev server.':
-    'このセッションではスタイルシートの即時更新を確認できていません。開発サーバーの HMR を確認してください。',
+  'Vite attempted a hot update. Check the preview to confirm the change was applied.':
+    'Vite がホットリロードを試みました。変更が反映されたかプレビューで確認してください。',
+  'No hot update was confirmed for this preview. Check HMR in the dev server.':
+    'このプレビューではホットリロードを確認できていません。開発サーバーの HMR を確認してください。',
   'Source write access': 'ソースの書き込み権限',
   'The selected file and its directory are writable.':
     '選択したファイルとそのフォルダーに書き込めます。',

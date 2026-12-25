@@ -12,6 +12,7 @@ export const japanese: Readonly<Record<string, string>> = {
     '外部の変更を保持したまま、現在のソースに下書きを適用できます。',
   'Source changed during review. Compare the draft again before applying it.':
     '確認中にソースが変更されました。適用する前に下書きを比較し直してください。',
+  'The external diff is too large to display.': '外部の変更が大きいため、差分を表示できません。',
   'Original → draft': '編集開始時 → 下書き',
   'Original → current source': '編集開始時 → 現在のソース',
   'Current source → proposed result': '現在のソース → 適用結果の案',
@@ -44,6 +45,9 @@ export const japanese: Readonly<Record<string, string>> = {
     'ソースの行が見つかりません。選択を再確認してください。',
   'The source excerpt is unavailable.': 'ソースの該当箇所を取得できません。',
   'Writeback destination': '保存先',
+  File: 'ファイル',
+  Impact: '影響範囲',
+  Shared: '複数の要素で共有',
   'This element only': 'この要素のみ',
   'Impact unverified': '影響範囲は未確認',
   'Line unverified': '行番号は未確認',
