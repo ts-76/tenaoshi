@@ -12,12 +12,16 @@ import {
   assetPaste,
   editorShortcut,
   trustedWindowMessage,
+  hasErrorCode,
+  replyError,
   MAX_STAGED_FILES,
   MAX_STAGED_OPERATIONS,
   type ComponentOwner,
   type InspectorRule,
   type DeclarationTrace,
   type EditorShortcut,
+  type ErrorReply,
+  type SourceErrorCode,
   type SourcePreviewResult,
   type WorkbenchDrag,
   type CanvasPlacement,
@@ -32,7 +36,6 @@ import { createSourceMapping, type SelectionRemap } from '../source-mapping.js';
 import {
   authoredCssRules,
   matchesStyleWidth,
-  isGeneratedRuleError,
   destinationReadOnly,
   dedicatedInlineDestination,
   hasAuthoredFlowOffset,
@@ -88,17 +91,18 @@ type HistoryAction = 'undo' | 'redo';
 export function historyErrorMessage(action: HistoryAction, error: unknown) {
   const label = action === 'undo' ? 'Undo' : 'Redo';
   const message = error instanceof Error ? error.message : String(error);
-  if (message.includes('RECOVERY_CONFLICT:'))
+  const detail = message.replace(/^[A-Z_]+: /, '');
+  if (hasErrorCode(error, 'RECOVERY_CONFLICT'))
     return `${label} stopped during rollback. An external edit was preserved. Review all affected files before continuing.`;
-  if (message.startsWith('STALE_DIGEST:')) {
+  if (hasErrorCode(error, 'STALE_DIGEST')) {
     const verb = action === 'undo' ? 'revert' : 'reapply';
-    return `${label} stopped. ${message.slice('STALE_DIGEST:'.length).trim()} To keep your external edits, manually ${verb} the canvas change in your code editor.`;
+    return `${label} stopped. ${detail} To keep your external edits, manually ${verb} the canvas change in your code editor.`;
   }
-  if (message.startsWith('HISTORY_CONFLICT:'))
-    return `${label} stopped because the source or history changed. ${message.slice(17)} Review the current files and reconcile changes in your editor before retrying.`;
+  if (hasErrorCode(error, 'HISTORY_CONFLICT'))
+    return `${label} stopped because the source or history changed. ${detail} Review the current files and reconcile changes in your editor before retrying.`;
   if (/^(EACCES|EPERM|EROFS|ENOSPC|EBUSY|EIO|ENOENT):/.test(message))
     return `${label} failed. Check the files, write permissions and free space, then retry. ${message}`;
-  return message.replace(/^[A-Z_]+: /, '') || 'Tenaoshi could not restore history.';
+  return detail || 'Tenaoshi could not restore history.';
 }
 
 type AnnotationPoint = {
@@ -182,7 +186,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   const inspectorReads = new Map<
     string,
     {
-      finish(data?: InspectorResponse & { error?: string }): void;
+      finish(data?: InspectorResponse & Partial<ErrorReply>): void;
       channel: 'preview' | 'server';
     }
   >();
@@ -411,17 +415,19 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       const requestId = crypto.randomUUID();
       const abort = () => finish({ error: 'Style inspection was canceled.' });
       const timer = setTimeout(() => finish(), 3000);
-      function finish(data?: InspectorResponse & { error?: string }) {
+      function finish(data?: InspectorResponse & Partial<ErrorReply>) {
         clearTimeout(timer);
         inspectorReads.delete(requestId);
         signal?.removeEventListener('abort', abort);
         if (data && !data.error) resolve(data);
         else
           reject(
-            new Error(
-              data?.error?.replace(/^(?!GENERATED_RULE:)[A-Z_]+: /, '') ||
+            replyError({
+              error:
+                data?.error?.replace(/^[A-Z_]+: /, '') ||
                 'Tenaoshi could not read the style source.',
-            ),
+              code: data?.code,
+            }),
           );
       }
       if (signal?.aborted) {
@@ -581,13 +587,13 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       requestSource(source.file);
   }
 
-  function finish(error?: string) {
+  function finish(error?: string, code?: SourceErrorCode) {
     const write = pending;
     if (!write) return;
     pending = null;
     clearTimeout(write.timer);
     update({ saving: false, ...(error ? { historyNotice: 'Save not confirmed. ' + error } : {}) });
-    if (error) write.reject(new Error(error));
+    if (error) write.reject(replyError({ error, code }));
     else write.resolve();
     const messages = held;
     held = [];
@@ -707,7 +713,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         refreshMapping();
       }
       transport.accept(message);
-      finish(message.success ? undefined : message.error || 'Tenaoshi could not save the change.');
+      if (message.success) finish();
+      else finish(message.error || 'Tenaoshi could not save the change.', message.code);
     } else if (message.type === 'annotation-source-changed' && Array.isArray(message.files)) {
       for (const file of message.files)
         if (typeof file === 'string') digests.delete(canonical(file));
@@ -1481,8 +1488,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         try {
           return { rule, destination: await readCssRule(rule, signal) };
         } catch (error) {
+          if (hasErrorCode(error, 'GENERATED_RULE')) return;
           const reason = error instanceof Error ? error.message : String(error);
-          if (isGeneratedRuleError(reason)) return;
           return { rule, reason };
         }
       }),
@@ -1944,7 +1951,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           try {
             base = (await readCssRule({ file: source.file, selector, media: null })).source;
           } catch (error) {
-            if (!(error instanceof Error && isGeneratedRuleError(error.message))) throw error;
+            if (!hasErrorCode(error, 'GENERATED_RULE')) throw error;
           }
         }
         if (base && base.digest !== source.digest)

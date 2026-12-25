@@ -1,5 +1,5 @@
 import { literalCssPatch } from './annotation-css.js';
-import type { SourcePreviewFile } from '@tenaoshi/core';
+import { SourceError, type SourcePreviewFile } from '@tenaoshi/core';
 
 type Hunk = SourcePreviewFile['hunks'][number];
 type Line = Hunk['lines'][number];
@@ -9,7 +9,10 @@ const MAX_COMPARISONS = 500_000;
 const MAX_PREVIEW_BYTES = 128 * 1024;
 
 function previewLimit(): Error {
-  return new Error('PREVIEW_LIMIT: The source diff is too large. Review fewer changes at a time.');
+  return new SourceError(
+    'PREVIEW_LIMIT',
+    'The source diff is too large. Review fewer changes at a time.',
+  );
 }
 
 // Bounded Myers line diff. Each frontier stores the furthest before-line reached

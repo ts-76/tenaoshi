@@ -31,11 +31,16 @@ import {
   camelToKebab,
   kebabToCamel,
   lengthToPx,
+  errorReply,
+  hasErrorCode,
   loadTailwindTheme,
   MAX_STAGED_FILES,
   MAX_STAGED_OPERATIONS,
+  SourceError,
   type AnnotationFileChange,
   type ComponentEditScopes,
+  type ErrorReply,
+  type SourceErrorCode,
   type SourcePreviewResult,
   type StylesheetCandidate,
   type StyleSources,
@@ -116,6 +121,7 @@ export interface MutationResult {
     newCoordinates: { line: number; column: number };
   }[];
   error?: string;
+  code?: SourceErrorCode;
   deletedSourceIds?: string[];
 }
 
@@ -244,7 +250,10 @@ export class MutationService {
     const run = this.queue.then((): SourcePreviewResult => {
       try {
         if (!operations.length || operations.length > MAX_STAGED_OPERATIONS) {
-          throw new Error(`PREVIEW_LIMIT: Review 1–${MAX_STAGED_OPERATIONS} edits at a time.`);
+          throw new SourceError(
+            'PREVIEW_LIMIT',
+            `Review 1–${MAX_STAGED_OPERATIONS} edits at a time.`,
+          );
         }
         if (
           operations.some(
@@ -278,7 +287,7 @@ export class MutationService {
           ),
         };
       } catch (error) {
-        return { success: false, error: error instanceof Error ? error.message : String(error) };
+        return { success: false, ...errorReply(error) };
       }
     });
     this.queue = run.catch(() => undefined);
@@ -422,7 +431,7 @@ export class MutationService {
       changes.reduce((size, change) => size + Buffer.byteLength(change.content), 0) >
         PREVIEW_SOURCE_BYTES
     ) {
-      throw new Error('PREVIEW_LIMIT: Review fewer or smaller source files.');
+      throw new SourceError('PREVIEW_LIMIT', 'Review fewer or smaller source files.');
     }
     const files = new Set<string>();
     return changes.map((change, index): MutationOperation => {
@@ -460,7 +469,7 @@ export class MutationService {
           ),
         };
       } catch (error) {
-        return { success: false, error: error instanceof Error ? error.message : String(error) };
+        return { success: false, ...errorReply(error) };
       }
     });
     this.queue = run.catch(() => undefined);
@@ -499,10 +508,10 @@ export class MutationService {
     if (!fileType.test(file))
       throw new Error('UNSUPPORTED_OPERATION: Select a source file of the supported type.');
     if (fs.statSync(file).size > PREVIEW_SOURCE_BYTES)
-      throw new Error('PREVIEW_LIMIT: The source file is too large to inspect.');
+      throw new SourceError('PREVIEW_LIMIT', 'The source file is too large to inspect.');
     const code = fs.readFileSync(file, 'utf8');
     if (Buffer.byteLength(code) > PREVIEW_SOURCE_BYTES)
-      throw new Error('PREVIEW_LIMIT: The source file is too large to inspect.');
+      throw new SourceError('PREVIEW_LIMIT', 'The source file is too large to inspect.');
     const digest = contentDigest(code);
     const result = read(code, digest, file);
     const hasDeclarations = 'declarations' in result;
@@ -510,8 +519,9 @@ export class MutationService {
       Buffer.byteLength(JSON.stringify(hasDeclarations ? result.declarations : result)) >
       DECLARATION_BYTES
     ) {
-      throw new Error(
-        `PREVIEW_LIMIT: The ${hasDeclarations ? 'declarations are' : 'style source is'} too large to inspect.`,
+      throw new SourceError(
+        'PREVIEW_LIMIT',
+        `The ${hasDeclarations ? 'declarations are' : 'style source is'} too large to inspect.`,
       );
     }
     return { file, digest, ...result };
@@ -743,7 +753,7 @@ export class MutationService {
       /\.(?:[jt]sx?|vue|svelte|astro|html)$/i,
       (code, digest, canonical) => {
         if (digest !== target?.expectedDigest)
-          throw new Error('STALE_DIGEST: Reload the source and select the layer again.');
+          throw new SourceError('STALE_DIGEST', 'Reload the source and select the layer again.');
         return isTemplateFile(canonical)
           ? inspectTemplateInlineStyles(canonical, code, target.line, target.column)
           : inspectInlineStyles(code, target.line, target.column);
@@ -824,7 +834,7 @@ export class MutationService {
       /\.(?:[jt]sx?|vue|svelte|astro|html)$/i,
       (code, digest, canonical) => {
         if (digest !== expectedDigest)
-          throw new Error('STALE_DIGEST: Reload the source and select the layer again.');
+          throw new SourceError('STALE_DIGEST', 'Reload the source and select the layer again.');
         if (!Number.isInteger(line) || line < 1 || !Number.isInteger(column) || column < 1) {
           throw new Error('INVALID_TARGET: Source coordinates are missing.');
         }
@@ -1003,7 +1013,7 @@ export class MutationService {
 
   private staleHistoryFile(file: string) {
     const relative = path.relative(this.projectRoot, file).split(path.sep).join('/');
-    return new Error(`STALE_DIGEST: ${relative} changed outside Tenaoshi.`);
+    return new SourceError('STALE_DIGEST', `${relative} changed outside Tenaoshi.`);
   }
 
   private resolveFile(file: string): string {
@@ -1058,25 +1068,25 @@ export class MutationService {
       if (!buffer) {
         const stat = fs.statSync(file);
         if (editableStylesheet.test(file) && stat.size > PREVIEW_SOURCE_BYTES) {
-          throw new Error('PREVIEW_LIMIT: The stylesheet is too large to edit.');
+          throw new SourceError('PREVIEW_LIMIT', 'The stylesheet is too large to edit.');
         }
         if (
           preview &&
           (buffers.size >= MAX_STAGED_FILES || sourceBytes + stat.size > PREVIEW_SOURCE_BYTES)
         ) {
-          throw new Error('PREVIEW_LIMIT: Review fewer or smaller source files at a time.');
+          throw new SourceError('PREVIEW_LIMIT', 'Review fewer or smaller source files at a time.');
         }
         const before = fs.readFileSync(file, 'utf8');
         if (preview) sourceBytes += Buffer.byteLength(before);
         if (preview && sourceBytes > PREVIEW_SOURCE_BYTES) {
-          throw new Error('PREVIEW_LIMIT: Review fewer or smaller source files at a time.');
+          throw new SourceError('PREVIEW_LIMIT', 'Review fewer or smaller source files at a time.');
         }
         buffer = { file, before, after: before, mode: stat.mode };
         buffers.set(file, buffer);
       }
       if (contentDigest(buffer.before) !== op.expectedDigest) {
         if (restorationContents && kind === 'restore') throw this.staleHistoryFile(file);
-        throw new Error(`STALE_DIGEST: File changed before operation ${op.operationId}.`);
+        throw new SourceError('STALE_DIGEST', `File changed before operation ${op.operationId}.`);
       }
       return buffer;
     });
@@ -1199,7 +1209,7 @@ export class MutationService {
         if (!buffers.has(file)) {
           const stat = fs.statSync(file);
           if (stat.size > PREVIEW_SOURCE_BYTES)
-            throw new Error('PREVIEW_LIMIT: The stylesheet is too large to edit.');
+            throw new SourceError('PREVIEW_LIMIT', 'The stylesheet is too large to edit.');
           const before = fs.readFileSync(file, 'utf8');
           buffers.set(file, { file, before, after: before, mode: stat.mode });
         }
@@ -1321,10 +1331,11 @@ export class MutationService {
       signature: string;
     },
   ): MutationResult {
-    const failure = (error: string): MutationResult => ({
+    const failure = ({ error, code }: ErrorReply): MutationResult => ({
       transactionId,
       success: false,
       error,
+      ...(code && { code }),
       changedFiles: [],
       selectionRemaps: [],
       operationResults: operations.map((op) => ({ operationId: op.operationId, ok: false, error })),
@@ -1404,7 +1415,7 @@ export class MutationService {
           fs.readFileSync(buffer.file, 'utf8') !== buffer.before
         ) {
           if (restoration?.confirm) throw this.staleHistoryFile(buffer.file);
-          throw new Error('STALE_DIGEST: File changed before persistence.');
+          throw new SourceError('STALE_DIGEST', 'File changed before persistence.');
         }
       };
       for (const buffer of buffers.values()) check(buffer);
@@ -1439,11 +1450,11 @@ export class MutationService {
       if (this.completed.size > 200) this.completed.delete(this.completed.keys().next().value!);
       return result;
     } catch (error) {
-      let reason = error instanceof Error ? error.message : String(error);
+      const reply = errorReply(error);
       for (const buffer of written.reverse()) {
         try {
           if (fs.readFileSync(buffer.file, 'utf8') !== buffer.after) {
-            throw new Error('RECOVERY_CONFLICT: An external edit prevents rollback.');
+            throw new SourceError('RECOVERY_CONFLICT', 'An external edit prevents rollback.');
           }
           const recovery = path.join(path.dirname(buffer.file), `.tenaoshi-${randomUUID()}.tmp`);
           fs.writeFileSync(recovery, buffer.before, {
@@ -1453,17 +1464,19 @@ export class MutationService {
           });
           retryBusy(fs.renameSync)(recovery, buffer.file);
         } catch (rollbackError) {
-          reason += ` ${String(rollbackError)}`;
+          reply.error += ` ${String(rollbackError)}`;
+          // A file that could not be put back matters more than what stopped the write.
+          if (hasErrorCode(rollbackError, 'RECOVERY_CONFLICT')) reply.code = 'RECOVERY_CONFLICT';
         }
       }
       if (imported) {
         try {
           imported.rollback();
         } catch {
-          reason += ' Check public/assets for the imported image.';
+          reply.error += ' Check public/assets for the imported image.';
         }
       }
-      return failure(reason);
+      return failure(reply);
     } finally {
       for (const buffer of buffers.values()) {
         if (buffer.temporary && fs.existsSync(buffer.temporary)) fs.unlinkSync(buffer.temporary);

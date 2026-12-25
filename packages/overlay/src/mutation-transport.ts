@@ -109,8 +109,7 @@ export function createMutationTransport(options: TransportOptions) {
       const files = [
         ...new Set<string>((completed.message.edits || []).map((edit: any) => edit.file)),
       ];
-      if (String(message.error || '').startsWith('STALE_DIGEST') && files.length)
-        options.stale?.(files);
+      if (message.code === 'STALE_DIGEST' && files.length) options.stale?.(files);
       if (queue.length)
         options.error(
           'Queued live changes were cancelled after a source conflict. Select the element again.',

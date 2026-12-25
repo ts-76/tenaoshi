@@ -4,6 +4,7 @@
  * Enables in-memory style overrides with instant DOM preview,
  * before-and-after visual diffing, and batch disk commits.
  */
+import type { ErrorReply } from './source-error.js';
 
 export interface StagedPatch {
   sourceId: string;
@@ -65,7 +66,7 @@ export interface SourcePreviewFile {
 
 export type SourcePreviewResult =
   | { success: true; files: SourcePreviewFile[] }
-  | { success: false; error: string };
+  | ({ success: false } & ErrorReply);
 
 export type SourcePreviewMessage = SourcePreviewResult & {
   type: 'source-preview';

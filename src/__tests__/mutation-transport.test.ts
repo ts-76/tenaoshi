@@ -96,6 +96,7 @@ test('names the files of a stale-digest rejection so the editor can reload them'
     transactionId: 'tx-1',
     success: false,
     error: 'STALE_DIGEST: File changed before operation tx-1:0.',
+    code: 'STALE_DIGEST',
   });
   expect(stale).toEqual([['src/App.vue']]);
 });

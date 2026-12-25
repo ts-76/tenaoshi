@@ -1,4 +1,4 @@
-import type { AnnotationFileChange } from '@tenaoshi/core';
+import { SourceError, type AnnotationFileChange } from '@tenaoshi/core';
 import { contentDigest } from './mutation-service.js';
 
 // Treat the entire region between the first and last difference as one edit.
@@ -25,9 +25,9 @@ export function sharedReplacement(
 ) {
   const digest = contentDigest(base);
   if (changes.some((change) => !change.annotationId || change.expectedDigest !== digest))
-    throw new Error(
-      'STALE_DIGEST: Use the same original revision for all independent edits to ' +
-        changes[0].file,
+    throw new SourceError(
+      'STALE_DIGEST',
+      'Use the same original revision for all independent edits to ' + changes[0].file,
     );
   const edits = changes.map((change) => span(base, change)).sort((a, b) => b.start - a.start);
   for (let i = 1; i < edits.length; i++) {
