@@ -1,7 +1,15 @@
 import { PageImpact, type ImpactContext } from './page-impact.js';
 import { useMessages, notice } from './language.js';
 import { SharedImpact } from './shared-impact.js';
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type Ref,
+} from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import type { SourcePreviewFile } from '@tenaoshi/core';
 import type { StagedChanges } from './staged.js';
@@ -72,11 +80,13 @@ export function SourceDiff({ files }: { files: SourcePreviewFile[] }) {
 }
 
 export function StagedControls({
+  ref,
   impactContext,
   editor,
   controller,
   disabled,
 }: {
+  ref?: Ref<{ openReview(): boolean }>;
   impactContext: ImpactContext;
   editor: import('./session.js').EditorSession;
   controller: StagedChanges;
@@ -103,9 +113,12 @@ export function StagedControls({
   }, [open, count]);
 
   function openReview() {
+    if (!controller.getSnapshot().count) return false;
     setOpen(true);
     if (!disabled) void controller.review();
+    return true;
   }
+  useImperativeHandle(ref, () => ({ openReview }));
 
   return (
     <div className="staged-controls">

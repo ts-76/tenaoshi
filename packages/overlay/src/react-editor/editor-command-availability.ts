@@ -1,0 +1,25 @@
+import type { EditorSnapshot } from './editor-model.js';
+
+export function sourceCommandBlock(snapshot: EditorSnapshot) {
+  if (snapshot.connection !== 'ready') return 'Connect to Tenaoshi first.';
+  if (snapshot.saving) return 'Wait for the current save to finish.';
+}
+
+export function insertCommandBlock(snapshot: EditorSnapshot) {
+  const blocked = sourceCommandBlock(snapshot);
+  if (blocked) return blocked;
+  if (snapshot.hasDraft) return 'Apply or discard staged changes first.';
+  if (snapshot.interacting) return 'Exit interaction mode first.';
+  if (!snapshot.previewReady) return 'Wait for the preview to load.';
+}
+
+export function historyCommandBlock(snapshot: EditorSnapshot, action: 'undo' | 'redo') {
+  const blocked = insertCommandBlock(snapshot);
+  if (blocked) return blocked;
+  if (action === 'undo' && !snapshot.canUndo) return 'There is no change to undo.';
+  if (action === 'redo' && !snapshot.canRedo) return 'There is no change to redo.';
+}
+
+export function stagedReviewBlock(snapshot: EditorSnapshot) {
+  if (!snapshot.hasDraft) return 'There are no staged changes to review.';
+}

@@ -25,6 +25,7 @@ export function trustedWindowMessage(
 }
 
 export type EditorShortcut =
+  | 'command-palette'
   | 'auto-layout'
   | 'undo'
   | 'redo'
@@ -41,16 +42,20 @@ export type EditorShortcut =
 
 /** Serialized into the preview bridge as well as used by the React editor. */
 export function editorShortcut(event: KeyboardEvent): EditorShortcut | undefined {
+  if (event.defaultPrevented || event.altKey || event.repeat || event.isComposing) return;
+  const key = event.key.toLowerCase();
   if (
-    event.defaultPrevented ||
-    event.altKey ||
-    event.repeat ||
-    event.isComposing ||
-    (event.target instanceof Element &&
-      event.target.closest('input, textarea, select, [contenteditable], [role="combobox"]'))
+    key === 'k' &&
+    !!event.ctrlKey !== !!event.metaKey &&
+    !event.shiftKey &&
+    event.keyCode !== 229
+  )
+    return 'command-palette';
+  if (
+    event.target instanceof Element &&
+    event.target.closest('input, textarea, select, [contenteditable], [role="combobox"]')
   )
     return;
-  const key = event.key.toLowerCase();
   if (!event.ctrlKey && !event.metaKey) {
     if (event.shiftKey && key === 'a') return 'auto-layout';
     if (event.shiftKey) return;

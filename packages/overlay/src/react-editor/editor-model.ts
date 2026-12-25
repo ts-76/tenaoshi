@@ -1,5 +1,6 @@
 import type { ComponentOwner, InspectorRule, PreviewSizing } from '@tenaoshi/core';
 import type { SizeAxis } from './sizing.js';
+import { insertCommandBlock } from './editor-command-availability.js';
 
 /** Editor state and layer types shared by the session and the panels, with pure helpers over them. */
 
@@ -171,13 +172,7 @@ export type StructureAction = (typeof structureActions)[number];
 export type InsertTool = (typeof insertTools)[number];
 
 export function canInsert(snapshot: EditorSnapshot) {
-  return (
-    snapshot.previewReady &&
-    snapshot.connection === 'ready' &&
-    !snapshot.saving &&
-    !snapshot.interacting &&
-    !snapshot.hasDraft
-  );
+  return !insertCommandBlock(snapshot);
 }
 
 export interface InspectorSource {
