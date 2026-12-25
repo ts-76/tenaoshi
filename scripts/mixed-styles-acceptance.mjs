@@ -14,15 +14,17 @@ import {createRoot} from 'react-dom/client'
 import stylex from '@stylexjs/stylex'
 import moduleStyles from './Card.module.css'
 import './app.css'
+import './layout-controls.css'
 const styles = stylex.create({ card: { width: 180 } })
 createRoot(document.querySelector('#app')).render(<main>
+  <div className="layout row">Layout sample</div>
   <div className="card w-12 hover:w-16">Utility</div>
   <div className="responsive w-12 hover:w-16">Responsive</div>
   <div className="early w-12">Earlier</div>
   <div {...stylex.props(styles.card)} className={moduleStyles.card}>Module</div>
 </main>)`;
 const css =
-  '.responsive { width: 120px; }\n@media (max-width: 480px) { .responsive { height: 25px; } }\n@media (max-width: 480px) { .early { height: 30px; } }\n.early { width: 120px; }\n.card { width: 120px; }\n@media (max-width: 480px) { .card { width: 96px; } }\n';
+  '.responsive { width: 120px; }\n@media (max-width: 480px) { .responsive { height: 25px; } }\n@media (max-width: 480px) { .early { height: 30px; } }\n.early { width: 120px; }\n.card { width: 120px; }\n@media (max-width: 480px) { .card { width: 96px; } }\n.layout { width: 180px; }\n';
 const moduleCss = '.card { width: 140px; }\n';
 // Use fixed compiler output so the order can be reversed without installing a toolchain.
 const generated =
@@ -62,6 +64,10 @@ try {
   await write('App.tsx', source);
   await write('Card.module.css', moduleCss);
   await write('app.css', css);
+  await write(
+    'layout-controls.css',
+    '.row { display: flex; flex-direction: row; flex-wrap: nowrap; }',
+  );
   vite = await createServer({
     root,
     configFile: false,
@@ -113,6 +119,42 @@ try {
     );
   }
   try {
+    await select('Layout sample');
+    await saveTo('app.css');
+    const display = page.getByRole('combobox', { name: 'Display', exact: true });
+    await display.scrollIntoViewIfNeeded();
+    const trigger = await display.boundingBox();
+    await page.mouse.move(trigger.x + trigger.width / 2, trigger.y + trigger.height / 2);
+    await page.mouse.down();
+    assert.equal((await display.boundingBox()).y, trigger.y);
+    await page.mouse.up();
+    await page.getByRole('option', { name: 'Flex', exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await saveTo('layout-controls.css');
+    await width.focus();
+    await saveTo('app.css');
+    await display.focus();
+    await saveTo('layout-controls.css');
+    await display.press('Enter');
+    await page.getByRole('option', { name: 'Flex', exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await width.focus();
+    await saveTo('app.css');
+    const vertical = page
+      .getByRole('group', { name: 'Direction' })
+      .getByRole('button', { name: 'Vertical' });
+    await vertical.focus();
+    await saveTo('layout-controls.css');
+    await vertical.press('Space');
+    assert.match(
+      await pollPreview(
+        () => read('layout-controls.css'),
+        (text) => text.includes('column'),
+      ),
+      /flex-direction: column/,
+    );
+    await files();
+    await page.reload();
     await select('Utility');
     await saveTo('app.css');
     await overview.getByText(/app\.css:5$/).waitFor();

@@ -28,6 +28,17 @@ export interface FieldContext {
   };
 }
 
+// A pointer focuses the trigger before click. Resizing the summary then can
+// move it out from under the pointer and prevent the click from firing.
+export function inspectOnActivation({ styleAccess }: FieldContext, property: StyleProperty) {
+  return {
+    onFocusCapture(event: React.FocusEvent<HTMLElement>) {
+      if (!event.currentTarget.matches(':active')) styleAccess?.inspect?.(property);
+    },
+    onClickCapture: () => styleAccess?.inspect?.(property),
+  };
+}
+
 type FieldProps = FieldContext & { property: StyleProperty; label: string };
 type FieldFormat = 'length' | 'css' | 'grid' | 'percent' | 'color';
 type StyleValues = Partial<Record<StyleProperty, string>>;
@@ -217,11 +228,7 @@ export function StyleInput({
   }
 
   return (
-    <div
-      className="metric-field"
-      title={reason}
-      onFocus={() => props.styleAccess?.inspect?.(props.property)}
-    >
+    <div className="metric-field" title={reason} {...inspectOnActivation(props, props.property)}>
       <div
         className="metric-control"
         data-prefixed={!!axis}
@@ -317,11 +324,7 @@ export function StyleSelect({
   const disabled = props.disabled || pending || !!reason;
   const current = value === 'flex-start' ? 'start' : value === 'flex-end' ? 'end' : value;
   return (
-    <div
-      className="inspector-row"
-      title={reason}
-      onFocus={() => props.styleAccess?.inspect?.(props.property)}
-    >
+    <div className="inspector-row" title={reason} {...inspectOnActivation(props, props.property)}>
       <span>{props.label}</span>
       <div>
         <div className="metric-control" data-reset={!!reset}>
