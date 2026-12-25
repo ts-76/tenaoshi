@@ -1305,9 +1305,14 @@ try {
     'offset-path:path("M 0 0 L 100 100"); offset-distance: 50%; offset-anchor: top left',
   ]) {
     await loadGrid('main { ' + transform + ' } ' + baseGrid);
+    // Wait for the preview stylesheet before requesting geometry for the transformed grid.
+    const property = transform.startsWith('transform:') ? 'transform' : 'offsetPath';
+    const readTransform = () =>
+      frame.locator('main').evaluate((element, key) => getComputedStyle(element)[key], property);
+    assert.notEqual(await pollPreview(readTransform, (value) => value !== 'none'), 'none');
     await select('Receiver');
     await btn('Edit grid').click({ trial: true });
-    assert.equal(await page.locator('.grid-grip').count(), 0);
+    await page.locator('.grid-grip').first().waitFor({ state: 'detached', timeout: 3000 });
     await btn('Edit grid').click();
     assert.equal(await gridEditor.getByLabel('Grid value').inputValue(), '80px 1fr');
     await gridEditor.getByRole('button', { name: 'Close' }).click();
