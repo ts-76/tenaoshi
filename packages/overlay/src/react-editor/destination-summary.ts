@@ -1,0 +1,86 @@
+import { baseStyleSelector } from '@tenaoshi/core';
+import type { Selection } from './editor-model.js';
+import {
+  componentScope,
+  dedicatedInlineDestination,
+  resolveStyleDestination,
+  tailwindScopeOptions,
+  type DestinationContext,
+} from './style-destinations.js';
+
+export function summarizeDestination(
+  selection: Selection,
+  context: DestinationContext,
+  property: string,
+) {
+  const original = resolveStyleDestination(context, property);
+  const target =
+    original && context.inlineHas(property)
+      ? dedicatedInlineDestination(context, original)
+      : original;
+  if (!target) return;
+
+  const scope =
+    selection.sharedInstances > 1 || !!selection.owners?.length ? 'shared' : 'unverified';
+  const source = /^(.*):(\d+):\d+(?::[a-f0-9-]+)?$/i.exec(selection.source);
+  const site = { file: source?.[1], line: source ? Number(source[2]) : undefined };
+  const state = context.state;
+  if (target.kind === 'stylex') {
+    return {
+      target,
+      file: site.file,
+      line: target.source.line,
+      selector: `${target.source.variable}.${target.source.key}`,
+      media: target.condition.media,
+      state,
+      scope: scope === 'shared' ? scope : target.source.dedicated ? 'element' : 'unverified',
+    } as const;
+  }
+  if (target.kind === 'tailwind') {
+    const options = tailwindScopeOptions(context.sources);
+    const selected = options.length
+      ? componentScope(options, context.tailwindScope).selected
+      : undefined;
+    const usage = selected?.usage;
+    const selector = selected?.variant
+      ? `${selected.variant.definition} · ${selected.variant.group}=${selected.variant.option}`
+      : 'Tailwind';
+    const breakpoint = context.sources?.tailwind.breakpoints.find(
+      ({ name }) => name === target.breakpoint,
+    );
+    return {
+      target,
+      file: usage?.file ?? site.file,
+      line: selected?.variant ? undefined : (usage?.line ?? site.line),
+      selector,
+      media: breakpoint ? `${breakpoint.name} ≥ ${breakpoint.minWidth}px` : target.breakpoint,
+      state: target.state,
+      scope: selected?.variant || (!usage && scope === 'shared') ? 'shared' : 'unverified',
+    } as const;
+  }
+  const rule = target.kind === 'css' ? target.destination.rule : target;
+  const local = /^\.([\w-]+)$/.exec(baseStyleSelector(rule.selector))?.[1];
+  const dedicated = !!local && !!context.sources?.dedicatedClasses?.includes(local);
+  const newClass = target.kind === 'new-rule' && !!(target.className || target.module);
+  return {
+    target,
+    file: target.kind === 'css' ? target.destination.source.file : target.file,
+    line: target.kind === 'css' ? target.destination.source.ruleLine : undefined,
+    selector: rule.selector,
+    media: rule.media ?? undefined,
+    state,
+    scope: scope === 'shared' ? scope : dedicated || newClass ? 'element' : 'unverified',
+  } as const;
+}
+
+export const impactMessage = {
+  element: 'This element only',
+  shared: 'Shared',
+  unverified: 'Impact unverified',
+};
+
+export function destinationKey(summary: ReturnType<typeof summarizeDestination>) {
+  if (!summary) return '';
+  const { file, selector, media, state, scope, target, line } = summary;
+  return JSON.stringify([target.kind, file, line, selector, media, state, scope]);
+}

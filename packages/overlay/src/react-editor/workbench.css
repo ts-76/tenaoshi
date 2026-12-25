@@ -639,9 +639,6 @@ body {
   color: var(--editor-muted);
   padding-block: 4px;
 }
-.property-details[open] .property-overview {
-  display: none;
-}
 .property-overview strong {
   font-weight: 500;
   overflow-wrap: anywhere;
@@ -649,6 +646,7 @@ body {
 }
 .property-scope {
   grid-column: 1 / -1;
+  justify-self: start;
 }
 .property-overview,
 .property-details dl {

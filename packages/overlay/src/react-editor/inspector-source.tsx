@@ -1,7 +1,8 @@
 import { DeclarationList, useDeclarationTrace, traceSource } from './declaration-trace.js';
 import { useMessages } from './language.js';
-import { SharedImpact } from './shared-impact.js';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { SharedImpact, useClassImpact } from './shared-impact.js';
+import { impactMessage, summarizeDestination } from './destination-summary.js';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Selector } from '@astryxdesign/core/Selector';
 import {
@@ -22,8 +23,6 @@ import {
   type Selection,
 } from './editor-model.js';
 import {
-  authoredInlineDeclarations,
-  overlappingInlineDeclarations,
   equivalentProperties,
   inlineDeclarations,
   inlineOverrides,
@@ -32,7 +31,6 @@ import {
 } from './style-cascade.js';
 import {
   importantCssRule,
-  dedicatedInlineDestination,
   type StyleDestination,
   newRuleKey,
   newRuleOptions,
@@ -90,6 +88,10 @@ function PropertyDetails({
   context,
   inline,
   access,
+  property,
+  setProperty,
+  stagedMode,
+  scopeRequest,
 }: {
   editor: EditorSession;
   disabled: boolean;
@@ -99,11 +101,16 @@ function PropertyDetails({
   context: DestinationContext;
   inline?: CSSStyleDeclaration;
   access: NonNullable<FieldContext['styleAccess']>;
+  property: StyleProperty;
+  setProperty(property: StyleProperty): void;
+  stagedMode: boolean;
+  scopeRequest?: string;
 }) {
   const t = useMessages();
 
   const [open, setOpen] = useState(false);
-  const [property, setProperty] = useState<StyleProperty>('width');
+  const details = useRef<HTMLDetailsElement>(null);
+  const impactDetails = useRef<HTMLDetailsElement>(null);
   const traces = useDeclarationTrace(
     editor,
     selection,
@@ -114,19 +121,20 @@ function PropertyDetails({
   const origin = traces
     ? traceSource(traces)
     : previewOrigin(context.matchedRules ?? [], inline, property, undefined, selection.styles);
-  const target = resolveStyleDestination(context, property);
-  const moving = useMemo(() => {
-    if (!declarations) return false;
-    const authored = authoredInlineDeclarations(declarations, selection.inlineStyle);
-    return authored.length > 0 && overlappingInlineDeclarations(authored, [property]).length > 0;
-  }, [declarations, selection.inlineStyle, property]);
-  const destination = moving && target ? dedicatedInlineDestination(context, target) : target;
+  const summary = summarizeDestination(selection, context, property);
+  const destination = summary?.target;
+  const moving = context.inlineHas(property);
   const rule = destination?.kind === 'css' ? destination.destination.rule : undefined;
   // A new declaration can reuse an existing class without adding one to JSX.
   const impactRule =
     destination?.kind === 'new-rule' && !destination.className && !destination.module
       ? { file: destination.file, selector: destination.selector, media: destination.media ?? null }
       : rule;
+  const impact = useClassImpact(editor, impactRule, !pending, scopeRequest);
+  const impactScope =
+    (impact.result?.live?.count ?? 0) > 1 || (impact.result?.scan?.sites.length ?? 0) > 1
+      ? 'shared'
+      : (summary?.scope ?? 'unverified');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const css = destination?.kind === 'css' ? destination.destination : undefined;
@@ -181,97 +189,139 @@ function PropertyDetails({
           ? formatRule(origin)
           : t('Computed · source unknown');
   return (
-    <details className="property-details" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>
-        {t('Property details')} · {property === 'width' ? t('Width') : key}
-        <span className="property-overview">
-          {pending ? (
-            t('Reading styles…')
-          ) : (
-            <>
-              <span>{t('Source')}</span>
-              <strong>{source}</strong>
-              <span>{t('Save to')}</span>
-              <strong>
-                {stagedBlock ? t(note) : destination ? editLabel(destination) : t('Unavailable')}
-              </strong>
-              {impactRule && (
-                <span className="property-scope">{t('Shared rule · expand to check impact')}</span>
-              )}
-            </>
-          )}
-        </span>
-      </summary>
-      <div className="inspector-row">
-        <span>{t('Property')}</span>
-        <Selector
-          label={t('Inspect property')}
-          isLabelHidden
-          size="sm"
-          width="100%"
-          value={property}
-          options={styleProperties.map((value) => ({ value, label: camelToKebab(value) }))}
-          onChange={(next) => {
-            if (next) setProperty(next as StyleProperty);
-          }}
-        />
+    <div className="property-destination">
+      <div className="property-overview" aria-label={t('Writeback destination')}>
+        {pending ? (
+          t('Reading styles…')
+        ) : (
+          <>
+            <span>{t('Source')}</span>
+            <strong>{source}</strong>
+            <span>{t('Save to')}</span>
+            <strong>
+              {stagedBlock ? t(note) : destination ? editLabel(destination) : t('Unavailable')}
+            </strong>
+            {summary?.file && (
+              <>
+                <span>{t('File')}</span>
+                <strong title={summary.file}>
+                  {summary.file}
+                  {summary.line ? ':' + summary.line : ' · ' + t('Line unverified')}
+                </strong>
+              </>
+            )}
+            <span>{t('State')}</span>
+            <strong>
+              {summary?.state ?? t('Default')} · {summary?.media ?? t('Base')}
+            </strong>
+            <span>{t('Writeback mode')}</span>
+            <strong>{t(stagedMode ? 'Staged' : 'Instant')}</strong>
+            <span>{t('Impact')}</span>
+            <strong>{t(impactMessage[impactScope])}</strong>
+            {impactRule && (
+              <button
+                type="button"
+                className="property-scope"
+                onClick={() => {
+                  if (details.current) details.current.open = true;
+                  if (impactDetails.current) {
+                    impactDetails.current.open = true;
+                    impactDetails.current.querySelector('summary')?.focus();
+                  }
+                }}
+              >
+                {t('View uses')}
+              </button>
+            )}
+          </>
+        )}
       </div>
-      {pending ? (
-        <p className="panel-message">{t('Reading styles…')}</p>
-      ) : (
-        <dl>
-          <dt>{t('Computed')}</dt>
-          <dd>{selection.styles[property] || 'Unavailable'}</dd>
-          <dt>{t('Source')}</dt>
-          <dd>{source}</dd>
-          {css && (
-            <>
-              <dt>{t('Base rule')}</dt>
-              <dd>{(base && editor.cssValues(base)[key]) ?? t('Not set')}</dd>
-              {css.rule.media && (
-                <>
-                  <dt>{t('Override')}</dt>
-                  <dd>{value ?? t('Not set')}</dd>
-                </>
-              )}
-            </>
-          )}
-          <dt>{t('Save to')}</dt>
-          <dd>{editLabel(destination)}</dd>
-        </dl>
-      )}
-      {open && !pending && !traces && <p>{t('Reading styles…')}</p>}
-      {traces?.map((item) => (
-        <DeclarationList
-          key={item.name}
-          item={item}
-          context={context}
-          inline={declarations}
-          selection={selection}
-        />
-      ))}
-      {!pending && impactRule && <SharedImpact editor={editor} rule={impactRule} />}
-      {!pending && shared && (
-        <p className="panel-message">
-          {t('Shared rule for {0}. Removal affects all matching widths.', shared)}
-        </p>
-      )}
-      {!pending && canRemove && (
-        <Button
-          size="sm"
-          variant="secondary"
-          label={t(shared ? 'Remove shared {0} override…' : 'Remove {0} override', key)}
-          isDisabled={disabled || saving}
-          onClick={() => void removeOverride()}
-        />
-      )}
-      {error && (
-        <p className="field-error" role="alert">
-          {error}
-        </p>
-      )}
-      {!pending && note && <p className="panel-message">{t(note)}</p>}
-    </details>
+      <details
+        ref={details}
+        className="property-details"
+        onToggle={(event) => setOpen(event.currentTarget.open)}
+      >
+        <summary>
+          {t('Property details')} · {property === 'width' ? t('Width') : key}
+        </summary>
+        <div className="inspector-row">
+          <span>{t('Property')}</span>
+          <Selector
+            label={t('Inspect property')}
+            isLabelHidden
+            size="sm"
+            width="100%"
+            value={property}
+            options={styleProperties.map((value) => ({ value, label: camelToKebab(value) }))}
+            onChange={(next) => {
+              if (next) setProperty(next as StyleProperty);
+            }}
+          />
+        </div>
+        {pending ? (
+          <p className="panel-message">{t('Reading styles…')}</p>
+        ) : (
+          <dl>
+            <dt>{t('Computed')}</dt>
+            <dd>{selection.styles[property] || 'Unavailable'}</dd>
+            <dt>{t('Source')}</dt>
+            <dd>{source}</dd>
+            {css && (
+              <>
+                <dt>{t('Base rule')}</dt>
+                <dd>{(base && editor.cssValues(base)[key]) ?? t('Not set')}</dd>
+                {css.rule.media && (
+                  <>
+                    <dt>{t('Override')}</dt>
+                    <dd>{value ?? t('Not set')}</dd>
+                  </>
+                )}
+              </>
+            )}
+            <dt>{t('Save to')}</dt>
+            <dd>{editLabel(destination)}</dd>
+          </dl>
+        )}
+        {open && !pending && !traces && <p>{t('Reading styles…')}</p>}
+        {traces?.map((item) => (
+          <DeclarationList
+            key={item.name}
+            item={item}
+            context={context}
+            inline={declarations}
+            selection={selection}
+          />
+        ))}
+        {!pending && impactRule && (
+          <SharedImpact
+            editor={editor}
+            rule={impactRule}
+            detailsRef={impactDetails}
+            preloaded={impact}
+          />
+        )}
+        {!pending && shared && (
+          <p className="panel-message">
+            {t('Shared rule for {0}. Removal affects all matching widths.', shared)}
+          </p>
+        )}
+        {!pending && canRemove && (
+          <Button
+            size="sm"
+            variant="secondary"
+            label={t(shared ? 'Remove shared {0} override…' : 'Remove {0} override', key)}
+            isDisabled={disabled || saving}
+            onClick={() => void removeOverride()}
+          />
+        )}
+        {error && (
+          <p className="field-error" role="alert">
+            {error}
+          </p>
+        )}
+        {!pending && note && <p className="panel-message">{t(note)}</p>}
+      </details>
+    </div>
   );
 }
 
@@ -550,6 +600,12 @@ export function useInspectorSource(
   const instance = selection?.instanceId;
   const source = selection?.source;
   const selectionKey = selection && inspectorSelectionKey(selection);
+  const [inspected, setInspected] = useState<{ selectionKey: string; property: StyleProperty }>();
+  const inspectedProperty =
+    inspected?.selectionKey === selectionKey ? (inspected?.property ?? 'width') : 'width';
+  const inspectProperty = (property: StyleProperty) => {
+    if (selectionKey) setInspected({ selectionKey, property });
+  };
 
   useEffect(() => {
     let current = true;
@@ -635,6 +691,7 @@ export function useInspectorSource(
   const styleAccess: FieldContext['styleAccess'] = selection
     ? {
         scoped,
+        inspect: inspectProperty,
         reason(property) {
           const destination = resolve(property);
           return (
@@ -849,6 +906,10 @@ export function useInspectorSource(
             context={destinationContext}
             inline={inlineCss}
             access={styleAccess}
+            property={inspectedProperty}
+            setProperty={inspectProperty}
+            stagedMode={stagedMode}
+            scopeRequest={scope.request}
           />
         )}
         {scope.destination && (

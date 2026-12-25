@@ -21,6 +21,7 @@ export interface FieldContext {
     reason?(property: StyleProperty): string | undefined;
     /** The edit can be saved, but the canvas would not show it. */
     warning?(property: StyleProperty): string | undefined;
+    inspect?(property: StyleProperty): void;
     scoped?: boolean;
     canReset?(property: StyleProperty): boolean;
     reset?(property: StyleProperty): Promise<void>;
@@ -216,7 +217,11 @@ export function StyleInput({
   }
 
   return (
-    <div className="metric-field" title={reason}>
+    <div
+      className="metric-field"
+      title={reason}
+      onFocus={() => props.styleAccess?.inspect?.(props.property)}
+    >
       <div
         className="metric-control"
         data-prefixed={!!axis}
@@ -312,7 +317,11 @@ export function StyleSelect({
   const disabled = props.disabled || pending || !!reason;
   const current = value === 'flex-start' ? 'start' : value === 'flex-end' ? 'end' : value;
   return (
-    <div className="inspector-row" title={reason}>
+    <div
+      className="inspector-row"
+      title={reason}
+      onFocus={() => props.styleAccess?.inspect?.(props.property)}
+    >
       <span>{props.label}</span>
       <div>
         <div className="metric-control" data-reset={!!reset}>
