@@ -10,6 +10,7 @@ function result(status: Status, message: string) {
 }
 
 export type ViteTarget = {
+  beforeInstall?: boolean;
   file?: string;
   source?: string;
   insertion?: { start: number; text: string; importAt?: number };
@@ -251,24 +252,26 @@ export function diagnose(directory: string, target?: ViteTarget) {
         'Next.js needs an App Router app/ or src/app/ directory. Pages Router alone is unsupported.',
       );
   }
-  const entry = deps.next ? 'tenaoshi/next-loader' : 'tenaoshi/vite-plugin';
-  if (!deps.tenaoshi)
-    return result('missing', 'Install Tenaoshi in this app with pnpm add -D tenaoshi');
-  try {
-    createRequire(manifest).resolve(entry);
-  } catch {
-    return result(
-      'missing',
-      'Cannot resolve ' +
-        entry +
-        '. Run pnpm install in the app and check the declared Tenaoshi version or local path.',
-    );
-  }
-  const framework = deps.next ? 'next' : astro ? 'astro' : deps.vite ? 'vite' : 'vite-plus';
-  try {
-    createRequire(manifest).resolve(framework);
-  } catch {
-    return result('missing', 'Cannot resolve ' + framework + '. Run pnpm install in the app.');
+  if (!target?.beforeInstall) {
+    const entry = deps.next ? 'tenaoshi/next-loader' : 'tenaoshi/vite-plugin';
+    if (!deps.tenaoshi)
+      return result('missing', 'Install Tenaoshi in this app with pnpm add -D tenaoshi');
+    try {
+      createRequire(manifest).resolve(entry);
+    } catch {
+      return result(
+        'missing',
+        'Cannot resolve ' +
+          entry +
+          '. Run pnpm install in the app and check the declared Tenaoshi version or local path.',
+      );
+    }
+    const framework = deps.next ? 'next' : astro ? 'astro' : deps.vite ? 'vite' : 'vite-plus';
+    try {
+      createRequire(manifest).resolve(framework);
+    } catch {
+      return result('missing', 'Cannot resolve ' + framework + '. Run pnpm install in the app.');
+    }
   }
   if (deps.next) {
     return result(
