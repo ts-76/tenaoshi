@@ -189,3 +189,20 @@ test.each(['key', 'id'])(
     expect(f.read()).toBe(external);
   },
 );
+
+test('does not transfer a draft to a new sibling after an identity change', async () => {
+  const before = 'const App = () => <main><button>Buy</button></main>;\n';
+  const f = await startTestProject(before);
+  const client = await f.connect();
+  const draft = staged(
+    client,
+    f.edit({ type: 'style', authoringRepresentation: 'tailwind', value: { width: '24px' } }),
+  );
+  expect((await draft.review()).reviewId).toBeTruthy();
+  const external = before.replace('<button>Buy', '<button id="buy">Buy</button><button>Sell');
+  f.write('App.tsx', external);
+  const review = await draft.review();
+  expect(review.conflict.reason).toBe('unmatched');
+  expect(review.reviewId).toBeUndefined();
+  expect(f.read()).toBe(external);
+});
