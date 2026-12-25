@@ -12,6 +12,8 @@ const cases = {
   'project-health': ['hmr-recovered'],
   annotation: ['proposal-ja', 'proposal-applied', 'proposal-undone'],
 };
+// Repeated macOS captures showed small toolbar differences at fractional zoom and behind the modal.
+const pixelBudgets = process.platform === 'darwin' ? { 'boards-dark': 40, 'proposal-ja': 8 } : {};
 
 // Pass only the runtime environment needed by these synthetic fixtures. In
 // particular, browser traces must not inherit registry tokens or agent keys.
@@ -50,7 +52,7 @@ for (const [fixture, snapshots] of Object.entries(cases)) {
     }
     for (const name of snapshots) {
       const image = await readFile(testInfo.outputPath('acceptance', name + '.png'));
-      expect.soft(image).toMatchSnapshot(name + '.png');
+      expect.soft(image).toMatchSnapshot(name + '.png', { maxDiffPixels: pixelBudgets[name] ?? 0 });
     }
   });
 }

@@ -991,6 +991,10 @@ async function runAcceptance() {
 
   assert.equal(await readFile(tokensFile, 'utf8'), tokenCss);
   assert.deepEqual(await heading.evaluate(inspectHeading), beforeHeading);
+  if (visualAcceptance) {
+    await page.getByRole('button', { name: 'Annotation 2, Done', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Review changes', exact: true }).waitFor();
+  }
   await captureAcceptance(page, 'proposal-undone');
   console.log('PASS: static JSX order, text and CSS comparison, close, apply and Undo');
   if (visualAcceptance) {

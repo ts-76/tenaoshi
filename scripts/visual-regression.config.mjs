@@ -12,6 +12,7 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   timeout: 240_000,
   expect: {
-    toMatchSnapshot: { threshold: 0, maxDiffPixels: 0 },
+    // Independent Ubuntu captures matched exactly. macOS rounded some colors by one level.
+    toMatchSnapshot: { threshold: process.platform === 'darwin' ? 0.005 : 0, maxDiffPixels: 0 },
   },
 });

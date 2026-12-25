@@ -11,7 +11,9 @@ The Visual regression workflow compares the bundled editor in Chromium on an x64
 | `proposal-ja`                         | Japanese review of a synthetic agent proposal                                   |
 | `proposal-applied`, `proposal-undone` | Editor and preview after applying and undoing the proposal, with source checks  |
 
-Chromium comes from the Playwright version in the lockfile. The workflow installs Liberation and Noto CJK and logs the selected fonts. Captures wait for the checkpoint's browser assertions, frame fonts, and two rendering frames. They use CSS pixels, UTC, a fixed date, disabled animations, and a hidden caret. Machine-specific inspector paths and native overlay scrollbars are suppressed during capture. Every baseline uses Playwright's image comparator with zero color threshold and zero allowed differing pixels.
+Chromium comes from the Playwright version in the lockfile. The workflow installs Liberation and Noto CJK and logs the selected fonts. Captures wait for the checkpoint's browser assertions, frame fonts, and two rendering frames. They use CSS pixels, UTC, a fixed date, disabled animations, and a hidden caret. Machine-specific inspector paths and native overlay scrollbars are suppressed during capture.
+
+The Ubuntu captures use a color threshold and differing-pixel budget of zero because independent captures matched exactly. Local macOS captures use a 0.005 color threshold for one-level Chromium compositor rounding. They allow up to 40 differing pixels for `boards-dark` and eight for `proposal-ja` after repeated captures showed up to 32 and five varying toolbar pixels respectively. The remaining checkpoints allow zero differing pixels above the color threshold.
 
 ## Reproduce and review a baseline update
 
