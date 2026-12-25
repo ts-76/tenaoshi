@@ -181,9 +181,14 @@ export function paletteEntries(
       target: { kind: 'source', file, line },
     });
   }
+  const tokenOccurrences = new Map<string, number>();
   for (const { name, file, line, value, scope } of catalog?.tokens ?? []) {
+    const declaration = ['token', file, line, name, scope];
+    const group = JSON.stringify(declaration);
+    const occurrence = (tokenOccurrences.get(group) ?? 0) + 1;
+    tokenOccurrences.set(group, occurrence);
     entries.push({
-      id: JSON.stringify(['token', file, line, name, scope, value]),
+      id: JSON.stringify([...declaration, occurrence]),
       category: 'Token',
       title: name,
       detail: `${value} · ${file}:${line} · ${scope}`,
@@ -201,15 +206,29 @@ function normalize(text: string) {
   return text.normalize('NFKC').toLowerCase();
 }
 
+function recentEntryId(id: string, entries: PaletteEntry[]) {
+  if (id.startsWith('page:')) return 'page:' + (normalizePagePath(id.slice(5)) ?? '');
+  if (id.startsWith('["token",')) {
+    try {
+      const parts: unknown = JSON.parse(id);
+      if (Array.isArray(parts) && parts.length === 6 && typeof parts[5] === 'string') {
+        // Older history stored the value. Only migrate when the location identifies one declaration.
+        const prefix = JSON.stringify(parts.slice(0, 5)).slice(0, -1) + ',';
+        const matches = entries.filter((entry) => entry.id.startsWith(prefix));
+        if (matches.length === 1) return matches[0].id;
+      }
+    } catch {
+      // Ignore invalid stored entries.
+    }
+  }
+  return id;
+}
+
 export function searchPalette(entries: PaletteEntry[], query: string, recent: string[]) {
   const term = normalize(query.trim());
   if (!term) {
     const byId = new Map(entries.map((entry) => [entry.id, entry]));
-    const ids = new Set(
-      recent.map((id) =>
-        id.startsWith('page:') ? 'page:' + (normalizePagePath(id.slice(5)) ?? '') : id,
-      ),
-    );
+    const ids = new Set(recent.map((id) => recentEntryId(id, entries)));
     const used = [...ids].flatMap((id) => byId.get(id) ?? []);
     return used.length ? used : entries.filter(({ target }) => target.kind === 'command');
   }

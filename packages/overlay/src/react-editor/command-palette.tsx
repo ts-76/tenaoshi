@@ -152,7 +152,9 @@ export function CommandPalette({
   const activeIndex = waitingForRecent ? selectedIndex : Math.max(0, selectedIndex);
   const active = results[activeIndex];
   const optionId = (index: number) => listId + '-' + index;
-  const recentVisible = !query.trim() && results.some((entry) => recent.includes(entry.id));
+  const recentVisible =
+    !query.trim() &&
+    results.some((entry) => entry.target.kind !== 'command' || recent.includes(entry.id));
 
   useLayoutEffect(() => {
     if (!open) return;
