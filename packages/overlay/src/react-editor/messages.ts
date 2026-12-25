@@ -21,6 +21,16 @@ export const japanese: Readonly<Record<string, string>> = {
   'Impact unverified': '影響範囲は未確認',
   'Line unverified': '行番号は未確認',
   'View uses': '利用箇所を確認',
+  'The current writeback destination is unavailable. Your input is still available.':
+    '現在の保存先を確認できません。入力した値は保持されています。',
+  '{0}\nShown: {1}\nCurrent: {2}': '{0}\n表示していた保存先　{1}\n現在の保存先　{2}',
+  'The writeback destination changed. Save to the current destination?':
+    '保存先が変わりました。現在の保存先に保存しますか？',
+  'Save to current destination': '現在の保存先に保存',
+  'Save canceled. Your input is still available.':
+    '保存を取り消しました。入力した値は保持されています。',
+  'The writeback destination changed during review. Review it again before saving.':
+    '確認中に保存先が変わりました。保存する前に確認し直してください。',
   Selection: '選択範囲',
   Board: 'ボード',
   Format: '形式',

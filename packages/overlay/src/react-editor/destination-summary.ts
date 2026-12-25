@@ -84,3 +84,21 @@ export function destinationKey(summary: ReturnType<typeof summarizeDestination>)
   const { file, selector, media, state, scope, target, line } = summary;
   return JSON.stringify([target.kind, file, line, selector, media, state, scope]);
 }
+
+export function formatDestinationSummary(
+  summary: ReturnType<typeof summarizeDestination>,
+  t: (text: string) => string,
+) {
+  if (!summary) return t('Unavailable');
+  const location =
+    summary.file && (summary.line ? summary.file + ':' + summary.line : summary.file);
+  return [
+    location,
+    summary.selector,
+    summary.state ?? t('Default'),
+    summary.media ?? t('Base'),
+    t(impactMessage[summary.scope]),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}

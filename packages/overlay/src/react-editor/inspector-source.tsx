@@ -681,6 +681,14 @@ export function useInspectorSource(
       ? (destination) => editor.stagedStylexValues(selection, destination)
       : undefined,
   };
+  const sourceKey = JSON.stringify([
+    scope.preferred,
+    scope.tailwindScope,
+    scope.state,
+    scope.width,
+  ]);
+  const currentSourceKey = useRef(sourceKey);
+  currentSourceKey.current = sourceKey;
   const resolve = (property: string) => resolveStyleDestination(destinationContext, property);
   const sharedDraft = stagedMode && (selection?.sharedInstances ?? 0) !== 1;
   const stagedReason = (property: string) =>
@@ -781,7 +789,12 @@ export function useInspectorSource(
         },
         async writeMany(styles) {
           if (!scope.ready) throw new Error('Wait for Properties to read the editing source.');
-          await editor.writeDestinationStyles(selection, destinationContext, styles);
+          await editor.writeDestinationStyles(
+            selection,
+            destinationContext,
+            styles,
+            () => currentSourceKey.current === sourceKey,
+          );
           if (!stagedMode) refreshInline((value) => value + 1);
         },
         canReset(property) {
@@ -948,7 +961,7 @@ export function useInspectorSource(
     styleAccess,
     sourceControl,
     sourcePending: !scope.ready,
-    sourceKey: JSON.stringify([scope.preferred, scope.tailwindScope, scope.state, scope.width]),
+    sourceKey,
     textEditable: inlineSource?.textEditable === true,
   };
 }

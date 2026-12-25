@@ -49,6 +49,11 @@ import {
   componentScope,
   type DestinationContext,
 } from './style-destinations.js';
+import {
+  destinationKey,
+  formatDestinationSummary,
+  summarizeDestination,
+} from './destination-summary.js';
 import type { EditorConfig } from '../editor-html.js';
 import { canReparentLayer } from './layer-reorder.js';
 import { createStagedChanges, type StagedEdit } from './staged.js';
@@ -2057,15 +2062,38 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     target: Selection,
     context: DestinationContext,
     styles: Styles,
+    visibleScopeStillCurrent?: () => boolean,
   ) {
     const choice = snapshot.componentScopeChoice;
     const ref = selectedEdit(target);
+    const shown = context;
+    const properties = Object.keys(styles);
+    const widthAtReview = frame?.clientWidth || context.width;
+    const styleRulesAtReview = snapshot.styleRulesRevision;
+    const previewStylesAtReview = snapshot.previewStylesRevision;
+    if (visibleScopeStillCurrent) {
+      const latest = await readAutoStyleContext(
+        ref,
+        target.instanceId,
+        widthAtReview,
+        readStyleSources(target),
+      );
+      context = {
+        ...latest,
+        preferred: shown.preferred,
+        state: shown.state,
+        tailwindScope: shown.tailwindScope,
+        inlineHas: shown.inlineHas,
+        inlineImportant: shown.inlineImportant,
+        tailwindValues: shown.tailwindValues,
+        stylexValues: shown.stylexValues,
+      };
+    }
     const inline =
-      target.inlineStyle !== undefined || Object.keys(styles).some(context.inlineHas)
+      target.inlineStyle !== undefined || properties.some(context.inlineHas)
         ? await inspectInline(ref, target.inlineStyle)
         : [];
     if (context.preferred === 'auto' && context.matchedRules) {
-      const properties = Object.keys(styles);
       const mixedRoutes = await mixedStyleRoutes(
         context,
         target.styles,
@@ -2103,6 +2131,38 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           throw new Error(mixedStyleReason);
       }
     }
+    if (visibleScopeStillCurrent) {
+      const changed = properties.flatMap((property) => {
+        const previous = summarizeDestination(target, shown, property);
+        const next = summarizeDestination(target, context, property);
+        if (destinationKey(previous) === destinationKey(next)) return [];
+        if (!next)
+          throw new Error(
+            translate(
+              'The current writeback destination is unavailable. Your input is still available.',
+            ),
+          );
+        return [
+          translate(
+            '{0}\nShown: {1}\nCurrent: {2}',
+            camelToKebab(property),
+            formatDestinationSummary(previous, translate),
+            formatDestinationSummary(next, translate),
+          ),
+        ];
+      });
+      if (
+        changed.length &&
+        !(await confirmAction({
+          question: translate(
+            'The writeback destination changed. Save to the current destination?',
+          ),
+          action: translate('Save to current destination'),
+          detail: changed.join('\n\n'),
+        }))
+      )
+        throw new Error(translate('Save canceled. Your input is still available.'));
+    }
     const edits: StagedEdit[] = [];
     const width = styles.width != null && resolveStyleDestination(context, 'width');
     const height = styles.height != null && resolveStyleDestination(context, 'height');
@@ -2128,6 +2188,18 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       throw new Error('The selected source changed before saving. Try again.');
     if (choice !== snapshot.componentScopeChoice)
       throw new Error('The component scope changed before saving. Try again.');
+    if (
+      visibleScopeStillCurrent &&
+      (!visibleScopeStillCurrent() ||
+        widthAtReview !== (frame?.clientWidth || context.width) ||
+        styleRulesAtReview !== snapshot.styleRulesRevision ||
+        previewStylesAtReview !== snapshot.previewStylesRevision)
+    )
+      throw new Error(
+        translate(
+          'The writeback destination changed during review. Review it again before saving.',
+        ),
+      );
     await saveStyleEdits(edits);
   }
 
