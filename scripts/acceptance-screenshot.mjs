@@ -15,7 +15,7 @@ export async function captureAcceptance(page, name) {
       await page.locator('[data-fixture-never-ready]').waitFor({ timeout: 750 });
     }
   }
-  await page.mouse.move(0, 0);
+  await page.mouse.move(-1, -1);
   await Promise.all(
     page.frames().map((frame) =>
       frame.evaluate(async () => {
@@ -45,6 +45,15 @@ export async function captureAcceptance(page, name) {
       animations: 'disabled',
       caret: 'hide',
       scale: 'css',
+      // Keep ephemeral checkout paths and native overlay scrollbars out of the baseline.
+      style: `
+        * { scrollbar-color: transparent transparent !important; }
+        .property-overview strong[title^="/"] { font-size: 0 !important; }
+        .property-overview strong[title^="/"]::after {
+          content: "(fixture path)";
+          font-size: 12px;
+        }
+      `,
       timeout: 10_000,
     });
   } finally {

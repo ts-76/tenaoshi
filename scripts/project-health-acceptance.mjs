@@ -22,7 +22,7 @@ const stylesheet = '.sample { width: 80px; }\n';
 const put = (name, text) => writeFile(join(root, name), text);
 const diagnostics = acceptanceDiagnostics();
 let app, editor, browser;
-try {
+async function runAcceptance() {
   await put('package.json', manifest);
   await put('index.html', '<div id="root"></div><script type="module" src="/App.tsx"></script>');
   await put('App.tsx', source);
@@ -96,7 +96,7 @@ try {
   await refresh.click();
   await hmr.getByText(/Vite attempted a hot update/).waitFor();
   diagnostics.step('hot update recovery');
-  await put('hot.js', hotModule);
+  await put('hot.js', visualAcceptance ? hotModule.replace('original', 'recovered') : hotModule);
   // The app can apply a CSS update, but the event alone cannot prove success.
   await put('app.css', stylesheet.replace('80px', '95px'));
   assert.equal(
@@ -106,16 +106,20 @@ try {
     ),
     95,
   );
-  await refresh.click();
-  await hmr.getByText(/Vite attempted a hot update/).waitFor();
   if (visualAcceptance) {
     diagnostics.step('render recovered preview');
+    await page
+      .frameLocator('iframe[title="App preview"]')
+      .locator('body[data-hot=recovered]')
+      .waitFor();
     await health.getByRole('button', { name: 'Close', exact: true }).click();
     await health.waitFor({ state: 'hidden' });
     await captureAcceptance(page, 'hmr-recovered');
-    await open.click();
-    await health.getByText(/Vite attempted a hot update/).waitFor();
+    assert.equal(await readFile(join(root, 'app.css'), 'utf8'), stylesheet.replace('80px', '95px'));
+    return;
   }
+  await refresh.click();
+  await hmr.getByText(/Vite attempted a hot update/).waitFor();
   diagnostics.step('file permissions and preview disconnect');
   await put('app.css', stylesheet);
   if (process.platform !== 'win32') {
@@ -154,6 +158,10 @@ try {
   console.log(
     'PASS Project Health detects writable, read-only and disconnected Vite states without changing source',
   );
+}
+
+try {
+  await runAcceptance();
 } catch (error) {
   await diagnostics.finish(error);
   throw error;

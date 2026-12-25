@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { acceptanceDiagnostics } from './acceptance-diagnostics.mjs';
 import { pollPreview } from './acceptance-poll.mjs';
-import { captureAcceptance } from './acceptance-screenshot.mjs';
+import { captureAcceptance, visualAcceptance } from './acceptance-screenshot.mjs';
 import { createServer as createViteServer } from 'vite';
 import { TenaoshiServer } from '../dist/index.js';
 import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
@@ -49,7 +49,7 @@ async function reservePort() {
   return port;
 }
 
-try {
+async function runAcceptance() {
   await writeFile(
     join(root, 'index.html'),
     `<!doctype html><html><head><link rel="stylesheet" href="/tokens.css">
@@ -986,6 +986,10 @@ try {
   assert.deepEqual(await heading.evaluate(inspectHeading), beforeHeading);
   await captureAcceptance(page, 'proposal-undone');
   console.log('PASS: static JSX order, text and CSS comparison, close, apply and Undo');
+  if (visualAcceptance) {
+    assert.deepEqual(pageErrors, []);
+    return;
+  }
   runDiagnostics.step('remaining proposal and sharing regressions');
   const extra = join(root, 'Whitespace.tsx');
   const jsx = `const view = <p style={{background:'${'x'.repeat(161)}',background:'red','--label':'visible','--label':' ','--label':'" "','--label':''}} />`;
@@ -1620,6 +1624,10 @@ try {
   console.log(
     'PASS: annotations, explicit MCP batch, independent outcomes, diff review, apply, and source undo',
   );
+}
+
+try {
+  await runAcceptance();
 } catch (error) {
   await runDiagnostics.finish(error);
   throw error;

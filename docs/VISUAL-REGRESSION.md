@@ -6,7 +6,7 @@ The Visual regression workflow compares the bundled editor in Chromium on an x64
 | ------------------------------------- | ------------------------------------------------------------------------------- |
 | `first-edit-en-light`                 | English editor after the first CSS width edit persists across reload            |
 | `boards-dark`                         | Dark editor with light and dark preview boards configured independently         |
-| `narrow-ja-dark`                      | Japanese dark editor with a 320 px viewport and the annotation panel open       |
+| `narrow-ja-dark`                      | Japanese dark editor with a 320 px viewport and the staged source diff open     |
 | `hmr-recovered`                       | Preview shows the new CSS width after a failed hot update and subsequent repair |
 | `proposal-ja`                         | Japanese review of a synthetic agent proposal                                   |
 | `proposal-applied`, `proposal-undone` | Editor and preview after applying and undoing the proposal, with source checks  |

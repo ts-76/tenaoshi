@@ -24,7 +24,7 @@ const css =
 const read = (name = 'App.tsx') => readFile(join(root, name), 'utf8');
 const diagnostics = acceptanceDiagnostics();
 let vite, editor, browser;
-try {
+async function runAcceptance() {
   await writeFile(
     join(root, 'index.html'),
     '<html><head></head><body><div id="app"></div><script type="module" src="/App.tsx"></script></body></html>',
@@ -258,9 +258,11 @@ try {
     await page.setViewportSize({ width: size, height: 1000 });
     for (const lang of ['ja', 'en']) {
       const ja = lang === 'ja';
+      const captureNarrow = visualAcceptance && size === 320 && ja;
       const label = (en, jp) => (ja ? jp : en);
       await page.getByRole('combobox', { name: /^(Editor language|表示言語)$/ }).selectOption(lang);
       await page.locator('html[lang=' + lang + ']').waitFor();
+      if (captureNarrow) await page.getByLabel('外観', { exact: true }).selectOption('dark');
       const layers = btn(label('Layers', 'レイヤー'));
       const properties = btn(label('Properties', 'プロパティ'));
       const reveal = async (button) => {
@@ -334,6 +336,10 @@ try {
       await changes.press('Enter');
       const dialog = page.getByRole('dialog', { name: label('Source changes', 'ソースの変更') });
       await dialog.locator('pre').filter({ hasText: '201px' }).waitFor();
+      if (captureNarrow) {
+        await page.locator('.workbench[data-appearance=dark]').waitFor();
+        await captureAcceptance(page, 'narrow-ja-dark');
+      }
       if (size === 1500 && !ja) {
         const picker = dialog.locator('.page-impact');
         await picker.getByText(/Not visited.*pricing/).waitFor();
@@ -400,6 +406,7 @@ try {
       await undo.and(page.locator(':enabled')).press('Enter');
       await expectFile(css, 'app.css');
       await saveMode.selectOption('instant');
+      if (captureNarrow) await page.getByLabel('外観', { exact: true }).selectOption('system');
       // Leave the persisted compact panel closed for the reload check below.
       if (size <= 600) await properties.press('Enter');
       console.log('PASS keyboard layer selection, width, staged review and Undo', lang, size);
@@ -527,6 +534,10 @@ try {
   await checkBoard(child, pricingBoard);
   await expectFile(source);
   await expectFile(css, 'app.css');
+  if (visualAcceptance) {
+    assert.deepEqual(errors, []);
+    return;
+  }
   // Equal-sized boards change origin without triggering ResizeObserver.
   await btn('Page boards').click();
   await settings.getByLabel('Width 1').fill('390');
@@ -1625,15 +1636,14 @@ try {
   await btn('プロパティ').click();
   await page.getByRole('tab', { name: '注釈' }).click();
   await btn('インライン指定を探す…').click({ trial: true });
-  if (visualAcceptance) {
-    await page.getByLabel('外観', { exact: true }).selectOption('dark');
-    await page.locator('.workbench[data-appearance=dark]').waitFor();
-    await captureAcceptance(page, 'narrow-ja-dark');
-  }
   await japanese.selectOption('en');
   await btn('Add pin').waitFor();
   assert.deepEqual(errors, []);
   console.log('PASS language persistence, narrow panels, compact tabs and staged edits');
+}
+
+try {
+  await runAcceptance();
 } catch (error) {
   await diagnostics.finish(error);
   throw error;

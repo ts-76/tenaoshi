@@ -16,7 +16,7 @@ const app = path.join(temp, 'app');
 const read = (file) => fs.readFileSync(path.join(app, file), 'utf8');
 const diagnostics = acceptanceDiagnostics();
 let browser, server;
-try {
+async function runAcceptance() {
   const packed = JSON.parse(
     execFileSync(
       'vp',
@@ -397,9 +397,12 @@ try {
   await page.reload();
   assert.equal(await pollPreview(width, (value) => value === '240px'), '240px');
   if (visualAcceptance) {
+    assert.equal(read('card.css'), expected);
+    assert.deepEqual(errors, []);
     await button.click();
     await field.waitFor();
     await captureAcceptance(page, 'first-edit-en-light');
+    return;
   }
   diagnostics.step('review and commit saved CSS');
   fs.writeFileSync(path.join(app, 'other.txt'), 'leave staged');
@@ -434,6 +437,10 @@ try {
   console.log('PASS: Git dialog commits only the reviewed CSS and preserves staged changes');
   assert.deepEqual(errors, []);
   console.log('PASS: isolated pnpm sample saves only the CSS width and reloads at 240px');
+}
+
+try {
+  await runAcceptance();
 } catch (error) {
   await diagnostics.finish(error);
   throw error;
