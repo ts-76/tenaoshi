@@ -298,33 +298,41 @@ test('manual setup prints the endpoint and token variable, and rejects a credent
   expect(output.join('\n')).not.toContain(url);
 });
 
-test('doctor lists catalogs from a real authenticated Tenaoshi endpoint', async () => {
-  const store = new AnnotationStore(directory, new MutationService(directory));
-  const app = createAnnotationRoutes({ store, editorToken: 'editor-fixture', mcpToken: token });
-  const server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' });
-  try {
-    const port = await new Promise<number>((resolve, reject) => {
-      server.once('listening', () => {
-        const address = server.address();
-        if (address && typeof address !== 'string') resolve(address.port);
-        else reject(Error('No TCP address'));
+test.each(['codex', 'vscode'])(
+  '%s doctor lists catalogs from a real authenticated Tenaoshi endpoint',
+  async (client) => {
+    const store = new AnnotationStore(directory, new MutationService(directory));
+    const app = createAnnotationRoutes({ store, editorToken: 'editor-fixture', mcpToken: token });
+    const server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' });
+    try {
+      const port = await new Promise<number>((resolve, reject) => {
+        server.once('listening', () => {
+          const address = server.address();
+          if (address && typeof address !== 'string') resolve(address.port);
+          else reject(Error('No TCP address'));
+        });
+        server.once('error', reject);
       });
-      server.once('error', reject);
-    });
-    const args = ['--client', 'codex', '--scope', 'user', '--url', 'http://127.0.0.1:' + port];
-    expect(await run(['install', ...args])).toBe(true);
-    expect(await run(['doctor', ...args])).toBe(true);
-    expect(output.join('\n')).toContain('Configuration: expected entry found.');
-    for (const catalog of ['Tools', 'Resources', 'Prompts'])
-      expect(output.join('\n')).toMatch(new RegExp(catalog + ': listed \\([1-9]'));
-    expect(output.join('\n')).toContain('Actual client: unverified.');
-    expect(output.join('\n')).toContain('ask in chat');
-    vi.stubEnv('TENAOSHI_MCP_TOKEN', 'wrong-fixture-token');
-    output.length = 0;
-    expect(await run(['doctor', ...args])).toBe(false);
-    expect(output.join('\n')).toContain('authentication rejected');
-    expect(output.join('\n')).not.toContain('wrong-fixture-token');
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  }
-});
+      const args = ['--client', client, '--scope', 'user', '--url', 'http://127.0.0.1:' + port];
+      expect(await run(['install', ...args])).toBe(true);
+      expect(await run(['doctor', ...args])).toBe(true);
+      expect(output.join('\n')).toContain('Configuration: expected entry found.');
+      for (const catalog of ['Tools', 'Resources', 'Prompts'])
+        expect(output.join('\n')).toMatch(new RegExp(catalog + ': listed \\([1-9]'));
+      expect(output.join('\n')).toContain('Actual client: unverified.');
+      if (client === 'vscode') {
+        expect(output.join('\n')).toContain('ask Copilot to call get_editor_context');
+        expect(output.join('\n')).toContain('Use the Resources and Prompts results above');
+        expect(output.join('\n')).not.toContain('check Tools, Resources and Prompts there');
+      }
+      expect(output.join('\n')).toContain('ask in chat');
+      vi.stubEnv('TENAOSHI_MCP_TOKEN', 'wrong-fixture-token');
+      output.length = 0;
+      expect(await run(['doctor', ...args])).toBe(false);
+      expect(output.join('\n')).toContain('authentication rejected');
+      expect(output.join('\n')).not.toContain('wrong-fixture-token');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  },
+);

@@ -67,9 +67,18 @@ const docs: Record<ClientName, string> = {
 
 export function printClientCheck(name: ClientName, print: Print) {
   print('Elicitation: ' + docs[name]);
-  print(
-    'Actual client: unverified. Reload its MCP configuration and check Tools, Resources and Prompts there.',
-  );
+  if (name === 'vscode') {
+    print(
+      'Actual client: unverified. Open the tool picker in your Copilot session, enable tenaoshi, and ask Copilot to call get_editor_context.',
+    );
+    print(
+      'Use the Resources and Prompts results above to check the endpoint catalogs. Copilot sessions do not show the MCP prompt picker or automatically list native resources in the editor resource browser.',
+    );
+  } else {
+    print(
+      'Actual client: unverified. Reload its MCP configuration and check Tools, Resources and Prompts there.',
+    );
+  }
   print(
     'For a queued annotation with an ambiguous CSS rule, call confirm_edit_scope with the exact rule from read_annotation_styles. Confirm that the client displays a form and returns your choice. Tenaoshi requires MCP 2026-07-28 and form capability.',
   );
