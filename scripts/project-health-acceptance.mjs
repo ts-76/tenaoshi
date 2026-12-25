@@ -51,9 +51,63 @@ async function runAcceptance() {
   browser = await chromium.launch({ channel: 'chromium' });
   const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1500, height: 1000 } });
   page.setDefaultTimeout(12000);
+  const origin = 'http://127.0.0.1:' + editor.server.address().port;
+  const secrets = {
+    exception: 'test-secret-exception',
+    path: '/tmp/test-secret-path/App.tsx',
+    source: 'test-secret-source',
+    url: 'https://example.invalid/?token=test-secret-query#test-secret-fragment',
+    cookie: 'session=test-secret-cookie',
+    environment: 'test-secret-env',
+    input: 'test-secret-input',
+    annotation: 'test-secret-annotation',
+    aiRequest: 'test-secret-ai-request',
+  };
+  let healthResponse = 'normal';
+  const traffic = [];
+  let observeTraffic = false;
+  page.on('request', (request) => {
+    if (observeTraffic && /^https?:/.test(request.url())) traffic.push(request.url());
+  });
+  page.on('websocket', (socket) => {
+    if (observeTraffic) traffic.push(socket.url());
+    socket.on('framesent', () => {
+      if (observeTraffic) traffic.push('WebSocket message');
+    });
+  });
+  await page.routeWebSocket(
+    (url) => !visualAcceptance && url.port === String(editor.server.address().port),
+    (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((data) => {
+        if (observeTraffic) traffic.push('Editor WebSocket message');
+        server.send(data);
+      });
+      server.onMessage((data) => {
+        if (healthResponse === 'normal' || typeof data !== 'string') return socket.send(data);
+        const message = JSON.parse(data);
+        if (message.type !== 'project-health') return socket.send(data);
+        if (healthResponse === 'missing') {
+          delete message.health;
+        } else {
+          const { health } = message;
+          health.doctor = {
+            status: 'review',
+            message: new Error(secrets.exception).stack,
+            details: [{ path: secrets.path, source: secrets.source }],
+          };
+          health.version += '+test-secret-build';
+          health.environment.details = { ...secrets };
+          health.error = { code: secrets.input, data: [secrets] };
+          health.url = secrets.url;
+        }
+        socket.send(JSON.stringify(message));
+      });
+    },
+  );
   diagnostics.step('editor connection and preview health');
   await diagnostics.observe(page);
-  await page.goto('http://127.0.0.1:' + editor.server.address().port);
+  await page.goto(origin);
   await page.locator('.layer-select').filter({ hasText: 'Health sample' }).last().click();
   const open = page.getByRole('button', { name: 'Project Health', exact: true });
   const health = page.getByRole('dialog', { name: 'Project Health' });
@@ -71,6 +125,88 @@ async function runAcceptance() {
   const filesBefore = await readdir(root);
   const sample = page.frameLocator('iframe[title="App preview"]').locator('.sample');
   const refresh = health.getByRole('button', { name: 'Diagnose again' });
+  if (!visualAcceptance) {
+    diagnostics.step('private diagnostic report preview, copy and download');
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+    const exportReport = health.getByRole('button', { name: 'Diagnostic report', exact: true });
+    const report = page.getByRole('dialog', { name: 'Diagnostic report' });
+    const json = report.locator('pre');
+    const copy = report.getByRole('button', { name: 'Copy JSON' });
+    const save = report.getByRole('button', { name: 'Save JSON' });
+    async function checkExports() {
+      const preview = await json.textContent();
+      assert.ok(preview);
+      assert.doesNotMatch(await report.innerText(), /test-secret-/);
+      await copy.click();
+      await report.getByRole('status').getByText('Report copied.').waitFor();
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), preview);
+      const [download] = await Promise.all([page.waitForEvent('download'), save.click()]);
+      assert.equal(download.suggestedFilename(), 'tenaoshi-diagnostic-report.json');
+      assert.equal(await readFile(await download.path(), 'utf8'), preview);
+      return JSON.parse(preview);
+    }
+
+    healthResponse = 'poisoned';
+    await refresh.click();
+    await health.getByText(secrets.exception, { exact: false }).waitFor();
+    observeTraffic = true;
+    await exportReport.click();
+    const complete = await checkExports();
+    assert.deepEqual(complete.environment, {
+      mode: 'proxy',
+      platform: process.platform,
+      nodeMajor: Number(process.versions.node.split('.')[0]),
+      tenaoshiVersion: version,
+    });
+    assert.deepEqual(complete.connection, {
+      editor: 'ready',
+      previewServer: true,
+      previewBridge: 'ready',
+    });
+    assert.equal(complete.diagnostics.configuration, 'review');
+    assert.ok(
+      complete.diagnostics.checks.some(({ id, state }) => id === 'cssResolution' && state === 'ok'),
+    );
+    assert.deepEqual(complete.errorCodes, ['CONFIGURATION_NEEDS_ATTENTION']);
+    assert.ok(Number.isInteger(complete.timings.projectHealthMs));
+    assert.ok(complete.timings.projectHealthMs >= 0);
+
+    for (const section of ['Environment and version', 'Error codes', 'Processing time']) {
+      await report.getByRole('checkbox', { name: section }).uncheck();
+    }
+    assert.deepEqual(await checkExports(), {
+      connection: complete.connection,
+      diagnostics: complete.diagnostics,
+    });
+    await report.getByRole('checkbox', { name: 'Connection status' }).uncheck();
+    await report.getByRole('checkbox', { name: 'Diagnostic checks' }).uncheck();
+    assert.equal(await json.textContent(), '{}');
+    assert.ok(await copy.isDisabled());
+    assert.ok(await save.isDisabled());
+    await page.keyboard.press('Escape');
+    await report.waitFor({ state: 'hidden' });
+    assert.ok(await exportReport.evaluate((button) => button === document.activeElement));
+    observeTraffic = false;
+    assert.deepEqual(traffic, [], 'report preview, filtering, copying and saving must stay local');
+
+    healthResponse = 'missing';
+    await refresh.click();
+    await health
+      .getByRole('alert')
+      .getByText(/could not read the server report/)
+      .waitFor();
+    await exportReport.click();
+    const unavailable = JSON.parse(await json.textContent());
+    assert.equal(unavailable.environment.tenaoshiVersion, null);
+    assert.equal(unavailable.connection.editor, 'ready');
+    assert.ok(unavailable.errorCodes.includes('HEALTH_REPORT_UNAVAILABLE'));
+    assert.ok(Number.isInteger(unavailable.timings.projectHealthMs));
+    await report.getByRole('button', { name: 'Close', exact: true }).click();
+    healthResponse = 'normal';
+    console.log(
+      'PASS diagnostic report preview, clipboard and download exclude secrets and use no network',
+    );
+  }
   await sample.evaluate((el) => {
     const style = el.ownerDocument.createElement('style');
     style.textContent = '.sample { color: red; }';
