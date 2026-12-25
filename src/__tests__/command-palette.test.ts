@@ -118,6 +118,41 @@ test('finds layout wrappers by the same name as the layers panel', () => {
   }
 });
 
+test('keeps token history after a value change and distinguishes repeated declarations', () => {
+  function catalog(value: string) {
+    const token = { file: 'app.css', line: 1, name: '--brand-accent', scope: ':root' };
+    return paletteEntries(
+      [],
+      '/',
+      new Map(),
+      {
+        files: [],
+        components: [],
+        tokens: [
+          { ...token, value },
+          { ...token, value: '#abcdef' },
+          { ...token, line: 2, value: '#123456' },
+        ],
+        partial: false,
+      },
+      [],
+    );
+  }
+  const original = searchPalette(catalog('#123456'), '--brand-accent', []);
+  expect(new Set(original.map(({ id }) => id)).size).toBe(3);
+  const updated = catalog('#654321');
+  expect(searchPalette(updated, '', [original[0].id, original[1].id])).toMatchObject([
+    { id: original[0].id, detail: '#654321 · app.css:1 · :root' },
+    { id: original[1].id, detail: '#abcdef · app.css:1 · :root' },
+  ]);
+  const oldId = JSON.stringify(['token', 'app.css', 2, '--brand-accent', ':root', '#000000']);
+  expect(searchPalette(updated, '', [oldId])).toMatchObject([{ id: original[2].id }]);
+  const ambiguous = JSON.stringify(['token', 'app.css', 1, '--brand-accent', ':root', '#123456']);
+  expect(searchPalette(updated, '', [ambiguous]).every((entry) => entry.category !== 'Token')).toBe(
+    true,
+  );
+});
+
 test('combines board, visited and recent paths that differ only in URL encoding', () => {
   const raw = '/日本語.html';
   const encoded = '/%E6%97%A5%E6%9C%AC%E8%AA%9E.html';

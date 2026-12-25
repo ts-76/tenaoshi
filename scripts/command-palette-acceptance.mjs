@@ -186,6 +186,19 @@ try {
     await focused(trigger);
   }
 
+  await put('app.css', (await stylesheet()).replace('#123456', '#654321'));
+  await open();
+  const recentToken = dialog
+    .getByRole('listbox', { name: 'Recently used' })
+    .getByRole('option', { selected: true })
+    .filter({ hasText: '#654321' });
+  await recentToken.getByText('--brand-accent', { exact: true }).waitFor();
+  await search.press('Enter');
+  const updatedToken = page.getByRole('dialog', { name: 'Source excerpt' });
+  await updatedToken.getByText(/--brand-accent: #654321/).waitFor();
+  await page.keyboard.press('Escape');
+  await updatedToken.waitFor({ state: 'hidden' });
+
   await put(
     'Status.tsx',
     "import React from 'react';\n" +
