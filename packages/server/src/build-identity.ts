@@ -1,4 +1,5 @@
 import { readFileSync, realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join, sep } from 'node:path';
 import { valid, validRange } from 'semver';
 import type { BuildIdentity, InstalledBuild, UpdateReport } from '@tenaoshi/core';
@@ -40,38 +41,45 @@ function hasLocalDependency(root: string, packageRoot: string) {
   }
 }
 
-export function installedBuild(root: string): InstalledBuild | undefined {
+function installedPackage(root: string) {
   // Walk Node's ancestor node_modules locations without its process-lifetime
   // resolution cache, so a pnpm symlink changed during editing is visible.
   for (let directory = root; ; directory = dirname(directory)) {
     const candidate = join(directory, 'node_modules', 'tenaoshi');
     const manifest = readJson(join(candidate, 'package.json'));
-    if (manifest !== undefined) {
-      if (
-        manifest?.name !== 'tenaoshi' ||
-        typeof manifest.version !== 'string' ||
-        !valid(manifest.version)
-      )
-        return undefined;
-      const marker = readJson(join(candidate, 'dist', 'build-info.json'));
-      const build = marker?.version === manifest.version ? marker : undefined;
-      let packageRoot: string;
-      try {
-        packageRoot = realpathSync(candidate);
-      } catch {
-        return undefined;
-      }
-      return {
-        version: manifest.version,
-        sha: commitSha(build?.sha) ?? commitSha(manifest.gitHead),
-        clean: build ? build.clean === true : !!commitSha(manifest.gitHead),
-        local:
-          !packageRoot.split(sep).includes('node_modules') ||
-          hasLocalDependency(root, packageRoot) ||
-          (build !== undefined && build.clean !== true),
-      };
-    }
-    if (dirname(directory) === directory) return undefined;
+    if (manifest !== undefined) return { directory: realpathSync(candidate), manifest };
+    if (dirname(directory) === directory) break;
+  }
+
+  // Yarn Plug'n'Play can resolve the app's dependency without a node_modules
+  // directory. Resolving its exported entry also works with encapsulated manifests.
+  const entry = createRequire(join(root, 'package.json')).resolve('tenaoshi/vite-plugin');
+  const directory = dirname(dirname(entry));
+  return { directory, manifest: readJson(join(directory, 'package.json')) };
+}
+
+export function installedBuild(root: string): InstalledBuild | undefined {
+  try {
+    const { directory, manifest } = installedPackage(root);
+    if (
+      manifest?.name !== 'tenaoshi' ||
+      typeof manifest.version !== 'string' ||
+      !valid(manifest.version)
+    )
+      return undefined;
+    const marker = readJson(join(directory, 'dist', 'build-info.json'));
+    const build = marker?.version === manifest.version ? marker : undefined;
+    return {
+      version: manifest.version,
+      sha: commitSha(build?.sha) ?? commitSha(manifest.gitHead),
+      clean: build ? build.clean === true : !!commitSha(manifest.gitHead),
+      local:
+        !directory.split(sep).includes('node_modules') ||
+        hasLocalDependency(root, directory) ||
+        (build !== undefined && build.clean !== true),
+    };
+  } catch {
+    return undefined;
   }
 }
 

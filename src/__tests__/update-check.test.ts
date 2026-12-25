@@ -1,6 +1,8 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { installedBuild, restartStatus } from '../../packages/server/src/build-identity.js';
 import { UpdateChecks, updateStatus } from '../../packages/server/src/update-check.js';
@@ -98,6 +100,28 @@ describe('build and distribution comparison', () => {
     expect(restartStatus({ version: '2.0.0', clean: false, sha: head }, installedBuild(app))).toBe(
       'unknown',
     );
+  });
+
+  it('resolves the app installation through the module loader without ancestor node_modules', () => {
+    const cached = join(root, '.yarn/cache/tenaoshi-npm-1.1.0.zip/node_modules/tenaoshi');
+    install(cached, '1.1.0', base);
+    const entry = join(cached, 'dist/vite-plugin.js');
+    writeFileSync(entry, '');
+    const issuer = pathToFileURL(join(app, 'package.json')).href;
+    const loader = registerHooks({
+      resolve(specifier, context, nextResolve) {
+        if (specifier === 'tenaoshi/vite-plugin' && context.parentURL === issuer)
+          return { url: pathToFileURL(entry).href, shortCircuit: true };
+        return nextResolve(specifier, context);
+      },
+    });
+    try {
+      const installed = installedBuild(app);
+      expect(installed).toEqual({ version: '1.1.0', sha: base, clean: true, local: false });
+      expect(updateStatus(installed, version('1.2.0'), false)).toBe('available');
+    } finally {
+      loader.deregister();
+    }
   });
 
   it('orders stable and preview versions using SemVer without suggesting downgrades', () => {
