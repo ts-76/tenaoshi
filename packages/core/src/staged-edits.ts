@@ -64,8 +64,16 @@ export interface SourcePreviewFile {
   }[];
 }
 
+export interface StagedConflict {
+  draft: SourcePreviewFile[];
+  external: SourcePreviewFile[];
+  externalOmitted?: boolean;
+  reason?: 'branch' | 'missing' | 'overlap' | 'unmatched';
+  file?: string;
+}
+
 export type SourcePreviewResult =
-  | { success: true; files: SourcePreviewFile[] }
+  | { success: true; files: SourcePreviewFile[]; reviewId?: string; conflict?: StagedConflict }
   | ({ success: false } & ErrorReply);
 
 export type SourcePreviewMessage = SourcePreviewResult & {

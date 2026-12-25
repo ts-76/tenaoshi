@@ -7,6 +7,13 @@ import type { SourcePreviewFile } from '@tenaoshi/core';
 import type { StagedChanges } from './staged.js';
 import './staged-controls.css';
 
+const conflictReasons = {
+  branch: 'The Git checkout changed after editing began.',
+  missing: 'The file or its source path no longer exists.',
+  overlap: 'The draft and current source change the same property or text.',
+  unmatched: 'The original target could not be matched safely in the current source.',
+};
+
 export function SourceDiff({ files }: { files: SourcePreviewFile[] }) {
   const t = useMessages();
 
@@ -85,6 +92,8 @@ export function StagedControls({
   const dialog = useRef<HTMLDialogElement>(null);
   const modes = useRef<HTMLSelectElement>(null);
   const titleId = useId();
+  const conflict = review.status === 'ready' ? review.conflict : undefined;
+  const recovery = Boolean(conflict || review.status === 'stale' || review.status === 'error');
 
   useEffect(() => {
     const element = dialog.current;
@@ -166,9 +175,42 @@ export function StagedControls({
                 {notice(review.error)}
               </p>
             )}
+            {review.status === 'stale' && (
+              <p className="staged-error" role="status">
+                {t('Source changed during review. Compare the draft again before applying it.')}
+              </p>
+            )}
+            {conflict && (
+              <div className="staged-conflict">
+                <p className={conflict.reason ? 'staged-error' : undefined} role="status">
+                  {t(
+                    conflict.reason
+                      ? conflictReasons[conflict.reason]
+                      : 'These edits can be applied to the current source while keeping the external changes.',
+                  )}
+                  {conflict.file && <> · {conflict.file}</>}
+                </p>
+                <h3>{t('Original → draft')}</h3>
+                {conflict.draft.length ? (
+                  <SourceDiff files={conflict.draft} />
+                ) : (
+                  <p>{t('No source changes.')}</p>
+                )}
+                <h3>{t('Original → current source')}</h3>
+                {conflict.externalOmitted ? (
+                  <p>{t('The external diff is too large to display.')}</p>
+                ) : conflict.external.length ? (
+                  <SourceDiff files={conflict.external} />
+                ) : (
+                  <p>{t('No source changes.')}</p>
+                )}
+              </div>
+            )}
             {review.status === 'ready' &&
+              !conflict?.reason &&
               (review.files.length ? (
                 <>
+                  {conflict && <h3>{t('Current source → proposed result')}</h3>}
                   {controller.cssTargets().map((rule) => (
                     <SharedImpact key={JSON.stringify(rule)} editor={editor} rule={rule} />
                   ))}
@@ -189,13 +231,31 @@ export function StagedControls({
               isDisabled={applying}
               onClick={controller.discard}
             />
-            {review.status === 'ready' ? (
+            {recovery && (
+              <>
+                <Button
+                  label={t('Keep draft')}
+                  size="sm"
+                  variant="secondary"
+                  isDisabled={applying}
+                  onClick={() => setOpen(false)}
+                />
+                <Button
+                  label={t('Reload preview and compare')}
+                  size="sm"
+                  variant="secondary"
+                  isDisabled={disabled || applying}
+                  onClick={editor.reloadStagedPreview}
+                />
+              </>
+            )}
+            {review.status === 'ready' && !conflict?.reason ? (
               <Button
-                label={t('Apply changes')}
+                label={t(conflict ? 'Apply to current source' : 'Apply changes')}
                 size="sm"
                 variant="primary"
                 isLoading={applying}
-                isDisabled={disabled || applying || !review.files.length}
+                isDisabled={disabled || applying || !review.reviewId || !review.files.length}
                 onClick={() => void controller.apply()}
               />
             ) : (

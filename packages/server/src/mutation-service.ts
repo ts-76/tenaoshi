@@ -42,6 +42,7 @@ import {
   type ErrorReply,
   type SourceErrorCode,
   type SourcePreviewResult,
+  type StagedConflict,
   type StylesheetCandidate,
   type StyleSources,
   type TailwindTheme,
@@ -54,6 +55,7 @@ import type { HistoryStore } from './history-manager.js';
 import { importImage, validateImage, scanImages } from './image-assets.js';
 import { ProjectPaths } from './project-paths.js';
 import { sourcePreview } from './source-preview.js';
+import { gitCheckout, matchStagedTarget } from './staged-source.js';
 import {
   inspectTemplateInlineStyles,
   isTemplateFile,
@@ -127,6 +129,32 @@ export interface MutationResult {
 
 const PREVIEW_SOURCE_BYTES = 512 * 1024;
 const DECLARATION_BYTES = 32 * 1024;
+function validatePreviewOperations(operations: MutationOperation[]) {
+  if (!operations.length || operations.length > MAX_STAGED_OPERATIONS) {
+    throw new SourceError('PREVIEW_LIMIT', `Review 1–${MAX_STAGED_OPERATIONS} edits at a time.`);
+  }
+  if (
+    operations.some(
+      (op) =>
+        ![
+          'style',
+          'layout',
+          'position',
+          'text',
+          'remove-style',
+          'append-class',
+          'motion-definition',
+          'motion-class',
+          'append-module-class',
+          'css-rule',
+          'stylex',
+        ].includes(op.change?.type),
+    )
+  ) {
+    throw new Error('UNSUPPORTED_OPERATION: Review supports style and text edits.');
+  }
+}
+
 const inlineStyleDisabled = () => {
   throw new Error(
     'INLINE_STYLE_DISABLED: Tenaoshi does not write style attributes. Edit a class or CSS rule instead.',
@@ -206,6 +234,17 @@ interface BufferState {
   temporary?: string;
 }
 
+export interface StagedSource {
+  checkout: string | null;
+  sources: Map<string, BufferState>;
+}
+
+export interface ReviewedStagedSource {
+  checkout: string | null;
+  operations: MutationOperation[];
+  output: Map<string, string>;
+}
+
 /** Apply edits in memory before any file write. */
 export class MutationService {
   private queue: Promise<unknown> = Promise.resolve();
@@ -240,41 +279,148 @@ export class MutationService {
     this.projectRoot = this.paths.root;
   }
 
-  execute(transactionId: string, operations: MutationOperation[]): Promise<MutationResult> {
-    const run = this.queue.then(() => this.apply(transactionId, operations));
+  execute(
+    transactionId: string,
+    operations: MutationOperation[],
+    reviewed?: ReviewedStagedSource | null,
+  ): Promise<MutationResult> {
+    const run = this.queue.then(() => this.apply(transactionId, operations, undefined, reviewed));
     this.queue = run.catch(() => undefined);
     return run;
+  }
+
+  beginStaged(): StagedSource {
+    return { checkout: gitCheckout(this.projectRoot), sources: new Map() };
+  }
+
+  captureStaged(
+    draft: StagedSource,
+    files: Pick<MutationOperation, 'filePath' | 'expectedDigest'>[],
+  ) {
+    if (gitCheckout(this.projectRoot) !== draft.checkout) return;
+    let bytes = [...draft.sources.values()].reduce(
+      (total, source) => total + Buffer.byteLength(source.before),
+      0,
+    );
+    for (const { filePath, expectedDigest } of files) {
+      if (draft.sources.has(filePath) || draft.sources.size >= MAX_STAGED_FILES) continue;
+      try {
+        const file = this.resolveFile(filePath);
+        const stat = fs.statSync(file);
+        if (bytes + stat.size > PREVIEW_SOURCE_BYTES) continue;
+        const before = fs.readFileSync(file, 'utf8');
+        const size = Buffer.byteLength(before);
+        if (bytes + size > PREVIEW_SOURCE_BYTES || contentDigest(before) !== expectedDigest)
+          continue;
+        draft.sources.set(filePath, { file, before, after: before, mode: stat.mode });
+        bytes += size;
+      } catch {
+        // Review reports the missing baseline. No unchecked edit is saved.
+      }
+    }
+  }
+
+  reviewStaged(
+    draft: StagedSource,
+    operations: MutationOperation[],
+  ): { result: SourcePreviewResult; reviewed?: ReviewedStagedSource } {
+    try {
+      validatePreviewOperations(operations);
+      const baseline = this.prepare(operations, undefined, true, undefined, draft.sources).buffers;
+      const checkout = gitCheckout(this.projectRoot);
+      const latestByFile = new Map<string, { before: string; digest: string }>();
+      const missing = new Set<string>();
+      const proposed: MutationOperation[] = [];
+      const external: { file: string; before: string; after: string }[] = [];
+      const relative = (file: string) =>
+        path.relative(this.projectRoot, file).replaceAll(path.sep, '/');
+      let reason: StagedConflict['reason'] = checkout !== draft.checkout ? 'branch' : undefined;
+      let conflictFile: string | undefined;
+      let bytes = 0;
+      const block = (kind: StagedConflict['reason'], file: string) => {
+        if (!reason) {
+          reason = kind;
+          conflictFile = relative(file);
+        }
+      };
+      for (const op of operations) {
+        const source = draft.sources.get(op.filePath)!;
+        if (missing.has(source.file)) continue;
+        let latest = latestByFile.get(source.file);
+        if (!latest) {
+          try {
+            if (this.resolveFile(op.filePath) !== source.file) {
+              block('unmatched', source.file);
+              continue;
+            }
+          } catch {
+            missing.add(source.file);
+            external.push({ file: relative(source.file), before: source.before, after: '' });
+            block('missing', source.file);
+            continue;
+          }
+          if (bytes + fs.statSync(source.file).size > PREVIEW_SOURCE_BYTES)
+            throw new SourceError(
+              'PREVIEW_LIMIT',
+              'Review fewer or smaller source files at a time.',
+            );
+          const before = fs.readFileSync(source.file, 'utf8');
+          bytes += Buffer.byteLength(before);
+          if (bytes > PREVIEW_SOURCE_BYTES)
+            throw new SourceError(
+              'PREVIEW_LIMIT',
+              'Review fewer or smaller source files at a time.',
+            );
+          latest = { before, digest: contentDigest(before) };
+          latestByFile.set(source.file, latest);
+          if (before !== source.before)
+            external.push({ file: relative(source.file), before: source.before, after: before });
+        } else if (this.resolveFile(op.filePath) !== source.file) {
+          block('unmatched', source.file);
+          continue;
+        }
+        if (latest.digest === op.expectedDigest) proposed.push(op);
+        else if (!reason) {
+          const match = matchStagedTarget(source.file, source.before, latest.before, op);
+          if (typeof match === 'string') block(match, source.file);
+          else proposed.push({ ...op, ...match, expectedDigest: latest.digest });
+        }
+      }
+      const diff = (buffers: Map<string, BufferState>) =>
+        sourcePreview(
+          [...buffers.values()].map((buffer) => ({ ...buffer, file: relative(buffer.file) })),
+          { impact: buffers.size === 1 },
+        );
+      let conflict: StagedConflict | undefined;
+      if (reason || external.length) {
+        conflict = { reason, file: conflictFile, draft: diff(baseline), external: [] };
+        try {
+          conflict.external = sourcePreview(external);
+        } catch (error) {
+          // Never grant approval when the external diff could not be shown.
+          if (!reason || !hasErrorCode(error, 'PREVIEW_LIMIT')) throw error;
+          conflict.externalOmitted = true;
+        }
+      }
+      if (reason) return { result: { success: true, files: [], conflict } };
+      const { buffers } = this.prepare(proposed, undefined, true);
+      const reviewed = {
+        checkout,
+        operations: proposed,
+        output: new Map([...buffers].map(([file, { after }]) => [file, after])),
+      };
+      return { result: { success: true, files: diff(buffers), conflict }, reviewed };
+    } catch (error) {
+      return {
+        result: { success: false, ...errorReply(error) },
+      };
+    }
   }
 
   preview(operations: MutationOperation[]): Promise<SourcePreviewResult> {
     const run = this.queue.then((): SourcePreviewResult => {
       try {
-        if (!operations.length || operations.length > MAX_STAGED_OPERATIONS) {
-          throw new SourceError(
-            'PREVIEW_LIMIT',
-            `Review 1–${MAX_STAGED_OPERATIONS} edits at a time.`,
-          );
-        }
-        if (
-          operations.some(
-            (op) =>
-              ![
-                'style',
-                'layout',
-                'position',
-                'text',
-                'remove-style',
-                'append-class',
-                'motion-definition',
-                'motion-class',
-                'append-module-class',
-                'css-rule',
-                'stylex',
-              ].includes(op.change?.type),
-          )
-        ) {
-          throw new Error('UNSUPPORTED_OPERATION: Review supports style and text edits.');
-        }
+        validatePreviewOperations(operations);
         const { buffers } = this.prepare(operations, undefined, true);
         return {
           success: true,
@@ -1032,6 +1178,7 @@ export class MutationService {
     restorationContents?: string[],
     preview = false,
     imported?: ReturnType<typeof importImage>,
+    originals?: StagedSource['sources'],
   ) {
     const buffers = new Map<string, BufferState>();
     let sourceBytes = 0;
@@ -1057,15 +1204,24 @@ export class MutationService {
       ) {
         throw new Error('INVALID_TARGET: Source coordinates are missing.');
       }
-      const file = this.resolveFile(op.filePath);
-      if (editableStylesheet.test(file)) {
+      const original = originals?.get(op.filePath);
+      if (originals && !original)
+        throw new SourceError(
+          'STALE_DIGEST',
+          'The source at the start of editing is unavailable. Keep or discard the draft.',
+        );
+      const file = original?.file ?? this.resolveFile(op.filePath);
+      if (!original && editableStylesheet.test(file)) {
         this.assertAuthoredStylesheet(
           path.resolve(this.projectRoot, op.filePath.replaceAll('\\', '/')),
         );
         this.assertWritableStylesheet(file);
       }
       let buffer = buffers.get(file);
-      if (!buffer) {
+      if (!buffer && original) {
+        buffer = { ...original };
+        buffers.set(file, buffer);
+      } else if (!buffer) {
         const stat = fs.statSync(file);
         if (editableStylesheet.test(file) && stat.size > PREVIEW_SOURCE_BYTES) {
           throw new SourceError('PREVIEW_LIMIT', 'The stylesheet is too large to edit.');
@@ -1330,6 +1486,7 @@ export class MutationService {
       annotationIds?: readonly string[];
       signature: string;
     },
+    reviewed?: ReviewedStagedSource | null,
   ): MutationResult {
     const failure = ({ error, code }: ErrorReply): MutationResult => ({
       transactionId,
@@ -1354,6 +1511,19 @@ export class MutationService {
           throw new Error('TRANSACTION_CONFLICT: This ID belongs to another request.');
         return previous.result;
       }
+      const checkCheckout = () => {
+        if (reviewed && gitCheckout(this.projectRoot) !== reviewed.checkout)
+          throw new SourceError(
+            'STALE_DIGEST',
+            'The Git checkout changed. Review the draft again.',
+          );
+      };
+      if (reviewed === null)
+        throw new SourceError(
+          'STALE_DIGEST',
+          'The source review has expired. Review the draft again.',
+        );
+      checkCheckout();
       const operation = operations[0];
       const change = operation.change;
       if (
@@ -1381,6 +1551,15 @@ export class MutationService {
         operations = [{ ...operation, change: { ...change, src: imported.src } }];
       }
       const prepared = this.prepare(operations, restoration?.contents, false, imported);
+      if (
+        reviewed &&
+        (reviewed.output.size !== prepared.buffers.size ||
+          [...prepared.buffers].some(([file, { after }]) => reviewed.output.get(file) !== after))
+      )
+        throw new SourceError(
+          'STALE_DIGEST',
+          'The proposed output changed. Review the draft again.',
+        );
       if (
         imported &&
         change.embed === true &&
@@ -1421,6 +1600,7 @@ export class MutationService {
       for (const buffer of buffers.values()) check(buffer);
       for (const buffer of buffers.values()) {
         if (!buffer.temporary) continue;
+        checkCheckout();
         check(buffer);
         rename(buffer.temporary, buffer.file);
         buffer.temporary = undefined;

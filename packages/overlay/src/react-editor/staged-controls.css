@@ -85,6 +85,7 @@
 }
 .staged-dialog footer {
   border-block-start: 1px solid var(--editor-border);
+  flex-wrap: wrap;
 }
 .staged-dialog h2 {
   margin: 0;

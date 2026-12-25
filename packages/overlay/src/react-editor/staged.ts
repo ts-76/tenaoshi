@@ -6,6 +6,7 @@ import {
   type StylexChange,
   type StyleState,
   type SourcePreviewResult,
+  type StagedConflict,
 } from '@tenaoshi/core';
 
 type Variant = { group: string; option: string };
@@ -60,9 +61,9 @@ interface Draft {
 
 type Mode = 'instant' | 'staged';
 type Review =
-  | { status: 'idle' | 'loading' }
+  | { status: 'idle' | 'loading' | 'stale' }
   | { status: 'error'; error: string }
-  | { status: 'ready'; files: SourcePreviewFile[] };
+  | { status: 'ready'; files: SourcePreviewFile[]; reviewId?: string; conflict?: StagedConflict };
 
 export interface StagedSnapshot {
   mode: Mode;
@@ -73,12 +74,17 @@ export interface StagedSnapshot {
 
 export function createStagedChanges(options: {
   postToPreview(message: object): void;
-  requestPreview(edits: StagedEdit[]): Promise<SourcePreviewResult>;
-  apply(edits: StagedEdit[]): Promise<void>;
+  capture(draftId: string, files: { filePath: string; expectedDigest: string }[]): void;
+  release(draftId: string): void;
+  requestPreview(edits: StagedEdit[], draftId: string): Promise<SourcePreviewResult>;
+  apply(edits: StagedEdit[], reviewId: string): Promise<void>;
   onChange?(snapshot: StagedSnapshot): void;
 }) {
   const drafts = new Map<string, Draft>();
   const listeners = new Set<() => void>();
+  let draftId: string | undefined;
+  let replayBlocked = false;
+  let deferredReplay: Parameters<typeof replay>[0];
   let state: StagedSnapshot = {
     mode: 'instant',
     count: 0,
@@ -87,6 +93,10 @@ export function createStagedChanges(options: {
   };
 
   function update(change: Partial<StagedSnapshot>) {
+    // A replacement element can have the same source coordinates after a reload.
+    if (!drafts.size) replayBlocked = false;
+    else if (change.review?.status === 'ready') replayBlocked = Boolean(change.review.conflict);
+    else if (change.review && change.review.status !== 'idle') replayBlocked = true;
     state = { ...state, ...change, count: drafts.size };
     options.onChange?.(state);
     for (const listener of listeners) listener();
@@ -216,6 +226,12 @@ export function createStagedChanges(options: {
     if (new TextEncoder().encode(JSON.stringify(edits)).byteLength > 128 * 1024) {
       throw new Error('Review the current draft before staging more text or styles.');
     }
+    draftId ??= crypto.randomUUID();
+    options.capture(draftId, [
+      ...new Map(
+        edits.map(({ file, expectedDigest }) => [file, { filePath: file, expectedDigest }]),
+      ).values(),
+    ]);
     drafts.clear();
     for (const [key, draft] of next) {
       drafts.set(key, draft);
@@ -332,6 +348,11 @@ export function createStagedChanges(options: {
   }
 
   function replay(resolveInstance?: (source: string, knownInstance: string) => string | undefined) {
+    if (replayBlocked) {
+      deferredReplay = resolveInstance;
+      return;
+    }
+    deferredReplay = undefined;
     for (const draft of drafts.values()) {
       if (!resolveInstance) {
         show(draft);
@@ -350,6 +371,9 @@ export function createStagedChanges(options: {
   }
 
   function clear(keep: boolean) {
+    if (draftId) options.release(draftId);
+    draftId = undefined;
+    deferredReplay = undefined;
     options.postToPreview({ type: 'tenaoshi:clear-preview', channel: 'staged', keep });
     options.postToPreview({ type: 'tenaoshi:clear-text-preview', keep });
     drafts.clear();
@@ -357,19 +381,26 @@ export function createStagedChanges(options: {
   }
 
   async function review() {
-    if (!drafts.size || state.applying || state.review.status === 'loading') return;
+    if (!draftId || !drafts.size || state.applying || state.review.status === 'loading') return;
     const pending: Review = { status: 'loading' };
     update({ review: pending });
     try {
       const result = await options.requestPreview(
         [...drafts.values()].map(({ edit: { newRuleFile: _, ...edit } }) => edit),
+        draftId,
       );
       if (state.review !== pending) return;
       update({
         review: result.success
-          ? { status: 'ready', files: result.files }
+          ? {
+              status: 'ready',
+              files: result.files,
+              reviewId: result.reviewId,
+              conflict: result.conflict,
+            }
           : { status: 'error', error: result.error },
       });
+      if (!replayBlocked && deferredReplay) replay(deferredReplay);
     } catch (error) {
       if (state.review === pending)
         update({ review: { status: 'error', error: errorMessage(error) } });
@@ -381,11 +412,13 @@ export function createStagedChanges(options: {
   }
 
   async function apply() {
-    if (state.applying || state.review.status !== 'ready' || !state.review.files.length) return;
+    const { review } = state;
+    if (state.applying || review.status !== 'ready' || !review.reviewId || !review.files.length)
+      return;
     const edits = [...drafts.values()].map(({ edit: { newRuleFile: _, ...edit } }) => edit);
     update({ applying: true });
     try {
-      await options.apply(edits);
+      await options.apply(edits, review.reviewId);
       clear(true);
     } catch (error) {
       update({ review: { status: 'error', error: errorMessage(error) }, applying: false });
@@ -422,7 +455,7 @@ export function createStagedChanges(options: {
     stylexValues,
     tailwindValues,
     invalidateReview() {
-      if (drafts.size && !state.applying) update({ review: { status: 'idle' } });
+      if (drafts.size && !state.applying) update({ review: { status: 'stale' } });
     },
     review,
     apply,
