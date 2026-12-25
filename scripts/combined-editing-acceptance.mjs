@@ -235,10 +235,18 @@ try {
       .getByRole('button', { name: 'Apply changes', exact: true })
       .and(page.locator(':enabled'))
       .waitFor();
+    const activeFrame = await (await frame.owner().elementHandle()).contentFrame();
+    await activeFrame.evaluate(() => history.pushState(null, '', 'details?x=1#more'));
+    const activeUrl = activeFrame.url();
+    const originalLoad = await activeFrame.evaluate(() => performance.timeOrigin);
     const externalHeight = external.replace('    height: 32px;', '    height: 39px;');
     write(sheet, externalHeight);
     await dialog.getByText('Source changed during review.', { exact: false }).waitFor();
+    const navigation = page.waitForEvent('framenavigated', (target) => target === activeFrame);
     await dialog.getByRole('button', { name: 'Reload preview and compare', exact: true }).click();
+    assert.equal((await navigation).url(), activeUrl);
+    await activeFrame.waitForLoadState('domcontentloaded');
+    assert.notEqual(await activeFrame.evaluate(() => performance.timeOrigin), originalLoad);
     await dialog.getByRole('heading', { name: 'Original → draft' }).waitFor();
     await dialog.getByRole('heading', { name: 'Original → current source' }).waitFor();
     await dialog.getByRole('heading', { name: 'Current source → proposed result' }).waitFor();

@@ -34,7 +34,7 @@ export function gitCheckout(root: string) {
 type Match = Pick<MutationOperation, 'line' | 'column' | 'hash'>;
 
 function jsxElements(source: string) {
-  const nodes: { element: t.JSXElement; identity: string }[] = [];
+  const nodes: { element: t.JSXElement; identity: string; shape: string; marked: boolean }[] = [];
   t.traverse(
     parse(source, { sourceType: 'module', plugins: ['jsx', 'typescript'] }),
     (node, ancestors) => {
@@ -52,7 +52,13 @@ function jsxElements(source: string) {
             ? parent.id.name
             : null,
       ]);
-      nodes.push({ element: node, identity: JSON.stringify([scope, identity(source, node)]) });
+      const { name, selfClosing, attributes } = node.openingElement;
+      nodes.push({
+        element: node,
+        identity: JSON.stringify([scope, identity(source, node)]),
+        shape: JSON.stringify([scope, raw(source, name), selfClosing]),
+        marked: Boolean(attribute(attributes, 'key') || attribute(attributes, 'id')),
+      });
     },
   );
   return nodes;
@@ -71,11 +77,16 @@ function attribute(attrs: t.JSXOpeningElement['attributes'], name: string) {
 
 function identity(source: string, node: t.JSXElement) {
   const { name, attributes, selfClosing } = node.openingElement;
-  const marker = attribute(attributes, 'key') ?? attribute(attributes, 'id');
+  const markers = attributes.filter(
+    (attr) =>
+      t.isJSXAttribute(attr) &&
+      t.isJSXIdentifier(attr.name) &&
+      (attr.name.name === 'key' || attr.name.name === 'id'),
+  );
   return JSON.stringify([
     raw(source, name),
     selfClosing,
-    marker?.value && t.isStringLiteral(marker.value) ? raw(source, marker) : null,
+    markers.map((marker) => raw(source, marker)),
   ]);
 }
 
@@ -94,6 +105,14 @@ function jsxTarget(
   // Require a unique source identity in both revisions. Repeated, unkeyed JSX
   // elements cannot safely be distinguished after an insertion or reorder.
   if (baseNodes.filter((node) => node.identity === id).length !== 1) return 'unmatched';
+  // An unmarked sibling can take over the old identity when the original gains a key or id.
+  if (
+    !original.marked &&
+    [baseNodes, currentNodes].some(
+      (nodes) => nodes.filter((node) => node.shape === original.shape).length !== 1,
+    )
+  )
+    return 'unmatched';
   const matches = currentNodes.filter((node) => node.identity === id);
   if (matches.length !== 1) return 'unmatched';
   const [{ element: target }] = matches;

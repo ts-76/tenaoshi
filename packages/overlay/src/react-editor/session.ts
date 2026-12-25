@@ -30,7 +30,7 @@ import {
 } from '@tenaoshi/core';
 import { arrangement, type Arrangement, type LayerBox } from './arrange.js';
 import { workspace } from './workspace.js';
-import { matchingWidths } from './responsive-boards.js';
+import { comparisonUrl, matchingWidths } from './responsive-boards.js';
 import { createMutationTransport } from '../mutation-transport.js';
 import { createSourceMapping, type SelectionRemap } from '../source-mapping.js';
 import {
@@ -913,7 +913,9 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         replayStaged = false;
         if (!staged.getSnapshot().applying)
           staged.replay((source, knownInstance) => {
-            const matches = findLayers(data.tree, source);
+            // A clean review may release this replay after a later render.
+            if (!snapshot.previewReady || replayStaged) return;
+            const matches = findLayers(snapshot.layers, source);
             return matches.length === 1
               ? matches[0].instanceId
               : matches.find((layer) => layer.instanceId === knownInstance)?.instanceId;
@@ -3578,8 +3580,11 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     staged,
     reloadStagedPreview() {
       if (frame) {
+        const ready = snapshot.previewReady;
         update({ previewReady: false });
-        frame.setAttribute('src', frame.src);
+        // Reassigning a URL with a fragment can cause a same-document navigation.
+        if (ready) sendToPreview({ type: 'tenaoshi:reload-preview' });
+        else frame.src = comparisonUrl(preview.href, snapshot.previewPath, snapshot.previewSuffix);
       }
       void staged.review();
     },
