@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { errors } from 'playwright';
 
@@ -16,6 +16,29 @@ export function acceptanceDiagnostics() {
   let finished = false;
   const elapsed = (since) => Math.round(performance.now() - since);
 
+  function report(status, artifacts = {}, durationMs = elapsed(phaseStart)) {
+    try {
+      mkdirSync(output, { recursive: true, mode: 0o700 });
+      writeFileSync(
+        join(output, 'steps.json'),
+        JSON.stringify(
+          {
+            elapsedMs: elapsed(start),
+            stages: [...stages, { name: phase, durationMs, status }],
+            events,
+            omitted,
+            artifacts,
+          },
+          null,
+          2,
+        ) + '\n',
+        { mode: 0o600 },
+      );
+    } catch {
+      console.error('Could not save acceptance diagnostics');
+    }
+  }
+
   function record(kind) {
     if (events.length < 200) events.push({ kind, phase, elapsedMs: elapsed(start) });
     else omitted[kind] = (omitted[kind] ?? 0) + 1;
@@ -27,11 +50,12 @@ export function acceptanceDiagnostics() {
       stages.push({ name: phase, durationMs: elapsed(phaseStart), status: 'passed' });
       phase = name;
       phaseStart = performance.now();
+      // Keep the latest checkpoint even if the outer runner kills a stuck child.
+      report('running');
     },
     async observe(browserPage) {
       if (!output) return;
       page = browserPage;
-      await mkdir(output, { recursive: true, mode: 0o700 });
       // Console bodies, URLs, errors and stacks can carry tokens or personal paths.
       page.on('console', (message) => {
         const type = message.type();
@@ -56,11 +80,7 @@ export function acceptanceDiagnostics() {
           : error?.code === 'ERR_ASSERTION'
             ? 'assertion'
             : 'error';
-      stages.push({
-        name: phase,
-        durationMs: elapsed(phaseStart),
-        status: error ? failure : 'passed',
-      });
+      const durationMs = elapsed(phaseStart);
       const artifacts = {};
       if (error && page) {
         try {
@@ -83,25 +103,7 @@ export function acceptanceDiagnostics() {
           artifacts.trace = 'unavailable';
         }
       }
-      try {
-        await mkdir(output, { recursive: true, mode: 0o700 });
-        await writeFile(
-          join(output, 'steps.json'),
-          JSON.stringify(
-            {
-              elapsedMs: elapsed(start),
-              stages,
-              events,
-              omitted,
-              artifacts,
-            },
-            null,
-            2,
-          ) + '\n',
-        );
-      } catch {
-        console.error('Could not save acceptance diagnostics');
-      }
+      report(error ? failure : 'passed', artifacts, durationMs);
     },
   };
 }

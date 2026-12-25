@@ -7,7 +7,6 @@ export async function captureAcceptance(page, name) {
   const output = process.env.TENAOSHI_ACCEPTANCE_OUTPUT;
   if (!output) throw new Error('Set TENAOSHI_ACCEPTANCE_OUTPUT for visual capture');
 
-  await page.clock.setFixedTime(new Date('2026-01-01T12:00:00Z'));
   if (name === 'hmr-recovered') {
     if (process.env.TENAOSHI_VISUAL_PROBE === 'shift') {
       await page.addStyleTag({ content: '.workbench-header { margin-left: 16px }' });
@@ -18,15 +17,38 @@ export async function captureAcceptance(page, name) {
   }
   await page.mouse.move(0, 0);
   await Promise.all(
-    page.frames().map((frame) => frame.evaluate(() => document.fonts.ready.then(() => {}))),
+    page.frames().map((frame) =>
+      frame.evaluate(async () => {
+        let timer;
+        try {
+          await Promise.race([
+            document.fonts.ready,
+            new Promise((_, reject) => {
+              timer = setTimeout(() => reject(new Error('Fixture fonts did not load')), 5000);
+            }),
+          ]);
+        } finally {
+          clearTimeout(timer);
+        }
+      }),
+    ),
   );
   await page.evaluate(
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   );
-  await page.screenshot({
-    path: join(output, name + '.png'),
-    animations: 'disabled',
-    caret: 'hide',
-    scale: 'css',
-  });
+  const time = await page.evaluate(() => Date.now());
+  const start = performance.now();
+  await page.clock.setFixedTime(new Date('2026-01-01T12:00:00Z'));
+  try {
+    await page.screenshot({
+      path: join(output, name + '.png'),
+      animations: 'disabled',
+      caret: 'hide',
+      scale: 'css',
+      timeout: 10_000,
+    });
+  } finally {
+    // HMR and the remaining acceptance operations need a progressing clock.
+    await page.clock.setSystemTime(time + Math.round(performance.now() - start));
+  }
 }
