@@ -56,6 +56,52 @@ const cases = [
   ['vscode', 'user', 'custom-copilot/mcp-config.json', '${TENAOSHI_MCP_TOKEN}'],
 ] as const;
 
+test.each([
+  ['wrapped', '{\n  "mcpServers": {\n    // shared\n    "other": {"command": "test"},\n  },\n}\n'],
+  ['bare', '{\n  // shared\n  "other": {"command": "test"},\n}\n'],
+])('Copilot preserves a %s shared project configuration', async (format, source) => {
+  const shared = join(directory, '.github/mcp.json');
+  mkdirSync(dirname(shared));
+  writeFileSync(shared, source);
+  const flags = ['--client', 'vscode', '--scope', 'project'];
+  const url = ['--url', editorUrl];
+  expect(await run(['install', ...flags, ...url])).toBe(true);
+  const installed = readFileSync(shared, 'utf8');
+  expect(installed).toContain('// shared');
+  expect(installed).toContain('"other": {"command": "test"},');
+  expect(installed).toContain('"tenaoshi"');
+  expect(installed.includes('"mcpServers"')).toBe(format === 'wrapped');
+  expect(existsSync(join(directory, '.mcp.json'))).toBe(false);
+
+  vi.stubEnv('TENAOSHI_MCP_TOKEN', '');
+  output.length = 0;
+  expect(await run(['doctor', ...flags, ...url])).toBe(false);
+  expect(output.join('\n')).toContain('Configuration: ' + shared);
+  expect(output.join('\n')).toContain('Configuration: expected entry found.');
+  expect(await run(['remove', ...flags])).toBe(true);
+  expect(readFileSync(shared, 'utf8')).toBe(source);
+});
+
+test('Copilot prefers the local file and rechecks that choice after approval', async () => {
+  const local = join(directory, '.mcp.json');
+  const shared = join(directory, '.github/mcp.json');
+  mkdirSync(dirname(shared));
+  const original = '{"shared":{"command":"test"}}';
+  writeFileSync(shared, original);
+  const flags = ['--client', 'vscode', '--scope', 'project'];
+  const install = ['install', ...flags, '--url', editorUrl];
+  const addLocal = vi.fn(async () => {
+    writeFileSync(local, '{"local":{"command":"test"}}');
+    return true;
+  });
+  expect(await run(install, addLocal)).toBe(false);
+  expect(output.join('\n')).toContain('active configuration file changed after preview');
+  expect(readFileSync(shared, 'utf8')).toBe(original);
+  expect(await run(install)).toBe(true);
+  expect(readFileSync(local, 'utf8')).toContain('"tenaoshi"');
+  expect(readFileSync(shared, 'utf8')).toBe(original);
+});
+
 test.each(cases)(
   '%s %s reviews, installs once and restores configuration',
   async (client, scope, relative, auth) => {

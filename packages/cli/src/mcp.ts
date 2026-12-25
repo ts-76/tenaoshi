@@ -97,10 +97,11 @@ export async function runMcp(
     return false;
   }
 
-  const config = client === 'manual' ? undefined : target(client, scope, directory);
+  let config: ReturnType<typeof target> | undefined;
   let url: URL | undefined;
   try {
     url = values.url === undefined ? undefined : endpoint(values.url);
+    config = client === 'manual' ? undefined : target(client, scope, directory);
     print(
       `Client: ${client} | Scope: ${scope} | Configuration: ${config?.path ?? 'managed in your client'}`,
     );
@@ -150,6 +151,10 @@ export async function runMcp(
       print('No changes applied. Run interactively and answer y to apply the displayed diff.');
       return true;
     }
+    if (client !== 'manual' && target(client, scope, directory).path !== config.path)
+      throw new McpConfigError(
+        'The active configuration file changed after preview. Run the command again to review the new diff.',
+      );
     plan.apply();
     print(
       remove

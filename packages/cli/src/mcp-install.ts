@@ -22,6 +22,7 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   configuredEntry,
   deleteEntry,
+  entryLabel,
   insertEntry,
   McpConfigError,
   snippet,
@@ -154,7 +155,7 @@ export function planInstall(config: Target, desired: object | null) {
     return {
       diff: (config.toml
         ? snippet(config, desired)
-        : 'mcpServers.tenaoshi = ' + JSON.stringify(desired, null, 2)
+        : entryLabel(config, previous.source) + ' = ' + JSON.stringify(desired, null, 2)
       )
         .split('\n')
         .map((line) => '+ ' + line)
@@ -203,7 +204,7 @@ export function planInstall(config: Target, desired: object | null) {
   return {
     diff:
       '- ' +
-      (config.toml ? '[mcp_servers.tenaoshi]' : 'mcpServers.tenaoshi') +
+      entryLabel(config, source) +
       (next === null ? '\n- Remove the configuration file created by Tenaoshi.' : ''),
     apply() {
       withLock(config.path, () => {

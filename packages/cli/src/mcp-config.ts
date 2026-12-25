@@ -1,3 +1,4 @@
+import { lstatSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -41,6 +42,7 @@ export function endpoint(value: string): URL {
 export function target(client: Exclude<Client, 'manual'>, scope: Scope, directory: string) {
   const home = homedir();
   const project = scope === 'project';
+  const copilotProject = client === 'vscode' && project;
   const files = {
     claude: project ? resolve(directory, '.mcp.json') : resolve(home, '.claude.json'),
     codex: resolve(
@@ -52,11 +54,18 @@ export function target(client: Exclude<Client, 'manual'>, scope: Scope, director
       ? resolve(directory, '.mcp.json')
       : resolve(process.env.COPILOT_HOME || resolve(home, '.copilot'), 'mcp-config.json'),
   };
+  const preferred = files[client];
+  const shared = resolve(directory, '.github/mcp.json');
+  const useShared =
+    copilotProject &&
+    !lstatSync(preferred, { throwIfNoEntry: false }) &&
+    lstatSync(shared, { throwIfNoEntry: false });
   return {
-    path: files[client],
+    path: useShared ? shared : preferred,
     client,
     toml: client === 'codex',
-    jsonc: client === 'cursor',
+    jsonc: client === 'cursor' || copilotProject,
+    copilotProject,
   };
 }
 
@@ -134,10 +143,12 @@ function parseConfig(config: Target, source: string) {
   }
 
   if (tree) {
-    const servers = findNodeAtLocation(tree, [key]);
+    const wrapper = findNodeAtLocation(tree, [key]);
+    const bare = config.copilotProject && !wrapper && Boolean(tree.children?.length);
+    const servers = bare ? tree : wrapper;
     if (servers && servers.type !== 'object')
       throw new McpConfigError('The MCP server map must be an object.');
-    const existing = findNodeAtLocation(tree, [key, 'tenaoshi']);
+    const existing = servers && findNodeAtLocation(servers, ['tenaoshi']);
     return { tree, servers, existing, value: existing && jsonValue(existing) };
   }
 
@@ -165,6 +176,17 @@ export function configuredEntry(config: Target, source: string | null) {
   return source === null ? undefined : parseConfig(config, source).value;
 }
 
+function bareEntry(config: Target, source: string | null) {
+  if (!config.copilotProject || source === null) return false;
+  const { tree, servers } = parseConfig(config, source);
+  return tree === servers;
+}
+
+export function entryLabel(config: Target, source: string | null) {
+  if (config.toml) return '[mcp_servers.tenaoshi]';
+  return bareEntry(config, source) ? 'tenaoshi' : 'mcpServers.tenaoshi';
+}
+
 export function insertEntry(config: Target, source: string | null, value: object) {
   const newline = source?.includes('\r\n') ? '\r\n' : '\n';
   if (config.toml) {
@@ -178,7 +200,7 @@ export function insertEntry(config: Target, source: string | null, value: object
   const property = servers
     ? JSON.stringify({ tenaoshi: value }, null, 2).slice(2, -2)
     : snippet(config, value).slice(2, -2);
-  const indentation = servers ? '  ' : '';
+  const indentation = servers && servers !== tree ? '  ' : '';
   const text =
     newline +
     property
@@ -192,7 +214,8 @@ export function insertEntry(config: Target, source: string | null, value: object
 
 export function deleteEntry(config: Target, source: string, value: object) {
   if (!config.toml) {
-    return applyEdits(source, modify(source, ['mcpServers', 'tenaoshi'], undefined, {}));
+    const path = bareEntry(config, source) ? ['tenaoshi'] : ['mcpServers', 'tenaoshi'];
+    return applyEdits(source, modify(source, path, undefined, {}));
   }
   // Remove an intact TOML block, then check that only this server disappeared. The
   // same text could also appear in an unrelated multiline string.
