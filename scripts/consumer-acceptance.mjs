@@ -8,7 +8,6 @@ import { execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
-import { createServer as createNetServer } from 'node:net';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const temp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'tenaoshi-consumer-')));
@@ -159,13 +158,9 @@ function h(tag, attrs, ...children) {
   });
   await vite.listen();
   const targetPort = vite.httpServer.address().port;
-  const reserve = createNetServer();
-  await new Promise((resolve) => reserve.listen(0, '127.0.0.1', resolve));
-  const editorPort = reserve.address().port;
-  await new Promise((resolve) => reserve.close(resolve));
   fs.writeFileSync(
     path.join(project, 'tenaoshi.config.json'),
-    JSON.stringify({ port: editorPort, targetPort, defaultViewport: { width: 800, height: 600 } }),
+    JSON.stringify({ port: 0, targetPort, defaultViewport: { width: 800, height: 600 } }),
   );
   cli = spawn(process.execPath, [cliPath, '--no-skills'], {
     cwd: project,
@@ -179,11 +174,11 @@ function h(tag, attrs, ...children) {
   cli.stderr.on('data', (data) => {
     logs += data;
   });
-  // Wait for the installed CLI to report a listening server.
+  // The installed CLI binds port zero and reports the OS-assigned port.
   const origin = await new Promise((resolve, reject) => {
     const deadline = Date.now() + 20000;
     const poll = setInterval(() => {
-      const match = logs.match(/ws:\/\/(?:localhost|127\.0\.0\.1):(\d+)/);
+      const match = logs.match(/server listening on ws:\/\/127\.0\.0\.1:(\d+)\r?\n/);
       if (match && Number(match[1]) > 0) {
         clearInterval(poll);
         resolve(`http://127.0.0.1:${match[1]}`);
@@ -193,6 +188,7 @@ function h(tag, attrs, ...children) {
       }
     }, 100);
   });
+  console.log(`PASS: installed CLI reported its OS-assigned listening port (${origin})`);
   browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1600, height: 1000 } });
   const outbound = [];
