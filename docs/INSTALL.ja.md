@@ -12,26 +12,21 @@ pnpm add -D tenaoshi
 
 ## 最初の編集
 
-既存のワークスペースの外に空のディレクトリを用意し、そこで次のコマンドを実行します。リポジトリは設定済みの [React サンプル](../examples/first-edit) をコピーするために使います。Tenaoshi 本体のビルドは不要です。
+任意のディレクトリで playground を起動できます。[React サンプル](../examples/first-edit) は一時ディレクトリに展開され、その場所がターミナルに表示されます。
 
 ```sh
-git clone --depth 1 https://github.com/ts-76/tenaoshi.git
-cd tenaoshi
-cp -R examples/first-edit ../tenaoshi-first-edit
-cd ../tenaoshi-first-edit
-pnpm add -D tenaoshi
-pnpm exec tenaoshi doctor
-pnpm run dev
+pnpm dlx tenaoshi playground
 ```
-
-エージェント用スキルのインストールは任意です。
 
 1. ターミナルの `[Tenaoshi] Editor:` に続く URL を開きます。
 2. **Desktop** と **即時保存**（Instant）を選び、プレビューの **First edit** ボタンをクリックします。
 3. **幅**（Width）に `240` を入力し、Enter を押します。
 4. `card.css` の幅が `180px` から `240px` に変わり、`App.jsx` に変更がないことを確認します。
 5. **ライブプレビューを開く** を押し、新しく開いたタブだけを再読み込みします。ボタンの幅が 240px のままになっていることを確認します。
-6. 元の編集タブで **元に戻す** を押します。両方のタブでボタンの幅が 180px に戻り、`card.css` の値も `180px` に戻ったことを確認します。終了時は Ctrl+C でサーバーを止めます。
+6. 元の編集タブで **元に戻す** を押します。両方のタブでボタンの幅が 180px に戻り、`card.css` の値も `180px` に戻ったことを確認します。
+7. **Mobile** に切り替え、ボタンの余白が狭くなることを確認します。**デザイントークン**で `--button-accent` の変更を試せます。ボタンを選んで**注釈**を開き、**レイヤーに注釈**でローカルの下書きを作れます。
+
+ターミナルで `reset` と入力して Enter を押すと、サンプルの編集と下書きが初期化されます。リセット後に表示された URL を開き直してください。Ctrl+C で終了すると、一時ファイルも削除されます。
 
 ## 対話形式で導入する
 
@@ -64,7 +59,7 @@ pnpm exec tenaoshi setup
 
 ## Next.js App Router
 
-[最初の編集](#最初の編集)で取得した Tenaoshi リポジトリのルートで次を実行します。サンプルが手元にない場合は、最初の `git clone` と `cd tenaoshi` だけを先に実行してください。Next.js 16.5.1、React 19.3.1、Node.js 24 のローカル開発環境で検証しました。
+Tenaoshi リポジトリのルートで次を実行します。Next.js 16.5.1、React 19.3.1、Node.js 24 のローカル開発環境で検証しました。
 
 ```sh
 cp -R examples/next-app ../tenaoshi-next
