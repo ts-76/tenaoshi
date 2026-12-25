@@ -140,6 +140,25 @@ try {
     await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
     assert.equal(await width.inputValue(), '116');
     await files();
+    await width.fill('118');
+    await width.press('Enter');
+    await confirm.getByText(/Current: .*Tailwind/).waitFor();
+    // CSSOM updates do not emit a file-change event while the dialog is open.
+    await sample.evaluate((el) => {
+      for (const sheet of el.ownerDocument.styleSheets) {
+        for (const rule of sheet.cssRules) {
+          if (rule.selectorText === '.card') rule.style.width = '120px';
+        }
+      }
+    });
+    await rendered(120);
+    await confirm.getByRole('button', { name: 'Save to current destination' }).click();
+    await page
+      .getByText(/destination changed during review/)
+      .first()
+      .waitFor();
+    assert.equal(await width.inputValue(), '118');
+    await files();
     await page.reload();
     await select('Utility');
     await choose('Viewport', 'iPhone 14');

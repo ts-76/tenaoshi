@@ -2073,14 +2073,14 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     const widthAtReview = frame?.clientWidth || context.width;
     const styleRulesAtReview = snapshot.styleRulesRevision;
     const previewStylesAtReview = snapshot.previewStylesRevision;
-    if (visibleScopeStillCurrent) {
+    async function readCurrentDestination(): Promise<DestinationContext> {
       const latest = await readAutoStyleContext(
         ref,
         target.instanceId,
         widthAtReview,
         readStyleSources(target),
       );
-      context = {
+      return {
         ...latest,
         preferred: shown.preferred,
         state: shown.state,
@@ -2091,13 +2091,9 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         stylexValues: shown.stylexValues,
       };
     }
-    const inline =
-      target.inlineStyle !== undefined || properties.some(context.inlineHas)
-        ? await inspectInline(ref, target.inlineStyle)
-        : [];
-    if (context.preferred === 'auto' && context.matchedRules) {
-      const mixedRoutes = await mixedStyleRoutes(
-        context,
+    const readRoutes = (current: DestinationContext) =>
+      mixedStyleRoutes(
+        current,
         target.styles,
         async (traceNames) =>
           (
@@ -2105,11 +2101,18 @@ export function createEditorSession(config: EditorConfig, location: Location) {
               type: 'tenaoshi:inspector-rules',
               instanceId: target.instanceId,
               traceNames,
-              traceState: context.state,
+              traceState: current.state,
             })
           ).trace,
         properties,
       );
+    if (visibleScopeStillCurrent) context = await readCurrentDestination();
+    const inline =
+      target.inlineStyle !== undefined || properties.some(context.inlineHas)
+        ? await inspectInline(ref, target.inlineStyle)
+        : [];
+    if (context.preferred === 'auto' && context.matchedRules) {
+      const mixedRoutes = await readRoutes(context);
       for (const property of properties) {
         if (context.mixedRoutes && context.mixedRoutes.get(property) !== mixedRoutes.get(property))
           throw new Error(mixedStyleReason);
@@ -2164,6 +2167,23 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         }))
       )
         throw new Error(translate('Save canceled. Your input is still available.'));
+      if (changed.length) {
+        // CSSOM changes during confirmation need not bump the editor's revision counters.
+        const current = await readCurrentDestination();
+        if (current.preferred === 'auto' && current.matchedRules)
+          current.mixedRoutes = await readRoutes(current);
+        for (const property of properties) {
+          if (
+            destinationKey(summarizeDestination(target, current, property)) !==
+            destinationKey(summarizeDestination(target, context, property))
+          )
+            throw new Error(
+              translate(
+                'The writeback destination changed during review. Review it again before saving.',
+              ),
+            );
+        }
+      }
     }
     const edits: StagedEdit[] = [];
     const width = styles.width != null && resolveStyleDestination(context, 'width');
