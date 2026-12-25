@@ -19,14 +19,19 @@
   align-items: center;
   gap: 4px;
 }
-.diagnostic-report pre {
+.diagnostic-report textarea {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
   max-block-size: 40vh;
-  overflow: auto;
   margin: 8px 0;
   padding: 12px;
   border: 1px solid var(--editor-border);
   border-radius: 4px;
-  font-size: 12px;
+  background: var(--editor-panel);
+  color: inherit;
+  font: 12px/1.5 monospace;
+  resize: none;
 }
 .diagnostic-report footer {
   justify-content: flex-end;

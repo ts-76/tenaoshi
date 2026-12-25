@@ -23,6 +23,7 @@ export function DiagnosticReport({
   const t = useMessages();
   const heading = useId();
   const dialog = useRef<HTMLDialogElement>(null);
+  const preview = useRef<HTMLTextAreaElement>(null);
   const [excluded, setExcluded] = useState<Section[]>([]);
   const [copy, setCopy] = useState<{ json: string; succeeded: boolean }>();
   const included = sections.filter(([key]) => !excluded.includes(key));
@@ -32,18 +33,28 @@ export function DiagnosticReport({
     2,
   );
   const empty = included.length === 0;
+  const clipboard = navigator.clipboard;
+  const canCopy = typeof clipboard?.writeText === 'function';
 
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
 
   async function copyReport() {
-    try {
-      await navigator.clipboard.writeText(json);
-      setCopy({ json, succeeded: true });
-    } catch {
-      setCopy({ json, succeeded: false });
+    if (canCopy) {
+      try {
+        await clipboard.writeText(json);
+        setCopy({ json, succeeded: true });
+        return;
+      } catch {
+        // A denied clipboard write can still be copied using the browser's Copy command.
+      }
     }
+    const field = preview.current;
+    if (field?.value !== json) return;
+    field.focus();
+    field.select();
+    setCopy({ json, succeeded: false });
   }
 
   function saveReport() {
@@ -90,21 +101,26 @@ export function DiagnosticReport({
               </label>
             ))}
           </fieldset>
-          <pre aria-label={t('Report JSON')} tabIndex={0}>
-            {json}
-          </pre>
+          <textarea
+            ref={preview}
+            aria-label={t('Report JSON')}
+            value={json}
+            rows={12}
+            readOnly
+            spellCheck={false}
+          />
           <p role="status">
             {copy?.json === json &&
               t(
                 copy.succeeded
                   ? 'Report copied.'
-                  : 'Could not copy the report. Select the JSON or save it.',
+                  : 'JSON selected. Use your browser’s Copy command.',
               )}
           </p>
         </div>
         <footer>
           <Button
-            label={t('Copy JSON')}
+            label={t(canCopy ? 'Copy JSON' : 'Select JSON')}
             size="sm"
             variant="secondary"
             isDisabled={empty}

@@ -7,6 +7,7 @@ import { acceptanceDiagnostics } from './acceptance-diagnostics.mjs';
 import { pollPreview } from './acceptance-poll.mjs';
 import { captureAcceptance, visualAcceptance } from './acceptance-screenshot.mjs';
 import { createServer } from 'vite';
+import { resolveConfig } from '@tenaoshi/core';
 import { TenaoshiServer } from '../dist/index.js';
 import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
 
@@ -21,6 +22,7 @@ createRoot(document.getElementById('root')).render(<button className="sample">He
 const stylesheet = '.sample { width: 80px; }\n';
 const put = (name, text) => writeFile(join(root, name), text);
 const diagnostics = acceptanceDiagnostics();
+const remoteHostname = 'tenaoshi-diagnostic.test';
 let app, editor, browser;
 async function runAcceptance() {
   await put('package.json', manifest);
@@ -48,9 +50,16 @@ async function runAcceptance() {
   const port = app.httpServer.address().port;
   editor = new TenaoshiServer(0, port, undefined, root);
   await editor.start();
-  browser = await chromium.launch({ channel: 'chromium' });
-  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1500, height: 1000 } });
-  page.setDefaultTimeout(12000);
+  browser = await chromium.launch({
+    channel: 'chromium',
+    args: [`--host-resolver-rules=MAP ${remoteHostname} 127.0.0.1`],
+  });
+  const context = await browser.newContext({
+    locale: 'en-US',
+    viewport: { width: 1500, height: 1000 },
+  });
+  context.setDefaultTimeout(12000);
+  const page = await context.newPage();
   const origin = 'http://127.0.0.1:' + editor.server.address().port;
   const secrets = {
     exception: 'test-secret-exception',
@@ -127,15 +136,16 @@ async function runAcceptance() {
   const refresh = health.getByRole('button', { name: 'Diagnose again' });
   if (!visualAcceptance) {
     diagnostics.step('private diagnostic report preview, copy and download');
-    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
     const exportReport = health.getByRole('button', { name: 'Diagnostic report', exact: true });
     const report = page.getByRole('dialog', { name: 'Diagnostic report' });
-    const json = report.locator('pre');
+    const json = report.getByRole('textbox', { name: 'Report JSON' });
     const copy = report.getByRole('button', { name: 'Copy JSON' });
     const save = report.getByRole('button', { name: 'Save JSON' });
     async function checkExports() {
-      const preview = await json.textContent();
+      const preview = await json.inputValue();
       assert.ok(preview);
+      assert.doesNotMatch(preview, /test-secret-/);
       assert.doesNotMatch(await report.innerText(), /test-secret-/);
       await copy.click();
       await report.getByRole('status').getByText('Report copied.').waitFor();
@@ -180,7 +190,7 @@ async function runAcceptance() {
     });
     await report.getByRole('checkbox', { name: 'Connection status' }).uncheck();
     await report.getByRole('checkbox', { name: 'Diagnostic checks' }).uncheck();
-    assert.equal(await json.textContent(), '{}');
+    assert.equal(await json.inputValue(), '{}');
     assert.ok(await copy.isDisabled());
     assert.ok(await save.isDisabled());
     await page.keyboard.press('Escape');
@@ -196,7 +206,7 @@ async function runAcceptance() {
       .getByText(/could not read the server report/)
       .waitFor();
     await exportReport.click();
-    const unavailable = JSON.parse(await json.textContent());
+    const unavailable = JSON.parse(await json.inputValue());
     assert.equal(unavailable.environment.tenaoshiVersion, null);
     assert.equal(unavailable.connection.editor, 'ready');
     assert.ok(unavailable.errorCodes.includes('HEALTH_REPORT_UNAVAILABLE'));
@@ -294,6 +304,63 @@ async function runAcceptance() {
   console.log(
     'PASS Project Health detects writable, read-only and disconnected Vite states without changing source',
   );
+
+  diagnostics.step('manual copy on remote HTTP');
+  await editor.stop();
+  const remoteAccess = { bindAddress: '127.0.0.1', allowedHosts: [], allowedOrigins: [] };
+  const config = resolveConfig({ remoteAccess });
+  editor = new TenaoshiServer(0, port, config, root);
+  await editor.start();
+  const host = `${remoteHostname}:${editor.servedPort()}`;
+  const remote = `http://${host}`;
+  remoteAccess.allowedHosts.push(host);
+  remoteAccess.allowedOrigins.push(remote);
+  const remotePage = await context.newPage();
+  await diagnostics.observe(remotePage);
+  await remotePage.goto(remote);
+  assert.deepEqual(
+    await remotePage.evaluate(() => ({
+      secure: isSecureContext,
+      clipboard: typeof navigator.clipboard,
+    })),
+    { secure: false, clipboard: 'undefined' },
+  );
+  await remotePage.getByRole('button', { name: 'Project Health', exact: true }).click();
+  const remoteHealth = remotePage.getByRole('dialog', { name: 'Project Health' });
+  await remoteHealth.getByText(/^Connected[. ]/).waitFor();
+  await remoteHealth.getByRole('button', { name: 'Diagnostic report', exact: true }).click();
+  const remoteReport = remotePage.getByRole('dialog', { name: 'Diagnostic report' });
+  await remoteReport.getByRole('checkbox', { name: 'Environment and version' }).uncheck();
+  const field = remoteReport.getByRole('textbox', { name: 'Report JSON' });
+  const preview = await field.inputValue();
+  const filtered = JSON.parse(preview);
+  assert.equal(filtered.connection.editor, 'ready');
+  assert.ok(!Object.hasOwn(filtered, 'environment'));
+  await remoteReport.getByRole('button', { name: 'Select JSON' }).click();
+  await remoteReport
+    .getByRole('status')
+    .getByText(/JSON selected/)
+    .waitFor();
+  assert.deepEqual(
+    await field.evaluate((el) => ({
+      focused: el === document.activeElement,
+      selected: el.value.slice(el.selectionStart, el.selectionEnd),
+    })),
+    { focused: true, selected: preview },
+  );
+  await field.press('ControlOrMeta+c');
+  // Read the actual clipboard from a secure origin.
+  const clipboardPage = await context.newPage();
+  try {
+    await clipboardPage.route(origin + '/', (route) => route.fulfill({ body: 'Clipboard check' }));
+    await clipboardPage.goto(origin);
+    await clipboardPage.bringToFront();
+    assert.equal(await clipboardPage.evaluate(() => navigator.clipboard.readText()), preview);
+  } finally {
+    await clipboardPage.close();
+    await remotePage.close();
+  }
+  console.log('PASS remote HTTP report selects only the filtered JSON for manual copy');
 }
 
 try {

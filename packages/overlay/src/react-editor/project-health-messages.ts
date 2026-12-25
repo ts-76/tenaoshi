@@ -9,10 +9,11 @@ export const projectHealthJapanese = {
   'Processing time': '処理時間',
   'Report JSON': 'レポートの JSON',
   'Copy JSON': 'JSON をコピー',
+  'Select JSON': 'JSON を選択',
   'Save JSON': 'JSON を保存',
   'Report copied.': 'レポートをコピーしました。',
-  'Could not copy the report. Select the JSON or save it.':
-    'レポートをコピーできませんでした。JSON を選択するか、ファイルに保存してください。',
+  'JSON selected. Use your browser’s Copy command.':
+    'JSON を選択しました。ブラウザーのコピー操作でコピーできます。',
   'Diagnose again': '再診断',
   Healthy: '正常',
   'Needs attention': '要対応',
