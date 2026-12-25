@@ -596,6 +596,13 @@ try {
   const removal = page.getByRole('alertdialog');
   await sharedWidth.click();
   assert.match(await removal.innerText(), /Mobile .*iPhone 14 .*Pixel 7/);
+  // Neither canvas nor editing shortcuts reach the page behind the question.
+  const hand = page.getByRole('button', { name: 'Hand tool', exact: true, includeHidden: true });
+  const handBefore = await hand.getAttribute('aria-pressed');
+  await page.keyboard.press('h');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('ControlOrMeta+z');
+  assert.equal(await hand.getAttribute('aria-pressed'), handBefore);
   await page.keyboard.press('Escape');
   await removal.waitFor({ state: 'detached' });
   assert.equal(read('responsive.css'), beforeDraft);

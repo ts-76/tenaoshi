@@ -28,6 +28,8 @@ function ConfirmDialog({ resolve, question, action, detail }: ToiProps<boolean> 
     <dialog
       ref={dialog}
       role="alertdialog"
+      // Canvas shortcuts skip events from inside a modal marked this way.
+      aria-modal="true"
       className="staged-dialog confirm-dialog"
       aria-labelledby={id}
       // Closing before the promise settles lets the browser return focus to the control that asked.
@@ -60,5 +62,10 @@ function ConfirmDialog({ resolve, question, action, detail }: ToiProps<boolean> 
  * after awaiting, act on a value that carries its revision, or check the state again.
  */
 export function confirmAction(confirmation: Confirmation): Promise<boolean> {
+  // toi needs randomUUID, which browsers hide from a remote editor opened over plain HTTP.
+  if (typeof crypto.randomUUID !== 'function')
+    return Promise.resolve(
+      window.confirm([confirmation.question, confirmation.detail].filter(Boolean).join('\n')),
+    );
   return toi(ConfirmDialog, confirmation);
 }
