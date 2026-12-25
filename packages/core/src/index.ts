@@ -86,3 +86,4 @@ export type { DeclarationTrace, TraceDeclaration } from './declaration-trace.js'
 export { clipboardMarkup, type ClipboardNode } from './clipboard-markup.js';
 export { assetPaste, markLayerCopy } from './window-messages.js';
 export { motionUtility } from './motion-utility.js';
+export { diagnose as diagnoseProject, inspectConfig, type ViteTarget } from './project-doctor.js';
