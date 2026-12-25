@@ -446,6 +446,19 @@ try {
           header.scrollWidth <= header.clientWidth && header.scrollHeight <= header.clientHeight,
       ),
   );
+  const releaseTrigger = page.getByRole('button', { name: /^リリース履歴/ });
+  const releaseDialog = page.getByRole('dialog', { name: 'リリース履歴', exact: true });
+  await releaseTrigger.click();
+  await releaseDialog
+    .getByRole('combobox', { name: 'リリース', exact: true })
+    .selectOption('0.2.0');
+  await releaseDialog.getByRole('heading', { name: '破壊的変更' }).waitFor();
+  const closeRelease = releaseDialog.getByRole('button', { name: '閉じる', exact: true });
+  await closeRelease.press('Control+k');
+  assert.equal(await paletteModal.count(), 0);
+  await closeRelease.click();
+  await releaseDialog.waitFor({ state: 'hidden' });
+  await focused(releaseTrigger);
   await narrowTrigger.click();
   const narrowDialog = page.getByRole('dialog', { name: 'コマンドパレット', exact: true });
   await focused(narrowDialog.getByRole('combobox'));
