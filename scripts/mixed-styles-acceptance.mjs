@@ -263,6 +263,16 @@ try {
     await select('Module');
     await saveTo('Card.module.css');
     await overview.getByText(/Card\.module\.css:1$/).waitFor();
+    await page.setViewportSize({ width: 320, height: 800 });
+    const properties = button('Properties');
+    if ((await properties.getAttribute('aria-expanded')) !== 'true') await properties.click();
+    await overview.getByText(/Card\.module\.css:1$/).waitFor();
+    assert.ok(
+      await overview.evaluate(
+        (el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth,
+      ),
+    );
+    await page.setViewportSize({ width: 1500, height: 1000 });
     const moduleWidth = async (n) =>
       assert.equal(
         await pollPreview(
