@@ -69,6 +69,7 @@ export function ProjectHealth({
   const css = previewConnected ? report?.css : undefined;
   // Without a mapped selection the server can only check the project directory.
   const writable = snapshot.selection && !snapshot.sourceReady ? 'unverified' : server?.writable;
+  const hasSourceIds = open && previewConnected && editor.hasPreviewSourceIds();
   const rows: Row[] = [
     {
       label: 'Static configuration (doctor)',
@@ -123,14 +124,14 @@ export function ProjectHealth({
       label: 'Source identifiers',
       state: !previewConnected
         ? 'unknown'
-        : !editor.hasPreviewSourceIds()
+        : !hasSourceIds
           ? 'action'
           : instance && !snapshot.sourceReady
             ? 'action'
             : 'ok',
       detail: !previewConnected
         ? t('Connect the preview to check its source identifiers.')
-        : !editor.hasPreviewSourceIds()
+        : !hasSourceIds
           ? t(
               'No source identifiers were observed. Check the stamping integration and reload the preview.',
             )
@@ -247,17 +248,18 @@ export function ProjectHealth({
               </p>
             )}
             <dl>
-              {rows.map(({ label, state, detail, raw }) => (
-                <div key={label} data-health-state={state}>
-                  <dt>
-                    {t(label)} <span>{t(stateLabel[state])}</span>
-                  </dt>
-                  <dd>
-                    {detail}
-                    {raw && <p className="project-health-doctor">{raw}</p>}
-                  </dd>
-                </div>
-              ))}
+              {open &&
+                rows.map(({ label, state, detail, raw }) => (
+                  <div key={label} data-health-state={state}>
+                    <dt>
+                      {t(label)} <span>{t(stateLabel[state])}</span>
+                    </dt>
+                    <dd>
+                      {detail}
+                      {raw && <p className="project-health-doctor">{raw}</p>}
+                    </dd>
+                  </div>
+                ))}
             </dl>
           </div>
           <footer>
