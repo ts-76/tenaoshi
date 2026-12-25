@@ -3506,8 +3506,11 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     staged,
     reloadStagedPreview() {
       if (frame) {
+        const ready = snapshot.previewReady;
         update({ previewReady: false });
-        frame.src = comparisonUrl(preview.href, snapshot.previewPath, snapshot.previewSuffix);
+        // Reassigning a URL with a fragment can cause a same-document navigation.
+        if (ready) sendToPreview({ type: 'tenaoshi:reload-preview' });
+        else frame.src = comparisonUrl(preview.href, snapshot.previewPath, snapshot.previewSuffix);
       }
       void staged.review();
     },
