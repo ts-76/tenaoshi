@@ -80,6 +80,12 @@ async function reviewRecovery(editor: EditorSession, draft: SavedDraft, notes: N
       ? [{ ...field, target: { ...field.target, instanceId: layer.instanceId } }]
       : [];
   });
+  const currentStage = editor.staged.getSnapshot();
+  const usableFields = fields.filter((field) => {
+    if (!currentStage.count || (field.mode ?? 'instant') === currentStage.mode) return true;
+    conflicts.add(field.target.file);
+    return false;
+  });
   const layer = draft.selection && layerFor(draft.selection);
   let restoreAnnotation = annotation;
   if (annotation) {
@@ -99,7 +105,7 @@ async function reviewRecovery(editor: EditorSession, draft: SavedDraft, notes: N
     conflicts: [...conflicts],
     staged: restoreStaged,
     annotation: restoreAnnotation,
-    fields,
+    fields: usableFields,
     layer,
   };
 }
@@ -152,6 +158,8 @@ export function DraftRecovery({
       if (result.staged) {
         if (!editor.staged.restore(result.staged)) throw Error('Another draft is already open.');
         editor.replayRecoveredStage();
+      } else if (result.fields.length) {
+        editor.staged.setMode(result.fields.at(-1)?.mode ?? 'instant');
       }
       if (result.annotation) {
         notes.setComposer(result.annotation);

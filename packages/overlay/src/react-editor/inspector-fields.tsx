@@ -206,7 +206,8 @@ export function usePropertyDraft(
   const target = editor.recoverySelection(selection);
   const source =
     property === 'text' ? { scope: 'text', revisions: [] } : styleAccess?.recovery?.(property);
-  const field = target && source && { ...source, target, property, value: '' };
+  const mode = editor.staged.getSnapshot().mode;
+  const field = target && source && { ...source, target, property, mode, value: '' };
   const recovered = useSyncExternalStore(editor.drafts?.subscribe ?? noSubscription, () =>
     editor.drafts?.getProperty(field),
   );

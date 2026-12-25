@@ -8,6 +8,7 @@ export type DraftView = { zoom: number | null; x: number; y: number };
 export type DraftProperty = {
   target: DraftSelection;
   property: StyleProperty | 'text';
+  mode?: 'instant' | 'staged';
   scope: string;
   value: string;
   revisions: SourceRevision[];
@@ -36,7 +37,7 @@ const empty = (): Draft => ({ fields: [] });
 const hasDraft = (draft: Draft) =>
   !!(draft.staged || draft.annotation || draft.fields.length || draft.selection);
 
-type Entry = { draft?: SavedDraft; view?: DraftView; savedAt: number };
+type Entry = { draft?: SavedDraft; pending?: SavedDraft[]; view?: DraftView; savedAt: number };
 
 export function readDraftEntry(storage: Storage, key: string, now: number): Entry | undefined {
   const raw = storage.getItem(key);
@@ -51,21 +52,20 @@ export function readDraftEntry(storage: Storage, key: string, now: number): Entr
           (!Number.isFinite(entry.view.zoom) || entry.view.zoom < 0.1 || entry.view.zoom > 4)))
     )
       delete entry.view;
-    if (
-      !Number.isFinite(entry.savedAt) ||
-      entry.savedAt + draftLifetime <= now ||
-      (entry.draft &&
-        (!Array.isArray(entry.draft.fields) ||
-          !Number.isFinite(entry.draft.savedAt) ||
-          entry.draft.savedAt + draftLifetime <= now))
-    ) {
-      // The view and the recovery offer expire independently.
-      if (Number.isFinite(entry.savedAt) && entry.savedAt + draftLifetime > now) {
-        delete entry.draft;
+    if (Number.isFinite(entry.savedAt) && entry.savedAt + draftLifetime > now) {
+      const fresh = (draft: SavedDraft) =>
+        Array.isArray(draft?.fields) &&
+        Number.isFinite(draft.savedAt) &&
+        draft.savedAt + draftLifetime > now;
+      const filtered = entry.pending?.filter(fresh);
+      const expiredDraft = entry.draft && !fresh(entry.draft);
+      if (expiredDraft || filtered?.length !== entry.pending?.length) {
+        if (expiredDraft) delete entry.draft;
+        entry.pending = filtered;
         storage.setItem(key, JSON.stringify(entry));
-        return entry;
       }
-    } else return entry;
+      return entry;
+    }
   } catch (error) {
     if (!(error instanceof SyntaxError || error instanceof TypeError)) throw error;
   }
@@ -100,8 +100,15 @@ async function tabStorage() {
   return storage;
 }
 
-export function propertyDraftKey({ target, scope, property }: DraftProperty) {
-  return JSON.stringify([target.path, target.source, target.instanceId, scope, property]);
+export function propertyDraftKey({ target, scope, property, mode }: DraftProperty) {
+  return JSON.stringify([
+    target.path,
+    target.source,
+    target.instanceId,
+    scope,
+    property,
+    mode ?? 'instant',
+  ]);
 }
 
 export function safeDraftText(value: string) {
@@ -124,37 +131,23 @@ export async function openDraftStorage(project?: string, credential?: string) {
       error = true;
     }
   }
-  let offer = entry?.draft;
+  let pending = [...(entry?.pending ?? []), ...(entry?.draft ? [entry.draft] : [])];
   let view = entry?.view;
   let active = empty();
   let activeAt = 0;
-  let status = { offer, error };
+  let status: { offer?: SavedDraft; error: boolean } = { offer: pending[0], error };
   const listeners = new Set<() => void>();
   function notify() {
+    const offer = pending[0];
     if (status.offer !== offer || status.error !== error) status = { offer, error };
     for (const listener of listeners) listener();
   }
   function write() {
     if (!storage) return;
-    const draft = hasDraft(active)
-      ? {
-          staged: active.staged ?? offer?.staged,
-          annotation: active.annotation ?? offer?.annotation,
-          fields: [
-            ...active.fields,
-            ...(offer?.fields.filter(
-              (field) =>
-                !active.fields.some(
-                  (current) => propertyDraftKey(current) === propertyDraftKey(field),
-                ),
-            ) ?? []),
-          ],
-          selection: active.selection ?? offer?.selection,
-          savedAt: activeAt,
-        }
-      : offer;
+    const draft = hasDraft(active) ? { ...active, savedAt: activeAt } : undefined;
     try {
-      if (draft || view) storage.setItem(key, JSON.stringify({ draft, view, savedAt: Date.now() }));
+      if (draft || pending.length || view)
+        storage.setItem(key, JSON.stringify({ draft, pending, view, savedAt: Date.now() }));
       else storage.removeItem(key);
       if (error) {
         error = false;
@@ -261,7 +254,7 @@ export async function openDraftStorage(project?: string, credential?: string) {
       )?.value;
     },
     consume(fields: DraftProperty[] = []) {
-      offer = undefined;
+      pending = pending.slice(1);
       const current = new Set(active.fields.map(propertyDraftKey));
       change({
         fields: [
