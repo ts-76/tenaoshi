@@ -33,7 +33,7 @@ export function gitCheckout(root: string) {
 
 type Match = Pick<MutationOperation, 'line' | 'column' | 'hash'>;
 
-function jsxElements(source: string) {
+export function jsxElements(source: string) {
   const nodes: { element: t.JSXElement; identity: string; shape: string; marked: boolean }[] = [];
   t.traverse(
     parse(source, { sourceType: 'module', plugins: ['jsx', 'typescript'] }),

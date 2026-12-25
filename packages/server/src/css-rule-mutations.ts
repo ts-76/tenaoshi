@@ -233,7 +233,7 @@ function appendDeclaration(rule: RuleContainer, declaration: Declaration) {
   else rule.insertAfter(nodes[firstBlock - 1 - before], declaration);
 }
 
-function findRule(root: Root, target: CssRuleTarget, file: string): RuleContainer {
+export function findRule(root: Root, target: CssRuleTarget, file: string): RuleContainer {
   if (
     !target ||
     typeof target.selector !== 'string' ||
