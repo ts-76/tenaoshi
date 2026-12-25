@@ -1,0 +1,497 @@
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { CodeXml } from 'lucide-react';
+import { Icon } from '@astryxdesign/core/Icon';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import type {
+  Annotation,
+  WatchAnchor,
+  WatchNode,
+  WatchSource,
+  WatchTarget,
+  WatchVersion,
+} from '@tenaoshi/core';
+import type { EditorSnapshot } from './editor-model.js';
+import { detailError, useMessages } from './language.js';
+import type { EditorSession } from './session.js';
+import { SourceDiff } from './staged-controls.js';
+import './watch-ast.css';
+
+const views = ['Changes', 'Source', 'AST'] as const;
+type View = (typeof views)[number];
+type Version = 'Saved' | 'Staged' | 'AI proposal';
+
+function nodeLabel(node: WatchNode) {
+  return node.label ? node.type + ' · ' + node.label : node.type;
+}
+
+function AstNodes({ node }: { node: WatchNode }) {
+  return (
+    <li>
+      <code>{nodeLabel(node)}</code>
+      <small>
+        {node.location.line}:{node.location.column}
+      </small>
+      {!!node.children?.length && (
+        <ul>
+          {node.children.map((child, index) => (
+            <AstNodes key={index} node={child} />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+function WatchContent({ view, version }: { view: View; version: WatchVersion }) {
+  const t = useMessages();
+  return (
+    <>
+      {version.changeError && <p role="status">{detailError(version.changeError)}</p>}
+      {view === 'Changes' && (
+        <>
+          {!!version.changes?.length && <SourceDiff files={version.changes} />}
+          {!version.changes?.length && !version.changeError && !version.error && (
+            <p>{t('No changes to this target in this version.')}</p>
+          )}
+        </>
+      )}
+      {view === 'Source' && version.node && (
+        <pre className="watch-source-lines" tabIndex={0} aria-label={t('Source')}>
+          {version.lines?.map(({ number, text }) => (
+            <span
+              key={number}
+              data-target={
+                number >= version.node!.location.line && number <= version.node!.location.endLine
+              }
+            >
+              <span aria-hidden="true">{number}</span>
+              <code>{text || '\u00a0'}</code>
+            </span>
+          ))}
+          {version.truncated && <span>{t('Source excerpt truncated.')}</span>}
+        </pre>
+      )}
+      {view === 'AST' && version.node && (
+        <ul className="watch-ast-tree" aria-label="AST">
+          {version.context ? (
+            <li>
+              <code>{nodeLabel(version.context)}</code>
+              <small>
+                {version.context.location.line}:{version.context.location.column}
+              </small>
+              <ul>
+                <AstNodes node={version.node} />
+              </ul>
+            </li>
+          ) : (
+            <AstNodes node={version.node} />
+          )}
+        </ul>
+      )}
+    </>
+  );
+}
+
+type WatchRequest = {
+  target: WatchTarget;
+  pinned: boolean;
+  batch?: string;
+  draftId?: string;
+  revision: string;
+};
+type WatchResult = { source?: WatchSource; error?: string };
+
+function useWatchSource(editor: EditorSession, input: WatchRequest, ready: boolean) {
+  const [reply, setReply] = useState<{ input: WatchRequest; result: WatchResult }>();
+  const cache = useRef<{
+    saved?: WatchVersion;
+    staged?: WatchVersion;
+    source?: WatchSource;
+    target?: WatchTarget;
+    draftId?: string;
+  }>({});
+  useEffect(() => {
+    if (!ready) return;
+    const { target, pinned, batch, draftId } = input;
+    const controller = new AbortController();
+    const timeout = setTimeout(async () => {
+      const { signal } = controller;
+      const previous = cache.current;
+      const anchor: WatchAnchor | undefined =
+        pinned || previous.target === target ? previous.source?.anchor : undefined;
+      try {
+        const source = await editor.readWatch(target, anchor, batch, signal);
+        if (signal.aborted) return;
+        cache.current = {
+          target,
+          draftId,
+          source: source.anchor ? source : { ...source, anchor },
+          saved: source.saved.node ? source.saved : previous.saved,
+          staged: source.staged?.node
+            ? source.staged
+            : draftId === previous.draftId
+              ? previous.staged
+              : undefined,
+        };
+        setReply({ input, result: { source } });
+      } catch (error) {
+        if (!signal.aborted)
+          setReply({
+            input,
+            result: { error: error instanceof Error ? error.message : String(error) },
+          });
+      }
+    }, 100);
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [editor, input, ready]);
+  const result = ready && reply?.input === input ? reply.result : undefined;
+  const previous = cache.current;
+  return {
+    result,
+    previous: previous.source,
+    saved: previous.saved,
+    staged: previous.draftId === input.draftId ? previous.staged : undefined,
+    updating: ready && !result,
+  };
+}
+
+function vscodeLocation(file: string, line: number, column: number) {
+  const pathname = file.replaceAll('\\', '/').split('/').map(encodeURIComponent).join('/');
+  return (
+    'vscode://file/' +
+    pathname.replace(/^\//, '').replace(/^([A-Za-z])%3A\//, '$1:/') +
+    ':' +
+    line +
+    ':' +
+    column
+  );
+}
+
+function WatchDetails({
+  editor,
+  snapshot,
+  target,
+  pinned,
+  view,
+  mode,
+  batch,
+  proposalRevision,
+  draftId,
+  draft,
+  onPin,
+  open,
+}: {
+  editor: EditorSession;
+  snapshot: EditorSnapshot;
+  target: WatchTarget;
+  pinned: boolean;
+  open: boolean;
+  view: View;
+  mode: Version;
+  batch?: string;
+  proposalRevision?: string;
+  draftId?: string;
+  draft: ReturnType<EditorSession['staged']['getSnapshot']>;
+  onPin(value: boolean): void;
+}) {
+  const t = useMessages();
+  // Draft edits can replace an existing property without changing the edit count.
+  const edits = useMemo(
+    () => (open && draft.count ? JSON.stringify(editor.staged.draftForReview()?.edits) : ''),
+    [editor, open, draft],
+  );
+  const revision = [
+    snapshot.history?.revision,
+    snapshot.styleRulesRevision,
+    snapshot.externalSourceRevision,
+    proposalRevision,
+    edits,
+  ].join(':');
+  const input = useMemo(
+    () => ({ target, pinned, batch, draftId, revision }),
+    [target, pinned, batch, draftId, revision],
+  );
+  const analysis = useWatchSource(editor, input, open && snapshot.connection === 'ready');
+  const [proposalId, setProposalId] = useState<string>();
+  const [copied, setCopied] = useState('');
+  const source = analysis.result?.source;
+  const active =
+    mode === 'Saved'
+      ? source?.saved
+      : mode === 'Staged'
+        ? source?.staged
+        : (source?.proposals.find(({ id }) => id === proposalId) ?? source?.proposals[0]);
+  const previous =
+    mode === 'Saved' ? analysis.saved : mode === 'Staged' ? analysis.staged : undefined;
+  const error =
+    active?.error ||
+    analysis.result?.error ||
+    (snapshot.connection !== 'ready' ? t('Disconnected') : undefined);
+  const fallback = (!active || !!active.error) && !!previous && (analysis.updating || !!error);
+  const displayed = fallback ? previous : active;
+  const location = displayed?.node?.location;
+  const shownFile = source?.file ?? analysis.previous?.file ?? target.file;
+  const position = location ? shownFile + ':' + location.line + ':' + location.column : shownFile;
+  const verified =
+    !!active?.node &&
+    !!source &&
+    !error &&
+    !analysis.updating &&
+    !draft.applying &&
+    !snapshot.saving;
+  async function copyPosition() {
+    try {
+      await navigator.clipboard.writeText(position);
+      setCopied(position);
+    } catch {
+      setCopied('error');
+    }
+  }
+  return (
+    <>
+      <div className="watch-location">
+        {target.kind === 'css' && (
+          <strong>
+            {target.selector} · {target.property}
+          </strong>
+        )}
+        <code title={position}>{position}</code>
+        <div className="watch-actions">
+          <button
+            type="button"
+            aria-pressed={pinned}
+            disabled={!pinned && !source?.saved.node}
+            onClick={() => onPin(!pinned)}
+          >
+            {t(pinned ? 'Unpin target' : 'Pin target')}
+          </button>
+          <button type="button" disabled={!verified} onClick={() => void copyPosition()}>
+            {t(copied === position ? 'Copied' : 'Copy position')}
+          </button>
+          {mode === 'Saved' && verified && location && source && (
+            <a href={vscodeLocation(source.absolute, location.line, location.column)}>
+              {t('Open in VS Code')}
+            </a>
+          )}
+        </div>
+      </div>
+      {copied === 'error' && <p role="alert">{t('Could not copy the position.')}</p>}
+      {mode === 'AI proposal' && !!source?.proposals.length && source.proposals.length > 1 && (
+        <label className="watch-version">
+          {t('Proposal group')}
+          <select value={active?.id} onChange={(event) => setProposalId(event.target.value)}>
+            {source.proposals.map(({ id, label }, index) => (
+              <option key={id} value={id}>
+                {label ?? t('Group {0}', index + 1)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {analysis.updating && (
+        <p role="status">{t(fallback ? 'Updating previous result…' : 'Reading source…')}</p>
+      )}
+      {error && (
+        <p role="status">
+          {fallback ? t('Stale result. {0}', detailError(error)) : detailError(error)}
+        </p>
+      )}
+      {displayed && <WatchContent view={view} version={displayed} />}
+      {!displayed && !analysis.updating && !error && (
+        <p>
+          {t(
+            mode === 'Staged'
+              ? 'No staged changes for this file.'
+              : 'No pending proposals for this file.',
+          )}
+        </p>
+      )}
+    </>
+  );
+}
+
+export function WatchAst({
+  editor,
+  snapshot,
+  annotations,
+  onVisibility,
+}: {
+  editor: EditorSession;
+  snapshot: EditorSnapshot;
+  annotations: Annotation[];
+  onVisibility(open: boolean): void;
+}) {
+  const t = useMessages();
+  const [open, setOpen] = useState(false);
+  const [view, setView] = useState<View>('Source');
+  const [version, setVersion] = useState<Version>('Saved');
+  const [css, setCss] = useState<{ owner?: string; target: WatchTarget }>();
+  const selection = snapshot.selection;
+  const [pinned, pin] = useState<{ identity: string; target: WatchTarget }>();
+  const [batchId, setBatchId] = useState<string>();
+  const batches = new Map<string, string>();
+  for (const note of annotations) {
+    if (note.batchId && note.hasProposal && note.status === 'done')
+      batches.set(note.batchId, note.text);
+  }
+  const batch = (batchId && batches.has(batchId) && batchId) || [...batches.keys()].at(-1);
+  const draft = useSyncExternalStore(editor.staged.subscribe, editor.staged.getSnapshot);
+  const draftId = draft.count ? editor.staged.draftForReview()?.draftId : undefined;
+  const mode =
+    (version === 'Staged' && !draftId) || (version === 'AI proposal' && !batch) ? 'Saved' : version;
+  const proposalRevision =
+    mode === 'AI proposal'
+      ? JSON.stringify(
+          annotations
+            .filter((note) => note.batchId === batch)
+            .map(({ id, status, hasProposal, cssApproval, message }) => [
+              id,
+              status,
+              hasProposal,
+              cssApproval,
+              message,
+            ]),
+        )
+      : undefined;
+  const cssTarget = css?.owner === selection?.instanceId ? css?.target : undefined;
+  const selectedSource = snapshot.selectedIds.length === 1 ? selection?.source : undefined;
+  const jsxTarget = useMemo(
+    () => (selectedSource ? editor.watchJsx(selectedSource) : undefined),
+    [editor, selectedSource],
+  );
+  const live = cssTarget ?? jsxTarget;
+  const liveIdentity = JSON.stringify([selection?.instanceId, live?.file, cssTarget]);
+  const path = snapshot.previewPath;
+  const [last, setLast] = useState<{ target: WatchTarget; identity: string; path: string }>();
+  useEffect(() => {
+    if (open && live) setLast({ target: live, identity: liveIdentity, path });
+  }, [open, live, liveIdentity, path]);
+  // History restores clear canvas selection even when the watched file still exists.
+  const retained = snapshot.selectedIds.length === 0 && last?.path === path ? last : undefined;
+  const target = pinned?.target ?? live ?? retained?.target;
+  const identity = pinned?.identity ?? (live ? liveIdentity : (retained?.identity ?? ''));
+  const toggle = useRef<HTMLSpanElement>(null);
+  useEffect(
+    () =>
+      editor.onWatchSource((target) => {
+        if (target) {
+          setCss({ owner: editor.getSnapshot().selection?.instanceId, target });
+          setOpen(true);
+        } else {
+          setOpen((old) => !old);
+        }
+      }),
+    [editor],
+  );
+  useEffect(() => onVisibility(open), [open, onVisibility]);
+  function close() {
+    setOpen(false);
+    toggle.current?.querySelector('button')?.focus();
+  }
+  return (
+    <>
+      <span ref={toggle}>
+        <IconButton
+          label="Watch AST"
+          tooltip="Watch AST (D)"
+          aria-expanded={open}
+          aria-controls={open ? 'watch-ast' : undefined}
+          aria-keyshortcuts="D"
+          size="sm"
+          variant="ghost"
+          icon={<Icon icon={CodeXml} size="sm" />}
+          onClick={() => setOpen((old) => !old)}
+        />
+      </span>
+      <aside
+        hidden={!open}
+        className="watch-ast"
+        id="watch-ast"
+        aria-label="Watch AST"
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.stopPropagation();
+            close();
+          }
+        }}
+      >
+        <header>
+          <strong>Watch AST</strong>
+          <button type="button" onClick={close}>
+            {t('Close')}
+          </button>
+        </header>
+        <div className="watch-navigation">
+          <div role="group" className="watch-views" aria-label={t('Watch view')}>
+            {views.map((item) => (
+              <button
+                type="button"
+                key={item}
+                aria-pressed={item === view}
+                onClick={() => setView(item)}
+              >
+                {t(item)}
+              </button>
+            ))}
+          </div>
+          <select
+            aria-label={t('Source version')}
+            value={mode}
+            onChange={(event) => setVersion(event.target.value as Version)}
+          >
+            {(['Saved', 'Staged', 'AI proposal'] as const).map((item) => (
+              <option
+                key={item}
+                disabled={item === 'Staged' ? !draftId : item === 'AI proposal' && !batch}
+                value={item}
+              >
+                {t(item)}
+              </option>
+            ))}
+          </select>
+        </div>
+        {mode === 'AI proposal' && batches.size > 1 && (
+          <label className="watch-version">
+            {t('Proposal batch')}
+            <select value={batch} onChange={(event) => setBatchId(event.target.value)}>
+              {[...batches].map(([id, label]) => (
+                <option value={id} key={id}>
+                  {label.slice(0, 80)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <div className="watch-body">
+          {cssTarget && !pinned && (
+            <button type="button" onClick={() => setCss(undefined)}>
+              {t('Watch selected JSX')}
+            </button>
+          )}
+          {target ? (
+            <WatchDetails
+              key={identity}
+              editor={editor}
+              snapshot={snapshot}
+              target={target}
+              pinned={!!pinned}
+              open={open}
+              view={view}
+              mode={mode}
+              batch={mode === 'AI proposal' ? batch : undefined}
+              proposalRevision={proposalRevision}
+              draftId={draftId}
+              draft={draft}
+              onPin={(value) => pin(value ? { target, identity } : undefined)}
+            />
+          ) : (
+            <p>{t('Select one JSX element or watch a CSS declaration from Property details.')}</p>
+          )}
+        </div>
+      </aside>
+    </>
+  );
+}

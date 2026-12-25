@@ -64,6 +64,8 @@ Use **Find selected layer** to return to a filtered or collapsed row. **Layer op
 
 **History** shows saved operations from the running server. Compare the last saved diff with unapplied **Staged** edits and use **Copy diff** per file. Select a checkpoint, review the changes and choose **Restore selected point**. If the source changed externally, reconcile the named file in your code editor first.
 
+Open **Watch AST** from the header or press `D` on the canvas to inspect the selected JSX in **Changes**, **Source**, or **AST**. For a CSS declaration, use **Watch CSS declaration** in Property details. Choose **Saved**, **Staged**, or **AI proposal**, pin the target to follow it while changing the canvas selection, and copy the position or open the saved source in VS Code.
+
 Zoom, pan, panel visibility and layer expansion are stored per project in this browser. **History → Reset workspace and reload** restores the defaults. Choose **Light**, **Dark** or **System** for the editor. Select a named **Viewport** and click its dimensions to rotate it. This changes the CSS pixel dimensions only. Device input and browser behavior are unchanged.
 
 Open **Viewport sizes** to choose a device by category and CSS pixel dimensions. Under **Project sizes**, choose **New size**, enter a name, width and height, then click **Save and use**. Select it again from **Viewport**. To rename, resize or delete it, open **Viewport sizes** and select the saved entry. Sizes stay in this browser for the current project. Resetting the workspace removes them.

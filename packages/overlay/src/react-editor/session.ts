@@ -24,6 +24,9 @@ import {
   type ErrorReply,
   type SourceErrorCode,
   type SourcePreviewResult,
+  type WatchAnchor,
+  type WatchSource,
+  type WatchTarget,
   type WorkbenchDrag,
   type CanvasPlacement,
   type StyleSources,
@@ -88,6 +91,8 @@ import {
   type StructureAction,
   type StyleProperty,
 } from './editor-model.js';
+
+type PreviewReply = SourcePreviewResult & { watch?: WatchSource };
 
 type Point = { x: number; y: number };
 type ContainerHit = Point & { parentId: string; display?: string; own?: Point };
@@ -192,6 +197,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   const scopeRevisions = new WeakMap<StyleSources, number>();
   const restoredFiles = new Set<string>();
   const listeners = new Set<() => void>();
+  const watchSourceListeners = new Set<(target?: WatchTarget) => void>();
   const commandPaletteListeners = new Set<() => void>();
   const canvasDragListeners = new Set<(event: WorkbenchDrag) => void>();
   const inspectorReads = new Map<
@@ -215,7 +221,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   let remapsWaitingForRender: SelectionRemap[][] = [];
   let held: MessageEvent[] = [];
   let replayStaged = false;
-  const sourcePreviews = new Map<string, { finish(result?: SourcePreviewResult): void }>();
+  const sourcePreviews = new Map<string, { finish(result?: PreviewReply): void }>();
   let treeSignature = '';
   let restoreIndex: number | undefined;
   let selectAfterRender: { source: string; parent: boolean } | undefined;
@@ -247,6 +253,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     previewScroll: { x: 0, y: 0 },
     previewScrolling: false,
     styleRulesRevision: 0,
+    externalSourceRevision: 0,
     previewStylesRevision: 0,
     title: 'Live preview',
     interacting: false,
@@ -397,7 +404,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   function previewBatch(edits: StagedEdit[]) {
     return requestDiff({ type: 'preview-batch', edits });
   }
-  function requestDiff(message: object): Promise<SourcePreviewResult> {
+  function requestDiff(message: object, signal?: AbortSignal): Promise<PreviewReply> {
     return new Promise((resolve, reject) => {
       if (snapshot.connection !== 'ready') {
         reject(new Error('Reconnect to Tenaoshi to review changes.'));
@@ -405,8 +412,10 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       }
       const requestId = crypto.randomUUID();
       const timer = setTimeout(() => finish(), 12000);
-      function finish(result?: SourcePreviewResult) {
+      const abort = () => finish();
+      function finish(result?: PreviewReply) {
         clearTimeout(timer);
+        signal?.removeEventListener('abort', abort);
         sourcePreviews.delete(requestId);
         if (result) resolve(result);
         else
@@ -416,6 +425,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
             ),
           );
       }
+      if (signal?.aborted) return finish();
+      signal?.addEventListener('abort', abort, { once: true });
       sourcePreviews.set(requestId, { finish });
       send({ ...message, requestId });
     });
@@ -638,6 +649,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     if (message.type === 'external-source-change' && typeof message.file === 'string') {
       staged.invalidateReview();
       update({
+        externalSourceRevision: snapshot.externalSourceRevision + 1,
         historyNotice:
           'Changed outside Tenaoshi · ' + message.file + '. Saved diffs describe earlier writes.',
       });
@@ -3464,6 +3476,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   }
 
   function canRunShortcut(action: string): action is EditorShortcut {
+    if (action === 'watch-source')
+      return snapshot.previewReady && !snapshot.interacting && !snapshot.insertTool;
     if (action === 'cancel-tool') return !!snapshot.insertTool || !!snapshot.contextMenu;
     if (action === 'undo' || action === 'redo') return !historyCommandBlock(snapshot, action);
     if (!canInsert(snapshot)) return false;
@@ -3475,7 +3489,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   }
 
   function runShortcut(action: EditorShortcut) {
-    if (action === 'auto-layout') void addAutoLayout();
+    if (action === 'watch-source') watchSourceListeners.forEach((open) => open());
+    else if (action === 'auto-layout') void addAutoLayout();
     else if (action === 'undo' || action === 'redo') void changeHistory(action);
     else if (action === 'cancel-tool') setInsertTool(null);
     else if (insertTools.includes(action as InsertTool)) setInsertTool(action as InsertTool);
@@ -3495,7 +3510,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   function onKeyDown(event: KeyboardEvent) {
     // A modal (annotation or staged review) owns the keyboard: Backspace must not delete the layer behind it.
     if (document.querySelector('dialog:modal')) return;
-    const action = editorShortcut(event);
+    const canvas = event.target instanceof Element && !!event.target.closest('.canvas-stage');
+    const action = editorShortcut(event, canvas);
     if (!action || action === 'paste' || !canRunShortcut(action)) return;
     if (action === 'copy') markLayerCopy();
     else event.preventDefault();
@@ -3503,6 +3519,34 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   }
 
   return {
+    onWatchSource(open: (target?: WatchTarget) => void) {
+      watchSourceListeners.add(open);
+      return () => {
+        watchSourceListeners.delete(open);
+      };
+    },
+    watchCss(target: Extract<WatchTarget, { kind: 'css' }>) {
+      watchSourceListeners.forEach((open) => open(target));
+    },
+    watchJsx(source: string) {
+      const reference = sourceRef(source);
+      if (reference && /\.[jt]sx?$/i.test(reference.file))
+        return { kind: 'jsx' as const, ...reference };
+    },
+    async readWatch(
+      target: WatchTarget,
+      anchor: WatchAnchor | undefined,
+      batch: string | undefined,
+      signal: AbortSignal,
+    ) {
+      const result = await requestDiff(
+        { type: 'watch-source', target, anchor, batch, ...staged.draftForReview() },
+        signal,
+      );
+      if (!result.success) throw new Error(result.error);
+      if (!result.watch) throw new Error('Watch AST is unavailable.');
+      return result.watch;
+    },
     onCommandPalette(open: () => void) {
       commandPaletteListeners.add(open);
       return () => {
