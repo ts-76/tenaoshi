@@ -3924,6 +3924,12 @@ export function createEditorSession(
         };
     },
     matchDraftTarget,
+    draftLayerCandidates(target: DraftSelection) {
+      if (!snapshot.previewReady || snapshot.previewPath !== target.path) return [];
+      return findLayers(snapshot.layers, target.source).filter(
+        (layer) => !snapshot.protection.invisible.has(layer.instanceId),
+      );
+    },
     recoveryFile(source?: string) {
       return source ? sourceRef(source)?.file : undefined;
     },

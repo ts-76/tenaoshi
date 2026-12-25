@@ -663,6 +663,39 @@ try {
   for (const value of ['160', '175'])
     await twinDialog.getByText(new RegExp(`width · ${value}`)).waitFor();
   assert.equal(await otherSheet(), css);
+  const firstLayer = twinDialog.getByRole('combobox', { name: 'Layer for width 160', exact: true });
+  const secondLayer = twinDialog.getByRole('combobox', {
+    name: 'Layer for width 175',
+    exact: true,
+  });
+  assert.equal(await firstLayer.inputValue(), '');
+  assert.equal(await secondLayer.inputValue(), '');
+  await firstLayer.selectOption(
+    await firstLayer.getByRole('option', { name: /First twin/ }).getAttribute('value'),
+  );
+  assert.ok(await secondLayer.getByRole('option', { name: /First twin/ }).isDisabled());
+  await secondLayer.selectOption(
+    await secondLayer.getByRole('option', { name: /Second twin/ }).getAttribute('value'),
+  );
+  await twinDialog.getByRole('button', { name: 'Restore draft', exact: true }).click();
+  await twinDialog.waitFor({ state: 'hidden' });
+  for (const [name, value] of [
+    ['First twin', '160'],
+    ['Second twin', '175'],
+  ]) {
+    await twins.locator('.layer-select').filter({ hasText: name }).last().click();
+    const field = twinWidth.and(twins.locator(':enabled'));
+    await field.waitFor();
+    assert.equal(
+      await pollPreview(
+        () => field.inputValue(),
+        (observed) => observed === value,
+      ),
+      value,
+    );
+  }
+  assert.equal(await getButton('Review recovered draft', twins).count(), 0);
+  assert.equal(await otherSheet(), css);
   await twins.close();
   console.log('PASS inputs for JSX siblings remain separate after one disappears');
 

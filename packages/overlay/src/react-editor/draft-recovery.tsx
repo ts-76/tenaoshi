@@ -3,6 +3,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { ArchiveRestore } from 'lucide-react';
+import { layerDisplayName, layerPath, type Layer } from './editor-model.js';
 import type { useAnnotations } from './annotations.js';
 import {
   latestPropertyDrafts,
@@ -19,11 +20,14 @@ import type { EditorSession } from './session.js';
 type Notes = ReturnType<typeof useAnnotations>;
 type InputConflict = { saved: DraftProperty; current: DraftProperty };
 type RestoreChoice = 'review' | 'keep-current' | 'restore-saved';
+type LayerChoices = Record<string, string>;
 const noDraft = { offer: undefined, error: false };
 const noop = () => () => {};
 const writebackMode = (field?: DraftProperty) => field?.mode ?? 'instant';
+const destinationKey = (field: DraftProperty, instanceId: string) =>
+  propertyDraftKey({ ...field, target: { ...field.target, instanceId } });
 
-async function openRecoveryPath(editor: EditorSession, path: string, targets: DraftSelection[]) {
+async function openRecoveryPath(editor: EditorSession, path: string, matches: () => boolean) {
   const previous = editor.getSnapshot();
   const navigating = previous.previewPath !== path;
   function hasRecoverableLayer() {
@@ -32,7 +36,7 @@ async function openRecoveryPath(editor: EditorSession, path: string, targets: Dr
       incoming.previewReady &&
       incoming.previewPath === path &&
       (!navigating || incoming.layers !== previous.layers) &&
-      targets.some((target) => editor.matchDraftTarget(target).layer)
+      matches()
     );
   }
   if (hasRecoverableLayer()) return true;
@@ -55,6 +59,7 @@ async function reviewRecovery(
   draft: SavedDraft,
   notes: Notes,
   store: DraftStorage,
+  choices: LayerChoices,
 ) {
   const staged = draft.staged;
   const edits =
@@ -99,8 +104,12 @@ async function reviewRecovery(
     [field.target, ...field.revisions].map(check).every(Boolean),
   );
   const selection = draft.selection && check(draft.selection) ? draft.selection : undefined;
+  const chosenTarget = (field: DraftProperty): DraftSelection => {
+    const instanceId = choices[propertyDraftKey(field)];
+    return instanceId ? { ...field.target, instanceId, shared: true } : field.target;
+  };
   const targetsByPage = new Map<string, DraftSelection[]>();
-  const targets = validFields.map(({ target }) => target).reverse();
+  const targets = validFields.map(chosenTarget).reverse();
   if (selection) {
     if (!targets.length || targets.some(({ path }) => path === selection.path))
       targets.unshift(selection);
@@ -113,26 +122,66 @@ async function reviewRecovery(
   }
   let readyPage: string | undefined;
   for (const [path, pageTargets] of targetsByPage) {
-    if (await openRecoveryPath(editor, path, pageTargets)) {
+    if (
+      await openRecoveryPath(editor, path, () =>
+        pageTargets.some((target) => editor.matchDraftTarget(target).layer),
+      )
+    ) {
       readyPage = path;
       break;
     }
   }
+  if (!readyPage) {
+    for (const [path] of targetsByPage) {
+      const shared = validFields.filter(({ target }) => target.path === path && target.shared);
+      if (
+        shared.length &&
+        (await openRecoveryPath(editor, path, () =>
+          shared.some(({ target }) => editor.draftLayerCandidates(target).length),
+        ))
+      ) {
+        readyPage = path;
+        break;
+      }
+    }
+  }
   const deferredFields: DraftProperty[] = [];
+  const pendingTargets = new Map<string, Layer[]>();
+  const matches = validFields.map((field) => ({
+    field,
+    manual: !!choices[propertyDraftKey(field)],
+    match: editor.matchDraftTarget(chosenTarget(field)),
+  }));
+  const occupied = new Set(
+    matches.flatMap(({ field, manual, match }) =>
+      !manual && field.target.path === readyPage && match.layer
+        ? [destinationKey(field, match.layer.instanceId)]
+        : [],
+    ),
+  );
+  let manuallySelected: Layer | undefined;
   const fields = latestPropertyDrafts(
-    validFields.flatMap((field) => {
-      const match = editor.matchDraftTarget(field.target);
-      if (field.target.path !== readyPage || !match.layer) {
-        // A matching source can be absent from the current page or render.
-        deferredFields.push({ ...field, target: match.target });
+    matches.flatMap(({ field, manual, match }) => {
+      if (
+        field.target.path !== readyPage ||
+        !match.layer ||
+        (manual && occupied.has(destinationKey(field, match.layer.instanceId)))
+      ) {
+        deferredFields.push({ ...field, target: manual ? field.target : match.target });
+        if (field.target.path === readyPage && match.target.shared)
+          pendingTargets.set(propertyDraftKey(field), editor.draftLayerCandidates(field.target));
         return [];
+      }
+      if (manual) {
+        occupied.add(destinationKey(field, match.layer.instanceId));
+        if (selection?.instanceId === field.target.instanceId) manuallySelected = match.layer;
       }
       return [{ ...field, target: match.target }];
     }),
   );
   const layer =
     selection && selection.path === readyPage
-      ? editor.matchDraftTarget(selection).layer
+      ? (manuallySelected ?? editor.matchDraftTarget(selection).layer)
       : undefined;
   const deferredSelection = layer ? undefined : selection;
   let restoreAnnotation = annotation;
@@ -161,6 +210,8 @@ async function reviewRecovery(
     fields,
     deferredFields,
     deferredSelection,
+    pendingTargets,
+    occupied,
     layer,
   };
 }
@@ -188,6 +239,11 @@ export function DraftRecovery({
   const [waiting, setWaiting] = useState<'unidentified-layer' | 'remaining-inputs'>();
   const [conflicts, setConflicts] = useState<string[]>([]);
   const [inputConflicts, setInputConflicts] = useState<InputConflict[]>([]);
+  const [choices, setChoices] = useState<LayerChoices>({});
+  const [layerOptions, setLayerOptions] = useState<{
+    candidates: Map<string, Layer[]>;
+    occupied: Set<string>;
+  }>();
   const [replacementBlock, setReplacementBlock] = useState<{
     fields: DraftProperty[];
     staged: boolean;
@@ -202,6 +258,8 @@ export function DraftRecovery({
     setConflicts([]);
     setInputConflicts([]);
     setReplacementBlock(undefined);
+    setChoices({});
+    setLayerOptions(undefined);
     dialog.current?.showModal();
   }
 
@@ -232,7 +290,8 @@ export function DraftRecovery({
     setWaiting(undefined);
     setReplacementBlock(undefined);
     try {
-      const result = await reviewRecovery(editor, draft, notes, store);
+      const result = await reviewRecovery(editor, draft, notes, store, choices);
+      setLayerOptions({ candidates: result.pendingTargets, occupied: result.occupied });
       setConflicts(result.conflicts);
       setInputConflicts(result.inputConflicts);
       if (
@@ -314,6 +373,55 @@ export function DraftRecovery({
     } finally {
       setBusy(false);
     }
+  }
+
+  function renderLayerChoice(field: DraftProperty) {
+    const key = propertyDraftKey(field);
+    const candidates = layerOptions?.candidates.get(key);
+    if (!candidates?.length) return null;
+    const selected = choices[key] ?? '';
+    const labels = candidates.map(
+      (candidate) =>
+        layerPath(snapshot.layers, candidate.instanceId)?.map(layerDisplayName).join(' › ') ??
+        layerDisplayName(candidate),
+    );
+    return (
+      <p>
+        <label>
+          {t('Layer for {0} {1}', field.property, field.value)}{' '}
+          <select
+            value={candidates.some(({ instanceId }) => instanceId === selected) ? selected : ''}
+            disabled={busy}
+            onChange={(event) => setChoices({ ...choices, [key]: event.currentTarget.value })}
+          >
+            <option value="">{t('Choose a layer')}</option>
+            {candidates.map(({ instanceId }, index) => {
+              const destination = destinationKey(field, instanceId);
+              const assigned = offer?.fields.some((other) => {
+                const otherKey = propertyDraftKey(other);
+                return (
+                  otherKey !== key &&
+                  choices[otherKey] === instanceId &&
+                  destinationKey(other, instanceId) === destination
+                );
+              });
+              const label = labels[index];
+              return (
+                <option
+                  key={instanceId}
+                  value={instanceId}
+                  disabled={assigned || layerOptions?.occupied.has(destination)}
+                >
+                  {labels.filter((other) => other === label).length > 1
+                    ? `${label} (${index + 1})`
+                    : label}
+                </option>
+              );
+            })}
+          </select>
+        </label>
+      </p>
+    );
   }
 
   return (
@@ -398,6 +506,7 @@ export function DraftRecovery({
                           {field.property} · {field.value} · {field.target.source} ·{' '}
                           {field.target.path} ·{' '}
                           {t(writebackMode(field) === 'staged' ? 'Staged' : 'Instant')}
+                          {renderLayerChoice(field)}
                         </li>
                       ))}
                     </ul>
