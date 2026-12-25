@@ -79,6 +79,7 @@ try {
   const frame = page.frameLocator('iframe[title="App preview"]');
   const sample = frame.locator('.card');
   const details = page.locator('.property-details');
+  const overview = page.locator('.property-overview');
   const width = page.getByRole('textbox', { name: 'Width', exact: true });
   const button = (name) => page.getByRole('button', { name, exact: true });
   const select = async (text) => {
@@ -114,11 +115,36 @@ try {
   try {
     await select('Utility');
     await saveTo('app.css');
+    await overview.getByText(/app\.css:5$/).waitFor();
+    await overview.getByText('Instant', { exact: true }).waitFor();
     await choose('Style state', 'hover');
     await saveTo('Tailwind');
     await choose('Style state', 'Default');
+    await saveTo('app.css');
+    const previousWidth = await frame.locator('.card').evaluate((element) => {
+      for (const sheet of element.ownerDocument.styleSheets) {
+        for (const rule of sheet.cssRules) {
+          if (rule.selectorText === '.card' && rule.style.width === '120px') {
+            return rule.style.removeProperty('width');
+          }
+        }
+      }
+      return '';
+    });
+    assert.equal(previousWidth, '120px');
+    await rendered(48);
+    await width.fill('116');
+    await width.press('Enter');
+    const confirm = page.getByRole('alertdialog');
+    await confirm.getByText(/Current: .*Tailwind/).waitFor();
+    await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+    assert.equal(await width.inputValue(), '116');
+    await files();
+    await page.reload();
+    await select('Utility');
     await choose('Viewport', 'iPhone 14');
     await saveTo('max-width');
+    await overview.getByText(/app\.css:6$/).waitFor();
     await rendered(96);
     await width.fill('110');
     await width.press('Enter');
@@ -217,6 +243,7 @@ try {
     await page.reload();
     await select('Module');
     await saveTo('Card.module.css');
+    await overview.getByText(/Card\.module\.css:1$/).waitFor();
     const moduleWidth = async (n) =>
       assert.equal(
         await pollPreview(
@@ -251,7 +278,7 @@ try {
     await saveTo('Tailwind');
     await rendered(48);
     await select('Module');
-    await details.getByText(/Auto cannot verify/).waitFor();
+    await overview.getByText('Unavailable', { exact: true }).waitFor();
     await button('Resize from the right edge').press('Shift+ArrowRight');
     await page
       .locator('[role="alert"]')

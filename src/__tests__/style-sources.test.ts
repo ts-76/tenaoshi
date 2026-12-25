@@ -149,6 +149,7 @@ describe('style source inspection and writes', () => {
       {
         variable: 'styles',
         key: 'base',
+        line: 2,
         order: 0,
         conditional: false,
         editable: true,
