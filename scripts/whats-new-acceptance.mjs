@@ -188,9 +188,45 @@ try {
   );
   assert.equal(outbound.includes(next), false, 'Preview is opt-in');
 
+  const other = await context.newPage();
+  const otherInitialCheck = other.waitForResponse((response) =>
+    response.url().includes(updatesPath + '?mode=auto&preview=0'),
+  );
+  await other.goto(origin);
+  assert.equal((await otherInitialCheck).status(), 200);
+  await other.getByRole('button', { name: /^What's New/ }).click();
+  const otherPanel = other
+    .getByRole('dialog', { name: "What's New", exact: true })
+    .locator('.update-notice');
+  await otherPanel.locator('summary').click();
+  assert.equal(
+    await otherPanel.getByRole('checkbox', { name: 'Check automatically' }).isChecked(),
+    true,
+  );
+
   const automatic = updatePanel.getByRole('checkbox', { name: 'Check automatically' });
+  const otherLocal = other.waitForResponse((response) =>
+    response.url().includes(updatesPath + '?mode=local&preview=0'),
+  );
   await automatic.uncheck();
+  assert.equal((await otherLocal).status(), 200);
+  await otherPanel.getByRole('checkbox', { name: 'Check automatically', checked: false }).waitFor();
+  const otherPreview = other.waitForResponse((response) =>
+    response.url().includes(updatesPath + '?mode=local&preview=1'),
+  );
   await updatePanel.getByRole('checkbox', { name: 'Use preview channel (next)' }).check();
+  assert.equal((await otherPreview).status(), 200);
+  await otherPanel
+    .getByRole('checkbox', { name: 'Use preview channel (next)', checked: true })
+    .waitFor();
+  assert.equal(outbound.filter((url) => url === latest).length, 1);
+  assert.equal(
+    outbound.includes(next),
+    false,
+    'Syncing the preview choice leaves automatic checks disabled',
+  );
+  await other.close();
+
   const checkNow = updatePanel.getByRole('button', { name: 'Check now' });
   const manual = page.waitForResponse((response) =>
     response.url().includes(updatesPath + '?mode=manual&preview=1'),
@@ -231,7 +267,7 @@ try {
   );
   assert.equal(outbound.length, previousCount, 'Disabled automatic checks survive reload');
   console.log(
-    'PASS: running and installed updates, opt-in preview, cache, manual refresh and stale results in Chromium.',
+    'PASS: running and installed updates, opt-in preview, cross-tab preferences, cache, manual refresh and stale results in Chromium.',
   );
 } finally {
   globalThis.fetch = liveFetch;

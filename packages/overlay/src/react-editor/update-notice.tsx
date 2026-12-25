@@ -97,12 +97,30 @@ export function useUpdateNotice(token: string) {
   const [failed, setFailed] = useState(false);
   const active = useRef<AbortController | undefined>(undefined);
 
+  const selectPreview = useCallback((enabled: boolean) => {
+    // A result for the other channel must not appear as the selected channel's result.
+    setReport((previous) => previous && { ...previous, update: 'unknown' });
+    setPreview(enabled);
+  }, []);
+
+  useEffect(() => {
+    function sync(event: StorageEvent) {
+      if (event.key === null || event.key === autoKey) setAutomatic(preference(autoKey, true));
+      if (event.key === null || event.key === previewKey) {
+        const enabled = preference(previewKey, false);
+        if (enabled !== preview) selectPreview(enabled);
+      }
+    }
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, [preview, selectPreview]);
+
   const check = useCallback(
     (manual = false) => {
       if (active.current) return;
       const controller = new AbortController();
       active.current = controller;
-      const mode = manual ? 'manual' : automatic ? 'auto' : 'local';
+      const mode = manual ? 'manual' : automatic && preference(autoKey, true) ? 'auto' : 'local';
       const query = new URLSearchParams({ mode, preview: preview ? '1' : '0' });
       setBusy(true);
       setFailed(false);
@@ -150,9 +168,7 @@ export function useUpdateNotice(token: string) {
     },
     setPreview: (enabled: boolean) => {
       savePreference(previewKey, enabled);
-      // A result for the other channel must not appear as the selected channel's result.
-      setReport((previous) => previous && { ...previous, update: 'unknown' });
-      setPreview(enabled);
+      selectPreview(enabled);
     },
   };
 }
