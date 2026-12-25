@@ -43,6 +43,7 @@ const japanese: Record<string, string> = {
   'Switch editor to English': 'エディターを英語に切り替え',
   'Switch editor to Japanese': 'エディターを日本語に切り替え',
   'Home page': 'ホームページ',
+  'Auto layout': 'オートレイアウト',
 };
 
 export function paletteText(language: Language, label: string) {

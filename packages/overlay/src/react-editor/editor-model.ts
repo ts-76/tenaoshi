@@ -75,6 +75,12 @@ export interface Layer {
   canvasDescendants?: (Pick<Layer, 'id' | 'instanceId'> & { parentId: string; label?: string })[];
 }
 
+export function layerDisplayName(layer: Layer) {
+  return layer.autoLayout
+    ? 'Auto layout'
+    : layer.text || layer.className?.split(' ')[0] || layer.name;
+}
+
 export interface Selection {
   svg?: {
     needsPaint: boolean;

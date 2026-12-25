@@ -16,7 +16,7 @@ import type { EditorConfig } from '../editor-html.js';
 import type { EditorSession } from './session.js';
 import { layerPath, type EditorSnapshot } from './editor-model.js';
 import { detailError, useLanguage, useMessages } from './language.js';
-import type { PageLayout } from './responsive-boards.js';
+import { normalizePagePath, type PageLayout } from './responsive-boards.js';
 import {
   loadProjectCatalog,
   paletteBlock,
@@ -42,7 +42,7 @@ type Setting = Extract<
 >;
 type Scan =
   | { status: 'idle' | 'loading' | 'failed' }
-  | { status: 'ready'; catalog: ProjectCatalog; time: number };
+  | { status: 'ready'; catalog: ProjectCatalog };
 
 function waitForPreview(
   editor: EditorSession,
@@ -113,11 +113,12 @@ export function CommandPalette({
   const { layers, previewPath, previewReady, title } = snapshot;
 
   useEffect(() => {
-    if (!previewReady) return;
+    const path = normalizePagePath(previewPath);
+    if (!previewReady || !path) return;
     const seen = paths.current;
-    seen.delete(previewPath);
+    seen.delete(path);
     if (seen.size >= 50) seen.delete(seen.keys().next().value!);
-    seen.set(previewPath, title);
+    seen.set(path, title);
   }, [previewPath, previewReady, title]);
 
   useEffect(() => {
@@ -125,7 +126,7 @@ export function CommandPalette({
     const controller = new AbortController();
     void loadProjectCatalog(config, controller.signal).then(
       (catalog) => {
-        if (!controller.signal.aborted) setScan({ status: 'ready', catalog, time: Date.now() });
+        if (!controller.signal.aborted) setScan({ status: 'ready', catalog });
       },
       () => {
         if (!controller.signal.aborted) setScan({ status: 'failed' });
@@ -137,11 +138,12 @@ export function CommandPalette({
   const entries = useMemo(() => {
     if (!open) return [];
     const pages = new Map(paths.current);
+    if (previewReady) pages.set(previewPath, title);
     for (const page of layout?.pages ?? []) {
       if (!pages.has(page.path)) pages.set(page.path, '');
     }
     return paletteEntries(layers, previewPath, pages, catalog, recent);
-  }, [open, layers, previewPath, layout, catalog, recent]);
+  }, [open, layers, previewPath, previewReady, title, layout, catalog, recent]);
   const results = useMemo(() => searchPalette(entries, query, recent), [entries, query, recent]);
   const activeIndex = Math.max(
     0,
@@ -169,8 +171,7 @@ export function CommandPalette({
     previousFocus.current = current instanceof HTMLElement ? current : null;
     const saved = readRecentCommands(config.workspaceId);
     setRecent((values) => [...new Set([...saved, ...values])].slice(0, 12));
-    if (scan.status !== 'ready' || Date.now() - scan.time > 15000)
-      setScan({ status: config.annotationsUrl ? 'loading' : 'idle' });
+    setScan({ status: config.annotationsUrl ? 'loading' : 'idle' });
     setActiveId(undefined);
     setQuery('');
     setFeedback('');
@@ -250,14 +251,14 @@ export function CommandPalette({
           break;
         }
         case 'page':
-          if (target.path !== current.previewPath) {
+          if (target.path !== normalizePagePath(current.previewPath)) {
             if (!openPage(target.path)) {
               setFeedback('This target is no longer available.');
               return;
             }
             confirmed = await waitForPreview(
               editor,
-              (next) => next.previewReady && next.previewPath === target.path,
+              (next) => next.previewReady && normalizePagePath(next.previewPath) === target.path,
               request.signal,
             );
           }

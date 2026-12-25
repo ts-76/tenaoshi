@@ -11,9 +11,9 @@ import {
   sourceCommandBlock,
   stagedReviewBlock,
 } from './editor-command-availability.js';
-import type { EditorSnapshot, Layer } from './editor-model.js';
+import { layerDisplayName, type EditorSnapshot, type Layer } from './editor-model.js';
 import type { Language } from './language.js';
-import { validPagePath } from './responsive-boards.js';
+import { normalizePagePath } from './responsive-boards.js';
 import { createSourceMapping } from '../source-mapping.js';
 
 const commands = [
@@ -94,7 +94,7 @@ function layerEntries(layers: Layer[], path: string, files: ReadonlySet<string>)
       const ordinal = (seen.get(layer.id) ?? 0) + 1;
       seen.set(layer.id, ordinal);
       const source = sourceMapping.parse(layer.id);
-      const name = layer.text || layer.className?.split(' ')[0] || layer.name;
+      const name = layerDisplayName(layer);
       const title = (counts.get(layer.id) ?? 0) > 1 ? name + ' (' + ordinal + ')' : name;
       const location = source && `${projectFile(source.file)}:${source.line}:${source.column}`;
       const branch = [...ancestry, layer.id + '#' + ordinal];
@@ -103,7 +103,12 @@ function layerEntries(layers: Layer[], path: string, files: ReadonlySet<string>)
         category: 'Layer',
         title,
         detail: [parents.join(' › '), location].filter(Boolean).join(' · '),
-        aliases: [layer.name, layer.className ?? '', source?.file ?? ''],
+        aliases: [
+          layer.name,
+          layer.className ?? '',
+          source?.file ?? '',
+          ...(layer.autoLayout ? [paletteText('ja', name)] : []),
+        ],
         target: { kind: 'layer', layer },
       });
       visit(layer.children, [...parents, title], branch);
@@ -129,13 +134,17 @@ export function paletteEntries(
     target: { kind: 'command', command },
   }));
   entries.push(...layerEntries(layers, path, new Set(catalog?.files)));
-  const knownPages = new Map([['/', 'Home page'], ...pages]);
+  const knownPages = new Map<string, string>();
+  for (const [path, title] of pages) {
+    const page = normalizePagePath(path);
+    if (page && (title || !knownPages.has(page))) knownPages.set(page, title);
+  }
+  if (!knownPages.has('/')) knownPages.set('/', '');
   for (const id of recent) {
-    const page = id.startsWith('page:') && id.slice(5);
+    const page = id.startsWith('page:') && normalizePagePath(id.slice(5));
     if (page && !knownPages.has(page)) knownPages.set(page, '');
   }
   for (const [page, name] of knownPages) {
-    if (!validPagePath(page)) continue;
     const label = name || (page === '/' ? 'Home page' : '');
     entries.push({
       id: 'page:' + page,
@@ -192,7 +201,12 @@ export function searchPalette(entries: PaletteEntry[], query: string, recent: st
   const term = normalize(query.trim());
   if (!term) {
     const byId = new Map(entries.map((entry) => [entry.id, entry]));
-    const used = recent.flatMap((id) => byId.get(id) ?? []);
+    const ids = new Set(
+      recent.map((id) =>
+        id.startsWith('page:') ? 'page:' + (normalizePagePath(id.slice(5)) ?? '') : id,
+      ),
+    );
+    const used = [...ids].flatMap((id) => byId.get(id) ?? []);
     return used.length ? used : entries.filter(({ target }) => target.kind === 'command');
   }
   const words = term.split(/\s+/);

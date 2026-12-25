@@ -404,24 +404,27 @@ export function tenaoshiBridge(
 
   // `rendered`: the page was just rendered from source (loaded, or elements or stamps changed), so its stamps are current.
   var lastAnnotationViewport = '';
-  function sendAnnotationViewport(force) {
+  function annotationViewport() {
     if (!window.location) return;
-    var position = [
-      window.location.pathname,
-      window.scrollX,
-      window.scrollY,
-      (window.location.search || '') + (window.location.hash || ''),
-    ];
+    return {
+      path: window.location.pathname,
+      x: window.scrollX,
+      y: window.scrollY,
+      suffix: (window.location.search || '') + (window.location.hash || ''),
+    };
+  }
+  function sendAnnotationViewport(force) {
+    var viewport = annotationViewport();
+    if (!viewport) return;
+    var position = { ...viewport, title: document.title };
     var signature = JSON.stringify(position);
     if (!force && signature === lastAnnotationViewport) return;
     lastAnnotationViewport = signature;
     window.parent.postMessage(
       {
         type: 'tenaoshi:annotation-viewport',
-        path: position[0],
-        x: position[1],
-        y: position[2],
-        suffix: position[3],
+        ...position,
+        documentId: previewDocumentId,
       },
       '*',
     );
@@ -493,6 +496,7 @@ export function tenaoshiBridge(
           documentId: previewDocumentId,
           source: src,
           title: document.title,
+          ...annotationViewport(),
         },
         '*',
       );

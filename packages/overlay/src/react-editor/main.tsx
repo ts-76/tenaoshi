@@ -17,6 +17,7 @@ import {
   boardGap,
   boardPositions,
   comparisonUrl,
+  normalizePagePath,
   responsiveBoards,
 } from './responsive-boards.js';
 import {
@@ -109,7 +110,7 @@ import { SourceDiff, StagedControls } from './staged-controls.js';
 import { CommandPalette, type CommandPaletteHandle } from './command-palette.js';
 import { historyCommandBlock } from './editor-command-availability.js';
 import { createEditorSession, type EditorSession } from './session.js';
-import type { EditorSnapshot, Layer } from './editor-model.js';
+import { layerDisplayName, type EditorSnapshot, type Layer } from './editor-model.js';
 import {
   AnnotationCanvas,
   AnnotationPanel,
@@ -275,9 +276,7 @@ function Layers({
               ? targets.get(layer.instanceId)
               : undefined;
           const peers = movable && movable.peers.length > 1 ? movable.peers : undefined;
-          const label = layer.autoLayout
-            ? 'Auto layout'
-            : layer.text || layer.className?.split(' ')[0] || layer.name;
+          const label = layerDisplayName(layer);
           return (
             <li key={layer.instanceId}>
               <div
@@ -713,7 +712,7 @@ function Canvas({
   useImperativeHandle(ref, () => ({
     openPage(path) {
       if (busy) return false;
-      const index = layout?.pages.findIndex((page) => page.path === path) ?? -1;
+      const index = layout?.pages.findIndex((page) => normalizePagePath(page.path) === path) ?? -1;
       if (layout && index >= 0 && index !== layout.active) {
         applyLayout({ ...layout, active: index }, false);
         return true;
