@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { pollPreview } from './acceptance-poll.mjs';
+import { checkFirstEditGuide } from './first-edit-guide-acceptance.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tenaoshi-playground-test-')));
@@ -146,6 +147,8 @@ try {
   assertOriginUnchanged();
 
   browser = await chromium.launch();
+  await checkFirstEditGuide(browser, url, app, true);
+  assertOriginUnchanged();
   const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1600, height: 1000 } });
   page.setDefaultTimeout(10000);
   const errors = [];

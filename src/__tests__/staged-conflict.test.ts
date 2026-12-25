@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type WebSocket from 'ws';
 import { afterEach, expect, test } from 'vite-plus/test';
 import { closeTestProjects, request, startTestProject } from './server-fixture.js';
+import type { HistoryReceipt } from '@tenaoshi/core';
 
 afterEach(closeTestProjects);
 
@@ -36,11 +37,46 @@ function cssEdit(property: string, value: string) {
   return { type: 'css-rule', value: { selector: '.card', media: null, property, value } };
 }
 
-test('guarded Undo restores only the reviewed edit and rejects newer history', async () => {
+async function saveGuided(
+  client: WebSocket,
+  edit: ReturnType<Awaited<ReturnType<typeof startTestProject>>['edit']>,
+): Promise<HistoryReceipt> {
+  const draft = staged(client, edit);
+  const result = await draft.apply((await draft.review()).reviewId, true);
+  expect(result.success, result.error).toBe(true);
+  return result.historyReceipt;
+}
+
+function undoGuided(client: WebSocket, { entryId, revision }: HistoryReceipt) {
+  return request(client, {
+    type: 'undo',
+    transactionId: randomUUID(),
+    expectedEntryId: entryId,
+    revision,
+  });
+}
+
+test('guarded Undo restores only the reviewed edit, even after recent typing', async () => {
+  const f = await startTestProject();
+  const client = await f.connect();
+  expect((await request(client, f.edit({ type: 'text', value: 'Prior ' }))).success).toBe(true);
+  const prior = f.read();
+  const receipt = await saveGuided(client, f.edit({ type: 'text', value: 'Prior g' }));
+  const history = await request(client, { type: 'GET_HISTORY' }, 'HISTORY_UPDATE');
+  expect(history.currentIndex).toBe(1);
+  expect(receipt).toEqual({ entryId: history.stack[1].id, revision: history.revision });
+  expect((await undoGuided(client, { ...receipt, entryId: history.stack[0].id })).code).toBe(
+    'HISTORY_CONFLICT',
+  );
+  expect(f.read()).toContain('>Prior g<');
+  expect((await undoGuided(client, receipt)).success).toBe(true);
+  expect(f.read()).toBe(prior);
+});
+
+test('a guided save requires review, and its Undo rejects newer history', async () => {
   const f = await startTestProject();
   const client = await f.connect();
   const other = await f.connect();
-  expect((await request(client, f.edit({ type: 'text', value: 'Prior ' }))).success).toBe(true);
   const prior = f.read();
   const unreviewed = await request(client, {
     type: 'batch-edit',
@@ -50,30 +86,9 @@ test('guarded Undo restores only the reviewed edit and rejects newer history', a
   });
   expect(unreviewed.code).toBe('STALE_DIGEST');
   expect(f.read()).toBe(prior);
-  const save = async (value: string) => {
-    const draft = staged(client, f.edit({ type: 'text', value }));
-    const result = await draft.apply((await draft.review()).reviewId, true);
-    expect(result.success, result.error).toBe(true);
-    return result.historyReceipt;
-  };
-  const undo = (receipt: { entryId: string; revision: string }) =>
-    request(client, {
-      type: 'undo',
-      transactionId: randomUUID(),
-      expectedEntryId: receipt.entryId,
-      revision: receipt.revision,
-    });
-  const receipt = await save('Prior g');
-  const history = await request(client, { type: 'GET_HISTORY' }, 'HISTORY_UPDATE');
-  expect(history.currentIndex).toBe(1);
-  expect(receipt).toEqual({ entryId: history.stack[1].id, revision: history.revision });
-  expect((await undo({ ...receipt, entryId: history.stack[0].id })).code).toBe('HISTORY_CONFLICT');
-  expect(f.read()).toContain('>Prior g<');
-  expect((await undo(receipt)).success).toBe(true);
-  expect(f.read()).toBe(prior);
-  const next = await save('Guided');
+  const receipt = await saveGuided(client, f.edit({ type: 'text', value: 'Guided' }));
   expect((await request(other, f.edit({ type: 'text', value: 'Later' }))).success).toBe(true);
-  expect((await undo(next)).code).toBe('HISTORY_CONFLICT');
+  expect((await undoGuided(client, receipt)).code).toBe('HISTORY_CONFLICT');
   expect(f.read()).toContain('>Later<');
 });
 
