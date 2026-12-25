@@ -168,6 +168,7 @@ type InspectorResponse = {
   styles?: InspectorSource & { motion?: MotionSource };
   point?: AnnotationPoint;
   sources?: StyleSources;
+  excerpt?: { file: string; line: number; first: number; lines: string[] };
 };
 type ChangedFile = { path: string; newDigest: string };
 type Applied = (remaps: SelectionRemap[], files: ChangedFile[]) => void;
@@ -686,7 +687,11 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           update({ sourceReady: false, error: message.error });
         }
       }
-    } else if (message.type === 'inspector-style-source' || message.type === 'style-sources') {
+    } else if (
+      message.type === 'inspector-style-source' ||
+      message.type === 'style-sources' ||
+      message.type === 'inspector-source-excerpt'
+    ) {
       receiveInspector('server', message);
     } else if (message.type === 'source-preview' && typeof message.requestId === 'string') {
       sourcePreviews.get(message.requestId)?.finish(message);
@@ -3582,6 +3587,27 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         frame.setAttribute('src', frame.src);
       }
       void staged.review();
+    },
+    async readSourceExcerpt(file: string, line: number, signal?: AbortSignal) {
+      const { excerpt } = await readInspector(
+        'server',
+        { type: 'inspect-source-excerpt', file, line },
+        signal,
+      );
+      if (!excerpt) throw new Error('The source excerpt is unavailable.');
+      return excerpt;
+    },
+    recheckSelectedSource() {
+      const source = snapshot.selection && sourceRef(snapshot.selection.source);
+      if (!source || snapshot.connection !== 'ready') return;
+      digests.delete(source.file);
+      requested.delete(source.file);
+      update({
+        styleRulesRevision: snapshot.styleRulesRevision + 1,
+        error: null,
+        actionError: null,
+      });
+      refreshMapping();
     },
     subscribe(listener: () => void) {
       listeners.add(listener);

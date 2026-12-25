@@ -1031,6 +1031,23 @@ export class TenaoshiServer {
                 return;
               }
 
+              if (message.type === 'inspect-source-excerpt') {
+                const { file, line, requestId } = message;
+                if (typeof requestId !== 'string' || requestId.length > 128) return;
+                try {
+                  const { digest: _, ...excerpt } = this.mutations.inspectSourceExcerpt(file, line);
+                  ws.send(JSON.stringify({ type: 'inspector-source-excerpt', requestId, excerpt }));
+                } catch (cause) {
+                  ws.send(
+                    JSON.stringify({
+                      type: 'inspector-source-excerpt',
+                      requestId,
+                      error: cause instanceof Error ? cause.message : String(cause),
+                    }),
+                  );
+                }
+                return;
+              }
               if (['undo', 'UNDO', 'redo', 'REDO', 'JUMP_TO_HISTORY'].includes(message.type)) {
                 const action =
                   message.type === 'JUMP_TO_HISTORY' ? message.index : message.type.toLowerCase();
