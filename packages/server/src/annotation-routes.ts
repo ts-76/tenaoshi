@@ -77,6 +77,7 @@ const action = z.discriminatedUnion('action', [
     apply: z.boolean(),
   }),
   z.strictObject({ action: z.literal('scan-tokens') }),
+  z.strictObject({ action: z.literal('command-palette-catalog') }),
   z.strictObject({
     action: z.literal('migrate-token'),
     target: z.string().regex(/^[a-f0-9]{64}$/),
@@ -235,6 +236,8 @@ export function createAnnotationRoutes(options: {
             return c.json({ files: await store.removeDuplicate(command.target, command.apply) });
           case 'scan-tokens':
             return c.json(store.designTokens());
+          case 'command-palette-catalog':
+            return c.json(store.commandPaletteCatalog());
           case 'migrate-token':
             return c.json({
               files: await store.migrateToken(command.target, command.definition, command.apply),

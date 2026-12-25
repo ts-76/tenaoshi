@@ -119,6 +119,7 @@ export function tenaoshiBridge(
   }
   var interactionMode = false;
   var editorShortcuts = false;
+  var commandPaletteFocus = null;
   if (document.documentElement) {
     document.documentElement.setAttribute('data-tenaoshi-design-mode', '');
     // The editor draws selection chrome over the frame; the page outlines only hover and multiple selection.
@@ -403,24 +404,27 @@ export function tenaoshiBridge(
 
   // `rendered`: the page was just rendered from source (loaded, or elements or stamps changed), so its stamps are current.
   var lastAnnotationViewport = '';
-  function sendAnnotationViewport(force) {
+  function annotationViewport() {
     if (!window.location) return;
-    var position = [
-      window.location.pathname,
-      window.scrollX,
-      window.scrollY,
-      (window.location.search || '') + (window.location.hash || ''),
-    ];
+    return {
+      path: window.location.pathname,
+      x: window.scrollX,
+      y: window.scrollY,
+      suffix: (window.location.search || '') + (window.location.hash || ''),
+    };
+  }
+  function sendAnnotationViewport(force) {
+    var viewport = annotationViewport();
+    if (!viewport) return;
+    var position = { ...viewport, title: document.title };
     var signature = JSON.stringify(position);
     if (!force && signature === lastAnnotationViewport) return;
     lastAnnotationViewport = signature;
     window.parent.postMessage(
       {
         type: 'tenaoshi:annotation-viewport',
-        path: position[0],
-        x: position[1],
-        y: position[2],
-        suffix: position[3],
+        ...position,
+        documentId: previewDocumentId,
       },
       '*',
     );
@@ -492,6 +496,7 @@ export function tenaoshiBridge(
           documentId: previewDocumentId,
           source: src,
           title: document.title,
+          ...annotationViewport(),
         },
         '*',
       );
@@ -1316,6 +1321,7 @@ export function tenaoshiBridge(
     }
     var action = editorShortcuts && !interactionMode && editorShortcut(e);
     if (action && action !== 'paste') {
+      if (action === 'command-palette') commandPaletteFocus = document.activeElement;
       if (action === 'copy') markLayerCopy();
       else e.preventDefault();
       window.parent.postMessage({ type: 'tenaoshi:editor-shortcut', action: action }, '*');
@@ -1721,6 +1727,14 @@ export function tenaoshiBridge(
       return;
     }
     if (e.data.type === 'tenaoshi:enable-editor-shortcuts') editorShortcuts = true;
+    if (e.data.type === 'tenaoshi:restore-command-palette-focus') {
+      const target = commandPaletteFocus;
+      commandPaletteFocus = null;
+      // Restore the control inside the iframe only if the editor restored the frame itself.
+      if (document.hasFocus() && target?.isConnected && typeof target.focus === 'function')
+        target.focus({ preventScroll: true });
+      return;
+    }
     if (e.data.type === 'tenaoshi:workbench-select-point') {
       if (!interactionMode && Number.isFinite(e.data.x) && Number.isFinite(e.data.y)) {
         var hit = resolveElementAtPoint(e.data.x, e.data.y);

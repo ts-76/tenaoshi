@@ -3,6 +3,7 @@ import { translate } from './language.js';
 import { confirmAction } from './confirm-dialog.js';
 import { createPreviewSharing } from './preview-sharing.js';
 import { layerProtection, lockReason, type LayerToggle } from './layer-protection.js';
+import { historyCommandBlock } from './editor-command-availability.js';
 import {
   baseStyleSelector as baseSelector,
   camelToKebab,
@@ -191,6 +192,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   const scopeRevisions = new WeakMap<StyleSources, number>();
   const restoredFiles = new Set<string>();
   const listeners = new Set<() => void>();
+  const commandPaletteListeners = new Set<() => void>();
   const canvasDragListeners = new Set<(event: WorkbenchDrag) => void>();
   const inspectorReads = new Map<
     string,
@@ -756,6 +758,22 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   }
 
   let imageDrop: ((file: File | null, pasted?: string) => void) | undefined;
+  function previewViewport(data: { path?: unknown; suffix?: unknown; x?: unknown; y?: unknown }) {
+    if (typeof data.path !== 'string' || !/^\/(?!\/)/.test(data.path)) return;
+    return {
+      previewPath: data.path.replace(/^\/__tenaoshi_proxy__(?=\/|$)/, '') || '/',
+      previewSuffix: typeof data.suffix === 'string' ? data.suffix : '',
+      previewScroll: {
+        x: typeof data.x === 'number' && Number.isFinite(data.x) ? data.x : 0,
+        y: typeof data.y === 'number' && Number.isFinite(data.y) ? data.y : 0,
+      },
+    };
+  }
+
+  function previewTitle(title: string) {
+    return title.trim().slice(0, 120) || 'Live preview';
+  }
+
   function receivePreview(event: MessageEvent) {
     if (!trustedWindowMessage(event, frame?.contentWindow, preview.href)) return;
     const data = event.data;
@@ -767,22 +785,19 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       imageDrop?.(data.file instanceof File ? data.file : null);
       return;
     }
-    if (
-      data.type === 'tenaoshi:annotation-viewport' &&
-      typeof data.path === 'string' &&
-      /^\/(?!\/)/.test(data.path) &&
-      Number.isFinite(data.x) &&
-      Number.isFinite(data.y)
-    ) {
-      const previewPath = data.path.replace(/^\/__tenaoshi_proxy__(?=\/|$)/, '') || '/';
-      const previewSuffix = typeof data.suffix === 'string' ? data.suffix : '';
+    if (data.type === 'tenaoshi:annotation-viewport') {
+      if (data.documentId && data.documentId !== snapshot.previewDocumentId) return;
+      const viewport = previewViewport(data);
+      if (!viewport || !Number.isFinite(data.x) || !Number.isFinite(data.y)) return;
+      const title = typeof data.title === 'string' ? previewTitle(data.title) : snapshot.title;
       if (
-        snapshot.previewSuffix !== previewSuffix ||
-        snapshot.previewPath !== previewPath ||
-        snapshot.previewScroll.x !== data.x ||
-        snapshot.previewScroll.y !== data.y
+        snapshot.previewSuffix !== viewport.previewSuffix ||
+        snapshot.previewPath !== viewport.previewPath ||
+        snapshot.previewScroll.x !== viewport.previewScroll.x ||
+        snapshot.previewScroll.y !== viewport.previewScroll.y ||
+        snapshot.title !== title
       ) {
-        update({ previewPath, previewSuffix, previewScroll: { x: data.x, y: data.y } });
+        update({ ...viewport, title });
       }
       return;
     }
@@ -849,6 +864,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
             )
           : undefined;
       update({
+        ...previewViewport(data),
         previewReady: true,
         previewDocumentId: data.documentId,
         hovered: null,
@@ -856,8 +872,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         selectedIds: [],
         contextMenu: null,
         previewScrolling: false,
-        title:
-          (typeof data.title === 'string' && data.title.trim().slice(0, 120)) || 'Live preview',
+        title: previewTitle(typeof data.title === 'string' ? data.title : ''),
       });
       sendToPreview({ type: 'tenaoshi:enable-editor-shortcuts' });
       syncOverlayMode();
@@ -1189,7 +1204,11 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         void saveCanvasText(data);
       }
     } else if (data.type === 'tenaoshi:editor-shortcut') {
-      if (typeof data.action === 'string' && canRunShortcut(data.action)) runShortcut(data.action);
+      if (globalThis.document?.querySelector('dialog:modal')) return;
+      if (data.action === 'command-palette' && !snapshot.interacting)
+        commandPaletteListeners.forEach((open) => open());
+      else if (typeof data.action === 'string' && canRunShortcut(data.action))
+        runShortcut(data.action);
     } else if (
       data.type === 'tenaoshi:contextmenu' &&
       !snapshot.interacting &&
@@ -2834,7 +2853,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   }
 
   async function changeHistory(action: HistoryAction, index?: number) {
-    if (!canRunShortcut(action)) return;
+    if (!canRunShortcut(action)) return false;
     if (snapshot.insertTool) setInsertTool(null);
     layerSelection = undefined;
     update({ actionError: null });
@@ -2873,9 +2892,11 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         },
         true,
       );
+      return true;
     } catch (error) {
       send({ type: 'GET_HISTORY' });
       update({ actionError: historyErrorMessage(action, error) });
+      return false;
     }
   }
 
@@ -3444,13 +3465,13 @@ export function createEditorSession(config: EditorConfig, location: Location) {
 
   function canRunShortcut(action: string): action is EditorShortcut {
     if (action === 'cancel-tool') return !!snapshot.insertTool || !!snapshot.contextMenu;
+    if (action === 'undo' || action === 'redo') return !historyCommandBlock(snapshot, action);
     if (!canInsert(snapshot)) return false;
     if (insertTools.includes(action as InsertTool)) return true;
     if (structureActions.includes(action as StructureAction))
       return !!structureTargets(action as StructureAction);
     if (action === 'auto-layout') return snapshot.sourceReady;
-    if (action === 'undo') return snapshot.canUndo;
-    return action === 'redo' && snapshot.canRedo;
+    return false;
   }
 
   function runShortcut(action: EditorShortcut) {
@@ -3482,6 +3503,15 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   }
 
   return {
+    onCommandPalette(open: () => void) {
+      commandPaletteListeners.add(open);
+      return () => {
+        commandPaletteListeners.delete(open);
+      };
+    },
+    restoreCommandPaletteFocus(element: HTMLElement) {
+      if (element === frame) sendToPreview({ type: 'tenaoshi:restore-command-palette-focus' });
+    },
     allowToken: (target?: string) => send({ type: 'direct-token', target }),
     previewUrl: preview.href,
     livePreviewBase: config.livePreviewOrigin ? config.livePreviewOrigin + '/' : preview.href,
@@ -3611,6 +3641,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         target.pathname = '/__tenaoshi_proxy__' + target.pathname;
       update({ previewReady: false });
       frame.src = target.href;
+      return true;
     },
     staged,
     reloadStagedPreview() {

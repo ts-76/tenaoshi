@@ -17,18 +17,21 @@ import {
   boardGap,
   boardPositions,
   comparisonUrl,
+  normalizePagePath,
   responsiveBoards,
 } from './responsive-boards.js';
 import {
   useCallback,
   useDeferredValue,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
   type CSSProperties,
+  type Ref,
 } from 'react';
 import {
   workspace,
@@ -105,8 +108,10 @@ import { MAX_CANVAS_ZOOM, MIN_CANVAS_ZOOM, useCanvasNavigation } from './canvas-
 import type { MoveMode } from './canvas-move.js';
 import { RulerGuides, type Guide } from './ruler-guides.js';
 import { SourceDiff, StagedControls } from './staged-controls.js';
+import { CommandPalette, type CommandPaletteHandle } from './command-palette.js';
+import { historyCommandBlock } from './editor-command-availability.js';
 import { createEditorSession, type EditorSession } from './session.js';
-import type { EditorSnapshot, Layer } from './editor-model.js';
+import { layerDisplayName, type EditorSnapshot, type Layer } from './editor-model.js';
 import {
   AnnotationCanvas,
   AnnotationPanel,
@@ -114,7 +119,7 @@ import {
   InlineStyleReview,
   useAnnotations,
 } from './annotations.js';
-import type { Annotation, AnnotationAnchor } from '@tenaoshi/core';
+import { editorShortcut, type Annotation, type AnnotationAnchor } from '@tenaoshi/core';
 import type { EditorConfig } from '../editor-html.js';
 
 type Snapshot = EditorSnapshot;
@@ -272,9 +277,7 @@ function Layers({
               ? targets.get(layer.instanceId)
               : undefined;
           const peers = movable && movable.peers.length > 1 ? movable.peers : undefined;
-          const label = layer.autoLayout
-            ? 'Auto layout'
-            : layer.text || layer.className?.split(' ')[0] || layer.name;
+          const label = layerDisplayName(layer);
           return (
             <li key={layer.instanceId}>
               <div
@@ -487,6 +490,7 @@ const moveModes = [
 ];
 
 function Canvas({
+  ref,
   layout,
   setLayout,
   editor,
@@ -499,6 +503,7 @@ function Canvas({
   setSplit,
   compact,
 }: {
+  ref: Ref<{ openPage(path: string): boolean }>;
   editor: EditorSession;
   layout: PageLayout | null;
   setLayout: (next: PageLayout | null) => void;
@@ -705,6 +710,17 @@ function Canvas({
   const [exportError, setExportError] = useState('');
   const [exporting, setExporting] = useState(false);
   const busy = snapshot.saving || snapshot.hasDraft || exporting || !!snapshot.direct;
+  useImperativeHandle(ref, () => ({
+    openPage(path) {
+      if (busy) return false;
+      const index = layout?.pages.findIndex((page) => normalizePagePath(page.path) === path) ?? -1;
+      if (layout && index >= 0 && index !== layout.active) {
+        applyLayout({ ...layout, active: index }, false);
+        return true;
+      }
+      return editor.openAnnotationPath(path) === true;
+    },
+  }));
   function position(index: number): CSSProperties {
     const point = positions[index];
     if (!point) return {};
@@ -1412,6 +1428,23 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
     document.documentElement.lang = language;
   }, [language]);
   const snapshot = useSyncExternalStore(editor.subscribe, editor.getSnapshot);
+  const palette = useRef<CommandPaletteHandle>(null);
+  const stagedControls = useRef<{ openReview(): boolean }>(null);
+  const canvas = useRef<{ openPage(path: string): boolean }>(null);
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (editorShortcut(event) === 'command-palette' && !editor.getSnapshot().interacting) {
+        palette.current?.open();
+        event.preventDefault();
+      }
+    }
+    const stop = editor.onCommandPalette(() => palette.current?.open());
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      stop();
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [editor]);
   const compact = useSyncExternalStore(subscribeToLayout, isCompactLayout);
   const [initialArrangement] = useState(currentArrangement);
   const [compactPanel, setCompactPanel] = useState<Panel | null>(initialArrangement.compact);
@@ -1651,6 +1684,20 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                 onClick={() => togglePanel('layers')}
               />
               <strong className="wordmark">Tenaoshi</strong>
+              <CommandPalette
+                ref={palette}
+                config={config}
+                editor={editor}
+                snapshot={snapshot}
+                layout={layout}
+                openPage={(path) => canvas.current?.openPage(path) ?? false}
+                openReview={() => stagedControls.current?.openReview() ?? false}
+                setPreference={(setting) => {
+                  if (setting === 'layers' || setting === 'properties') togglePanel(setting);
+                  else if (setting === 'en' || setting === 'ja') setLanguage(setting);
+                  else setTheme(setting);
+                }}
+              />
               <span className="document-tab" title={snapshot.title}>
                 <Icon icon={File} size="sm" />
                 <span>{snapshot.title}</span>
@@ -1703,13 +1750,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                   size="sm"
                   variant="ghost"
                   aria-keyshortcuts="Meta+Z Control+Z"
-                  isDisabled={
-                    !snapshot.canUndo ||
-                    snapshot.saving ||
-                    snapshot.interacting ||
-                    snapshot.hasDraft ||
-                    snapshot.connection !== 'ready'
-                  }
+                  isDisabled={!!historyCommandBlock(snapshot, 'undo')}
                   icon={<Icon icon={Undo2} size="sm" />}
                   onClick={() => void editor.changeHistory('undo')}
                 />
@@ -1719,19 +1760,14 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                   size="sm"
                   variant="ghost"
                   aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y"
-                  isDisabled={
-                    !snapshot.canRedo ||
-                    snapshot.saving ||
-                    snapshot.interacting ||
-                    snapshot.hasDraft ||
-                    snapshot.connection !== 'ready'
-                  }
+                  isDisabled={!!historyCommandBlock(snapshot, 'redo')}
                   icon={<Icon icon={Redo2} size="sm" />}
                   onClick={() => void editor.changeHistory('redo')}
                 />
                 <HistoryPanel editor={editor} snapshot={snapshot} />
               </div>
               <StagedControls
+                ref={stagedControls}
                 impactContext={{
                   editor,
                   layout,
@@ -1817,6 +1853,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
         }
         content={
           <Canvas
+            ref={canvas}
             layout={layout}
             setLayout={setLayout}
             editor={editor}
