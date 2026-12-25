@@ -169,6 +169,8 @@ type InspectorResponse = {
   point?: AnnotationPoint;
   sources?: StyleSources;
   excerpt?: { file: string; line: number; first: number; lines: string[] };
+  documentId?: string;
+  hotUpdated?: boolean;
   health?: import('@tenaoshi/core').ProjectHealthReport;
 };
 type ChangedFile = { path: string; newDigest: string };
@@ -785,6 +787,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       return;
     }
     if (
+      data.type === 'tenaoshi:health-result' ||
       data.type === 'tenaoshi:impact-pages-result' ||
       data.type === 'tenaoshi:class-impact-result' ||
       data.type === 'tenaoshi:inspector-rules-result' ||
@@ -820,6 +823,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     }
     if (data.type === 'tenaoshi:document-departed') {
       sharing.departed(data.documentId);
+      if (snapshot.previewDocumentId === data.documentId) update({ previewDocumentId: undefined });
       return;
     }
     if (data.type === 'tenaoshi:verified-document') {
@@ -846,6 +850,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           : undefined;
       update({
         previewReady: true,
+        previewDocumentId: data.documentId,
         hovered: null,
         sourceReady: false,
         selectedIds: [],
@@ -3642,7 +3647,12 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     async readProjectHealth(signal: AbortSignal) {
       const selection = snapshot.selection;
       const file = selection && sourceRef(selection.source)?.file;
-      const [server, css] = await Promise.all([
+      const [bridge, server, css] = await Promise.all([
+        snapshot.previewReady && snapshot.previewDocumentId
+          ? readInspector('preview', { type: 'tenaoshi:health-check' }, signal).catch(
+              () => undefined,
+            )
+          : undefined,
         readInspector('server', { type: 'inspect-project-health', ...(file && { file }) }, signal),
         selection &&
         snapshot.sourceReady &&
@@ -3672,7 +3682,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           : undefined,
       ]);
       if (!server.health) throw new Error('Project Health did not receive a diagnostic report.');
-      return { server: server.health, css };
+      return { server: server.health, bridge, css };
     },
     hasPreviewSourceIds() {
       const hasSource = (layers: Layer[]): boolean =>

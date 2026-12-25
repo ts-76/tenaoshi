@@ -61,11 +61,17 @@ export function ProjectHealth({
     snapshot.selection?.source,
     snapshot.selectedIds.length,
     snapshot.previewReady,
+    snapshot.previewDocumentId,
     snapshot.sourceReady,
   ]);
 
   const server = report?.server;
-  const previewConnected = snapshot.previewReady && server?.previewListening !== false;
+  const previewConnected =
+    snapshot.previewReady &&
+    server?.previewListening === true &&
+    !!snapshot.previewDocumentId &&
+    report?.bridge?.documentId === snapshot.previewDocumentId;
+  const hotUpdated = previewConnected && report?.bridge?.hotUpdated === true;
   const css = previewConnected ? report?.css : undefined;
   // Without a mapped selection the server can only check the project directory.
   const writable = snapshot.selection && !snapshot.sourceReady ? 'unverified' : server?.writable;
@@ -141,13 +147,10 @@ export function ProjectHealth({
     },
     {
       label: 'Hot reload (HMR)',
-      state: previewConnected && snapshot.previewStylesRevision > 0 ? 'ok' : 'unknown',
-      detail:
-        previewConnected && snapshot.previewStylesRevision > 0
-          ? t('The preview has reported a live stylesheet update.')
-          : t(
-              'A live stylesheet update has not been observed in this session. Check HMR in the dev server.',
-            ),
+      state: hotUpdated ? 'ok' : 'unknown',
+      detail: hotUpdated
+        ? t('The preview reported a hot update.')
+        : t('No hot update was confirmed for this preview. Check HMR in the dev server.'),
     },
     {
       label: 'Source write access',

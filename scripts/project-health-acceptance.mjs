@@ -3,6 +3,7 @@ import { chmod, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { pollPreview } from './acceptance-poll.mjs';
 import { createServer } from 'vite';
 import { TenaoshiServer } from '../dist/index.js';
 import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
@@ -59,6 +60,28 @@ try {
   );
   await health.getByText(version, { exact: true }).waitFor();
   const filesBefore = await readdir(root);
+  const sample = page.frameLocator('iframe[title="App preview"]').locator('.sample');
+  const refresh = health.getByRole('button', { name: 'Diagnose again' });
+  await sample.evaluate((el) => {
+    const style = el.ownerDocument.createElement('style');
+    style.textContent = '.sample { color: red; }';
+    el.ownerDocument.head.append(style);
+  });
+  await refresh.click();
+  await health.getByText('The bridge is responding.', { exact: false }).waitFor();
+  await health.getByText(/No hot update was confirmed/).waitFor();
+  // A real Vite update, unlike an arbitrary style node, supplies HMR evidence.
+  await put('app.css', stylesheet.replace('80px', '95px'));
+  assert.equal(
+    await pollPreview(
+      () => sample.evaluate((el) => el.offsetWidth),
+      (width) => width === 95,
+    ),
+    95,
+  );
+  await refresh.click();
+  await health.getByText('The preview reported a hot update.').waitFor();
+  await put('app.css', stylesheet);
   if (process.platform !== 'win32') {
     await chmod(join(root, 'App.tsx'), 0o444);
     await health.getByRole('button', { name: 'Diagnose again' }).click();
@@ -67,6 +90,16 @@ try {
       .waitFor();
     await chmod(join(root, 'App.tsx'), 0o644);
   }
+  // Keep the app listening but replace the document with one without a bridge.
+  await sample.evaluate((el) => el.ownerDocument.defaultView.location.replace('about:blank'));
+  await sample.waitFor({ state: 'detached' });
+  await refresh.click();
+  await health.locator('[aria-busy="false"]').waitFor();
+  await health
+    .locator('[data-health-state="unknown"]')
+    .filter({ hasText: 'Preview server and bridge' })
+    .waitFor();
+  await health.getByText(/No hot update was confirmed/).waitFor();
   await app.close();
   await health.getByRole('button', { name: 'Diagnose again' }).click();
   await health.getByText(/is not listening/).waitFor();

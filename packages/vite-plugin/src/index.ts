@@ -284,6 +284,7 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
     const __tenaoshiAfterUpdate = function() {
       if (window.__tenaoshi_refresh_pending__) return;
       window.__tenaoshi_refresh_pending__ = true;
+      window.__tenaoshi_hot_updated__ = true;
       var raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : function(cb) { setTimeout(cb, 16); };
       raf(function() {
         raf(function() {
