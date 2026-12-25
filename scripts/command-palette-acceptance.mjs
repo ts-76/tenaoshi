@@ -328,6 +328,79 @@ try {
   await navigate('Second page', '/second.html', 'Another page');
   await navigate('ページ /日本語.html', '/%E6%97%A5%E6%9C%AC%E8%AA%9E.html', '日本語のページ');
 
+  await button('Edit / artboard').click();
+  await ready();
+  await open();
+  const cssResult = await find('ファイル app.css');
+  await cssResult.first().getByRole('strong').filter({ hasText: 'app.css' }).waitFor();
+  await search.press('Enter');
+  const cssExcerpt = page.getByRole('dialog', { name: 'Source excerpt' });
+  await cssExcerpt.getByRole('heading', { name: 'app.css:1' }).waitFor();
+  await page.keyboard.press('Escape');
+  await cssExcerpt.waitFor({ state: 'hidden' });
+  const history = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), storageKey);
+  const previousHistory = await history();
+  assert.deepEqual(previousHistory.slice(0, 2), [
+    'file:app.css',
+    'page:/%E6%97%A5%E6%9C%AC%E8%AA%9E.html',
+  ]);
+
+  const annotations = '**/__tenaoshi/api/annotations';
+  const isCatalog = (request) =>
+    request.method() === 'POST' && request.postDataJSON()?.action === 'command-palette-catalog';
+  let releaseCatalog;
+  const heldCatalog = new Promise((resolve) => {
+    releaseCatalog = resolve;
+  });
+  const holdCatalog = async (route) => {
+    if (isCatalog(route.request())) await heldCatalog;
+    await route.continue();
+  };
+  await page.route(annotations, holdCatalog);
+  try {
+    const requested = page.waitForRequest(
+      (request) => request.url().endsWith('/__tenaoshi/api/annotations') && isCatalog(request),
+    );
+    await open();
+    await requested;
+    const olderPage = dialog.getByRole('option').filter({ hasText: '日本語ページ' });
+    await olderPage.waitFor();
+    await dialog.getByText('Searching project files…', { exact: true }).waitFor();
+    assert.equal(
+      await search.getAttribute('aria-activedescendant'),
+      null,
+      'The earlier history entry must not be selected while the latest entry loads',
+    );
+    await search.press('Enter');
+    assert.ok(await dialog.isVisible());
+    assert.deepEqual(await history(), previousHistory);
+    assert.equal(
+      await frame.locator('body').evaluate(() => location.pathname),
+      '/__tenaoshi_proxy__/',
+    );
+
+    await search.press('ArrowDown');
+    assert.equal(
+      await search.getAttribute('aria-activedescendant'),
+      await olderPage.getAttribute('id'),
+    );
+    await search.fill(' ');
+    await search.fill('');
+    releaseCatalog();
+    const latestFile = dialog
+      .getByRole('option', { selected: true })
+      .filter({ hasText: 'app.css' });
+    await latestFile.waitFor();
+    await search.press('Enter');
+    await cssExcerpt.getByRole('heading', { name: 'app.css:1' }).waitFor();
+    assert.deepEqual(await history(), previousHistory);
+    await page.keyboard.press('Escape');
+    await cssExcerpt.waitFor({ state: 'hidden' });
+  } finally {
+    releaseCatalog();
+    await page.unrouteAll({ behavior: 'wait' });
+  }
+
   await open();
   await find('言語 日本語');
   await search.press('Enter');
