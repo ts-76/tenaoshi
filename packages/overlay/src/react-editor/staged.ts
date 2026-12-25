@@ -84,6 +84,7 @@ export function createStagedChanges(options: {
   const listeners = new Set<() => void>();
   let draftId: string | undefined;
   let replayBlocked = false;
+  let deferredReplay: Parameters<typeof replay>[0];
   let state: StagedSnapshot = {
     mode: 'instant',
     count: 0,
@@ -347,7 +348,11 @@ export function createStagedChanges(options: {
   }
 
   function replay(resolveInstance?: (source: string, knownInstance: string) => string | undefined) {
-    if (replayBlocked) return;
+    if (replayBlocked) {
+      deferredReplay = resolveInstance;
+      return;
+    }
+    deferredReplay = undefined;
     for (const draft of drafts.values()) {
       if (!resolveInstance) {
         show(draft);
@@ -368,6 +373,7 @@ export function createStagedChanges(options: {
   function clear(keep: boolean) {
     if (draftId) options.release(draftId);
     draftId = undefined;
+    deferredReplay = undefined;
     options.postToPreview({ type: 'tenaoshi:clear-preview', channel: 'staged', keep });
     options.postToPreview({ type: 'tenaoshi:clear-text-preview', keep });
     drafts.clear();
@@ -394,6 +400,7 @@ export function createStagedChanges(options: {
             }
           : { status: 'error', error: result.error },
       });
+      if (!replayBlocked && deferredReplay) replay(deferredReplay);
     } catch (error) {
       if (state.review === pending)
         update({ review: { status: 'error', error: errorMessage(error) } });

@@ -908,7 +908,9 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         replayStaged = false;
         if (!staged.getSnapshot().applying)
           staged.replay((source, knownInstance) => {
-            const matches = findLayers(data.tree, source);
+            // A clean review may release this replay after a later render.
+            if (!snapshot.previewReady || replayStaged) return;
+            const matches = findLayers(snapshot.layers, source);
             return matches.length === 1
               ? matches[0].instanceId
               : matches.find((layer) => layer.instanceId === knownInstance)?.instanceId;
