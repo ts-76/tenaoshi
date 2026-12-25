@@ -39,7 +39,7 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
   );
 
   const stampHTMLTemplate = (code: string, filepath: string) =>
-    stampTemplate(code, filepath, tenaoshiConfig.sourceAttribute);
+    stampTemplate(code, filepath, tenaoshiConfig.sourceAttribute, true);
 
   /**
    * Stamp the authored elements of a page, but not <html>, <head> or <body>. Scripts add
@@ -53,8 +53,9 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
       return match ? match.index + match[0].length : 0;
     };
     const scaffold = end(/<body\b[^>]*>/i) || end(/<\/head\s*>/i) || end(/<html\b[^>]*>/i);
+    const sourceAttribute = tenaoshiConfig.sourceAttribute.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const stamp = new RegExp(
-      ` ${tenaoshiConfig.sourceAttribute.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}="[^"]*:\\d+:\\d+"`,
+      ` ${sourceAttribute}="[^"]*:\\d+:\\d+"(?: ${sourceAttribute}-revision="[a-f0-9]{64}")?`,
       'g',
     );
     return stamped.slice(0, scaffold).replace(stamp, '') + stamped.slice(scaffold);
