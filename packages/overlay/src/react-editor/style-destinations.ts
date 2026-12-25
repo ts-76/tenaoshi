@@ -721,8 +721,6 @@ function sameFile(left: string, right: string) {
   return a === b || a.endsWith('/' + b) || b.endsWith('/' + a);
 }
 
-export const isGeneratedRuleError = (reason: string) => reason.startsWith('GENERATED_RULE:');
-
 /** Expose authored module targets while retaining unmatched compiled rules for cascade checks. */
 export function authoredCssRules(
   previewRules: readonly InspectorRule[],

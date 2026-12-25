@@ -28,6 +28,7 @@ import type {
   InlineStyleReference,
   InlineStyleFinding,
 } from '@tenaoshi/core';
+import { hasErrorCode, SourceError } from '@tenaoshi/core';
 import { contentDigest, type MutationService } from './mutation-service.js';
 import { maxScanBytes, readInlineStyleFile, scanInlineStyles } from './inline-style-scan.js';
 import { ProjectPaths } from './project-paths.js';
@@ -111,7 +112,7 @@ export class AnnotationStore {
             delete batch.approved;
             for (const key of ids) {
               if (progress.applied.includes(key) === applied || progress.rejected.includes(key))
-                throw Error('HISTORY_CONFLICT: CSS approvals changed.');
+                throw new SourceError('HISTORY_CONFLICT', 'CSS approvals changed.');
               restored.delete(key);
               if (applied) progress.applied.push(key);
               else progress.applied = progress.applied.filter((value) => value !== key);
@@ -125,7 +126,10 @@ export class AnnotationStore {
             (note) => !note.hasProposal || note.status !== (applied ? 'done' : 'applied'),
           )
         )
-          throw new Error('HISTORY_CONFLICT: Annotation approvals changed outside this history.');
+          throw new SourceError(
+            'HISTORY_CONFLICT',
+            'Annotation approvals changed outside this history.',
+          );
         const batches = new Set(affected.map((note) => note.batchId));
         for (const batch of state.batches) if (batches.has(batch.id)) delete batch.approved;
         for (const note of affected) note.status = applied ? 'applied' : 'done';
@@ -647,9 +651,10 @@ export class AnnotationStore {
         expectedDigest: note.sourceDigest,
       });
     } catch (error) {
-      if (!(error instanceof Error) || !error.message.startsWith('STALE_DIGEST:')) throw error;
-      throw new Error(
-        'STALE_DIGEST: Refresh the preview and place a new pin. If this persists, put tenaoshiSourceStamping() before JSX transforms in Vite, restart the dev server and repin. If preprocessing must run first, inspect the original file directly and report needs_review if the target cannot be verified.',
+      if (!hasErrorCode(error, 'STALE_DIGEST')) throw error;
+      throw new SourceError(
+        'STALE_DIGEST',
+        'Refresh the preview and place a new pin. If this persists, put tenaoshiSourceStamping() before JSX transforms in Vite, restart the dev server and repin. If preprocessing must run first, inspect the original file directly and report needs_review if the target cannot be verified.',
       );
     }
     const rules: {
@@ -743,7 +748,7 @@ export class AnnotationStore {
       throw Error('Select the exact JSX source of a pinned annotation.');
     const base = this.source(input.file, /\.[jt]sx$/i);
     if (note.sourceDigest !== input.expectedDigest || base.expectedDigest !== input.expectedDigest)
-      throw Error('STALE_DIGEST: Refresh and pin the current element.');
+      throw new SourceError('STALE_DIGEST', 'Refresh and pin the current element.');
     const content = proposedJsx(base.content, input);
     const files = sourcePreview([{ file: base.file, before: base.content, after: content }]);
     const batch = this.report(

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from 'vite-plus/test';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
+import { replyError, type ErrorReply } from '@tenaoshi/core';
 import {
   MutationService,
   contentDigest,
@@ -67,7 +68,8 @@ describe('Mutation transactions', () => {
       expect(restored.success).toBe(mode === 'success');
       if (mode === 'external') {
         expect(restored.error).toBe('STALE_DIGEST: B.tsx changed outside Tenaoshi.');
-        const error = new Error(restored.error);
+        expect(restored.code).toBe('STALE_DIGEST');
+        const error = replyError(restored as ErrorReply);
         expect(historyErrorMessage('undo', error)).toContain('manually revert the canvas change');
         expect(historyErrorMessage('redo', error)).toContain('manually reapply the canvas change');
       }
@@ -108,7 +110,8 @@ describe('Mutation transactions', () => {
       const result = await service.restoreHistory('conflict', store, action);
       expect(result.success).toBe(false);
       expect(result.error).toContain('RECOVERY_CONFLICT');
-      expect(historyErrorMessage(action, new Error(result.error))).toContain(
+      expect(result.code).toBe('RECOVERY_CONFLICT');
+      expect(historyErrorMessage(action, replyError(result as ErrorReply))).toContain(
         'Review all affected files',
       );
       expect(f.read('A.tsx')).toBe(outside);

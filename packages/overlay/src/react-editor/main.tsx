@@ -1365,7 +1365,7 @@ function HistoryPanel({ editor, snapshot }: { editor: EditorSession; snapshot: S
             <button
               disabled={
                 !point?.result ||
-                (!point.result.success && !point.result.error.startsWith('PREVIEW_LIMIT:')) ||
+                (!point.result.success && point.result.code !== 'PREVIEW_LIMIT') ||
                 snapshot.connection !== 'ready' ||
                 snapshot.saving ||
                 snapshot.hasDraft ||

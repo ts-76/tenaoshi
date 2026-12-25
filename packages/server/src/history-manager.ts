@@ -1,17 +1,23 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import * as crypto from 'crypto';
-import { HistoryEntry, FileDiff } from '@tenaoshi/core';
+import {
+  errorReply,
+  HistoryEntry,
+  FileDiff,
+  SourceError,
+  type SourcePreviewResult,
+} from '@tenaoshi/core';
 
 import { sourcePreview } from './source-preview.js';
 export class HistoryStore {
   private revision = crypto.randomUUID();
-  public preview(index: number, revision: string) {
+  public preview(index: number, revision: string): SourcePreviewResult {
     try {
       if (!revision) throw Error('Choose a current history point.');
       const { writes } = this.prepareRestore(index, revision);
       return { success: true, files: sourcePreview(writes) };
     } catch (error) {
-      return { success: false, error: String(error instanceof Error ? error.message : error) };
+      return { success: false, ...errorReply(error) };
     }
   }
   private recent: FileDiff[] = [];
@@ -140,7 +146,7 @@ export class HistoryStore {
 
   public prepareRestore(targetIndex: number, revision?: string) {
     if (revision !== undefined && revision !== this.revision)
-      throw Error('HISTORY_CONFLICT: History changed. Choose the restore point again.');
+      throw new SourceError('HISTORY_CONFLICT', 'History changed. Choose the restore point again.');
     if (!Number.isInteger(targetIndex) || targetIndex < -1 || targetIndex >= this.stack.length) {
       throw new Error('INVALID_HISTORY: The history index is outside the available range.');
     }
@@ -156,7 +162,7 @@ export class HistoryStore {
         const after = direction === 1 ? diff.after : diff.before;
         const previous = writes.get(diff.file);
         if (previous && previous.after !== before) {
-          throw new Error(`HISTORY_CONFLICT: ${diff.file} contains an external change.`);
+          throw new SourceError('HISTORY_CONFLICT', `${diff.file} contains an external change.`);
         }
         writes.set(diff.file, { file: diff.file, before: previous?.before ?? before, after });
       }
@@ -165,7 +171,7 @@ export class HistoryStore {
       writes: [...writes.values()],
       confirm: (restoreApprovals?: (ids: string[], applied: boolean) => void) => {
         if (JSON.stringify(this.getState()) !== fingerprint) {
-          throw new Error('HISTORY_CONFLICT: History changed during restoration.');
+          throw new SourceError('HISTORY_CONFLICT', 'History changed during restoration.');
         }
         if (annotationIds.length) restoreApprovals?.(annotationIds, direction === 1);
         this.revision = crypto.randomUUID();

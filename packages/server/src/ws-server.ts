@@ -23,7 +23,9 @@ import {
   DEFAULT_CONFIG,
   loadTailwindTheme,
   buildBridgeScript,
+  errorReply,
   MAX_STAGED_OPERATIONS,
+  SourceError,
 } from '@tenaoshi/core';
 import * as path from 'path';
 import chokidar from 'chokidar';
@@ -833,7 +835,12 @@ export class TenaoshiServer {
                     ? await this.mutations.preview(this.sourceOperations(edits, requestId))
                     : {
                         success: false,
-                        error: `PREVIEW_LIMIT: Review 1–${MAX_STAGED_OPERATIONS} edits at a time.`,
+                        ...errorReply(
+                          new SourceError(
+                            'PREVIEW_LIMIT',
+                            `Review 1–${MAX_STAGED_OPERATIONS} edits at a time.`,
+                          ),
+                        ),
                       };
                 ws.send(JSON.stringify({ type: 'source-preview', requestId, ...result }));
                 return;
@@ -897,7 +904,7 @@ export class TenaoshiServer {
                       type: 'style-sources',
                       requestId,
                       success: false,
-                      error: error instanceof Error ? error.message : String(error),
+                      ...errorReply(error),
                     }),
                   );
                 }
@@ -939,7 +946,7 @@ export class TenaoshiServer {
                     JSON.stringify({
                       type: 'inspector-style-source',
                       requestId,
-                      error: error instanceof Error ? error.message : String(error),
+                      ...errorReply(error),
                     }),
                   );
                 }
@@ -971,7 +978,7 @@ export class TenaoshiServer {
                       action,
                       transactionId,
                       success: false,
-                      error: err.message,
+                      ...errorReply(err),
                     }),
                   );
                 }

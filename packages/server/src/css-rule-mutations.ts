@@ -1,6 +1,6 @@
 import postcss, { type AtRule, type Declaration, type Root, type Rule } from 'postcss';
 import * as scss from 'postcss-scss';
-import { baseStyleSelector, styleStates } from '@tenaoshi/core';
+import { baseStyleSelector, SourceError, styleStates } from '@tenaoshi/core';
 
 export const editableStylesheet = /\.(?:css|scss)$/i;
 const sassIndentation = /\.sass$/i;
@@ -260,7 +260,7 @@ function findRule(root: Root, target: CssRuleTarget, file: string): RuleContaine
   if (!matches.length) {
     // The CSSOM can contain generated rules from Tailwind, StyleX or a
     // preprocessor. The caller must omit this candidate from authoring targets.
-    throw new Error('GENERATED_RULE: No authored rule matches this selector and scope.');
+    throw new SourceError('GENERATED_RULE', 'No authored rule matches this selector and scope.');
   }
   return matches[0].container;
 }
@@ -569,7 +569,10 @@ export function transformCssRules(source: string, changes: unknown[], file = 'st
       throw new Error('INVALID_VALUE: Add a declaration to create a base rule.');
     }
     if (create && (tailwind || /(?:^|\.)x[a-z0-9]{5,}(?=[.:]|$)/i.test(change.selector))) {
-      throw new Error('GENERATED_RULE: A generated CSS selector cannot become an authored rule.');
+      throw new SourceError(
+        'GENERATED_RULE',
+        'A generated CSS selector cannot become an authored rule.',
+      );
     }
     const rule = create
       ? createRule(root, change, file, change.baseOf)

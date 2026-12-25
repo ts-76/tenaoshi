@@ -37,6 +37,7 @@ export type {
 } from './component-registry.js';
 export { camelToKebab, kebabToCamel, parseInlineStyle, mergeInlineStyle } from './style-utils.js';
 export * from './staged-edits.js';
+export * from './source-error.js';
 
 export {
   editorShortcut,

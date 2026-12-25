@@ -70,7 +70,11 @@ test('does not commit queued changes after a rejected revision', () => {
   expect(f.errors[0]).toContain('cancelled');
   expect(f.rejected).toEqual(['tx-2']);
 });
-test('names the files of a stale-digest rejection so the editor can reload them', () => {
+test.each([
+  ['STALE_DIGEST', ['src/App.vue']],
+  ['RECOVERY_CONFLICT', ['src/App.vue']],
+  ['PREVIEW_LIMIT', undefined],
+])('after a %s rejection, reloads the files that changed outside the editor', (code, files) => {
   const stale: string[][] = [];
   const transport = createMutationTransport({
     send: () => {},
@@ -95,9 +99,10 @@ test('names the files of a stale-digest rejection so the editor can reload them'
     type: 'status',
     transactionId: 'tx-1',
     success: false,
-    error: 'STALE_DIGEST: File changed before operation tx-1:0.',
+    error: 'The write stopped.',
+    code,
   });
-  expect(stale).toEqual([['src/App.vue']]);
+  expect(stale).toEqual(files ? [files] : []);
 });
 test('normalizes structural controls and preserves paste destination', () => {
   const f = fixture();

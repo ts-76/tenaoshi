@@ -671,7 +671,7 @@ test('excludes preview-generated, server-generated and compiled module rules', a
         type: 'inspector-style-source',
         requestId,
         ...(selector === '.nativehash'
-          ? { error: 'GENERATED_RULE: Compiled CSS.' }
+          ? { error: 'GENERATED_RULE: Compiled CSS.', code: 'GENERATED_RULE' }
           : { styles: { ...css.source, file } }),
       });
     }
@@ -1371,7 +1371,7 @@ test.each([
         requestId: request.requestId,
         ...(styles
           ? { styles }
-          : { error: 'GENERATED_RULE: No authored rule matches this selector and scope.' }),
+          : { error: 'GENERATED_RULE: No authored rule matches.', code: 'GENERATED_RULE' }),
       });
     };
     reply({ digest: 'before', declarations: { padding: '16px' } });
