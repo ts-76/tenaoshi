@@ -72,7 +72,7 @@
     "build": "node scripts/build-single-package.js",
     "typecheck": "node scripts/typecheck.mjs",
     "test:artifact": "node scripts/check-editor-artifact.mjs",
-    "test:consumer": "node scripts/init-acceptance.mjs && node scripts/first-edit-acceptance.mjs && node scripts/consumer-acceptance.mjs",
+    "test:consumer": "node scripts/init-acceptance.mjs && node scripts/first-edit-acceptance.mjs && node scripts/consumer-acceptance.mjs && node scripts/playground-acceptance.mjs",
     "test:hosted": "node scripts/hosted-acceptance.mjs && node scripts/template-acceptance.mjs && node scripts/astro-acceptance.mjs && node scripts/annotation-acceptance.mjs && node scripts/editor-improvements-acceptance.mjs && node scripts/workspace-layout-acceptance.mjs && node scripts/cascade-acceptance.mjs && node scripts/mixed-styles-acceptance.mjs && node scripts/edit-recovery-acceptance.mjs && node scripts/project-health-acceptance.mjs && node scripts/tailwind-motion-acceptance.mjs && node scripts/component-library-acceptance.mjs",
     "test:combined": "node scripts/combined-editing-acceptance.mjs",
     "test:next": "node scripts/next-acceptance.mjs",
