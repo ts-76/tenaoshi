@@ -75,6 +75,7 @@ export function WhatsNew({
   const t = labels[language];
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
   const notes = useRef<HTMLDivElement>(null);
   const [read, setRead] = useState(readVersions);
   const [selected, setSelected] = useState(versions[0]?.version ?? '');
@@ -108,6 +109,7 @@ export function WhatsNew({
         aria-label={unread ? `${t.title} · ${t.unread} ${unread}` : t.title}
         onClick={() => {
           dialog.current?.showModal();
+          close.current?.focus();
           markRead(selected);
         }}
       >
@@ -134,7 +136,7 @@ export function WhatsNew({
               >
                 {t.help}
               </button>
-              <button type="button" onClick={() => dialog.current?.close()}>
+              <button ref={close} type="button" onClick={() => dialog.current?.close()}>
                 {t.close}
               </button>
             </div>
