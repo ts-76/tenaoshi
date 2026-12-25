@@ -100,15 +100,8 @@ async function tabStorage() {
   return storage;
 }
 
-export function propertyDraftKey({ target, scope, property, mode }: DraftProperty) {
-  return JSON.stringify([
-    target.path,
-    target.source,
-    target.instanceId,
-    scope,
-    property,
-    mode ?? 'instant',
-  ]);
+export function propertyDraftKey({ target, scope, property }: DraftProperty) {
+  return JSON.stringify([target.path, target.source, target.instanceId, scope, property]);
 }
 
 export function safeDraftText(value: string) {
@@ -249,6 +242,7 @@ export async function openDraftStorage(project?: string, credential?: string) {
       return active.fields.find(
         (current) =>
           propertyDraftKey(current) === propertyDraftKey(field) &&
+          (current.mode ?? 'instant') === (field.mode ?? 'instant') &&
           JSON.stringify(current.revisions) === JSON.stringify(field.revisions) &&
           current.target.digest === field.target.digest,
       )?.value;

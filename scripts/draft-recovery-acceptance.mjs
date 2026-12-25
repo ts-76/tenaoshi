@@ -131,6 +131,16 @@ try {
   const mode = page.getByLabel('Writeback mode');
   await mode.selectOption('staged');
   await width.and(page.locator(':enabled')).waitFor();
+  await width.fill('135');
+  await mode.selectOption('instant');
+  await width.press('Escape');
+  await hardReload();
+  await reviewDraft.click();
+  assert.doesNotMatch(await recovery.innerText(), /width · 135/);
+  await recovery.getByRole('button', { name: 'Discard', exact: true }).click();
+  await pickTarget();
+  await mode.selectOption('staged');
+  await width.and(page.locator(':enabled')).waitFor();
   await width.fill('140');
   assert.match(
     JSON.stringify(await persisted()),
