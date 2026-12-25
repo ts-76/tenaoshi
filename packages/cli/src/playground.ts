@@ -98,7 +98,7 @@ export async function playground() {
       JSON.stringify({ private: true, dependencies: manifest.dependencies }),
     );
     const env = Object.fromEntries(
-      Object.entries(process.env).filter(([key]) => !/^(git_|npm_config_)/i.test(key)),
+      Object.entries(process.env).filter(([key]) => !/^(git_|(?:pnpm|npm)_config_)/i.test(key)),
     );
     env.GIT_CEILING_DIRECTORIES = dirname(directory);
     const annotations = join(directory, 'annotations');
@@ -112,6 +112,9 @@ export async function playground() {
         '--ignore-scripts',
         '--ignore-pnpmfile',
         '--ignore-workspace',
+        '--lockfile-dir=.',
+        '--config.modules-dir=node_modules',
+        '--config.virtual-store-dir=node_modules/.pnpm',
         '--no-frozen-lockfile',
         '--prod',
       ],
