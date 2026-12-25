@@ -348,24 +348,32 @@ try {
   const annotations = '**/__tenaoshi/api/annotations';
   const isCatalog = (request) =>
     request.method() === 'POST' && request.postDataJSON()?.action === 'command-palette-catalog';
-  let releaseCatalog;
-  const heldCatalog = new Promise((resolve) => {
-    releaseCatalog = resolve;
-  });
-  const holdCatalog = async (route) => {
-    if (isCatalog(route.request())) await heldCatalog;
-    await route.continue();
-  };
-  await page.route(annotations, holdCatalog);
-  try {
-    const requested = page.waitForRequest(
-      (request) => request.url().endsWith('/__tenaoshi/api/annotations') && isCatalog(request),
-    );
-    await open();
-    await requested;
-    const olderPage = dialog.getByRole('option').filter({ hasText: '日本語ページ' });
+  async function withHeldCatalog(check) {
+    let releaseCatalog;
+    const heldCatalog = new Promise((resolve) => {
+      releaseCatalog = resolve;
+    });
+    await page.route(annotations, async (route) => {
+      if (isCatalog(route.request())) await heldCatalog;
+      if (!page.isClosed()) await route.continue();
+    });
+    try {
+      const requested = page.waitForRequest(
+        (request) => request.url().endsWith('/__tenaoshi/api/annotations') && isCatalog(request),
+      );
+      await open();
+      await requested;
+      await dialog.getByText('Searching project files…', { exact: true }).waitFor();
+      await check(releaseCatalog);
+    } finally {
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+      releaseCatalog();
+    }
+  }
+  const recentJapanesePage = dialog.getByRole('option').filter({ hasText: '日本語ページ' });
+  await withHeldCatalog(async (releaseCatalog) => {
+    const olderPage = recentJapanesePage;
     await olderPage.waitFor();
-    await dialog.getByText('Searching project files…', { exact: true }).waitFor();
     assert.equal(
       await search.getAttribute('aria-activedescendant'),
       null,
@@ -396,16 +404,54 @@ try {
     assert.deepEqual(await history(), previousHistory);
     await page.keyboard.press('Escape');
     await cssExcerpt.waitFor({ state: 'hidden' });
-  } finally {
-    releaseCatalog();
-    await page.unrouteAll({ behavior: 'wait' });
-  }
+  });
+
+  await navigate('ページ /日本語.html', '/%E6%97%A5%E6%9C%AC%E8%AA%9E.html', '日本語のページ');
+  await button('Edit / artboard').click();
+  await ready();
+  await open();
+  const homeLayer = await find('レイヤー Same label');
+  await homeLayer.first().waitFor();
+  await search.press('Enter');
+  await dialog.waitFor({ state: 'hidden' });
+  assert.match((await history())[0], /^\["layer","\/",/);
+  await button('Edit /second.html artboard').click();
+  await frame.getByRole('heading', { name: 'Another page' }).waitFor();
+  await withHeldCatalog(async () => {
+    await recentJapanesePage.waitFor();
+    assert.equal(
+      await search.getAttribute('aria-activedescendant'),
+      await recentJapanesePage.getAttribute('id'),
+    );
+    await search.press('Enter');
+    await dialog.waitFor({ state: 'hidden' });
+    await frame.getByRole('heading', { name: '日本語のページ' }).waitFor();
+    assert.equal((await history())[0], 'page:/%E6%97%A5%E6%9C%AC%E8%AA%9E.html');
+  });
 
   await open();
   await find('言語 日本語');
   await search.press('Enter');
-  await button('コマンドパレット').waitFor();
+  const narrowTrigger = button('コマンドパレット');
+  await narrowTrigger.waitFor();
   assert.equal(await page.locator('html').getAttribute('lang'), 'ja');
+  await page.setViewportSize({ width: 320, height: 1000 });
+  await page.getByLabel('外観', { exact: true }).selectOption('dark');
+  await page.locator('.workbench[data-appearance="dark"][data-compact="true"]').waitFor();
+  assert.ok(
+    await page
+      .locator('.workbench-header')
+      .evaluate(
+        (header) =>
+          header.scrollWidth <= header.clientWidth && header.scrollHeight <= header.clientHeight,
+      ),
+  );
+  await narrowTrigger.click();
+  const narrowDialog = page.getByRole('dialog', { name: 'コマンドパレット', exact: true });
+  await focused(narrowDialog.getByRole('combobox'));
+  await page.keyboard.press('Escape');
+  await narrowDialog.waitFor({ state: 'hidden' });
+  await focused(narrowTrigger);
   assert.deepEqual(errors, []);
   console.log(
     'PASS command palette shortcuts, IME, focus, bilingual search, recents, page and staged review',
