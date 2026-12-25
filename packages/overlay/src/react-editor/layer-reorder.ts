@@ -2,6 +2,7 @@ import type { CanvasLanding } from '@tenaoshi/core';
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
@@ -232,98 +233,106 @@ export function useLayerReorder(
     if (!enabled) clear();
   }, [clear, enabled]);
 
-  function hit(current: Gesture): Drop | null {
-    const row = document
-      .elementFromPoint(current.x, current.y)
-      ?.closest<HTMLElement>('[data-layer-id]');
-    const id = row?.dataset.layerId;
-    if (!row || !id || !scroll.current?.contains(row)) return null;
-    const { top, height } = row.getBoundingClientRect();
-    return findLayerDrop(targets, current.id, id, (current.y - top) / height);
-  }
-
-  function mark(current: Gesture) {
-    const target = hit(current);
-    setDrop((previous) =>
-      previous?.id === target?.id && previous?.position === target?.position ? previous : target,
-    );
-  }
-
-  function scrollAtEdge() {
-    const current = gesture.current;
-    const panel = scroll.current;
-    if (!current?.move || !panel) return;
-    const { top, bottom, left, right } = panel.getBoundingClientRect();
-    if (current.x >= left && current.x <= right && current.y >= top && current.y <= bottom) {
-      const up = Math.max(0, top + 32 - current.y);
-      const down = Math.max(0, current.y - bottom + 32);
-      if (up || down) {
-        const before = panel.scrollTop;
-        panel.scrollTop += Math.round((down - up) * 0.4);
-        if (panel.scrollTop !== before) mark(current);
-      }
+  const actions = useMemo(() => {
+    function hit(current: Gesture): Drop | null {
+      const row = document
+        .elementFromPoint(current.x, current.y)
+        ?.closest<HTMLElement>('[data-layer-id]');
+      const id = row?.dataset.layerId;
+      if (!row || !id || !scroll.current?.contains(row)) return null;
+      const { top, height } = row.getBoundingClientRect();
+      return findLayerDrop(targets, current.id, id, (current.y - top) / height);
     }
-    current.scrollFrame = requestAnimationFrame(scrollAtEdge);
-  }
 
-  return {
-    dragged,
-    drop,
-    start(event: PointerEvent<HTMLElement>, id: string) {
-      if (!enabled || !targets.has(id) || !event.isPrimary || event.button !== 0 || gesture.current)
-        return;
-      event.preventDefault();
-      const { pointerId, clientX: x, clientY: y, currentTarget: handle } = event;
-      gesture.current = { id, pointerId, handle, startX: x, startY: y, x, y };
-      handle.setPointerCapture(pointerId);
-    },
-    move(event: PointerEvent<HTMLElement>) {
+    function mark(current: Gesture) {
+      const target = hit(current);
+      setDrop((previous) =>
+        previous?.id === target?.id && previous?.position === target?.position ? previous : target,
+      );
+    }
+
+    function scrollAtEdge() {
       const current = gesture.current;
-      if (!current || current.pointerId !== event.pointerId) return;
-      current.x = event.clientX;
-      current.y = event.clientY;
-      if (!current.move) {
-        if (Math.hypot(current.x - current.startX, current.y - current.startY) < 4) return;
-        const move = editor.prepareLayerMove(current.id);
-        if (!move) {
-          clear();
-          return;
+      const panel = scroll.current;
+      if (!current?.move || !panel) return;
+      const { top, bottom, left, right } = panel.getBoundingClientRect();
+      if (current.x >= left && current.x <= right && current.y >= top && current.y <= bottom) {
+        const up = Math.max(0, top + 32 - current.y);
+        const down = Math.max(0, current.y - bottom + 32);
+        if (up || down) {
+          const before = panel.scrollTop;
+          panel.scrollTop += Math.round((down - up) * 0.4);
+          if (panel.scrollTop !== before) mark(current);
         }
-        current.move = move;
-        setDragged(current.id);
-        editor.hover();
-        current.scrollFrame = requestAnimationFrame(scrollAtEdge);
       }
-      mark(current);
-    },
-    end(event: PointerEvent<HTMLElement>) {
-      const current = gesture.current;
-      if (!current || current.pointerId !== event.pointerId) return;
-      current.x = event.clientX;
-      current.y = event.clientY;
-      const target = current.move && hit(current);
-      clear();
-      if (current.move && target)
-        void editor.reorderLayer(current.move, target.id, target.position);
-    },
-    cancel(event: PointerEvent<HTMLElement>) {
-      if (gesture.current?.pointerId === event.pointerId) clear();
-    },
-    keyboard(event: KeyboardEvent<HTMLButtonElement>, id: string, peers: string[]) {
-      if (
-        !enabled ||
-        !event.altKey ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.shiftKey ||
-        (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')
-      )
-        return;
-      event.preventDefault();
-      const up = event.key === 'ArrowUp';
-      const adjacent = peers[peers.indexOf(id) + (up ? -1 : 1)];
-      const move = adjacent && editor.prepareLayerMove(id);
-      if (move) void editor.reorderLayer(move, adjacent, up ? 'before' : 'after');
-    },
-  };
+      current.scrollFrame = requestAnimationFrame(scrollAtEdge);
+    }
+
+    return {
+      start(event: PointerEvent<HTMLElement>, id: string) {
+        if (
+          !enabled ||
+          !targets.has(id) ||
+          !event.isPrimary ||
+          event.button !== 0 ||
+          gesture.current
+        )
+          return;
+        event.preventDefault();
+        const { pointerId, clientX: x, clientY: y, currentTarget: handle } = event;
+        gesture.current = { id, pointerId, handle, startX: x, startY: y, x, y };
+        handle.setPointerCapture(pointerId);
+      },
+      move(event: PointerEvent<HTMLElement>) {
+        const current = gesture.current;
+        if (!current || current.pointerId !== event.pointerId) return;
+        current.x = event.clientX;
+        current.y = event.clientY;
+        if (!current.move) {
+          if (Math.hypot(current.x - current.startX, current.y - current.startY) < 4) return;
+          const move = editor.prepareLayerMove(current.id);
+          if (!move) {
+            clear();
+            return;
+          }
+          current.move = move;
+          setDragged(current.id);
+          editor.hover();
+          current.scrollFrame = requestAnimationFrame(scrollAtEdge);
+        }
+        mark(current);
+      },
+      end(event: PointerEvent<HTMLElement>) {
+        const current = gesture.current;
+        if (!current || current.pointerId !== event.pointerId) return;
+        current.x = event.clientX;
+        current.y = event.clientY;
+        const target = current.move && hit(current);
+        clear();
+        if (current.move && target)
+          void editor.reorderLayer(current.move, target.id, target.position);
+      },
+      cancel(event: PointerEvent<HTMLElement>) {
+        if (gesture.current?.pointerId === event.pointerId) clear();
+      },
+      keyboard(event: KeyboardEvent<HTMLButtonElement>, id: string, peers: string[]) {
+        if (
+          !enabled ||
+          !event.altKey ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.shiftKey ||
+          (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')
+        )
+          return;
+        event.preventDefault();
+        const up = event.key === 'ArrowUp';
+        const adjacent = peers[peers.indexOf(id) + (up ? -1 : 1)];
+        const move = adjacent && editor.prepareLayerMove(id);
+        if (move) void editor.reorderLayer(move, adjacent, up ? 'before' : 'after');
+      },
+    };
+  }, [clear, editor, enabled, scroll, targets]);
+
+  return { actions, dragged, drop };
 }
