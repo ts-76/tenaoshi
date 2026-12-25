@@ -34,6 +34,12 @@ Installing agent skills is optional.
 
 See [framework support](../README.md#edit-the-canvas) and [contributing](../CONTRIBUTING.md#verify-a-change).
 
+## Interactive setup
+
+Run `pnpm dlx tenaoshi init` in the app or workspace. In a workspace with several supported apps, select the app to edit. The command shows the dependency addition and, for supported React + Vite configs, the configuration diff before asking you to apply them.
+
+Automatic dependency installation supports pnpm and npm. For Yarn, Bun, Next.js integration and dynamic configuration, follow the manual steps the command prints. Init leaves skill installation and MCP setup optional. On failure it restores its own unchanged manifest, lockfile and configuration edits. If another process changed a file during installation, init reports the file and preserves its current contents.
+
 ## Check the app before starting
 
 Run `pnpm exec tenaoshi doctor` in the installed app. Before installation, run
