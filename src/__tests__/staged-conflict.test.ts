@@ -152,3 +152,23 @@ test('a Git branch switch invalidates approval even with byte-identical source',
   expect(result.reviewId).toBeUndefined();
   expect(f.read()).toBe(before);
 });
+
+test.each([
+  ['font-size', '12px', '16px'],
+  ['overflow-x', 'auto', 'hidden'],
+  ['inset-inline-start', '1px', '2px'],
+  ['grid-template-columns', '1fr', '2fr'],
+])('reapplies %s across an independent color change', async (property, from, to) => {
+  const f = await startTestProject();
+  const client = await f.connect();
+  const before = `.card { ${property}: ${from}; color: red; }\n`;
+  f.write('style.css', before);
+  const draft = staged(client, f.edit(cssEdit(property, to), '.card', 'style.css'));
+  expect((await draft.review()).reviewId).toBeTruthy();
+  const external = before.replace('red', 'blue');
+  f.write('style.css', external);
+  const review = await draft.review();
+  expect(review.reviewId).toBeTruthy();
+  expect((await draft.apply(review.reviewId)).success).toBe(true);
+  expect(f.read('style.css')).toBe(external.replace(from, to));
+});
