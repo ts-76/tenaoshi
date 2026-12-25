@@ -4,6 +4,13 @@ import {
   validPageLayout,
   type PageLayout,
 } from './responsive-boards.js';
+import {
+  defaultArrangement,
+  validArrangement,
+  validNamedLayouts,
+  type WorkspaceArrangement,
+  type NamedLayout,
+} from './workspace-layouts.js';
 type Workspace = {
   sizes?: NamedViewport[];
   selectedSize?: string | null;
@@ -12,6 +19,9 @@ type Workspace = {
   panels?: { layers: boolean; properties: boolean };
   closed?: string[];
   view?: { zoom: number | null; x: number; y: number };
+  arrangement?: WorkspaceArrangement;
+  namedLayouts?: NamedLayout[];
+  activeLayout?: string;
 };
 let key = '';
 export let workspace: Workspace = {};
@@ -23,14 +33,27 @@ function readWorkspace(strict = false): Workspace {
   const saved: Workspace = {};
   if (!key) return saved;
   try {
-    const { sizes, selectedSize, panels, closed, view, compact, pageLayout } = JSON.parse(
-      localStorage.getItem(key) ?? '{}',
-    );
+    const {
+      sizes,
+      selectedSize,
+      panels,
+      closed,
+      view,
+      compact,
+      pageLayout,
+      arrangement,
+      namedLayouts,
+      activeLayout,
+    } = JSON.parse(localStorage.getItem(key) ?? '{}');
     if (validViewports(sizes)) {
       saved.sizes = sizes;
       if (sizes.some((s) => s.value === selectedSize)) saved.selectedSize = selectedSize;
     }
     if (validPageLayout(pageLayout)) saved.pageLayout = pageLayout;
+    if (validArrangement(arrangement)) saved.arrangement = arrangement;
+    if (validNamedLayouts(namedLayouts)) saved.namedLayouts = namedLayouts;
+    if (typeof activeLayout === 'string' && activeLayout.length <= 86)
+      saved.activeLayout = activeLayout;
     if (compact === null || compact === 'properties' || compact === 'layers')
       saved.compact = compact;
     if (typeof panels?.layers === 'boolean' && typeof panels.properties === 'boolean')
@@ -57,8 +80,39 @@ export function remember(state: Workspace) {
       localStorage.setItem(key, JSON.stringify({ ...readWorkspace(true), ...state }));
     } catch {
       if (state.sizes) throw Error('Cannot save sizes.');
+      if (state.namedLayouts) throw Error('Cannot save workspace layouts.');
     }
   Object.assign(workspace, state);
+}
+
+export function currentArrangement() {
+  return (
+    workspace.arrangement ?? {
+      ...defaultArrangement,
+      layers: { ...defaultArrangement.layers, shown: workspace.panels?.layers ?? true },
+      properties: { ...defaultArrangement.properties, shown: workspace.panels?.properties ?? true },
+      compact: workspace.compact ?? null,
+    }
+  );
+}
+
+export function latestLayouts() {
+  return (key ? readWorkspace().namedLayouts : workspace.namedLayouts) ?? [];
+}
+
+export function editLayout(previous: NamedLayout | undefined, replacement?: NamedLayout) {
+  const layouts = (key ? readWorkspace(true).namedLayouts : workspace.namedLayouts) ?? [];
+  const id = previous?.id ?? replacement?.id;
+  const current = layouts.find((layout) => layout.id === id);
+  if (JSON.stringify(current) !== JSON.stringify(previous)) return;
+  const next = replacement
+    ? previous
+      ? layouts.map((layout) => (layout.id === id ? replacement : layout))
+      : [...layouts, replacement]
+    : layouts.filter((layout) => layout.id !== id);
+  if (!validNamedLayouts(next)) return;
+  remember({ namedLayouts: next });
+  return next;
 }
 // Other tabs can edit the same project while a size dialog is open.
 export function latestSizes() {

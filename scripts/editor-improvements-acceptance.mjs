@@ -228,8 +228,16 @@ try {
   );
   assert.equal(local.length, 1);
   assert.ok(
-    Object.keys(local[0]).every((k) => ['view', 'compact', 'panels', 'closed'].includes(k)),
+    Object.keys(local[0]).every((k) =>
+      ['view', 'compact', 'panels', 'closed', 'arrangement'].includes(k),
+    ),
   );
+  assert.deepEqual(local[0].arrangement, {
+    layers: { shown: true, width: 224, dock: 'left' },
+    properties: { shown: false, width: 288, dock: 'right' },
+    compact: null,
+    split: 'single',
+  });
   assert.doesNotMatch(JSON.stringify(local), /token|data:image|sharing|hidden|locked/i);
   assert.equal(await btn('Properties').getAttribute('aria-expanded'), 'false');
   assert.equal(await page.getByLabel('Zoom', { exact: true }).innerText(), zoom);
@@ -1297,9 +1305,14 @@ try {
     'offset-path:path("M 0 0 L 100 100"); offset-distance: 50%; offset-anchor: top left',
   ]) {
     await loadGrid('main { ' + transform + ' } ' + baseGrid);
+    // Wait for the preview stylesheet before requesting geometry for the transformed grid.
+    const property = transform.startsWith('transform:') ? 'transform' : 'offsetPath';
+    const readTransform = () =>
+      frame.locator('main').evaluate((element, key) => getComputedStyle(element)[key], property);
+    assert.notEqual(await pollPreview(readTransform, (value) => value !== 'none'), 'none');
     await select('Receiver');
     await btn('Edit grid').click({ trial: true });
-    assert.equal(await page.locator('.grid-grip').count(), 0);
+    await page.locator('.grid-grip').first().waitFor({ state: 'detached', timeout: 3000 });
     await btn('Edit grid').click();
     assert.equal(await gridEditor.getByLabel('Grid value').inputValue(), '80px 1fr');
     await gridEditor.getByRole('button', { name: 'Close' }).click();

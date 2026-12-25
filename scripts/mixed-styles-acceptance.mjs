@@ -88,12 +88,14 @@ try {
   const overview = page.locator('.property-overview');
   const width = page.getByRole('textbox', { name: 'Width', exact: true });
   const button = (name) => page.getByRole('button', { name, exact: true });
-  const select = async (text) => {
-    await page.locator('.layer-select').filter({ hasText: text }).last().click();
+  const select = (text) => page.locator('.layer-select').filter({ hasText: text }).last().click();
+  async function saveTo(text) {
+    const destination = details.locator('dt:text-is("Save to") + dd').filter({ hasText: text });
+    // The inspector can remount after selection. Expand the details for the resolved destination.
+    await destination.waitFor({ state: 'attached' });
     if (!(await details.evaluate((el) => el.open))) await details.locator('> summary').click();
-  };
-  const saveTo = (text) =>
-    details.locator('dt:text-is("Save to") + dd').filter({ hasText: text }).waitFor();
+    await destination.waitFor({ state: 'visible' });
+  }
   async function choose(name, label) {
     await page.getByRole('combobox', { name, exact: true }).click();
     await page.getByRole('option', { name: label, exact: true }).click();
@@ -244,8 +246,8 @@ try {
     }, utilities);
     await select('Utility');
     await choose('Style state', 'hover');
-    await details.locator('[data-status="Overridden"]').filter({ hasText: 'w-16' }).waitFor();
     await saveTo('app.css');
+    await details.locator('[data-status="Overridden"]').filter({ hasText: 'w-16' }).waitFor();
     await details.locator('[data-status="Applied"]').filter({ hasText: 'Editable' }).waitFor();
     await width.fill('115');
     await width.press('Enter');
@@ -359,6 +361,8 @@ try {
       .first()
       .waitFor({ state: 'attached' });
     await files();
+    // Inspect the explicit destination even when the new selection starts collapsed.
+    if (await details.evaluate((el) => el.open)) await details.locator('> summary').click();
     await choose('Edit styles in', 'StyleX · styles.card');
     await saveTo('StyleX');
     await files();

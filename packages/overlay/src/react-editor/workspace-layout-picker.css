@@ -1,0 +1,28 @@
+.workspace-layout-picker {
+  width: min(490px, calc(100% - 24px));
+}
+.workspace-layout-fields {
+  display: grid;
+  gap: 8px;
+}
+.workspace-layout-fields label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+.workspace-layout-fields :is(input, select) {
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  border: 1px solid var(--editor-border);
+  border-radius: var(--radius-inner);
+  padding: 6px;
+  color: var(--color-text-primary);
+  background: var(--panel-field);
+  font: inherit;
+}
+.workspace-layout-picker footer {
+  flex-wrap: wrap;
+}
