@@ -138,10 +138,23 @@ function withLock(path: string, apply: () => void) {
   }
 }
 
+function receiptPathFor(path: string) {
+  return join(homedir(), '.tenaoshi', 'mcp-installs', digest(path) + '.json');
+}
+
+export function removalTarget(config: Target): Target {
+  if (!config.alternatePath) return config;
+  const recordedPath = [config.path, config.alternatePath].find((path) => {
+    if (snapshot(receiptPathFor(path)).source === null) return false;
+    return configuredEntry(config, snapshot(path).source) !== undefined;
+  });
+  return recordedPath ? { ...config, path: recordedPath } : config;
+}
+
 export function planInstall(config: Target, desired: object | null) {
   const previous = snapshot(config.path);
   const current = configuredEntry(config, previous.source);
-  const receiptPath = join(homedir(), '.tenaoshi', 'mcp-installs', digest(config.path) + '.json');
+  const receiptPath = receiptPathFor(config.path);
 
   if (desired !== null) {
     if (isDeepStrictEqual(current, desired)) return null;

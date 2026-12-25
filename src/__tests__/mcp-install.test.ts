@@ -102,6 +102,47 @@ test('Copilot prefers the local file and rechecks that choice after approval', a
   expect(readFileSync(shared, 'utf8')).toBe(original);
 });
 
+test('Copilot removes the recorded shared entry after a local config takes precedence', async () => {
+  const local = join(directory, '.mcp.json');
+  const shared = join(directory, '.github/mcp.json');
+  mkdirSync(dirname(shared));
+  const original = '{"mcpServers":{"shared":{"command":"test"}}}';
+  writeFileSync(shared, original);
+  const flags = ['--client', 'vscode', '--scope', 'project'];
+  expect(await run(['install', ...flags, '--url', editorUrl])).toBe(true);
+  const installed = readFileSync(shared, 'utf8');
+  const localConfig = '{"mcpServers":{"tenaoshi":{"command":"manual"},"local":{"command":"test"}}}';
+  writeFileSync(local, localConfig);
+  const remove = ['remove', ...flags];
+
+  output.length = 0;
+  const approved = vi.fn(async () => true);
+  expect(await run([...remove, '--dry-run'], approved)).toBe(true);
+  expect(approved).not.toHaveBeenCalled();
+  expect(output.join('\n')).toContain('Configuration: ' + shared);
+  expect(output.join('\n')).toContain('- mcpServers.tenaoshi');
+  expect(
+    await run(
+      remove,
+      vi.fn(async () => false),
+    ),
+  ).toBe(true);
+  expect(readFileSync(shared, 'utf8')).toBe(installed);
+  expect(readFileSync(local, 'utf8')).toBe(localConfig);
+
+  const updateShared = vi.fn(async () => {
+    writeFileSync(shared, installed.replace('"shared":', '"later":{"command":"new"},"shared":'));
+    return true;
+  });
+  expect(await run(remove, updateShared)).toBe(false);
+  expect(output.join('\n')).toContain('changed after preview');
+  expect(await run(remove)).toBe(true);
+  expect(readFileSync(local, 'utf8')).toBe(localConfig);
+  expect(JSON.parse(readFileSync(shared, 'utf8'))).toEqual({
+    mcpServers: { later: { command: 'new' }, shared: { command: 'test' } },
+  });
+});
+
 test.each(cases)(
   '%s %s reviews, installs once and restores configuration',
   async (client, scope, relative, auth) => {

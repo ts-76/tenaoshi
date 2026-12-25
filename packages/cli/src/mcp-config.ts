@@ -63,6 +63,7 @@ export function target(client: Exclude<Client, 'manual'>, scope: Scope, director
     lstatSync(shared, { throwIfNoEntry: false });
   return {
     path: useShared ? shared : preferred,
+    alternatePath: copilotProject ? (useShared ? preferred : shared) : undefined,
     client,
     toml: client === 'codex',
     jsonc: client === 'cursor' || copilotProject,

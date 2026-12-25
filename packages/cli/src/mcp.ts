@@ -10,7 +10,7 @@ import {
   tokenVariable,
   type Client,
 } from './mcp-config.js';
-import { planInstall, readInstalledEntry } from './mcp-install.js';
+import { planInstall, readInstalledEntry, removalTarget } from './mcp-install.js';
 
 const help = `Usage:
   tenaoshi mcp install --client <name> --scope <scope> --url <editor-url> [--dry-run]
@@ -102,6 +102,7 @@ export async function runMcp(
   try {
     url = values.url === undefined ? undefined : endpoint(values.url);
     config = client === 'manual' ? undefined : target(client, scope, directory);
+    if (remove && config) config = removalTarget(config);
     print(
       `Client: ${client} | Scope: ${scope} | Configuration: ${config?.path ?? 'managed in your client'}`,
     );
@@ -151,7 +152,7 @@ export async function runMcp(
       print('No changes applied. Run interactively and answer y to apply the displayed diff.');
       return true;
     }
-    if (client !== 'manual' && target(client, scope, directory).path !== config.path)
+    if (!remove && target(config.client, scope, directory).path !== config.path)
       throw new McpConfigError(
         'The active configuration file changed after preview. Run the command again to review the new diff.',
       );
