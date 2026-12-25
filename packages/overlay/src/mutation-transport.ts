@@ -109,7 +109,9 @@ export function createMutationTransport(options: TransportOptions) {
       const files = [
         ...new Set<string>((completed.message.edits || []).map((edit: any) => edit.file)),
       ];
-      if (message.code === 'STALE_DIGEST' && files.length) options.stale?.(files);
+      // Both codes mean a file changed outside this editor; a blocked rollback replaces the first one.
+      const changedOutside = ['STALE_DIGEST', 'RECOVERY_CONFLICT'].includes(message.code);
+      if (changedOutside && files.length) options.stale?.(files);
       if (queue.length)
         options.error(
           'Queued live changes were cancelled after a source conflict. Select the element again.',
