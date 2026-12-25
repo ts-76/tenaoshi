@@ -127,8 +127,7 @@ See [PRODUCT.md](../PRODUCT.md) for the editor’s product and design guidance.
 
 Whenever requested to publish or release a new version:
 
-1. **Auto-Bump Version**: Automatically increment the patch version in `package.json` (or minor/major if specified).
-2. **Build**: Execute `vp run build` to generate compiled ESM and TypeScript declaration bundles.
-3. **Commit, Tag & Push**: Commit version bump with `chore: bump version to X.Y.Z`, create git tag (`git tag vX.Y.Z`), and push `main` & tags to GitHub (`git push origin main --tags`).
-4. **Create GitHub Release**: Create release via `gh release create vX.Y.Z` (bypass invalid `GITHUB_TOKEN` env var using `$env:GITHUB_TOKEN=""` so keyring auth is used).
-5. **Publish**: Run `vp pm publish` to deploy the package to npm.
+1. **Prepare the version and notes**. Bump the patch version in `package.json` unless a different increment was requested. Add the matching version, UTC publication date, and bilingual notes to [the release data](../packages/overlay/src/react-editor/release-notes.json). Run `node scripts/release-notes.mjs --write` to regenerate `CHANGELOG.md`.
+2. **Verify before creating the tag**. Run `vp run verify:release` before pushing a tag or publishing. Generate the release body with `node scripts/release-notes.mjs --release vX.Y.Z` and save it to a temporary Markdown file.
+3. **Commit, tag, and push**. Commit the version bump, release data, and generated changelog together as `chore: bump version to X.Y.Z`. Create `vX.Y.Z` at that commit and push the release commit and its tag.
+4. **Publish the GitHub Release**. Pass the generated Markdown to `gh release create vX.Y.Z --verify-tag --notes-file <file>`. The Publish Package workflow verifies the tag and publishes to npm. For an authorized manual npm publish, use `vp run publish:npm` after the release checks pass.

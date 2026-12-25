@@ -1,0 +1,99 @@
+.whats-new-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  border: 1px solid var(--editor-border);
+  border-radius: 6px;
+  padding: 4px 7px;
+  background: var(--editor-panel);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.whats-new-trigger:hover {
+  background: var(--editor-hover);
+}
+
+.whats-new-trigger span {
+  min-width: 16px;
+  border-radius: 8px;
+  padding-inline: 3px;
+  background: var(--editor-selected);
+  color: var(--editor-active-text);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.staged-dialog.whats-new {
+  width: min(640px, calc(100% - 24px));
+}
+
+.whats-new-layout {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  max-height: min(700px, calc(100dvh - 32px));
+}
+
+.whats-new-notes {
+  overflow: auto;
+  padding: 12px 16px 20px;
+  overflow-wrap: anywhere;
+}
+
+.whats-new-version,
+.whats-new-version label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.whats-new-version {
+  justify-content: space-between;
+  color: var(--editor-muted);
+}
+
+.whats-new-version select {
+  border: 1px solid var(--editor-border);
+  border-radius: 6px;
+  padding: 3px 5px;
+  color: var(--color-text-primary);
+  background: var(--editor-panel);
+  font: inherit;
+}
+
+.whats-new-notes h3 {
+  margin: 16px 0 4px;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.whats-new-notes ul {
+  margin: 0;
+  padding-inline-start: 20px;
+  list-style: disc;
+}
+
+.whats-new-notes li + li {
+  margin-top: 6px;
+}
+
+.whats-new-prs {
+  color: var(--editor-muted);
+  white-space: nowrap;
+}
+
+.whats-new-action {
+  display: block;
+  margin-top: 5px;
+  border: 1px solid var(--editor-border);
+  border-radius: 6px;
+  padding: 3px 6px;
+  background: var(--editor-hover);
+  color: var(--editor-active-text);
+  font: inherit;
+  cursor: pointer;
+}
