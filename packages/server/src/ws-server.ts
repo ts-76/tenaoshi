@@ -480,7 +480,8 @@ export class TenaoshiServer {
     return !this.config.remoteAccess;
   }
 
-  private servedPort(): number {
+  /** The actual listening port after startup, including when the OS chose it. */
+  public servedPort(): number {
     const address = (this.hosted?.httpServer ?? this.server)?.address();
     return address && typeof address === 'object' ? address.port : this.port;
   }
