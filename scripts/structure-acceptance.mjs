@@ -139,7 +139,7 @@ try {
         document.querySelector('.selection-source')?.getAttribute('title')?.startsWith(value),
       source,
     );
-    await page.getByText('Loading source mapping…').waitFor({ state: 'detached' });
+    await page.locator('.selection-summary [data-cause="stale"]').waitFor({ state: 'detached' });
   }
 
   async function undoOnce() {
