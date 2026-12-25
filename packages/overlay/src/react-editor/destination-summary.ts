@@ -1,4 +1,5 @@
 import { baseStyleSelector } from '@tenaoshi/core';
+import { createSourceMapping } from '../source-mapping.js';
 import type { Selection } from './editor-model.js';
 import {
   componentScope,
@@ -7,6 +8,13 @@ import {
   tailwindScopeOptions,
   type DestinationContext,
 } from './style-destinations.js';
+
+const mapping = createSourceMapping();
+
+export function selectionSourceLocation(selection: Pick<Selection, 'source'>) {
+  const ref = mapping.parse(selection.source);
+  return ref ? { file: ref.file, line: ref.line } : undefined;
+}
 
 export function summarizeDestination(
   selection: Selection,
@@ -22,13 +30,12 @@ export function summarizeDestination(
 
   const scope =
     selection.sharedInstances > 1 || !!selection.owners?.length ? 'shared' : 'unverified';
-  const source = /^(.*):(\d+):\d+(?::[a-f0-9-]+)?$/i.exec(selection.source);
-  const site = { file: source?.[1], line: source ? Number(source[2]) : undefined };
+  const site = selectionSourceLocation(selection);
   const state = context.state;
   if (target.kind === 'stylex') {
     return {
       target,
-      file: site.file,
+      file: site?.file,
       line: target.source.line,
       selector: `${target.source.variable}.${target.source.key}`,
       media: target.condition.media,
@@ -50,8 +57,8 @@ export function summarizeDestination(
     );
     return {
       target,
-      file: usage?.file ?? site.file,
-      line: selected?.variant ? undefined : (usage?.line ?? site.line),
+      file: usage?.file ?? site?.file,
+      line: selected?.variant ? undefined : (usage?.line ?? site?.line),
       selector,
       media: breakpoint ? `${breakpoint.name} ≥ ${breakpoint.minWidth}px` : target.breakpoint,
       state: target.state,

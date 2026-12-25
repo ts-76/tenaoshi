@@ -673,6 +673,20 @@ export class MutationService {
     return { file, digest, ...result };
   }
 
+  inspectSourceExcerpt(file: string, line: number) {
+    return this.inspectSource(file, /\.(?:[jt]sx?|vue|svelte|astro|html|s?css)$/i, (code) => {
+      const lines = code.split(/\r?\n/);
+      if (!Number.isInteger(line) || line < 1 || line > lines.length)
+        throw new Error('The source line is no longer available. Recheck the selection.');
+      const first = Math.max(1, line - 5);
+      return {
+        line,
+        first,
+        lines: lines.slice(first - 1, line + 5).map((text) => text.slice(0, 1500)),
+      };
+    });
+  }
+
   workspaceObjects(code: string, file: string) {
     const sourceDir = path.dirname(fs.realpathSync(file));
     const parsed = new Map<string, ReturnType<typeof parseStylesheet> | undefined>();

@@ -1,5 +1,5 @@
 import { useMessages } from './language.js';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useId, useRef } from 'react';
 import type { EditorSession } from './session.js';
 
 export function PreviewAccess({
@@ -10,6 +10,7 @@ export function PreviewAccess({
   onChange: (enabled: boolean) => void;
 }) {
   const t = useMessages();
+  const captureBlock = useId();
 
   const supported = typeof globalThis.crypto?.randomUUID === 'function';
   const [enabled, setEnabled] = useState(false);
@@ -58,7 +59,23 @@ export function PreviewAccess({
         />{' '}
         {t('Share with MCP')}{' '}
       </label>
-      {!supported && <div>{t('Use localhost or HTTPS to share a preview.')}</div>}
+      {!enabled && (
+        <p id={captureBlock} className="panel-message">
+          {t(
+            supported
+              ? 'Preview sharing is off. Turn on Share with MCP in this tab to capture a board.'
+              : 'Use localhost or HTTPS to share a preview.',
+          )}
+        </p>
+      )}
+      <button
+        type="button"
+        onClick={capture}
+        disabled={!enabled || pending}
+        aria-describedby={!enabled ? captureBlock : undefined}
+      >
+        {t('Capture board')}
+      </button>
       {enabled && (
         <>
           <div>
@@ -66,9 +83,6 @@ export function PreviewAccess({
               'Shares layer tags, selection, source location, layout, selected styles and matching CSS declarations. Images require approval.',
             )}{' '}
           </div>
-          <button type="button" onClick={capture} disabled={pending}>
-            {t('Capture board')}{' '}
-          </button>
           {preview && (
             <dialog
               className="staged-dialog preview-review"

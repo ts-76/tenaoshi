@@ -648,6 +648,19 @@ body {
   grid-column: 1 / -1;
   justify-self: start;
 }
+.edit-recovery-actions {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.edit-recovery textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 8em;
+  color: var(--color-text-primary);
+  background: var(--panel-field);
+  font: inherit;
+}
 .property-overview,
 .property-details dl {
   display: grid;
@@ -670,10 +683,15 @@ body {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px 6px;
 }
-.sizing-fields {
-  display: grid;
-  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr);
+.inspector-row.sizing-fields {
+  grid-template-columns: 72px minmax(0, 0.9fr) minmax(0, 1fr);
   gap: 6px;
+}
+.sizing-fields > .metric-field {
+  display: contents;
+}
+.sizing-fields :is(.edit-recovery, .field-error, .field-warning) {
+  grid-column: 1 / -1;
 }
 .metric-control {
   position: relative;

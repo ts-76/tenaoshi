@@ -1,7 +1,12 @@
 import { DeclarationList, useDeclarationTrace, traceSource } from './declaration-trace.js';
 import { useMessages } from './language.js';
 import { SharedImpact, useClassImpact } from './shared-impact.js';
-import { impactMessage, summarizeDestination } from './destination-summary.js';
+import {
+  impactMessage,
+  selectionSourceLocation,
+  summarizeDestination,
+} from './destination-summary.js';
+import type { EditBlock } from './edit-recovery.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Selector } from '@astryxdesign/core/Selector';
@@ -696,6 +701,8 @@ export function useInspectorSource(
   ]);
   const currentSourceKey = useRef(sourceKey);
   currentSourceKey.current = sourceKey;
+  const editIn = useRef<HTMLDivElement>(null);
+  const scopeControl = useRef<HTMLDivElement>(null);
   const resolve = (property: string) => resolveStyleDestination(destinationContext, property);
   const sharedDraft = stagedMode && (selection?.sharedInstances ?? 0) !== 1;
   const stagedReason = (property: string) =>
@@ -703,19 +710,68 @@ export function useInspectorSource(
       ? 'Use Instant to edit layers that share this source.'
       : undefined;
   const scoped = scope.preferred !== 'auto' || !!scope.destination?.rule.media;
+  function editBlock(property: StyleProperty): EditBlock | undefined {
+    if (!selection || !ready || scope.pending) return;
+    const destination = resolve(property);
+    const summary = summarizeDestination(selection, destinationContext, property);
+    const source =
+      summary?.file && summary.line
+        ? { file: summary.file, line: summary.line }
+        : selectionSourceLocation(selection);
+    if (destination?.kind === 'tailwind' && scope.scopeIssue) {
+      return scope.componentOptions.length
+        ? {
+            kind: 'scope',
+            message: scope.scopeIssue,
+            recovery: {
+              label: 'Choose component scope',
+              run: () =>
+                scopeControl.current?.querySelector<HTMLElement>('[role="combobox"]')?.focus(),
+            },
+          }
+        : {
+            kind: 'stale',
+            message: scope.scopeIssue,
+            recovery: {
+              label: 'Recheck selected source',
+              run: editor.recheckSelectedSource,
+            },
+          };
+    }
+    const shared = stagedReason(property);
+    if (shared)
+      return {
+        kind: 'shared',
+        message: shared,
+        source,
+        ...(!editor.getSnapshot().hasDraft && {
+          recovery: { label: 'Switch to Instant', run: () => editor.staged.setMode('instant') },
+        }),
+      };
+    if (!destination)
+      return {
+        kind: 'scope',
+        message: unresolvedDestination(destinationContext, property),
+        source,
+        recovery: {
+          label: 'Choose editing source',
+          run: () => editIn.current?.querySelector<HTMLElement>('[role="combobox"]')?.focus(),
+        },
+      };
+    const message = destinationReadOnly(destination, property, scope.state);
+    if (!message) return;
+    const dynamic =
+      destination.kind === 'stylex' ||
+      /^(?:Sass variable|Sass function|Sass interpolation)/.test(message);
+    return { kind: dynamic ? 'dynamic' : 'read-only', message, source, draft: dynamic && !!source };
+  }
   const styleAccess: FieldContext['styleAccess'] = selection
     ? {
         scoped,
         inspect: inspectProperty,
+        block: editBlock,
         reason(property) {
-          const destination = resolve(property);
-          return (
-            (destination?.kind === 'tailwind' ? scope.scopeIssue : undefined) ??
-            stagedReason(property) ??
-            (destination
-              ? destinationReadOnly(destination, property, scope.state)
-              : unresolvedDestination(destinationContext, property))
-          );
+          return editBlock(property)?.message;
         },
         warning(property) {
           // Saving moves an inline value first, and that path runs its own cascade check.
@@ -823,7 +879,7 @@ export function useInspectorSource(
   const sourceControl =
     ready && selection ? (
       <section className="inspector-section" aria-label={t('Style source')}>
-        <div className="inspector-row inspector-source-row">
+        <div ref={editIn} className="inspector-row inspector-source-row">
           <span>
             {t('Edit in')} <small title={scope.target}>{scope.target}</small>
           </span>
@@ -843,7 +899,7 @@ export function useInspectorSource(
         </div>
         {(scope.preferred === 'tailwind' || scope.preferred === 'auto') &&
           scope.componentOptions.length > 0 && (
-            <div className="inspector-row">
+            <div ref={scopeControl} className="inspector-row">
               <span>{t('Scope')}</span>
               <Selector
                 label="Tailwind edit scope"

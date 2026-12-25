@@ -24,6 +24,8 @@ import {
 } from './inspector-fields.js';
 import { FlexLayoutControls } from './inspector-layout.js';
 import { inspectorSelectionKey, useInspectorSource, type StyleScope } from './inspector-source.js';
+import { EditRecovery } from './edit-recovery.js';
+import { selectionSourceLocation } from './destination-summary.js';
 import {
   proportionalSize,
   sizeMode,
@@ -311,42 +313,42 @@ function ModeSizeRow({
     );
   }
   return (
-    <div className="inspector-row" title={reason} {...inspectOnActivation(context, axis)}>
+    <div
+      className="inspector-row sizing-fields"
+      title={reason}
+      {...inspectOnActivation(context, axis)}
+    >
       <span>{label}</span>
-      <div>
-        <div className="sizing-fields">
-          <Selector
-            label={label + (japanese ? 'の指定方法' : ' mode')}
-            isLabelHidden
-            size="sm"
-            width="100%"
-            options={(mode === 'source' ? sizeOptionsWithSource : sizeOptions).map((option) => ({
-              ...option,
-              label: option.label === 'Fill' && japanese ? t('Fill space') : t(option.label),
-            }))}
-            value={mode}
-            isDisabled={disabled || pending || !!reason}
-            isLoading={pending}
-            onChange={(next) => {
-              if (next === 'fixed' || next === 'hug' || next === 'fill') changeMode(next);
-            }}
-          />
-          <StyleInput
-            {...context}
-            property={axis}
-            label={label}
-            stylesForValue={stylesForValue}
-            disabled={disabled || pending || mode === 'hug' || mode === 'fill'}
-            hideWarning
-          />
-        </div>
-        {error && (
-          <p role="alert" className="field-error">
-            {error}
-          </p>
-        )}
-        <StyleWarning styleAccess={context.styleAccess} properties={[axis]} />
-      </div>
+      <Selector
+        label={label + (japanese ? 'の指定方法' : ' mode')}
+        isLabelHidden
+        size="sm"
+        width="100%"
+        options={(mode === 'source' ? sizeOptionsWithSource : sizeOptions).map((option) => ({
+          ...option,
+          label: option.label === 'Fill' && japanese ? t('Fill space') : t(option.label),
+        }))}
+        value={mode}
+        isDisabled={disabled || pending || !!reason}
+        isLoading={pending}
+        onChange={(next) => {
+          if (next === 'fixed' || next === 'hug' || next === 'fill') changeMode(next);
+        }}
+      />
+      <StyleInput
+        {...context}
+        property={axis}
+        label={label}
+        stylesForValue={stylesForValue}
+        disabled={disabled || pending || mode === 'hug' || mode === 'fill'}
+        hideWarning
+      />
+      {error && (
+        <p role="alert" className="field-error">
+          {error}
+        </p>
+      )}
+      <StyleWarning styleAccess={context.styleAccess} properties={[axis]} />
     </div>
   );
 }
@@ -842,17 +844,30 @@ function InspectorView({ editor, snapshot, styleScope, hasHeader = true }: Inspe
                     : 'Changes apply to all of them.'}
               </p>
             )}
-            {snapshot.error && (
+            {snapshot.error && snapshot.sourceReady && (
               <p role="alert" className="field-error">
                 {notice(snapshot.error)}
               </p>
             )}
-            {!snapshot.sourceReady && !snapshot.error && (
-              <p className="panel-message">
-                {selection.source.startsWith('__tenaoshi_cst_')
-                  ? 'No editable source mapping'
-                  : 'Loading source mapping…'}
-              </p>
+            {!snapshot.sourceReady && (
+              <EditRecovery
+                editor={editor}
+                block={{
+                  kind: 'stale',
+                  message:
+                    snapshot.error ??
+                    (selectionSourceLocation(selection)
+                      ? 'Waiting for an editable source mapping.'
+                      : 'The selected element has no editable source mapping. Select an authored layer.'),
+                  ...(snapshot.connection === 'ready' &&
+                    selectionSourceLocation(selection) && {
+                      recovery: {
+                        label: 'Recheck selected source',
+                        run: editor.recheckSelectedSource,
+                      },
+                    }),
+                }}
+              />
             )}
           </section>
           {sourceControl}
