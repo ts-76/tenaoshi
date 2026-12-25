@@ -49,6 +49,23 @@ async function reservePort() {
   return port;
 }
 
+try {
+  await runAcceptance();
+} catch (error) {
+  await runDiagnostics.finish(error);
+  throw error;
+} finally {
+  await runDiagnostics.finish();
+  if (previousToken === undefined) delete process.env.TENAOSHI_MCP_TOKEN;
+  else process.env.TENAOSHI_MCP_TOKEN = previousToken;
+  if (previousStateDir === undefined) delete process.env.TENAOSHI_ANNOTATION_STATE_DIR;
+  else process.env.TENAOSHI_ANNOTATION_STATE_DIR = previousStateDir;
+  await browser?.close();
+  await tenaoshi?.stop();
+  await vite?.close();
+  await rm(root, { recursive: true, force: true });
+}
+
 async function runAcceptance() {
   await writeFile(
     join(root, 'index.html'),
@@ -1635,21 +1652,4 @@ async function runAcceptance() {
   console.log(
     'PASS: annotations, explicit MCP batch, independent outcomes, diff review, apply, and source undo',
   );
-}
-
-try {
-  await runAcceptance();
-} catch (error) {
-  await runDiagnostics.finish(error);
-  throw error;
-} finally {
-  await runDiagnostics.finish();
-  if (previousToken === undefined) delete process.env.TENAOSHI_MCP_TOKEN;
-  else process.env.TENAOSHI_MCP_TOKEN = previousToken;
-  if (previousStateDir === undefined) delete process.env.TENAOSHI_ANNOTATION_STATE_DIR;
-  else process.env.TENAOSHI_ANNOTATION_STATE_DIR = previousStateDir;
-  await browser?.close();
-  await tenaoshi?.stop();
-  await vite?.close();
-  await rm(root, { recursive: true, force: true });
 }
