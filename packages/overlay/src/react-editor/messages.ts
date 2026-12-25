@@ -1,6 +1,19 @@
 import { projectHealthJapanese } from './project-health-messages.js';
 
 export const japanese: Readonly<Record<string, string>> = {
+  'Review recovered draft': '退避した下書きを確認',
+  'Drafts are kept in this browser tab for 7 days. Choose Discard to delete this draft now.':
+    '下書きはこのブラウザータブで7日間保持されます。すぐに削除するには「破棄」を選んでください。',
+  'Unfinished property inputs': '入力途中のプロパティ',
+  'Restore draft': '下書きを復元',
+  'Discard conflicts and restore matching items': '競合を破棄し、一致する項目を復元',
+  'These draft items conflict with the current source or editing target.':
+    '現在のソースまたは編集対象と一致しない項目があります。',
+  'Could not check draft sources. Try again when the editor is ready.':
+    '下書きのソースを確認できませんでした。エディターが接続されたら再試行してください。',
+  'Could not store drafts in this tab. Browser storage may be full or unavailable.':
+    '下書きを退避できませんでした。ブラウザーの保存容量が不足しているか、保存機能を利用できません。',
+
   'The Git checkout changed after editing began.':
     '編集開始後にGitのチェックアウト先が変わりました。',
   'The file or its source path no longer exists.': 'ファイルまたは元のパスが見つかりません。',

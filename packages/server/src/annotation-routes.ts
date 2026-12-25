@@ -51,6 +51,7 @@ const action = z.discriminatedUnion('action', [
   gitCommand,
   z.strictObject({
     action: z.literal('create'),
+    draftId: id.optional(),
     text,
     anchor,
     sourceDigest: z
@@ -212,7 +213,12 @@ export function createAnnotationRoutes(options: {
               return c.json({ error: 'Git is only available in local sessions.' }, 403);
             return c.json(await options.git.execute(command));
           case 'create': {
-            const annotation = store.create(command.text, command.anchor, command.sourceDigest);
+            const annotation = store.create(
+              command.text,
+              command.anchor,
+              command.sourceDigest,
+              command.draftId,
+            );
             return c.json({ annotations: store.list(), annotation });
           }
           case 'edit':

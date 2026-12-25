@@ -7,7 +7,7 @@ import {
   type PointerEvent,
   type RefObject,
 } from 'react';
-import { workspace, remember } from './workspace.js';
+import type { DraftStorage } from './draft-storage.js';
 import { flushSync } from 'react-dom';
 import {
   canvasGestureMessage,
@@ -67,6 +67,7 @@ function wheelPixels(delta: number, mode: number, pageSize: number) {
 }
 
 type Options = {
+  drafts?: DraftStorage;
   scene: RefObject<HTMLDivElement | null>;
   artboard: RefObject<HTMLDivElement | null>;
   frame: RefObject<HTMLIFrameElement | null>;
@@ -82,6 +83,7 @@ type Options = {
 };
 
 export function useCanvasNavigation({
+  drafts,
   scene,
   artboard,
   frame,
@@ -95,9 +97,9 @@ export function useCanvasNavigation({
   select,
 }: Options) {
   const [view, setView] = useState<{ zoom: number | null; anchor?: Anchor }>({
-    zoom: workspace.view?.zoom ?? null,
+    zoom: drafts?.getView()?.zoom ?? null,
   });
-  const initial = useRef(workspace.view);
+  const initial = useRef(drafts?.getView());
   const [handOn, setHand] = useState(false);
   const [wasPlacing, setWasPlacing] = useState(placing);
   if (placing !== wasPlacing) {
@@ -138,7 +140,7 @@ export function useCanvasNavigation({
     const area = scene.current;
     if (!area || !sceneSize) return;
     function save() {
-      if (area) remember({ view: { zoom: view.zoom, ...scrollPosition(area) } });
+      if (area) drafts?.setView({ zoom: view.zoom, ...scrollPosition(area) });
     }
     let timer = 0;
     function schedule() {
@@ -153,7 +155,7 @@ export function useCanvasNavigation({
       area.removeEventListener('scroll', schedule);
       window.removeEventListener('pagehide', save);
     };
-  }, [scene, sceneSize, view]);
+  }, [drafts, scene, sceneSize, view]);
   function center(area: HTMLDivElement, bottomInset = 0): Point {
     const bounds = area.getBoundingClientRect();
     return {

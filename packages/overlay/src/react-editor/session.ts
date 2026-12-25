@@ -1,3 +1,5 @@
+import type { SavedStaged } from './staged.js';
+import type { DraftSelection, DraftStorage } from './draft-storage.js';
 import { mixedStyleRoutes } from './mixed-styles.js';
 import { translate } from './language.js';
 import { confirmAction } from './confirm-dialog.js';
@@ -151,6 +153,7 @@ export type ComparisonSample = {
   trace: DeclarationTrace;
 };
 type InspectorResponse = {
+  revisions?: (string | null)[];
   comparison?: { width: number; samples: (ComparisonSample | null)[] };
   paths?: string[];
   impact?: { count: number; examples: string[]; width: number; path: string; active: boolean };
@@ -176,7 +179,11 @@ type InspectorResponse = {
 type ChangedFile = { path: string; newDigest: string };
 type Applied = (remaps: SelectionRemap[], files: ChangedFile[]) => void;
 
-export function createEditorSession(config: EditorConfig, location: Location) {
+export function createEditorSession(
+  config: EditorConfig,
+  location: Location,
+  drafts?: DraftStorage,
+) {
   const preview = new URL(config.previewUrl, location.origin);
   if (config.hosted && ['127.0.0.1', '[::1]'].includes(preview.hostname))
     preview.hostname = 'localhost';
@@ -458,8 +465,10 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     postToPreview: sendToPreview,
     capture: (draftId, files) => send({ type: 'capture-staged-source', draftId, files }),
     release: (draftId) => send({ type: 'release-staged-source', draftId }),
-    requestPreview: (edits, draftId) => requestDiff({ type: 'preview-batch', edits, draftId }),
+    requestPreview: (edits, draftId, strict) =>
+      requestDiff({ type: 'preview-batch', edits, draftId, strict }),
     apply: (edits, reviewId) => submit({ type: 'batch-edit', edits, reviewId }, () => {}),
+    onDraft: drafts?.setStaged,
     onChange: (state) => update({ stagedMode: state.mode === 'staged', hasDraft: state.count > 0 }),
   });
 
@@ -697,7 +706,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     } else if (
       message.type === 'inspector-style-source' ||
       message.type === 'style-sources' ||
-      message.type === 'inspector-source-excerpt'
+      message.type === 'inspector-source-excerpt' ||
+      message.type === 'draft-revisions'
     ) {
       receiveInspector('server', message);
     } else if (message.type === 'source-preview' && typeof message.requestId === 'string') {
@@ -1276,6 +1286,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         source: target.previewSource,
         instanceId: target.instanceId,
         originalText,
+        omitFromRecovery: change.type === 'text' && /^(input|textarea|select)$/i.test(target.tag),
       });
       return;
     }
@@ -3835,6 +3846,53 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     batchReason,
     arrangeSelected,
     batchStyle,
+    drafts,
+    checkRecoveredStage(saved: SavedStaged) {
+      return previewBatch(saved.entries.map(({ edit }) => edit));
+    },
+    replayRecoveredStage() {
+      staged.replay((source) => {
+        const candidates = findLayers(snapshot.layers, source);
+        return candidates.length === 1 ? candidates[0].instanceId : undefined;
+      });
+      void staged.review();
+    },
+    recoverySelection(selection: Selection): DraftSelection | undefined {
+      const ref = sourceRef(selection.source);
+      const digest = ref && digests.get(ref.file);
+      if (ref && digest && snapshot.sourceReady)
+        return {
+          file: ref.file,
+          source: selection.source,
+          digest,
+          instanceId: selection.instanceId,
+          path: snapshot.previewPath,
+        };
+    },
+    recoveryLayer(target: DraftSelection) {
+      if (!snapshot.previewReady || snapshot.previewPath !== target.path) return;
+      const candidates = findLayers(snapshot.layers, target.source);
+      const layer =
+        candidates.find((layer) => layer.instanceId === target.instanceId) ??
+        (candidates.length === 1 ? candidates[0] : undefined);
+      return layer && !snapshot.protection.invisible.has(layer.instanceId) ? layer : undefined;
+    },
+    recoveryFile(source?: string) {
+      return source ? sourceRef(source)?.file : undefined;
+    },
+    async recoveryRevisions(files: string[]) {
+      const result = new Map<string, string | null>();
+      for (let offset = 0; offset < files.length; offset += MAX_STAGED_OPERATIONS) {
+        const batch = files.slice(offset, offset + MAX_STAGED_OPERATIONS);
+        const { revisions } = await readInspector('server', {
+          type: 'draft-revisions',
+          files: batch,
+        });
+        if (revisions?.length !== batch.length) throw Error('Could not check draft sources.');
+        batch.forEach((file, index) => result.set(file, revisions[index]));
+      }
+      return result;
+    },
     sourceDigest(file: string) {
       return digests.get(canonical(file));
     },

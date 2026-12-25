@@ -323,6 +323,7 @@ export class MutationService {
   reviewStaged(
     draft: StagedSource,
     operations: MutationOperation[],
+    strict = false,
   ): { result: SourcePreviewResult; reviewed?: ReviewedStagedSource } {
     try {
       validatePreviewOperations(operations);
@@ -380,6 +381,7 @@ export class MutationService {
           continue;
         }
         if (latest.digest === op.expectedDigest) proposed.push(op);
+        else if (strict) block('overlap', source.file);
         else if (!reason) {
           const match = matchStagedTarget(source.file, source.before, latest.before, op);
           if (typeof match === 'string') block(match, source.file);
@@ -409,7 +411,18 @@ export class MutationService {
         operations: proposed,
         output: new Map([...buffers].map(([file, { after }]) => [file, after])),
       };
-      return { result: { success: true, files: diff(buffers), conflict }, reviewed };
+      return {
+        result: {
+          success: true,
+          files: diff(buffers),
+          conflict,
+          revisions: [...new Set(operations.map(({ filePath }) => filePath))].map((file) => ({
+            file,
+            digest: contentDigest(buffers.get(this.resolveFile(file))!.after),
+          })),
+        },
+        reviewed,
+      };
     } catch (error) {
       return {
         result: { success: false, ...errorReply(error) },
@@ -555,7 +568,9 @@ export class MutationService {
         }
         candidate.file = path.relative(this.projectRoot, canonical).split(path.sep).join('/');
         this.assertAuthoredStylesheet(canonical);
-        const root = parseStylesheet(fs.readFileSync(canonical, 'utf8'), canonical);
+        const contents = fs.readFileSync(canonical, 'utf8');
+        const root = parseStylesheet(contents, canonical);
+        candidate.digest = contentDigest(contents);
         for (const name of stylesheetClassNames(root, canonical)) used.add(name);
         if (isTailwindEntry(root)) {
           candidate.tailwindEntry = true;
@@ -1175,6 +1190,17 @@ export class MutationService {
   private staleHistoryFile(file: string) {
     const relative = path.relative(this.projectRoot, file).split(path.sep).join('/');
     return new SourceError('STALE_DIGEST', `${relative} changed outside Tenaoshi.`);
+  }
+
+  draftRevisions(files: string[]) {
+    return files.map((file) => {
+      try {
+        const resolved = this.resolveFile(file);
+        if (fs.statSync(resolved).size <= PREVIEW_SOURCE_BYTES)
+          return contentDigest(fs.readFileSync(resolved, 'utf8'));
+      } catch {}
+      return null;
+    });
   }
 
   private resolveFile(file: string): string {

@@ -52,6 +52,7 @@ export interface PreviewTarget {
   source: string;
   instanceId: string;
   originalText?: string;
+  omitFromRecovery?: boolean;
 }
 
 interface Draft {
@@ -59,11 +60,22 @@ interface Draft {
   targets: PreviewTarget[];
 }
 
+export type SavedStaged = {
+  entries: Draft[];
+  applied?: { file: string; digest: string }[];
+};
+
 type Mode = 'instant' | 'staged';
 type Review =
   | { status: 'idle' | 'loading' | 'stale' }
   | { status: 'error'; error: string }
-  | { status: 'ready'; files: SourcePreviewFile[]; reviewId?: string; conflict?: StagedConflict };
+  | {
+      status: 'ready';
+      files: SourcePreviewFile[];
+      revisions?: SavedStaged['applied'];
+      reviewId?: string;
+      conflict?: StagedConflict;
+    };
 
 export interface StagedSnapshot {
   mode: Mode;
@@ -76,14 +88,46 @@ export function createStagedChanges(options: {
   postToPreview(message: object): void;
   capture(draftId: string, files: { filePath: string; expectedDigest: string }[]): void;
   release(draftId: string): void;
-  requestPreview(edits: StagedEdit[], draftId: string): Promise<SourcePreviewResult>;
+  requestPreview(
+    edits: StagedEdit[],
+    draftId: string,
+    strict?: boolean,
+  ): Promise<SourcePreviewResult>;
   apply(edits: StagedEdit[], reviewId: string): Promise<void>;
+  onDraft?(draft?: SavedStaged): void;
   onChange?(snapshot: StagedSnapshot): void;
 }) {
   const drafts = new Map<string, Draft>();
   const listeners = new Set<() => void>();
   let draftId: string | undefined;
   let replayBlocked = false;
+  let recovered = false;
+  let applyingRevisions: SavedStaged['applied'];
+
+  function persist() {
+    options.onDraft?.(
+      drafts.size &&
+        ![...drafts.values()].some((draft) =>
+          draft.targets.some((target) => target.omitFromRecovery),
+        )
+        ? {
+            entries: [...drafts.values()].map(({ edit, targets }) => ({
+              edit: {
+                file: edit.file,
+                line: edit.line,
+                column: edit.column,
+                hash: edit.hash,
+                newRuleFile: edit.newRuleFile,
+                expectedDigest: edit.expectedDigest,
+                change: edit.change,
+              },
+              targets: targets.map(({ source, instanceId }) => ({ source, instanceId })),
+            })),
+            applied: applyingRevisions,
+          }
+        : undefined,
+    );
+  }
   let deferredReplay: Parameters<typeof replay>[0];
   let state: StagedSnapshot = {
     mode: 'instant',
@@ -237,6 +281,8 @@ export function createStagedChanges(options: {
       drafts.set(key, draft);
       if (affected.has(key)) show(draft);
     }
+    applyingRevisions = undefined;
+    persist();
     update({ review: { status: 'idle' } });
   }
 
@@ -373,10 +419,13 @@ export function createStagedChanges(options: {
   function clear(keep: boolean) {
     if (draftId) options.release(draftId);
     draftId = undefined;
+    recovered = false;
     deferredReplay = undefined;
     options.postToPreview({ type: 'tenaoshi:clear-preview', channel: 'staged', keep });
     options.postToPreview({ type: 'tenaoshi:clear-text-preview', keep });
     drafts.clear();
+    applyingRevisions = undefined;
+    persist();
     update({ review: { status: 'idle' }, applying: false });
   }
 
@@ -388,6 +437,7 @@ export function createStagedChanges(options: {
       const result = await options.requestPreview(
         [...drafts.values()].map(({ edit: { newRuleFile: _, ...edit } }) => edit),
         draftId,
+        recovered,
       );
       if (state.review !== pending) return;
       update({
@@ -396,6 +446,7 @@ export function createStagedChanges(options: {
               status: 'ready',
               files: result.files,
               reviewId: result.reviewId,
+              revisions: result.revisions,
               conflict: result.conflict,
             }
           : { status: 'error', error: result.error },
@@ -416,6 +467,8 @@ export function createStagedChanges(options: {
     if (state.applying || review.status !== 'ready' || !review.reviewId || !review.files.length)
       return;
     const edits = [...drafts.values()].map(({ edit: { newRuleFile: _, ...edit } }) => edit);
+    applyingRevisions = review.revisions;
+    persist();
     update({ applying: true });
     try {
       await options.apply(edits, review.reviewId);
@@ -426,6 +479,26 @@ export function createStagedChanges(options: {
   }
 
   return {
+    restore(saved: SavedStaged) {
+      if (drafts.size || state.applying || !saved.entries.length) return false;
+      draftId = crypto.randomUUID();
+      recovered = true;
+      options.capture(draftId, [
+        ...new Map(
+          saved.entries.map(({ edit }) => [
+            edit.file,
+            {
+              filePath: edit.file,
+              expectedDigest: edit.expectedDigest,
+            },
+          ]),
+        ).values(),
+      ]);
+      for (const draft of saved.entries) drafts.set(keyOf(draft.edit), draft);
+      persist();
+      update({ mode: 'staged', review: { status: 'stale' } });
+      return true;
+    },
     getSnapshot: () => state,
     subscribe(listener: () => void) {
       listeners.add(listener);

@@ -1,3 +1,5 @@
+import { DraftRecovery } from './draft-recovery.js';
+import { openDraftStorage } from './draft-storage.js';
 import { useMessages, detailError, notice, useLanguage, setLanguage } from './language.js';
 import { MotionEditor } from './motion-editor.js';
 import { SvgEditor } from './svg-editor.js';
@@ -639,6 +641,7 @@ function Canvas({
       )
     : 1;
   const navigation = useCanvasNavigation({
+    drafts: editor.drafts,
     scene,
     artboard,
     frame,
@@ -1456,7 +1459,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
   const styleScope = useStyleScope(editor, snapshot, previewViewport.width);
   const capturing = useRef(false);
   const pendingAnnotationJump = useRef<string | undefined>(undefined);
-  const annotations = useAnnotations(config, rightTab === 'annotations');
+  const annotations = useAnnotations(config, rightTab === 'annotations', editor);
   const properties = useResizable({
     ...layoutWidths.properties,
     defaultSize: initialArrangement.properties.width,
@@ -1650,6 +1653,11 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                 onClick={() => togglePanel('layers')}
               />
               <strong className="wordmark">Tenaoshi</strong>
+              <DraftRecovery
+                editor={editor}
+                notes={annotations}
+                showAnnotations={showAnnotationPanel}
+              />
               <span className="document-tab" title={snapshot.title}>
                 <Icon icon={File} size="sm" />
                 <span>{snapshot.title}</span>
@@ -1977,11 +1985,13 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
 
 const config = JSON.parse(document.getElementById('editor-config')!.textContent!) as EditorConfig;
 loadWorkspace(config.workspaceId);
-const editor = createEditorSession(config, location);
-const stop = editor.start();
-window.addEventListener('pagehide', (event) => {
-  if (!event.persisted) stop();
+void openDraftStorage(config.workspaceId, config.token).then((drafts) => {
+  const editor = createEditorSession(config, location, drafts);
+  const stop = editor.start();
+  window.addEventListener('pagehide', (event) => {
+    if (!event.persisted) stop();
+  });
+  createRoot(document.getElementById('editor-root')!).render(
+    <Editor editor={editor} config={config} />,
+  );
 });
-createRoot(document.getElementById('editor-root')!).render(
-  <Editor editor={editor} config={config} />,
-);

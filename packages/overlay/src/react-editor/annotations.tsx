@@ -24,9 +24,17 @@ import type {
 import type { EditorConfig } from '../editor-html.js';
 import { SourceDiff } from './staged-controls.js';
 import './annotations.css';
+import type { DraftAnnotation } from './draft-storage.js';
+import type { EditorSession } from './session.js';
 
 type Command =
-  | { action: 'create'; text: string; anchor: AnnotationAnchor; sourceDigest?: string | null }
+  | {
+      action: 'create';
+      text: string;
+      anchor: AnnotationAnchor;
+      sourceDigest?: string | null;
+      draftId?: string;
+    }
   | { action: 'edit'; id: string; text: string }
   | { action: 'delete'; id: string }
   | { action: 'submit'; ids: string[] }
@@ -54,12 +62,6 @@ type Reply = {
 };
 
 type AgentRequest = Extract<Command, { action: 'submit' | 'submit-inline' }>;
-type Composer = {
-  id?: string;
-  sourceDigest?: string | null;
-  text: string;
-  anchor: AnnotationAnchor;
-};
 type Copy = { batchId: string; state: 'copied' | 'manual' };
 type Review = { batchId: string; groups: AnnotationReviewGroup[]; selected: string[] };
 
@@ -91,12 +93,43 @@ const labels: Record<Annotation['status'], string> = {
   applied: 'Applied',
 };
 
-export function useAnnotations(config: EditorConfig, visible: boolean) {
+export function useAnnotations(config: EditorConfig, visible: boolean, editor: EditorSession) {
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
   const [activity, setActivity] = useState<Activity>();
   const [loadError, setLoadError] = useState<string>();
   const [focus, setFocus] = useState<string>();
-  const [composer, setComposer] = useState<Composer>();
+  const [composer, updateComposer] = useState<DraftAnnotation>();
+  function setComposer(next?: DraftAnnotation) {
+    if (!next) {
+      editor.drafts?.setAnnotation();
+      updateComposer(undefined);
+      return;
+    }
+    const draft = next.id || next.createId ? next : { ...next, createId: crypto.randomUUID?.() };
+    const { x, y, viewportWidth, viewportHeight, source, kind } = draft.anchor;
+    editor.drafts?.setAnnotation(
+      draft.id && draft.text === draft.originalText
+        ? undefined
+        : {
+            id: draft.id,
+            createId: draft.createId,
+            originalText: draft.originalText,
+            text: draft.text,
+            sourceDigest: draft.sourceDigest,
+            file: editor.recoveryFile(source),
+            anchor: {
+              url: draft.anchor.url.split(/[?#]/, 1)[0],
+              x,
+              y,
+              viewportWidth,
+              viewportHeight,
+              source,
+              kind,
+            },
+          },
+    );
+    updateComposer(draft);
+  }
   const [review, setReview] = useState<Review>();
   const [inlineScan, setInlineScan] = useState<InlineStyleScan>();
   const [scanOpen, setScanOpen] = useState(false);
@@ -275,6 +308,14 @@ export function useAnnotations(config: EditorConfig, visible: boolean) {
     setFocus,
     composer,
     setComposer,
+    async checkComposer(draft: DraftAnnotation) {
+      const { annotations: list } = await request();
+      const saved = list.find((note) => note.id === (draft.id ?? draft.createId));
+      if (saved && (!draft.id || saved.text === draft.text.trim())) return 'saved';
+      if (draft.id && (saved?.status !== 'draft' || saved.text !== draft.originalText))
+        return 'conflict';
+      return 'ready';
+    },
     review,
     async verifyGroup(batchId: string, group: AnnotationReviewGroup, signal: AbortSignal) {
       const result = await request({ action: 'review', batchId }, signal);
@@ -489,6 +530,7 @@ export function AnnotationPanel({
                     anchor: composer.anchor,
                     text: composer.text,
                     sourceDigest: composer.sourceDigest,
+                    draftId: composer.createId,
                   },
             );
           }}
@@ -599,7 +641,13 @@ export function AnnotationPanel({
                   variant="ghost"
                   isDisabled={pending || !!composer || placing}
                   onClick={() =>
-                    notes.setComposer({ id: note.id, anchor: note.anchor, text: note.text })
+                    notes.setComposer({
+                      id: note.id,
+                      anchor: note.anchor,
+                      text: note.text,
+                      originalText: note.text,
+                      sourceDigest: note.sourceDigest,
+                    })
                   }
                 />
                 <Button
