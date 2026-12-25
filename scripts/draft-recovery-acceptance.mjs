@@ -15,7 +15,9 @@ import { createRoot } from 'react-dom/client';
 import './app.css';
 createRoot(document.getElementById('root')).render(
   <main>
-    <button className="target">Draft target</button><input aria-label="App secret" />
+    {!(location.pathname.endsWith('/second') && localStorage.getItem('draft-fixture-hide-target')) && (
+      <button className="target">Draft target</button>
+    )}<input aria-label="App secret" />
     <span>{location.pathname.split('/').filter(Boolean).at(-1) === 'second' ? 'Second page marker' : 'First page marker'}</span>
     <div contentEditable suppressContentEditableWarning role="textbox" aria-label="Editable app content">Live text</div>
   </main>,
@@ -526,6 +528,42 @@ try {
   await routes.close();
   console.log('PASS inputs from different pages are restored in their own pages');
   console.log('PASS the latest revisited input is saved after recovery');
+
+  const missing = await context.newPage();
+  missing.setDefaultTimeout(12000);
+  await missing.goto(origin);
+  const missingPreview = missing.frameLocator('iframe[title="App preview"]');
+  const missingWidth = missing.getByRole('textbox', { name: 'Width', exact: true });
+  const missingHeight = missing.getByRole('textbox', { name: 'Height', exact: true });
+  const missingReview = getButton('Review recovered draft', missing);
+  const missingDialog = missing.getByRole('dialog', { name: 'Review recovered draft' });
+  await pickTarget(missing);
+  await missingWidth.and(missing.locator(':enabled')).fill('173');
+  await missingPreview.locator('body').evaluate(() => window.location.assign('/second'));
+  await missingPreview.getByText('Second page marker').waitFor();
+  await pickTarget(missing);
+  await missingHeight.and(missing.locator(':enabled')).fill('81');
+  await missingPreview.locator('body').evaluate(() => {
+    localStorage.setItem('draft-fixture-hide-target', 'true');
+    window.location.assign('/');
+  });
+  await missingPreview.getByText('First page marker').waitFor();
+  await missing.reload();
+  await missingReview.click();
+  await missingDialog.getByRole('button', { name: 'Restore draft', exact: true }).click();
+  await missingDialog.waitFor({ state: 'hidden' });
+  await missingPreview.getByText('First page marker').waitFor();
+  await missingWidth.and(missing.locator(':enabled')).waitFor();
+  assert.equal(await missingWidth.inputValue(), '173');
+  await missingReview.click();
+  await missingDialog.getByText(/height · 81/).waitFor();
+  assert.doesNotMatch(await missingDialog.innerText(), /width · 173/);
+  assert.equal(await otherSheet(), css);
+  await missingPreview
+    .locator('body')
+    .evaluate(() => localStorage.removeItem('draft-fixture-hide-target'));
+  await missing.close();
+  console.log('PASS an unavailable layer stays pending while the other page is restored');
 
   await pickTarget();
   await compose('An expired draft');

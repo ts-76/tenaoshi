@@ -23,29 +23,30 @@ const noDraft = { offer: undefined, error: false };
 const noop = () => () => {};
 const writebackMode = (field?: DraftProperty) => field?.mode ?? 'instant';
 
-async function openRecoveryPath(editor: EditorSession, target: DraftSelection) {
+async function openRecoveryPath(editor: EditorSession, path: string, targets: DraftSelection[]) {
   const previous = editor.getSnapshot();
-  const navigating = previous.previewPath !== target.path;
-  if (!navigating && editor.recoveryLayer(target)) return true;
-  function pageLoaded() {
+  const navigating = previous.previewPath !== path;
+  function hasRecoverableLayer() {
     const incoming = editor.getSnapshot();
     return (
       incoming.previewReady &&
-      incoming.previewPath === target.path &&
-      (!navigating || incoming.layers !== previous.layers)
+      incoming.previewPath === path &&
+      (!navigating || incoming.layers !== previous.layers) &&
+      targets.some((target) => editor.recoveryLayer(target))
     );
   }
+  if (hasRecoverableLayer()) return true;
   return new Promise<boolean>((resolve) => {
     const unsubscribe = editor.subscribe(() => {
-      if (pageLoaded() && editor.recoveryLayer(target)) finish(true);
+      if (hasRecoverableLayer()) finish(true);
     });
-    const timeout = setTimeout(() => finish(pageLoaded()), 4000);
+    const timeout = setTimeout(() => finish(hasRecoverableLayer()), 4000);
     function finish(ready: boolean) {
       clearTimeout(timeout);
       unsubscribe();
       resolve(ready);
     }
-    if (navigating) editor.openAnnotationPath(target.path);
+    if (navigating) editor.openAnnotationPath(path);
   });
 }
 
@@ -98,16 +99,29 @@ async function reviewRecovery(
     [field.target, ...field.revisions].map(check).every(Boolean),
   );
   const selection = draft.selection && check(draft.selection) ? draft.selection : undefined;
-  const lastField = validFields.at(-1);
-  const target =
-    selection && (!lastField || validFields.some((field) => field.target.path === selection.path))
-      ? selection
-      : lastField?.target;
-  const pageReady = target && (await openRecoveryPath(editor, target));
+  const targetsByPage = new Map<string, DraftSelection[]>();
+  const targets = validFields.map(({ target }) => target).reverse();
+  if (selection) {
+    if (!targets.length || targets.some(({ path }) => path === selection.path))
+      targets.unshift(selection);
+    else targets.push(selection);
+  }
+  for (const target of targets) {
+    const pageTargets = targetsByPage.get(target.path) ?? [];
+    pageTargets.push(target);
+    targetsByPage.set(target.path, pageTargets);
+  }
+  let readyPage: string | undefined;
+  for (const [path, pageTargets] of targetsByPage) {
+    if (await openRecoveryPath(editor, path, pageTargets)) {
+      readyPage = path;
+      break;
+    }
+  }
   const deferredFields: DraftProperty[] = [];
   const fields = latestPropertyDrafts(
     validFields.flatMap((field) => {
-      const layer = pageReady && editor.recoveryLayer(field.target);
+      const layer = field.target.path === readyPage && editor.recoveryLayer(field.target);
       if (!layer) {
         // A matching source can be absent from the current page or render.
         deferredFields.push(field);
@@ -116,7 +130,8 @@ async function reviewRecovery(
       return [{ ...field, target: { ...field.target, instanceId: layer.instanceId } }];
     }),
   );
-  const layer = selection && pageReady ? editor.recoveryLayer(selection) : undefined;
+  const layer =
+    selection && selection.path === readyPage ? editor.recoveryLayer(selection) : undefined;
   const deferredSelection = layer ? undefined : selection;
   let restoreAnnotation = annotation;
   if (annotation) {
