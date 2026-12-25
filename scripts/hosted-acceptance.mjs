@@ -123,6 +123,7 @@ let vite, browser;
 try {
   vite = await createServer({
     root: project,
+    cacheDir: '.vite',
     configFile: false,
     logLevel: 'silent',
     esbuild: { jsxFactory: 'h' },
