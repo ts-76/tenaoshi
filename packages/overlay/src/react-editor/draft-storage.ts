@@ -147,11 +147,16 @@ export async function openDraftStorage(project?: string, credential?: string) {
         notify();
       }
     } catch {
-      // Remove the outdated snapshot if a newer value could not be written.
-      // Otherwise an already-saved or canceled field could be offered on reload.
       try {
-        storage.removeItem(key);
-      } catch {}
+        if (pending.length) {
+          // Drop the stale active snapshot if the smaller recovery queue fits.
+          storage.setItem(key, JSON.stringify({ pending, savedAt: Date.now() }));
+        } else {
+          storage.removeItem(key);
+        }
+      } catch {
+        // Preserve the last saved queue when the browser rejects every write.
+      }
       if (!error) {
         error = true;
         notify();

@@ -112,6 +112,20 @@ try {
         .filter(([key]) => key.startsWith('tenaoshi.draft.v1.') && !key.endsWith('.tab'))
         .map(([, value]) => JSON.parse(value)),
     );
+  async function simulateQuota(tab) {
+    await tab.evaluate(() => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (
+          this === sessionStorage &&
+          key.startsWith('tenaoshi.draft.v1.') &&
+          !key.endsWith('.tab')
+        )
+          throw new DOMException('Quota exceeded', 'QuotaExceededError');
+        return set.call(this, key, value);
+      };
+    });
+  }
   async function compose(value) {
     await getTab('Annotations').click();
     await getButton('Annotate layer').click();
@@ -316,14 +330,7 @@ try {
     await annotation.fill(value);
     assert.doesNotMatch(JSON.stringify(await persisted()), /do-not-retain|ZmFrZTpwdw==/);
   }
-  await page.evaluate(() => {
-    const set = Storage.prototype.setItem;
-    Storage.prototype.setItem = function (key, value) {
-      if (this === sessionStorage && key.startsWith('tenaoshi.draft.v1.') && !key.endsWith('.tab'))
-        throw new DOMException('Quota exceeded', 'QuotaExceededError');
-      return set.call(this, key, value);
-    };
-  });
+  await simulateQuota(page);
   await annotation.fill('Keep this in the open editor.');
   await page.getByRole('alert').filter({ hasText: 'Could not store drafts in this tab' }).waitFor();
   assert.equal(await annotation.inputValue(), 'Keep this in the open editor.');
@@ -395,6 +402,16 @@ try {
   assert.equal(await staticNotes.inputValue(), 'First template draft');
   await getButton('Cancel', staticPage).click();
   assert.equal(await readFile(join(staticRoot, 'index.html'), 'utf8'), html);
+
+  await composeOnTemplate('A new draft that will not fit');
+  await simulateQuota(staticPage);
+  await staticNotes.fill('A larger draft that will not fit');
+  await staticPage
+    .getByRole('alert')
+    .filter({ hasText: 'Could not store drafts in this tab' })
+    .waitFor();
+  assert.equal(await staticNotes.inputValue(), 'A larger draft that will not fit');
+  assert.match(JSON.stringify(await persisted(staticPage)), /Second template draft/);
 
   const changedHtml = html.replace('Draft target', 'Changed template');
   await writeFile(join(staticRoot, 'index.html'), changedHtml);
