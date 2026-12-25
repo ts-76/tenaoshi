@@ -228,8 +228,16 @@ try {
   );
   assert.equal(local.length, 1);
   assert.ok(
-    Object.keys(local[0]).every((k) => ['view', 'compact', 'panels', 'closed'].includes(k)),
+    Object.keys(local[0]).every((k) =>
+      ['view', 'compact', 'panels', 'closed', 'arrangement'].includes(k),
+    ),
   );
+  assert.deepEqual(local[0].arrangement, {
+    layers: { shown: true, width: 224, dock: 'left' },
+    properties: { shown: false, width: 288, dock: 'right' },
+    compact: null,
+    split: 'single',
+  });
   assert.doesNotMatch(JSON.stringify(local), /token|data:image|sharing|hidden|locked/i);
   assert.equal(await btn('Properties').getAttribute('aria-expanded'), 'false');
   assert.equal(await page.getByLabel('Zoom', { exact: true }).innerText(), zoom);
