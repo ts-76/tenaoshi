@@ -5,11 +5,13 @@ import { createServer as createPortReservation } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { acceptanceDiagnostics } from './acceptance-diagnostics.mjs';
 import { pollPreview } from './acceptance-poll.mjs';
 import { createServer as createViteServer } from 'vite';
 import { TenaoshiServer } from '../dist/index.js';
 import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
 
+const diagnostics = acceptanceDiagnostics();
 const root = await realpath(await mkdtemp(join(tmpdir(), 'tenaoshi-annotation-')));
 const token = randomBytes(24).toString('hex');
 const previousToken = process.env.TENAOSHI_MCP_TOKEN;
@@ -137,6 +139,8 @@ try {
     ],
   });
   const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1400, height: 950 } });
+  diagnostics.step('editor connection and preview sharing');
+  await diagnostics.observe(page);
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
   page.setDefaultTimeout(10000);
   const pageErrors = [];
@@ -802,6 +806,7 @@ try {
   console.log(
     'PASS: MCP opt-in, selected layer, tree, approved region capture, stale selection and revocation',
   );
+  diagnostics.step('submit synthetic agent proposal');
   // One click records the selection as a batch and copies the prompt that names it.
   await page.getByRole('button', { name: 'Copy agent prompt (2)', exact: true }).click();
   await page.getByRole('button', { name: 'Annotation 2, Queued', exact: true }).waitFor();
@@ -867,6 +872,7 @@ try {
     'Could this section animate in?',
   );
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  diagnostics.step('open pending proposal');
   await language.selectOption('ja');
   await toggleActivity.click();
   await activity.getByText('MCP の利用状況').waitFor();
@@ -925,6 +931,7 @@ try {
       true,
     );
   }, nodeHash);
+  diagnostics.step('render proposal comparison');
   await review.getByRole('button', { name: 'Compare JSX' }).click();
   const inspectHeading = (el) => [
     el.textContent,
@@ -956,6 +963,7 @@ try {
   await heading.evaluate((_, url) => history.replaceState({}, '', url), appURL);
   assert.equal(await readFile(tokensFile, 'utf8'), tokenCss);
   assert.equal(await readFile(filename, 'utf8'), original);
+  diagnostics.step('apply proposal and verify saved files');
   await review.getByRole('button', { name: 'Apply changes', exact: true }).click();
   await frame.getByRole('heading', { name: 'Updated heading' }).waitFor();
   await page.getByRole('button', { name: 'Annotation 2, Applied', exact: true }).waitFor();
@@ -966,6 +974,7 @@ try {
   assert.equal(await readFile(filename, 'utf8'), replacement);
   assert.equal(await readFile(tokensFile, 'utf8'), tokenCss.replace('#123456', '#abcdef'));
   assert.deepEqual(await frame.locator('h1').evaluate(inspectHeading), afterHeading);
+  diagnostics.step('Undo proposal and verify restored files');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await heading.waitFor();
   assert.equal(await readFile(filename, 'utf8'), original);
@@ -973,6 +982,7 @@ try {
   assert.equal(await readFile(tokensFile, 'utf8'), tokenCss);
   assert.deepEqual(await heading.evaluate(inspectHeading), beforeHeading);
   console.log('PASS: static JSX order, text and CSS comparison, close, apply and Undo');
+  diagnostics.step('remaining proposal and sharing regressions');
   const extra = join(root, 'Whitespace.tsx');
   const jsx = `const view = <p style={{background:'${'x'.repeat(161)}',background:'red','--label':'visible','--label':' ','--label':'" "','--label':''}} />`;
   await writeFile(extra, jsx);
@@ -1606,7 +1616,11 @@ try {
   console.log(
     'PASS: annotations, explicit MCP batch, independent outcomes, diff review, apply, and source undo',
   );
+} catch (error) {
+  await diagnostics.finish(error);
+  throw error;
 } finally {
+  await diagnostics.finish();
   if (previousToken === undefined) delete process.env.TENAOSHI_MCP_TOKEN;
   else process.env.TENAOSHI_MCP_TOKEN = previousToken;
   if (previousStateDir === undefined) delete process.env.TENAOSHI_ANNOTATION_STATE_DIR;

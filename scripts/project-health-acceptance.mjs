@@ -3,6 +3,7 @@ import { chmod, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { acceptanceDiagnostics } from './acceptance-diagnostics.mjs';
 import { pollPreview } from './acceptance-poll.mjs';
 import { createServer } from 'vite';
 import { TenaoshiServer } from '../dist/index.js';
@@ -18,6 +19,7 @@ createRoot(document.getElementById('root')).render(<button className="sample">He
 `;
 const stylesheet = '.sample { width: 80px; }\n';
 const put = (name, text) => writeFile(join(root, name), text);
+const diagnostics = acceptanceDiagnostics();
 let app, editor, browser;
 try {
   await put('package.json', manifest);
@@ -48,6 +50,8 @@ try {
   browser = await chromium.launch({ channel: 'chromium' });
   const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1500, height: 1000 } });
   page.setDefaultTimeout(12000);
+  diagnostics.step('editor connection and preview health');
+  await diagnostics.observe(page);
   await page.goto('http://127.0.0.1:' + editor.server.address().port);
   await page.locator('.layer-select').filter({ hasText: 'Health sample' }).last().click();
   const open = page.getByRole('button', { name: 'Project Health', exact: true });
@@ -74,6 +78,7 @@ try {
   await refresh.click();
   await health.getByText('The bridge is responding.', { exact: false }).waitFor();
   await health.getByText(/No hot update was confirmed/).waitFor();
+  diagnostics.step('failed hot update');
   // Vite also emits afterUpdate when the replacement module throws.
   const failed = page.waitForEvent('console', (message) =>
     /Failed to reload .*hot\.js/.test(message.text()),
@@ -89,6 +94,7 @@ try {
     .filter({ hasText: 'Hot reload (HMR)' });
   await refresh.click();
   await hmr.getByText(/Vite attempted a hot update/).waitFor();
+  diagnostics.step('hot update recovery');
   await put('hot.js', hotModule);
   // The app can apply a CSS update, but the event alone cannot prove success.
   await put('app.css', stylesheet.replace('80px', '95px'));
@@ -101,6 +107,7 @@ try {
   );
   await refresh.click();
   await hmr.getByText(/Vite attempted a hot update/).waitFor();
+  diagnostics.step('file permissions and preview disconnect');
   await put('app.css', stylesheet);
   if (process.platform !== 'win32') {
     await chmod(join(root, 'App.tsx'), 0o444);
@@ -138,7 +145,11 @@ try {
   console.log(
     'PASS Project Health detects writable, read-only and disconnected Vite states without changing source',
   );
+} catch (error) {
+  await diagnostics.finish(error);
+  throw error;
 } finally {
+  await diagnostics.finish();
   await browser?.close();
   await editor?.stop();
   await app?.close();

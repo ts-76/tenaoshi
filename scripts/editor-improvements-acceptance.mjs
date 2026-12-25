@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { acceptanceDiagnostics } from './acceptance-diagnostics.mjs';
 import { createServer } from 'vite';
 import { TenaoshiServer } from '../dist/index.js';
 import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
@@ -20,6 +21,7 @@ createRoot(document.querySelector('#app')).render(<App/>)
 const css =
   '@media (prefers-color-scheme: dark) { body .chip { background:#111 } } .chip { display:block; background:#fff; width:180px; height:50px } .card { margin-top:1100px; margin-bottom:1400px } @media (max-width:480px) { .chip { width:130px } }';
 const read = (name = 'App.tsx') => readFile(join(root, name), 'utf8');
+const diagnostics = acceptanceDiagnostics();
 let vite, editor, browser;
 try {
   await writeFile(
@@ -80,6 +82,8 @@ try {
     viewport: { width: 1500, height: 1000 },
   });
   const page = await context.newPage();
+  diagnostics.step('editor connection and language');
+  await diagnostics.observe(page);
   const firstVisit = await browser.newPage({ locale: 'ja-JP' });
   await firstVisit.goto('http://127.0.0.1:' + editor.server.address().port);
   await firstVisit.getByRole('combobox', { name: '表示言語', exact: true }).waitFor();
@@ -118,6 +122,7 @@ try {
     await jsx.getByRole('button', { name: 'Apply changes' }).click();
     await jsx.waitFor({ state: 'hidden' });
   }
+  diagnostics.step('initial preview, insertion and workspace');
   await child.waitFor();
   {
     const png =
@@ -247,6 +252,7 @@ try {
   await btn('Fit').click();
   console.log('PASS workspace pan, zoom, panel and layer state');
   // Exercise the whole keyboard path, including a filter that hides the selection.
+  diagnostics.step('responsive panels, staging, apply and Undo');
   for (const size of [320, 600, 1500]) {
     await page.setViewportSize({ width: size, height: 1000 });
     for (const lang of ['ja', 'en']) {
@@ -444,6 +450,7 @@ try {
   }
   await compare.click();
   console.log('PASS live and comparison previews follow the OS color scheme');
+  diagnostics.step('multiple boards and appearance');
   const settings = page.getByRole('dialog', { name: 'Page boards' });
   await btn('Page boards').click();
   await settings.getByLabel('Path 1').fill('/');
@@ -479,6 +486,7 @@ try {
   await checkBoard(child, homeBoard);
   await checkBoard(mirror, pricingBoard);
   await page.getByLabel('Editor appearance').selectOption('system');
+  diagnostics.step('board movement, persistence and guides');
   await select('Static child');
   await btn('Zoom in').click();
   await scroll.evaluate((el) => el.scrollBy(10, 10));
@@ -565,6 +573,7 @@ try {
   await page.locator('.comparison-board').waitFor({ state: 'detached' });
   await select('Static child');
   console.log('PASS independent board layout, preferences, switching, restoration and reset');
+  diagnostics.step('viewport presets and source drafts');
   const viewport = async (name) => {
     await page.getByRole('combobox', { name: 'Viewport', exact: true }).click();
     await page.getByRole('option', { name, exact: true }).click();
@@ -823,6 +832,7 @@ try {
       },
     };
   });
+  diagnostics.step('board and selection downloads');
   const rounds = Number(process.env.TENAOSHI_CAPTURE_ROUNDS ?? 1);
   assert.ok(Number.isSafeInteger(rounds) && rounds >= 1 && rounds <= 20);
   for (const target of Array.from({ length: rounds }, () => ['board', 'selection']).flat()) {
@@ -972,6 +982,7 @@ try {
   await btn('Undo').click();
   await expectFile(source);
   console.log('PASS React park, move, restore, selection after extraction, reload and Undo');
+  diagnostics.step('scroll animation and grid interactions');
   await select('Scroll card');
   await btn('Animation').click();
   const dialog = page.getByRole('dialog', { name: 'CSS animation' });
@@ -1545,6 +1556,7 @@ try {
   }
   assert.deepEqual(errors, []);
   console.log('PASS grid tracks and gap, mobile override, reload and exact Undo');
+  diagnostics.step('narrow panels and language persistence');
   await language.selectOption('ja');
   await page.reload();
   await japanese.waitFor();
@@ -1612,7 +1624,11 @@ try {
   await btn('Add pin').waitFor();
   assert.deepEqual(errors, []);
   console.log('PASS language persistence, narrow panels, compact tabs and staged edits');
+} catch (error) {
+  await diagnostics.finish(error);
+  throw error;
 } finally {
+  await diagnostics.finish();
   await browser?.close();
   await editor?.stop();
   await vite?.close();

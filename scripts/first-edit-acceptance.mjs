@@ -6,12 +6,14 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
+import { acceptanceDiagnostics } from './acceptance-diagnostics.mjs';
 import { pollPreview } from './acceptance-poll.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tenaoshi-first-edit-')));
 const app = path.join(temp, 'app');
 const read = (file) => fs.readFileSync(path.join(app, file), 'utf8');
+const diagnostics = acceptanceDiagnostics();
 let browser, server;
 try {
   const packed = JSON.parse(
@@ -144,10 +146,14 @@ try {
   const width = () => button.evaluate((el) => getComputedStyle(el).width);
   const source = read('App.jsx');
   const css = read('card.css');
+  diagnostics.step('editor connection');
+  await diagnostics.observe(page);
   await page.goto(url);
   await page.locator('.connection-label[data-state="ready"]').waitFor();
+  diagnostics.step('initial preview and selection');
   await button.click();
   assert.equal(await width(), '180px');
+  diagnostics.step('motion inspection and save');
   const motion = page.getByRole('dialog', { name: 'CSS animation' });
   const openMotion = page.getByRole('button', { name: 'Animation', exact: true });
   const mode = (name) => page.getByRole('button', { name, exact: true });
@@ -373,6 +379,7 @@ try {
   await button.evaluate(() => document.getElementById('motion-sibling')?.remove());
   await button.click();
   console.log('PASS: motion class save, editing pause, preview, reduced motion, reopen and Undo');
+  diagnostics.step('edit width and save CSS');
   const field = page.getByRole('textbox', { name: 'Width', exact: true });
   await field.fill('240');
   await field.press('Enter');
@@ -385,8 +392,10 @@ try {
     expected,
   );
   assert.equal(read('App.jsx'), source);
+  diagnostics.step('reload saved width');
   await page.reload();
   assert.equal(await pollPreview(width, (value) => value === '240px'), '240px');
+  diagnostics.step('review and commit saved CSS');
   fs.writeFileSync(path.join(app, 'other.txt'), 'leave staged');
   git('add', 'other.txt');
   await page.getByRole('button', { name: 'Git changes' }).click();
@@ -419,7 +428,11 @@ try {
   console.log('PASS: Git dialog commits only the reviewed CSS and preserves staged changes');
   assert.deepEqual(errors, []);
   console.log('PASS: isolated pnpm sample saves only the CSS width and reloads at 240px');
+} catch (error) {
+  await diagnostics.finish(error);
+  throw error;
 } finally {
+  await diagnostics.finish();
   await browser?.close();
   await server?.close();
   fs.rmSync(temp, { recursive: true, force: true });
