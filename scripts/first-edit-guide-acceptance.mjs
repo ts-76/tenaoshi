@@ -79,6 +79,37 @@ export async function checkFirstEditGuide(browser, url, root, playground) {
     else await button(await help(), 'Start first edit guide').click();
     await expect(guide).toContainText(playground ? 'Playground sample' : 'Project files');
     await expect(button(page, 'Undo')).toBeDisabled();
+
+    for (const delayed of [false, true]) {
+      if (delayed) {
+        await page.evaluate(() => {
+          function hold(event) {
+            if (event.data?.type !== 'tenaoshi:inline-text-edit') return;
+            window.removeEventListener('message', hold, true);
+            event.stopImmediatePropagation();
+            document.documentElement.dataset.heldInlineEdit = 'true';
+            document.addEventListener('release-inline-edit', () => window.dispatchEvent(event), {
+              once: true,
+            });
+          }
+          window.addEventListener('message', hold, true);
+        });
+      }
+      await sample(page).dblclick();
+      const editable = frame(page).locator('button[contenteditable="plaintext-only"]');
+      await editable.fill('Skipped inline edit');
+      await editable.press('Enter');
+      if (delayed)
+        await expect(page.locator('html')).toHaveAttribute('data-held-inline-edit', 'true');
+      await button(guide, delayed ? 'Skip guide' : 'Skip and discard guide draft').click();
+      await expect(writeback).toHaveValue('instant');
+      if (delayed)
+        await page.evaluate(() => document.dispatchEvent(new Event('release-inline-edit')));
+      await expect(sample(page)).toBeVisible();
+      await hasWidth(200);
+      await button(await help(), 'Resume first edit guide').click();
+    }
+
     await change(page, 220);
     const firstReview = await review(200, 220);
     await button(firstReview, 'Close').click();

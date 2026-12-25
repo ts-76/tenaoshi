@@ -216,6 +216,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   let remapsWaitingForRender: SelectionRemap[][] = [];
   let held: MessageEvent[] = [];
   let replayStaged = false;
+  let inlineEditEpoch = 0;
   const sourcePreviews = new Map<string, { finish(result?: SourcePreviewResult): void }>();
   let treeSignature = '';
   let restoreIndex: number | undefined;
@@ -499,12 +500,18 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         selection.source,
       ]);
     },
-    onChange: (state) =>
+    onChange: (state) => {
+      const firstEditActive = Boolean(state.guide);
+      if (firstEditActive !== Boolean(snapshot.firstEditActive)) {
+        inlineEditEpoch++;
+        sendToPreview({ type: 'tenaoshi:set-inline-edit-epoch', epoch: inlineEditEpoch });
+      }
       update({
         stagedMode: state.mode === 'staged',
         hasDraft: state.count > 0,
-        firstEditActive: Boolean(state.guide),
-      }),
+        firstEditActive,
+      });
+    },
   });
 
   function setInteractionMode(enabled: boolean) {
@@ -917,6 +924,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         title: previewTitle(typeof data.title === 'string' ? data.title : ''),
       });
       sendToPreview({ type: 'tenaoshi:enable-editor-shortcuts' });
+      sendToPreview({ type: 'tenaoshi:set-inline-edit-epoch', epoch: inlineEditEpoch });
       syncOverlayMode();
       if (snapshot.interacting)
         sendToPreview({ type: 'tenaoshi:set-interaction-mode', enabled: true });
@@ -1238,6 +1246,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       }
     } else if (data.type === 'tenaoshi:inline-text-edit') {
       if (
+        data.epoch === inlineEditEpoch &&
+        data.documentId === snapshot.previewDocumentId &&
         typeof data.source === 'string' &&
         typeof data.value === 'string' &&
         typeof data.instanceId === 'string' &&
