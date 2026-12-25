@@ -185,7 +185,7 @@ export function DraftRecovery({
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState(false);
-  const [waiting, setWaiting] = useState(false);
+  const [waiting, setWaiting] = useState<'unidentified-layer' | 'remaining-inputs'>();
   const [conflicts, setConflicts] = useState<string[]>([]);
   const [inputConflicts, setInputConflicts] = useState<InputConflict[]>([]);
   const [replacementBlock, setReplacementBlock] = useState<{
@@ -198,7 +198,7 @@ export function DraftRecovery({
 
   function openReview() {
     setProblem(false);
-    setWaiting(false);
+    setWaiting(undefined);
     setConflicts([]);
     setInputConflicts([]);
     setReplacementBlock(undefined);
@@ -229,7 +229,7 @@ export function DraftRecovery({
     if (!store || busy) return;
     setBusy(true);
     setProblem(false);
-    setWaiting(false);
+    setWaiting(undefined);
     setReplacementBlock(undefined);
     try {
       const result = await reviewRecovery(editor, draft, notes, store);
@@ -288,7 +288,11 @@ export function DraftRecovery({
         !result.annotation &&
         choice === 'review'
       ) {
-        setWaiting(true);
+        setWaiting(
+          result.deferredFields.some(({ target }) => target.shared)
+            ? 'unidentified-layer'
+            : 'remaining-inputs',
+        );
         return;
       }
       if (restoreStaged) {
@@ -440,7 +444,9 @@ export function DraftRecovery({
                 {waiting && (
                   <p role="status">
                     {t(
-                      'Inputs for another page or writeback mode are still waiting to be restored.',
+                      waiting === 'unidentified-layer'
+                        ? 'Some inputs are still saved. Their source renders multiple layers and the original layer could not be identified.'
+                        : 'Inputs for another page or writeback mode are still waiting to be restored.',
                     )}
                   </p>
                 )}

@@ -643,6 +643,13 @@ try {
   const twinDialog = twins.getByRole('dialog', { name: 'Review recovered draft' });
   for (const value of ['160', '175'])
     await twinDialog.getByText(new RegExp(`width · ${value}`)).waitFor();
+  await twinDialog.getByRole('button', { name: 'Restore draft', exact: true }).click();
+  await twinDialog
+    .getByRole('status')
+    .filter({ hasText: 'the original layer could not be identified' })
+    .waitFor();
+  for (const value of ['160', '175'])
+    await twinDialog.getByText(new RegExp(`width · ${value}`)).waitFor();
   assert.equal(await otherSheet(), css);
   await twins.close();
   console.log('PASS inputs for JSX siblings remain separate after one disappears');

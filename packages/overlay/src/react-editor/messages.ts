@@ -3,6 +3,8 @@ import { projectHealthJapanese } from './project-health-messages.js';
 export const japanese: Readonly<Record<string, string>> = {
   'Inputs for another page or writeback mode are still waiting to be restored.':
     '別のページや書き込みモードの入力は、復元待ちのままです。',
+  'Some inputs are still saved. Their source renders multiple layers and the original layer could not be identified.':
+    '元のレイヤーを特定できない入力があります。同じソースから複数のレイヤーが描画されるため、その入力は退避したままです。',
   'To use the saved values, first apply or discard the following items to switch writeback modes.':
     '退避した値で置き換えるには、先に次の項目を確定または破棄して、保存方法を切り替えてください。',
   'Some properties have both a current and a saved input.':
