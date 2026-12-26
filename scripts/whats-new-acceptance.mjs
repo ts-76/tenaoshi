@@ -15,6 +15,7 @@ process.env.XDG_CACHE_HOME = cache;
 const liveFetch = globalThis.fetch;
 const latest = 'https://registry.npmjs.org/tenaoshi/latest';
 const next = 'https://registry.npmjs.org/tenaoshi/next';
+const history = 'https://registry.npmjs.org/tenaoshi';
 const repo = 'https://api.github.com/repos/ts-76/tenaoshi';
 const base = 'a'.repeat(40);
 const head = 'b'.repeat(40);
@@ -24,8 +25,21 @@ globalThis.fetch = async (url, options) => {
   if (typeof url !== 'string' || !url.startsWith('https://')) return liveFetch(url, options);
   outbound.push(url);
   assert.equal(options.redirect, 'error');
-  assert.deepEqual(options.headers, { Accept: 'application/json' });
+  assert.deepEqual(options.headers, {
+    Accept: url === history ? 'application/vnd.npm.install-v1+json' : 'application/json',
+  });
   if (rateLimited) return new Response(null, { status: 429 });
+  if (url === history) {
+    return Response.json({
+      name: 'tenaoshi',
+      versions: Object.fromEntries(
+        ['0.1.0', '0.1.1', '0.1.2', manifest.version, '0.3.0-beta.1'].map((version) => [
+          version,
+          {},
+        ]),
+      ),
+    });
+  }
   if (url === latest || url === next) {
     return Response.json({
       name: 'tenaoshi',
@@ -268,6 +282,106 @@ try {
   assert.equal(outbound.length, previousCount, 'Disabled automatic checks survive reload');
   console.log(
     'PASS: running and installed updates, opt-in preview, cross-tab preferences, cache, manual refresh and stale results in Chromium.',
+  );
+
+  const projectManifest = join(root, 'package.json');
+  await writeFile(projectManifest, JSON.stringify({ devDependencies: { vite: '^6.0.0' } }));
+  // Keep the built editor, endpoint, publication cache and project scan live. Give the
+  // editor the running identity of an older consumer so it can show two bundled releases.
+  await page.route(origin + updatesPath + '?*', async (route) => {
+    const response = await route.fetch();
+    const report = await response.json();
+    await route.fulfill({
+      response,
+      json: { ...report, running: { ...report.running, version: '0.1.0' } },
+    });
+  });
+  async function refreshMigration() {
+    const result = page.waitForResponse((response) =>
+      response.url().includes(updatesPath + '?mode=manual'),
+    );
+    await checkNow.click();
+    return (await result).json();
+  }
+  await updatePanel.getByRole('checkbox', { name: 'Use preview channel (next)' }).uncheck();
+  rateLimited = false;
+  assert.deepEqual((await refreshMigration()).projectTechnologies, ['vite']);
+  await dialog.getByRole('button', { name: 'Upgrade guide' }).click();
+  const target = dialog.getByRole('combobox', { name: 'Update to' });
+  await target.locator('option[value="0.1.2"]').waitFor({ state: 'attached' });
+  assert.equal(await target.inputValue(), manifest.version);
+  assert.equal(await target.locator('option[value="0.1.0"]').count(), 0);
+  const required = dialog.getByRole('region', { name: 'Required changes' });
+  const otherNotes = dialog.getByRole('region', { name: 'Other changes' });
+  const breaking = required.getByText(/Renamed the development-only source attributes/);
+  const migration = required.getByText(/Configure .*remoteAccess/);
+  const restart = required.getByText(/Stop and start the app’s development server/);
+  const showAll = dialog.getByRole('checkbox', { name: 'Show all changes' });
+  const tailwind = otherNotes.getByText(/Edit Tailwind motion definitions/);
+  const mcp = otherNotes.getByText(/See recent MCP activity/);
+  const setup = otherNotes.getByText(/can preview and apply the Vite plugin setup/);
+  await dialog.getByText('Missing bundled notes · v0.1.2', { exact: true }).waitFor();
+  await otherNotes.getByText(/Initial Tenaoshi release/).waitFor();
+  await setup.waitFor();
+  await breaking.waitFor();
+  await migration.waitFor();
+  await restart.waitFor();
+  assert.equal(await tailwind.count(), 0);
+  assert.equal(await mcp.count(), 0);
+  await showAll.check();
+  await tailwind.waitFor();
+  await mcp.waitFor();
+  await breaking.waitFor();
+  await migration.waitFor();
+  await restart.waitFor();
+  await showAll.uncheck();
+  await target.selectOption('0.1.2');
+  await otherNotes.getByText(/Initial Tenaoshi release/).waitFor();
+  assert.equal(await breaking.count(), 0, 'Updates only include releases up to the destination');
+  await restart.waitFor();
+  await target.selectOption(manifest.version);
+  await breaking.waitFor();
+  await migration.waitFor();
+
+  await writeFile(
+    projectManifest,
+    JSON.stringify({ dependencies: { next: '^16.0.0', tailwindcss: '^4.0.0' } }),
+  );
+  assert.deepEqual((await refreshMigration()).projectTechnologies, ['next', 'tailwind']);
+  await otherNotes.getByText('Local signals · Next.js, Tailwind', { exact: true }).waitFor();
+  await tailwind.waitFor();
+  assert.equal(await mcp.count(), 0);
+  await writeFile(join(root, '.mcp.json'), '{}');
+  assert.deepEqual((await refreshMigration()).projectTechnologies, ['next', 'tailwind', 'mcp']);
+  await mcp.waitFor();
+  await breaking.waitFor();
+
+  await writeFile(projectManifest, 'invalid package.json');
+  await rm(join(root, '.mcp.json'));
+  assert.deepEqual((await refreshMigration()).projectTechnologies, []);
+  await otherNotes.getByText(/^Unverified · Vite, Astro, Next.js, Tailwind, MCP/).waitFor();
+  assert.equal(await showAll.isChecked(), true);
+  await setup.waitFor();
+  await tailwind.waitFor();
+  await mcp.waitFor();
+  await breaking.waitFor();
+  await migration.waitFor();
+  await restart.waitFor();
+
+  rateLimited = true;
+  await refreshMigration();
+  await dialog.getByText('The published version list is from a previous check.').waitFor();
+  await dialog.getByText('Could not verify that the release history is complete.').waitFor();
+  await dialog.getByText('Missing bundled notes · v0.1.2', { exact: true }).waitFor();
+  await breaking.waitFor();
+  await migration.waitFor();
+  assert.equal(
+    await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth),
+    true,
+    'The upgrade guide fits the 320 px viewport',
+  );
+  console.log(
+    'PASS: upgrade ranges, local project signals, all changes, missing and stale history, and required actions in Chromium.',
   );
 } finally {
   globalThis.fetch = liveFetch;

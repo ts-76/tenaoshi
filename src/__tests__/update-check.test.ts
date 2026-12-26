@@ -13,6 +13,7 @@ const repo = 'https://github.com/ts-76/tenaoshi';
 const registry = 'https://registry.npmjs.org';
 const github = 'https://api.github.com/repos/ts-76/tenaoshi';
 const latestUrl = registry + '/tenaoshi/latest';
+const historyUrl = registry + '/tenaoshi';
 const nextUrl = registry + '/tenaoshi/next';
 const mainUrl = github + '/git/ref/heads/main';
 const compareUrl = github + '/compare/' + base + '...' + head + '?per_page=1';
@@ -45,7 +46,9 @@ function install(directory: string, packageVersion: string, commit: string) {
 function publicResponses(responses: Record<string, unknown>) {
   const fetch = vi.fn(async (url: string, options: RequestInit) => {
     expect(options.redirect).toBe('error');
-    expect(options.headers).toEqual({ Accept: 'application/json' });
+    expect(options.headers).toEqual({
+      Accept: url === historyUrl ? 'application/vnd.npm.install-v1+json' : 'application/json',
+    });
     if (!Object.hasOwn(responses, url)) throw new Error('Offline');
     const response = responses[url];
     return typeof response === 'number'
@@ -138,6 +141,24 @@ describe('build and distribution comparison', () => {
 });
 
 describe('public update checks', () => {
+  it('uses a separate npm history cache and preserves versions after a failed refresh', async () => {
+    const fetch = publicResponses({
+      [historyUrl]: { name: 'tenaoshi', versions: { '1.1.0': {}, '1.0.0': {} } },
+    });
+    const checker = new UpdateChecks(cache);
+    expect(await checker.publishedVersions('local')).toEqual({});
+    expect(fetch).not.toHaveBeenCalled();
+    const first = await checker.publishedVersions('auto');
+    expect(first.value).toEqual(['1.1.0', '1.0.0']);
+    expect(await new UpdateChecks(cache).publishedVersions('auto')).toEqual(first);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    publicResponses({ [historyUrl]: 429 });
+    expect(await checker.publishedVersions('manual')).toMatchObject({
+      value: first.value,
+      previous: true,
+    });
+  });
+
   it('uses published provenance to distinguish main-only commits and only checks next on request', async () => {
     install(join(root, 'node_modules/tenaoshi'), '1.1.0', base);
     const statement = {
