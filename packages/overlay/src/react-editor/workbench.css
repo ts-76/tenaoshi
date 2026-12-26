@@ -231,6 +231,7 @@ body {
   overscroll-behavior: contain;
 }
 .inspector-destination {
+  flex: 0 0 auto;
   max-block-size: 45%;
   overflow: auto;
   overscroll-behavior: contain;

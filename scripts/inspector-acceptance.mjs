@@ -83,16 +83,23 @@ try {
     .waitFor();
   assert.equal(await readFile(filename, 'utf8'), original);
   assert.equal(await readFile(stylesheet, 'utf8'), originalCss);
+  const panel = page.locator('#properties-panel');
+  const panelStyle = await panel.getAttribute('style');
+  await panel.evaluate((element) => {
+    element.style.minInlineSize = '240px';
+    element.style.maxInlineSize = '240px';
+  });
+  assert.equal(Math.round((await panel.boundingBox()).width), 240);
   const destination = page.locator('.inspector-destination');
   const scroll = page.locator('.inspector-scroll');
   for (const locale of ['ja', 'en']) {
     if (locale === 'en') {
       await page.getByLabel('表示言語', { exact: true }).selectOption('en');
     }
-    const editIn = destination.getByLabel(
-      locale === 'ja' ? 'スタイルの編集先' : 'Edit styles in',
-      { exact: true },
-    );
+    const editIn = destination.getByRole('combobox', {
+      name: locale === 'ja' ? 'スタイルの編集先' : 'Edit styles in',
+      exact: true,
+    });
     await editIn.waitFor();
     const before = await destination.boundingBox();
     assert.ok(before);
@@ -101,9 +108,17 @@ try {
     });
     assert.ok(await scroll.evaluate((element) => element.scrollTop > 0));
     assert.deepEqual(await destination.boundingBox(), before);
+    assert.ok(await destination.evaluate((element) => element.scrollWidth <= element.clientWidth));
     await editIn.focus();
+    await editIn.press('Enter');
+    await destination.getByRole('listbox').waitFor();
+    await editIn.press('Escape');
     assert.ok(await page.locator('.inspector-destination :focus').count());
   }
+  await panel.evaluate((element, style) => {
+    if (style === null) element.removeAttribute('style');
+    else element.setAttribute('style', style);
+  }, panelStyle);
   await width.fill('240');
   await width.press('Enter');
   await heading
@@ -149,11 +164,15 @@ try {
   await undo.click();
   await frame.locator('h1[style*="justify-content: start"][style*="align-items: start"]').waitFor();
   assert.equal(await readFile(filename, 'utf8'), original);
+  await heading.click();
   const fill = page.getByRole('textbox', { name: 'Fill', exact: true });
   const fillField = page.locator('.metric-field').filter({ has: fill });
   const swatch = fillField.locator('.inspector-color-preview > span');
   const picker = page.getByLabel('Fill picker', { exact: true });
   const alpha = page.getByRole('slider', { name: 'Fill alpha', exact: true });
+  await fill.fill('#12345680');
+  assert.equal(await picker.inputValue(), '#123456');
+  assert.equal(await alpha.inputValue(), '50');
   const supportedColors = [
     'lab(60% 80 70 / 0.377)',
     'lch(60% 110 40 / 0.377)',
@@ -193,9 +212,7 @@ try {
   await undo.click();
   await heading.and(frame.locator('h1:not([class])')).waitFor();
   assert.deepEqual(pageErrors, []);
-  console.log(
-    'PASS: locked proportions and keyboard alignment each write two declarations and revert with one Undo',
-  );
+  console.log('PASS: inspector destination, layout edits, and CSS Color 4 previews and writeback');
 } finally {
   await browser?.close();
   await tenaoshi?.stop();
