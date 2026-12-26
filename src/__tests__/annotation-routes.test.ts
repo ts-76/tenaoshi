@@ -1267,11 +1267,14 @@ test('component search refreshes equal-size external edits and removed files', a
     (await f.tool('search_components', { query })).result.structuredContent.items;
   const code = 'export function Card(){ return <aside/> }';
   fs.writeFileSync(f.filename, code);
-  const { atime, mtime } = fs.statSync(f.filename);
+  const timestamp = new Date('2025-01-01T00:00:00Z');
+  fs.utimesSync(f.filename, timestamp, timestamp);
+  const { mtimeMs, size } = fs.statSync(f.filename);
   expect(await search('Card')).toHaveLength(1);
   expect(await search('ard')).toHaveLength(1);
   fs.writeFileSync(f.filename, code.replace('Card', 'Tile'));
-  fs.utimesSync(f.filename, atime, mtime);
+  fs.utimesSync(f.filename, timestamp, timestamp);
+  expect(fs.statSync(f.filename)).toMatchObject({ mtimeMs, size });
   expect(await search('Card')).toEqual([]);
   expect(await search('Tile')).toHaveLength(1);
   fs.unlinkSync(f.filename);
