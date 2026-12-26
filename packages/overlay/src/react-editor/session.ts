@@ -460,6 +460,7 @@ export function createEditorSession(
           type: 'tenaoshi:inspector-rules',
           instanceId,
           measureNames,
+          measureVisual: true,
         })
       ).measurement,
   );

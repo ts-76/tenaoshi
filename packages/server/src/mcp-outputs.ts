@@ -102,6 +102,15 @@ export const outputs = {
   measure_selection: measurement.extend({ values: z.record(z.string(), z.string()) }),
   verify_selection: measurement.extend({
     passed: z.boolean(),
+    visualChanges: z.array(
+      z.object({
+        metric: z.enum(['contrastRatio', 'overflowX', 'overflowY', 'siblingOverlapArea']),
+        before: z.number().nullable(),
+        after: z.number().nullable(),
+        delta: z.number().nullable(),
+        status: z.enum(['unavailable', 'unchanged', 'improved', 'regressed']),
+      }),
+    ),
     reason: z.enum(['target', 'viewport', 'page']).nullable(),
     rows: z.array(
       z.object({
