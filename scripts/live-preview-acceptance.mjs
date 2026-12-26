@@ -101,6 +101,15 @@ try {
   const previewHeading = (owner = page) => preview(owner).contentFrame().getByRole('heading');
   const followUrl = (owner = page) => owner.getByRole('checkbox', { name: 'Follow URL' });
   const followScroll = (owner = page) => owner.getByRole('checkbox', { name: 'Follow scroll' });
+  const input = (locator) => locator.contentFrame().locator('input[type=password]');
+  const blockNextPopup = () =>
+    page.evaluate(() => {
+      const open = window.open;
+      window.open = () => {
+        window.open = open;
+        return null;
+      };
+    });
 
   await tab('Annotations').click();
   await page.getByRole('checkbox', { name: 'Share with MCP' }).check();
@@ -144,13 +153,7 @@ try {
   await popupClosed;
 
   // Only a failed popup falls back to a new split from the closed layout.
-  await page.evaluate(() => {
-    const open = window.open;
-    window.open = () => {
-      window.open = open;
-      return null;
-    };
-  });
+  await blockNextPopup();
   await chooseLayout('Separate window');
   await page.getByText('Popup blocked. Live Preview is docked.').waitFor();
   await previewHeading().waitFor();
@@ -179,12 +182,27 @@ try {
   await (
     await currentFrame(preview(page))
   ).evaluate(() => history.pushState(null, '', '/split-route?access_token=dock-secret#frag'));
+  // A rejected move keeps the existing app document, including unfinished input.
+  assert.equal(await followUrl().isChecked(), false);
+  await input(preview(page)).fill('unfinished docked form');
+  const dockedFrame = await preview(page).elementHandle();
+  const dockedHeading = await previewHeading().elementHandle();
+  await blockNextPopup();
+  await btn('Pop out preview').click();
+  await page.getByText('Popup blocked. Live Preview is docked.').waitFor();
+  assert.equal(await dockedFrame.evaluate((element) => element.isConnected), true);
+  assert.equal(await dockedHeading.evaluate((element) => element.isConnected), true);
+  assert.equal(await input(preview(page)).inputValue(), 'unfinished docked form');
+  assert.equal(await path(preview(page)), '/split-route');
+  await dockedFrame.dispose();
+  await dockedHeading.dispose();
   const [popup] = await Promise.all([
     page.context().waitForEvent('page'),
     btn('Pop out preview').click(),
   ]);
   await previewHeading(popup).waitFor();
   assert.equal(await path(preview(popup)), '/split-route');
+  assert.equal(await input(preview(popup)).inputValue(), '');
   assert.equal(
     await (await currentFrame(preview(popup))).evaluate(() => location.search + location.hash),
     '',
@@ -231,7 +249,6 @@ try {
   await preview(popup).contentFrame().getByRole('link', { name: 'Go to a different page' }).click();
   await check(() => path(preview(popup)), '/independent');
   assert.equal(await path(editorFrame), '/');
-  const input = (locator) => locator.contentFrame().locator('input[type=password]');
   await input(preview(popup)).fill('popup-form-value');
   assert.equal(await input(editorFrame).inputValue(), '');
   await (

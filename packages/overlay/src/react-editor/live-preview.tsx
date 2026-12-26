@@ -482,7 +482,7 @@ export function useLivePreview(base: string, snapshot: EditorSnapshot) {
     const id = crypto.getRandomValues(new Uint32Array(4)).join('-');
     const channel = new BroadcastChannel(channelName(id));
     function restoreDocked() {
-      if (!latestPreview.current?.settings.followUrl && currentRoute.current)
+      if (pending.connected && !latestPreview.current?.settings.followUrl && currentRoute.current)
         setPath(currentRoute.current);
       setPlacement((current) => (current === 'off' ? 'right' : current));
       stopPopup();
