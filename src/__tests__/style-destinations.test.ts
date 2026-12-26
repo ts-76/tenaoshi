@@ -2416,6 +2416,16 @@ test('only selects a shared cva base when the editor explicitly chooses it', () 
 });
 
 test('rejects an inline migration before staging a shared cva base edit', async () => {
+  vi.stubGlobal('document', {
+    createElement: () => ({
+      style: {
+        setProperty(property: string) {
+          Object.assign(this, { 0: property, length: 1 });
+        },
+        getPropertyValue: () => '',
+      },
+    }),
+  });
   const f = connect(
     [{ source: '/fixture/Page.tsx:4:7', name: 'Button', props: {}, root: true }],
     true,
