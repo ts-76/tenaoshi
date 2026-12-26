@@ -336,7 +336,7 @@ it('only marks classes and StyleX keys with one verified source reference as ded
   const project = await startTestProject(
     stylexSource.replace('<div ', '<div className="card unique" '),
   );
-  project.write('Other.tsx', 'const Other = () => <div className="card" />;');
+  project.write('Other.tsx', 'const Other = () => <div className="card unique-extra" />;');
   let reply = await inspect(project);
   expect(reply.sources.dedicatedClasses).toEqual(['unique']);
   expect(reply.sources.stylex[0].dedicated).toBe(true);
@@ -347,6 +347,12 @@ it('only marks classes and StyleX keys with one verified source reference as ded
   reply = await inspect(project);
   expect(reply.sources.dedicatedClasses).toEqual(['unique']);
   expect(reply.sources.stylex[0].dedicated).toBeFalsy();
+  project.write('Unrelated.tsx', 'const Unrelated = () => <div className="other" />;');
+  reply = await inspect(project);
+  expect(reply.sources.dedicatedClasses).toEqual(['unique']);
+  project.write('Unrelated.tsx', 'const Unrelated = () => <div className="unique" />;');
+  reply = await inspect(project);
+  expect(reply.sources.dedicatedClasses).toEqual([]);
 });
 
 it('maps attached module compounds back to their authored selector and scope', async () => {
