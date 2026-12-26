@@ -1305,9 +1305,17 @@ function mutateClassExpression(
     throw new Error(
       'UNSUPPORTED_OPERATION: Replacing every class needs a static className string.',
     );
-  const { pieces, prepend } = readClassExpression(expression, scope);
-  if (variant)
+  const { pieces, prepend, repeatedCvaCalls } = readClassExpression(expression, scope);
+  if (variant) {
+    const candidates = pieces.filter(
+      (piece) => piece.variant?.group === variant.group && piece.variant.option === variant.option,
+    );
+    if (candidates.some((piece) => piece.cvaCall && repeatedCvaCalls.has(piece.cvaCall)))
+      throw new Error(
+        'UNSUPPORTED_OPERATION: The selected cva definition is invoked more than once.',
+      );
     return mutateVariant(pieces, property, value, breakpoint, pseudoState, theme, variant);
+  }
   const always = pieces.filter((piece) => !piece.condition);
   const plan = planClassEdit(
     always.flatMap((piece) =>
@@ -1395,6 +1403,14 @@ function mutateVariant(
     throw new Error(
       `UNSUPPORTED_OPERATION: The \`${variant.group}\` variant has no "${variant.option}" class string.`,
     );
+  const definition = own[0].cvaCall;
+  if (
+    own.some(
+      (piece) =>
+        piece.cvaCall !== definition || piece.condition !== `by the \`${variant.group}\` variant`,
+    )
+  )
+    throw new Error('UNSUPPORTED_OPERATION: The selected cva variant is ambiguous or conditional.');
   const plan = planClassEdit(
     own.flatMap((piece) =>
       piece.tokens.filter((token) => !token.partial).map((token) => token.name),
@@ -1407,7 +1423,11 @@ function mutateVariant(
   );
   const label = property.replace(/[A-Z]/g, (letter) => ' ' + letter.toLowerCase());
   for (const piece of pieces) {
-    if (own.includes(piece) || piece.variant?.group === variant.group) continue;
+    if (
+      own.includes(piece) ||
+      (piece.cvaCall === definition && piece.variant?.group === variant.group)
+    )
+      continue;
     for (const token of piece.tokens) {
       if (token.prefix !== undefined && plan.overlapsPartial(token.prefix)) {
         throw new Error(

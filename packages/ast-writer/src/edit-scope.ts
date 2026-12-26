@@ -18,6 +18,10 @@ import {
 } from './class-expression.js';
 import type { ActiveVariant } from '@tenaoshi/core';
 import { restWithout } from './writer.js';
+import type { ExternalCvaDefinition } from './cva-resolver.js';
+
+type ResolveCva = (name: string, scope: BindingScope) => ExternalCvaDefinition | undefined;
+
 function elementAt(source: string, line: number, column: number) {
   const ast = babelParse(source, { sourceType: 'module', plugins: ['jsx', 'typescript'] });
   let found: NodePath<t.JSXElement> | undefined;
@@ -224,7 +228,7 @@ function propReference(
   }
 }
 
-function forwardsExpression(node: t.Node, scope: BindingScope): boolean {
+function forwardsExpression(node: t.Node, scope: BindingScope, resolve?: ResolveCva): boolean {
   if (propReference(node, scope)?.name === 'className') return true;
   if (t.isTemplateLiteral(node))
     return node.expressions.some((expression, index) => {
@@ -233,23 +237,28 @@ function forwardsExpression(node: t.Node, scope: BindingScope): boolean {
       return (
         ((index === 0 && !before) || /\s$/.test(before)) &&
         ((index === node.expressions.length - 1 && !after) || /^\s/.test(after)) &&
-        forwardsExpression(expression, scope)
+        forwardsExpression(expression, scope, resolve)
       );
     });
   if (t.isArrayExpression(node))
-    return node.elements.some((item) => item && forwardsExpression(item, scope));
+    return node.elements.some((item) => item && forwardsExpression(item, scope, resolve));
   if (!t.isCallExpression(node) || !t.isIdentifier(node.callee)) return false;
   if (CLASS_HELPERS.has(node.callee.name)) {
-    return node.arguments.some((argument) => forwardsExpression(argument, scope));
+    return node.arguments.some((argument) => forwardsExpression(argument, scope, resolve));
   }
   const argument = node.arguments[0];
-  if (!cvaDefinition(node.callee.name, scope)) return false;
+  if (!(cvaDefinition(node.callee.name, scope) ?? resolve?.(node.callee.name, scope))) return false;
   if (t.isIdentifier(argument)) return propsSpread(scope, argument.name) === 'forwards';
   if (!t.isObjectExpression(argument)) return false;
-  return ['class', 'className'].some((key) => forwardsCvaField(argument, key, scope));
+  return ['class', 'className'].some((key) => forwardsCvaField(argument, key, scope, resolve));
 }
 
-function forwardsCvaField(object: t.ObjectExpression, name: string, scope: BindingScope): boolean {
+function forwardsCvaField(
+  object: t.ObjectExpression,
+  name: string,
+  scope: BindingScope,
+  resolve?: ResolveCva,
+): boolean {
   for (let index = object.properties.length - 1; index >= 0; index--) {
     const property = object.properties[index];
     if (t.isSpreadElement(property)) {
@@ -261,7 +270,7 @@ function forwardsCvaField(object: t.ObjectExpression, name: string, scope: Bindi
     if (property.computed) return false;
     const key = property.key;
     if (t.isIdentifier(key, { name }) || t.isStringLiteral(key, { value: name })) {
-      return t.isObjectProperty(property) && forwardsExpression(property.value, scope);
+      return t.isObjectProperty(property) && forwardsExpression(property.value, scope, resolve);
     }
   }
   return false;
@@ -278,11 +287,16 @@ function objectField(object: t.ObjectExpression, name: string) {
  * as `cn(base, className)`, `props.className` or a `{...props}` spread do. A class
  * added where the component is used only reaches the element when this holds.
  */
-export function forwardsClassName(source: string, line: number, column: number): boolean {
-  return elementForwardsClassName(elementAt(source, line, column));
+export function forwardsClassName(
+  source: string,
+  line: number,
+  column: number,
+  resolve?: ResolveCva,
+): boolean {
+  return elementForwardsClassName(elementAt(source, line, column), resolve);
 }
 
-function elementForwardsClassName(element: NodePath<t.JSXElement>): boolean {
+function elementForwardsClassName(element: NodePath<t.JSXElement>, resolve?: ResolveCva): boolean {
   const attributes = element.get('openingElement').get('attributes');
   const index = attributes.reduce(
     (index, attr, next) =>
@@ -302,7 +316,10 @@ function elementForwardsClassName(element: NodePath<t.JSXElement>): boolean {
     if (origin === 'omits' || restWithout(spread.node, 'className', spread.scope)) continue;
     return origin === 'forwards';
   }
-  return t.isJSXExpressionContainer(value) && forwardsExpression(value.expression, element.scope);
+  return (
+    t.isJSXExpressionContainer(value) &&
+    forwardsExpression(value.expression, element.scope, resolve)
+  );
 }
 
 /** Inspect both the usage's own write target and the next forwarding link. */
@@ -351,6 +368,7 @@ export function activeVariants(
   line: number,
   column: number,
   props: Record<string, unknown>,
+  resolveExternal?: ResolveCva,
 ): ActiveVariant[] {
   const element = elementAt(source, line, column);
   const attribute = element.node.openingElement.attributes.find(
@@ -367,7 +385,9 @@ export function activeVariants(
   let ambiguous = false;
   const visit = (node: t.Node) => {
     if (t.isCallExpression(node) && t.isIdentifier(node.callee)) {
-      const definition = cvaDefinition(node.callee.name, element.scope);
+      const definition =
+        cvaDefinition(node.callee.name, element.scope) ??
+        resolveExternal?.(node.callee.name, element.scope);
       if (definition && seen.has(definition.call)) ambiguous = true;
       if (definition && !seen.has(definition.call)) {
         seen.add(definition.call);
@@ -389,7 +409,11 @@ export function activeVariants(
   visit(attribute.value.expression);
   // Only options that hold a class string can be edited.
   if (ambiguous) return [];
-  const editable = readClassExpression(attribute.value.expression, element.scope).pieces;
+  const editable = readClassExpression(
+    attribute.value.expression,
+    element.scope,
+    resolveExternal,
+  ).pieces;
   return result.filter((option) => {
     const matches = editable.filter(
       (piece) => piece.variant?.group === option.group && piece.variant.option === option.option,

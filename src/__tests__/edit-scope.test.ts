@@ -218,3 +218,27 @@ test('a variant edit is refused when a class outside the option may win', () => 
     ),
   ).toThrow('Variant edits need a cva className.');
 });
+
+test('a variant edit rejects repeated calls and matching options from distinct definitions', () => {
+  const change = {
+    type: 'class',
+    property: 'paddingInline',
+    value: '8px',
+    variant: { group: 'size', option: 'sm' },
+  };
+  const invocation = 'buttonVariants({ variant, size, className })';
+  expect(() =>
+    edit(BUTTON.replace(invocation, invocation + ', ' + invocation), '<button', change),
+  ).toThrow('invoked more than once');
+  const other = 'const other = cva("", { variants: { size: { sm: "px-7" } } });\n';
+  expect(() =>
+    edit(
+      BUTTON.replace('export function Button', other + 'export function Button').replace(
+        invocation,
+        invocation + ', other({ size })',
+      ),
+      '<button',
+      change,
+    ),
+  ).toThrow('ambiguous or conditional');
+});
