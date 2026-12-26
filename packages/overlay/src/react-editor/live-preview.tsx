@@ -312,6 +312,7 @@ type PreviewWindowMessage =
   | { type: 'route'; path: string }
   | { type: 'settings'; settings: Partial<PreviewPaneSettings> };
 
+const startupTimeout = 5000;
 const windowTimeout = 90_000;
 const channelName = (id: string) => 'tenaoshi-live-preview:' + id;
 
@@ -334,7 +335,11 @@ export function DetachedLivePreview() {
     connection.current = channel;
     const dock = () => channel.postMessage({ type: 'dock' } satisfies PreviewWindowMessage);
     const ping = () => channel.postMessage({ type: 'ping' } satisfies PreviewWindowMessage);
-    let deadline = window.setTimeout(() => setDisconnected(true), 5000);
+    let deadline = window.setTimeout(() => {
+      // The editor can cancel while this document is still loading.
+      window.close();
+      setDisconnected(true);
+    }, startupTimeout);
     channel.onmessage = ({ data }: MessageEvent<PreviewWindowMessage>) => {
       if (data?.type === 'close') window.close();
       if (data?.type !== 'preview') return;
@@ -493,7 +498,7 @@ export function useLivePreview(base: string, snapshot: EditorSnapshot) {
       deadline: window.setTimeout(() => {
         restoreDocked();
         setBlocked(true);
-      }, 5000),
+      }, startupTimeout),
     };
     popup.current = pending;
     channel.onmessage = ({ data }: MessageEvent<PreviewWindowMessage>) => {

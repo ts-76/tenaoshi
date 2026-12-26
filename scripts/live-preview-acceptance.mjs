@@ -157,6 +157,37 @@ try {
   await chooseLayout('Close Live Preview');
   await popupClosed;
 
+  // Close a docked preview before the new shell can receive its close message.
+  await chooseLayout('Split right');
+  await previewHeading().waitFor();
+  const shellRequested = Promise.withResolvers();
+  const releaseShell = Promise.withResolvers();
+  await context.route(
+    '**/__tenaoshi/live-preview',
+    async (route) => {
+      shellRequested.resolve();
+      await releaseShell.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const pendingPopup = context.waitForEvent('page');
+  appDocuments = 0;
+  context.on('request', countAppDocument);
+  try {
+    await btn('Pop out preview').click();
+    await shellRequested.promise;
+    await chooseLayout('Close Live Preview');
+    await preview(page).waitFor({ state: 'detached' });
+  } finally {
+    releaseShell.resolve();
+  }
+  const canceledPopup = await pendingPopup;
+  await canceledPopup.waitForEvent('close', { timeout: 10000 });
+  context.off('request', countAppDocument);
+  assert.equal(appDocuments, 0);
+  assert.equal(await layout.getAttribute('data-placement'), 'off');
+
   // Only a failed popup falls back to a new split from the closed layout.
   await blockNextPopup();
   await chooseLayout('Separate window');
