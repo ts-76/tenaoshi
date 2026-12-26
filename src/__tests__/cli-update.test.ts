@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import { lockedTenaoshi } from '../../packages/cli/src/update-lock.js';
 import { update } from '../../packages/cli/src/update.js';
 
 const prompt = vi.hoisted(() => ({ answer: 'yes', onRead: () => {} }));
@@ -36,7 +37,13 @@ function write(path: string, contents: string) {
   writeFileSync(path, contents);
 }
 
-function lockText(manager: string, appPath: string, version: string, integrity: string) {
+function lockText(
+  manager: string,
+  appPath: string,
+  version: string,
+  integrity: string,
+  v6 = false,
+) {
   if (manager === 'npm') {
     return JSON.stringify({
       lockfileVersion: 3,
@@ -50,6 +57,22 @@ function lockText(manager: string, appPath: string, version: string, integrity: 
         ...(appPath !== '.' && { 'apps/target/node_modules/tenaoshi': { version, integrity } }),
       },
     });
+  }
+  if (v6) {
+    return [
+      "lockfileVersion: '6.0'",
+      'importers:',
+      '  ' + appPath + ':',
+      '    devDependencies:',
+      '      tenaoshi:',
+      '        specifier: ' + version,
+      '        version: ' + version + '(peer@1.0.0)',
+      'packages:',
+      '  /tenaoshi@' + version + '(peer@2.0.0):',
+      '    resolution: {integrity: sha512-public-release}',
+      '  /tenaoshi@' + version + '(peer@1.0.0):',
+      '    resolution: {integrity: ' + integrity + '}',
+    ].join('\n');
   }
   return [
     ...(appPath === '.'
@@ -76,7 +99,7 @@ function lockText(manager: string, appPath: string, version: string, integrity: 
   ].join('\n');
 }
 
-function fixture(manager: 'npm' | 'pnpm', rootTarget = false) {
+function fixture(manager: 'npm' | 'pnpm', { rootTarget = false, v6 = false } = {}) {
   const root = join(temp, 'workspace');
   const appPath = rootTarget ? '.' : 'apps/target';
   const app = join(root, appPath);
@@ -88,7 +111,7 @@ function fixture(manager: 'npm' | 'pnpm', rootTarget = false) {
   const rootManifest = {
     name: 'test-workspace',
     private: true,
-    packageManager: manager + '@12.0.0',
+    packageManager: v6 ? 'pnpm@8.15.9' : manager + '@12.0.0',
     ...(manager === 'npm' && { workspaces: ['apps/*'] }),
   };
   const original =
@@ -108,7 +131,7 @@ function fixture(manager: 'npm' | 'pnpm', rootTarget = false) {
     ...(rootTarget && { devDependencies: { tenaoshi: previous } }),
   });
   write(otherManifest, other);
-  const lockFor = (version: string) => lockText(manager, appPath, version, publicIntegrity);
+  const lockFor = (version: string) => lockText(manager, appPath, version, publicIntegrity, v6);
   write(lock, lockFor(previous));
   write(packageFile, JSON.stringify({ name: 'tenaoshi', version: previous }));
   write(join(root, '.gitignore'), 'node_modules/\n');
@@ -143,12 +166,12 @@ const manifest = path.join(app, 'package.json');
 const lock = ${JSON.stringify(lock.split('/').at(-1))};
 const version = JSON.parse(fs.readFileSync(manifest)).devDependencies.tenaoshi;
 const makeLock = (${lockText.toString()});
-const expectedLock = makeLock(${JSON.stringify(manager)}, app, version, ${JSON.stringify(publicIntegrity)});
+const expectedLock = makeLock(${JSON.stringify(manager)}, app, version, ${JSON.stringify(publicIntegrity)}, ${v6});
 fs.appendFileSync(process.env.TEST_UPDATE_LOG, JSON.stringify({stage, cwd, args}) + '\\n');
 if (stage) {
   if (cwd === live) process.exit(2);
   fs.writeFileSync(lock, mode === 'wrong-integrity'
-    ? makeLock(${JSON.stringify(manager)}, app, version, 'sha512-other-build')
+    ? makeLock(${JSON.stringify(manager)}, app, version, 'sha512-other-build', ${v6})
     : expectedLock);
   if (mode === 'stage-failure') process.exit(3);
   if (mode === 'external-before-apply')
@@ -213,6 +236,42 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   rmSync(temp, { recursive: true, force: true });
+});
+
+it('uses the selected pnpm 8 peer variant for approval and rollback', async () => {
+  const f = fixture('pnpm', { v6: true });
+  vi.stubEnv('TEST_UPDATE_MODE', 'wrong-integrity');
+  expect(await f.cli('--to', next)).toBe(false);
+  expect(messages.join('\n')).toContain('does not match the integrity of public tenaoshi@' + next);
+  expect(f.calls().map(({ stage }) => stage)).toEqual([true]);
+  expect(f.receipts()).toEqual([]);
+  expect(readFileSync(f.manifest, 'utf8')).toBe(f.original);
+  expect(readFileSync(f.lock, 'utf8')).toBe(f.lockFor(previous));
+  expect(f.installed()).toBe(previous);
+  vi.stubEnv('TEST_UPDATE_MODE', '');
+  expect(await f.cli('--to', next), messages.join('\n')).toBe(true);
+  expect(f.installed()).toBe(next);
+  expect(await f.cli('--rollback', f.receipts()[0]), messages.join('\n')).toBe(true);
+  expect(readFileSync(f.lock, 'utf8')).toBe(f.lockFor(previous));
+  expect(f.installed()).toBe(previous);
+});
+
+it('reads a pnpm 8 standalone dependency without a workspace importer map', () => {
+  const lock = Buffer.from(
+    [
+      "lockfileVersion: '6.0'",
+      'dependencies:',
+      '  tenaoshi:',
+      '    specifier: ^0.1.0',
+      '    version: 0.1.1',
+      'packages:',
+      '  /tenaoshi@0.1.1:',
+      '    resolution: {integrity: sha512-public-release}',
+    ].join('\n'),
+  );
+  expect(
+    lockedTenaoshi({ manager: 'pnpm', root: temp, app: temp, group: 'dependencies' }, lock),
+  ).toEqual({ version: previous, integrity: publicIntegrity });
 });
 
 describe.each(['npm', 'pnpm'] as const)('%s update in a workspace', (manager) => {
@@ -338,7 +397,7 @@ describe.each(['npm', 'pnpm'] as const)('%s update in a workspace', (manager) =>
   });
 
   it('prints an explicit rollback target for the root when a child also depends on Tenaoshi', async () => {
-    const f = fixture(manager, true);
+    const f = fixture(manager, { rootTarget: true });
     expect(await f.cli('--to', next), messages.join('\n')).toBe(true);
     const [id] = f.receipts();
     expect(messages.join('\n')).toContain('tenaoshi update . --rollback ' + id);

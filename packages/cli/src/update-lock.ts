@@ -14,8 +14,16 @@ interface NpmLock {
   dependencies?: Record<string, PackageEntry>;
 }
 
-interface PnpmLock {
-  importers?: Record<string, Record<string, Record<string, { version?: string }>>>;
+type PnpmImporter = Partial<
+  Record<
+    'dependencies' | 'devDependencies' | 'optionalDependencies',
+    Record<string, { version?: string }>
+  >
+>;
+
+interface PnpmLock extends PnpmImporter {
+  lockfileVersion?: number | string;
+  importers?: Record<string, PnpmImporter>;
   packages?: Record<string, { resolution?: { integrity?: string; type?: string } }>;
 }
 
@@ -30,7 +38,7 @@ function npmEntry(lock: NpmLock, app: string) {
 }
 
 export function lockedTenaoshi(
-  target: { manager: 'npm' | 'pnpm'; root: string; app: string; group: string },
+  target: { manager: 'npm' | 'pnpm'; root: string; app: string; group: keyof PnpmImporter },
   bytes: Buffer,
 ) {
   const app = relative(target.root, target.app).split(sep).join('/') || '.';
@@ -44,11 +52,15 @@ export function lockedTenaoshi(
     const project = parseAllDocuments(text).at(-1);
     if (project?.errors.length) throw project.errors[0];
     const lock: PnpmLock | undefined = project?.toJS({ maxAliasCount: 0 });
-    const reference = lock?.importers?.[app]?.[target.group]?.tenaoshi?.version;
+    const v6 = lock?.lockfileVersion === '6.0' || lock?.lockfileVersion === 6;
+    // A standalone v6 project keeps its dependency groups at the top level.
+    const importer = v6 && app === '.' && !lock?.importers ? lock : lock?.importers?.[app];
+    const reference = importer?.[target.group]?.tenaoshi?.version;
     if (typeof reference === 'string') {
-      // An importer can select a peer-specific snapshot of the registry package.
+      // v6 stores each peer variant in packages. Newer formats put variants in snapshots.
       const version = reference.split('(', 1)[0];
-      const resolution = lock?.packages?.['tenaoshi@' + version]?.resolution;
+      const key = v6 ? '/tenaoshi@' + reference : 'tenaoshi@' + version;
+      const resolution = lock?.packages?.[key]?.resolution;
       if (resolution && !resolution.type) return { version, integrity: resolution.integrity };
     }
   }
