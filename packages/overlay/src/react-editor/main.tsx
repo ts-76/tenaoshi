@@ -1739,6 +1739,12 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                 snapshot={snapshot}
                 annotations={annotations.annotations}
                 onVisibility={setWatchingSource}
+                impactContext={{
+                  editor,
+                  layout,
+                  path: snapshot.previewPath,
+                  width: previewViewport.width,
+                }}
               />
               <ProjectHealth editor={editor} snapshot={snapshot} sharing={sharingPreview} />
               <WorkspaceLayoutPicker arrangement={arrangement} apply={applyArrangement} />

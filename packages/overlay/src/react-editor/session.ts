@@ -172,6 +172,7 @@ export type ComparisonSample = {
   trace: DeclarationTrace;
 };
 type InspectorResponse = {
+  renderedInstances?: number;
   revisions?: (string | null)[];
   comparison?: { width: number; samples: (ComparisonSample | null)[] };
   paths?: string[];
@@ -1282,6 +1283,7 @@ export function createEditorSession(
       data.type === 'tenaoshi:health-result' ||
       data.type === 'tenaoshi:impact-pages-result' ||
       data.type === 'tenaoshi:class-impact-result' ||
+      data.type === 'tenaoshi:watch-rendered-result' ||
       data.type === 'tenaoshi:inspector-rules-result' ||
       data.type === 'tenaoshi:compare-elements-result' ||
       data.type === 'tenaoshi:measure-layers-result' ||
@@ -4141,6 +4143,24 @@ export function createEditorSession(
       const reference = sourceRef(source);
       if (reference && /\.[jt]sx?$/i.test(reference.file))
         return { kind: 'jsx' as const, ...reference };
+    },
+    async renderedWatchCount(source: WatchSource, anchor: WatchAnchor, signal: AbortSignal) {
+      if (!snapshot.previewReady || snapshot.reconcilingPreview || snapshot.saving) return;
+      const stamps = [source.absolute, source.file].map(
+        (file) => normalize(file) + ':' + anchor.line + ':' + anchor.column,
+      );
+      const { renderedInstances } = await readInspector(
+        'preview',
+        { type: 'tenaoshi:watch-rendered', stamps, hash: anchor.hash, digest: anchor.digest },
+        signal,
+      );
+      if (
+        renderedInstances !== undefined &&
+        Number.isSafeInteger(renderedInstances) &&
+        renderedInstances >= 0 &&
+        renderedInstances <= 10000
+      )
+        return renderedInstances;
     },
     async readWatch(
       target: WatchTarget,

@@ -15,6 +15,7 @@ import { detailError, useMessages } from './language.js';
 import type { EditorSession } from './session.js';
 import { SourceDiff } from './staged-controls.js';
 import { WatchDependencies } from './watch-dependencies.js';
+import { PageImpact, type ImpactContext } from './page-impact.js';
 import './watch-ast.css';
 
 const views = ['Changes', 'Source', 'AST', 'Dependencies'] as const;
@@ -210,6 +211,49 @@ function vscodeLocation(file: string, line: number, column: number) {
   );
 }
 
+function useRenderedCount(
+  editor: EditorSession,
+  source: WatchSource | undefined,
+  snapshot: EditorSnapshot,
+  width: number,
+) {
+  const {
+    layers,
+    previewPath,
+    previewSuffix,
+    previewDocumentId,
+    previewReady,
+    previewStylesRevision,
+  } = snapshot;
+  const request = useMemo(
+    () => (source?.anchor && previewReady ? { source, anchor: source.anchor } : undefined),
+    [
+      source,
+      previewReady,
+      layers,
+      previewPath,
+      previewSuffix,
+      previewDocumentId,
+      previewStylesRevision,
+      width,
+    ],
+  );
+  const [result, setResult] = useState<{ request: typeof request; count?: number }>();
+  useEffect(() => {
+    if (!request) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void editor
+      .renderedWatchCount(request.source, request.anchor, signal)
+      .catch(() => undefined)
+      .then((count) => {
+        if (!signal.aborted) setResult({ request, count });
+      });
+    return () => controller.abort();
+  }, [editor, request]);
+  return result?.request === request ? result?.count : undefined;
+}
+
 function WatchDetails({
   editor,
   snapshot,
@@ -223,12 +267,14 @@ function WatchDetails({
   draft,
   onPin,
   open,
+  impactContext,
 }: {
   editor: EditorSession;
   snapshot: EditorSnapshot;
   target: WatchTarget;
   pinned: boolean;
   open: boolean;
+  impactContext: ImpactContext;
   view: View;
   mode: Version;
   batch?: string;
@@ -257,6 +303,7 @@ function WatchDetails({
   const analysis = useWatchSource(editor, input, open && snapshot.connection === 'ready');
   const [proposalId, setProposalId] = useState<string>();
   const [copied, setCopied] = useState('');
+  const [comparing, setComparing] = useState(false);
   const source = analysis.result?.source;
   const active =
     mode === 'Saved'
@@ -282,6 +329,14 @@ function WatchDetails({
     !analysis.updating &&
     !draft.applying &&
     !snapshot.saving;
+  const rendered = useRenderedCount(
+    editor,
+    open && view === 'Dependencies' && target.kind === 'jsx' && !snapshot.saving
+      ? source
+      : undefined,
+    snapshot,
+    impactContext.width,
+  );
   async function copyPosition() {
     try {
       await navigator.clipboard.writeText(position);
@@ -344,6 +399,36 @@ function WatchDetails({
           editor={editor}
           source={open && source?.saved.node ? source : undefined}
           sourceUrl={vscodeLocation}
+          renderImpact={(paths) => (
+            <>
+              <p>
+                {t('Live preview')} · {impactContext.path} · {impactContext.width}px
+                {' · '}
+                {rendered === undefined ? t('Unverified') : t('{0} rendered instances', rendered)}
+              </p>
+              {mode === 'Staged' && active?.changeError && (
+                <p role="status">{detailError(active.changeError)}</p>
+              )}
+              {open && mode === 'Staged' && verified && (
+                <>
+                  <button
+                    type="button"
+                    aria-expanded={comparing}
+                    onClick={() => setComparing(!comparing)}
+                  >
+                    {t(comparing ? 'Hide page impact' : 'Measure page impact')}
+                  </button>
+                  {comparing && (
+                    <PageImpact
+                      context={impactContext}
+                      files={active.changes ?? []}
+                      dependencyPaths={paths}
+                    />
+                  )}
+                </>
+              )}
+            </>
+          )}
         />
       ) : (
         displayed && (
@@ -368,10 +453,12 @@ export function WatchAst({
   snapshot,
   annotations,
   onVisibility,
+  impactContext,
 }: {
   editor: EditorSession;
   snapshot: EditorSnapshot;
   annotations: Annotation[];
+  impactContext: ImpactContext;
   onVisibility(open: boolean): void;
 }) {
   const t = useMessages();
@@ -523,6 +610,7 @@ export function WatchAst({
           )}
           {target ? (
             <WatchDetails
+              impactContext={impactContext}
               key={identity}
               editor={editor}
               snapshot={snapshot}

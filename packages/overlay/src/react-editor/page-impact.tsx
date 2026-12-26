@@ -21,9 +21,11 @@ export type ImpactContext = {
 export function PageImpact({
   context,
   files,
+  dependencyPaths,
 }: {
   context: ImpactContext;
   files: SourcePreviewFile[];
+  dependencyPaths?: string[];
 }) {
   const t = useMessages();
   const patch = files.length === 1 && files[0].impact;
@@ -31,14 +33,23 @@ export function PageImpact({
     return (
       <p>{t('Page comparison needs a single literal change to a shared class or CSS variable.')}</p>
     );
-  return <Picker key={JSON.stringify(patch)} context={context} patch={patch} />;
+  return (
+    <Picker
+      key={JSON.stringify(patch)}
+      context={context}
+      patch={patch}
+      dependencyPaths={dependencyPaths}
+    />
+  );
 }
 function Picker({
   context: { editor, layout, path, width },
   patch,
+  dependencyPaths,
 }: {
   context: ImpactContext;
   patch: NonNullable<SourcePreviewFile['impact']>;
+  dependencyPaths?: string[];
 }) {
   const t = useMessages();
   const [links, setLinks] = useState<string[]>([]);
@@ -61,7 +72,14 @@ function Picker({
     return () => controller.abort();
   }, [editor, path]);
   const options = [
-    ...new Set([path, ...(layout?.pages ?? []).map((p) => p.path), ...links].filter(validPagePath)),
+    ...new Set(
+      [
+        path,
+        ...(dependencyPaths ?? []),
+        ...(layout?.pages ?? []).map((p) => p.path),
+        ...links,
+      ].filter(validPagePath),
+    ),
   ];
   const px = Number(size);
   const valid =
@@ -149,6 +167,7 @@ function Picker({
           </button>
           <Comparison
             measure
+            measureCascade={dependencyPaths !== undefined}
             patch={patch}
             url={comparisonUrl(editor.previewUrl, page.path)}
             width={page.width}

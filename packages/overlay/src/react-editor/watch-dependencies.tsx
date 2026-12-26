@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type {
   DependencyBranch,
   DependencyDirection,
@@ -50,10 +50,12 @@ export function WatchDependencies({
   editor,
   source,
   sourceUrl,
+  renderImpact,
 }: {
   editor: EditorSession;
   source?: WatchSource;
   sourceUrl: (file: string, line: number, column: number) => string;
+  renderImpact?: (paths: string[]) => ReactNode;
 }) {
   const t = useMessages();
   const [direction, setDirection] = useState<DependencyDirection>('dependencies');
@@ -85,6 +87,11 @@ export function WatchDependencies({
   const child = useBranch(editor, childQuery, refresh);
   const shown = focus && root?.branch ? child : root;
   const branch = shown?.branch;
+  const routes = branch
+    ? [branch.node, ...branch.neighbors.map(({ node }) => node)].flatMap(({ route }) =>
+        route && !/[[\]:*]/.test(route) ? [route] : [],
+      )
+    : [];
   const exhausted = trail.length >= depth - 1;
   function navigate(nodes: DependencyNode[]) {
     setTrail(nodes);
@@ -236,6 +243,7 @@ export function WatchDependencies({
           </div>
         </>
       )}
+      {renderImpact?.(routes)}
     </section>
   );
 }
