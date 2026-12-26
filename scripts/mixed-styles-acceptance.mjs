@@ -22,10 +22,11 @@ createRoot(document.querySelector('#app')).render(<main>
   <div className="responsive w-12 hover:w-16">Responsive</div>
   <div className="early w-12">Earlier</div>
   <div className="staged-low staged-high">Staged destination</div>
+  <div className="staged-portrait">Staged portrait</div>
   <div {...stylex.props(styles.card)} className={moduleStyles.card}>Module</div>
 </main>)`;
 const css =
-  '.responsive { width: 120px; }\n@media (max-width: 480px) { .responsive { height: 25px; } }\n@media (max-width: 480px) { .early { height: 30px; } }\n.early { width: 120px; }\n.card { width: 120px; }\n@media (max-width: 480px) { .card { width: 96px; } }\n.layout { width: 180px; }\n.staged-high { width: 87px; height: 39px; }\n@media (min-width: calc(1em + 600px)) { main .staged-low { width: 82px; } .staged-high { width: 93px !important; height: 39px; } }\n';
+  '.responsive { width: 120px; }\n@media (max-width: 480px) { .responsive { height: 25px; } }\n@media (max-width: 480px) { .early { height: 30px; } }\n.early { width: 120px; }\n.card { width: 120px; }\n@media (max-width: 480px) { .card { width: 96px; } }\n.layout { width: 180px; }\n.staged-high { width: 87px; height: 39px; }\n@media (min-width: calc(1em + 600px)) { main .staged-low { width: 82px; } .staged-high { width: 93px !important; height: 39px; } }\n.staged-portrait { width: 190px; }\n@media (max-width: 600px) and (orientation: portrait) and (max-height: 875px) { .staged-portrait { width: 90px; } }\n';
 const moduleCss = '.card { width: 140px; }\n';
 // Use fixed compiler output so the order can be reversed without installing a toolchain.
 const generated =
@@ -450,6 +451,31 @@ try {
     await files(css.replace('93px !important; height: 39px;', '104px !important; height: 49px;'));
     await button('Undo').click();
     await files();
+
+    await select('Staged portrait');
+    await saveTo('orientation: portrait');
+    const portrait = frame.locator('.staged-portrait');
+    const portraitWidth = async (expected) => {
+      const readWidth = () => portrait.evaluate((el) => el.offsetWidth);
+      assert.equal(await pollPreview(readWidth, (value) => value === expected), expected);
+    };
+    await portraitWidth(90);
+    await width.fill('109');
+    await width.press('Enter');
+    await choose('Viewport', 'Laptop');
+    await portraitWidth(190);
+    await button('Review changes').click();
+    await review.getByText('1 staged edit', { exact: true }).waitFor();
+    await apply.click();
+    await review.waitFor({ state: 'hidden' });
+    assert.equal(await confirm.isVisible(), false);
+    await files(css.replace('.staged-portrait { width: 90px;', '.staged-portrait { width: 109px;'));
+    await portraitWidth(190);
+    await choose('Viewport', 'iPhone 14');
+    await portraitWidth(109);
+    await button('Undo').click();
+    await files();
+    await portraitWidth(90);
     console.log(
       'PASS mixed Auto routing, viewport, state, numeric input, resize, Undo, rejection and staged destination review',
     );

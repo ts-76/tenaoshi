@@ -64,6 +64,7 @@ export interface StagedDestinationCheck {
   target: Pick<PreviewTarget, 'source' | 'instanceId' | 'documentId' | 'unique'>;
   preferred: string;
   width?: number;
+  height?: number;
   state?: StyleState;
   tailwindScope?: string;
   property: string;

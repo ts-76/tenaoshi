@@ -1947,10 +1947,14 @@ export function createEditorSession(
     );
   }
 
-  async function styleRules(instanceId: string, signal?: AbortSignal, viewportWidth?: number) {
+  async function styleRules(
+    instanceId: string,
+    signal?: AbortSignal,
+    viewport?: { width: number; height?: number },
+  ) {
     const { rules, stylesheets, cascadeIncomplete } = await readInspector(
       'preview',
-      { type: 'tenaoshi:inspector-rules', instanceId, viewportWidth },
+      { type: 'tenaoshi:inspector-rules', instanceId, viewport },
       signal,
     );
     return {
@@ -2136,11 +2140,11 @@ export function createEditorSession(
     instanceId: string,
     width: number,
     readSources = inspectStyleSources(ref),
-    viewportWidth?: number,
+    viewport?: { width: number; height?: number },
   ) {
     const [sources, preview] = await Promise.all([
       readSources,
-      styleRules(instanceId, undefined, viewportWidth),
+      styleRules(instanceId, undefined, viewport),
     ]);
     const entries = await readAuthoredCssRules(preview.rules, sources, width);
     const rules = entries.flatMap((entry) => (entry.destination ? [entry.destination] : []));
@@ -2164,6 +2168,7 @@ export function createEditorSession(
         check.target,
         check.preferred,
         check.width,
+        check.height,
         check.state,
         check.tailwindScope,
       ]);
@@ -2177,6 +2182,7 @@ export function createEditorSession(
       snapshot.styleRulesRevision,
       snapshot.previewStylesRevision,
       frame?.clientWidth,
+      frame?.clientHeight,
     ];
     const reviewView = JSON.stringify(currentView());
     const changedDuringReview = () =>
@@ -2190,6 +2196,7 @@ export function createEditorSession(
         [...groups.values()].map(async (group) => {
           const { target, preferred, state, tailwindScope } = group[0];
           const width = group[0].width ?? frame?.clientWidth;
+          const height = group[0].height;
           const instanceId = draftInstance(target);
           const layer =
             instanceId &&
@@ -2214,12 +2221,13 @@ export function createEditorSession(
             source: liveSource(owner.source),
           }));
           const editRef = { ...ref, expectedDigest };
+          const viewport = { width, height };
           const auto = await readAutoStyleContext(
             editRef,
             instanceId,
             width,
             inspectStyleSources(editRef, componentOwners),
-            width,
+            viewport,
           );
           const { selected: scope } = componentScope(
             tailwindScopeOptions(auto.sources),
@@ -2259,7 +2267,7 @@ export function createEditorSession(
                   instanceId,
                   traceNames,
                   traceState: state,
-                  viewportWidth: width,
+                  viewport,
                 })
               ).trace,
             group.map(({ property }) => property),
@@ -2751,6 +2759,7 @@ export function createEditorSession(
     const shown = context;
     const properties = Object.keys(styles);
     const widthAtReview = frame?.clientWidth || context.width;
+    const heightAtReview = frame?.clientHeight;
     const styleRulesAtReview = snapshot.styleRulesRevision;
     const previewStylesAtReview = snapshot.previewStylesRevision;
     async function readCurrentDestination(): Promise<DestinationContext> {
@@ -2906,6 +2915,7 @@ export function createEditorSession(
       visibleScopeStillCurrent &&
       (!visibleScopeStillCurrent() ||
         widthAtReview !== (frame?.clientWidth || context.width) ||
+        heightAtReview !== frame?.clientHeight ||
         styleRulesAtReview !== snapshot.styleRulesRevision ||
         previewStylesAtReview !== snapshot.previewStylesRevision)
     )
@@ -2933,6 +2943,7 @@ export function createEditorSession(
           },
           preferred: context.preferred,
           width: context.width,
+          height: heightAtReview,
           state: context.state,
           tailwindScope: context.tailwindScope,
           property,
