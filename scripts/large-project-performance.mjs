@@ -313,12 +313,20 @@ export function ${name}() {
   }
   heap.last = await heapUsed();
 
-  // Keep one document alive to catch retention that page reloads would hide.
-  for (let i = 0; i < selectionSoakCount; i++) {
-    const next = layer(i % 2 ? 'Edit target' : 'Other target');
+  // Compare the same active selection in one document after warming both rows.
+  async function selectForSoak(name) {
+    const next = layer(name);
     await next.click();
     await next.and(page.locator('[data-primary=true]')).waitFor();
   }
+  await selectForSoak('Other target');
+  await selectForSoak('Edit target');
+  await rendered();
+  heap.beforeSelectionSoak = await heapUsed();
+  for (let i = 0; i < selectionSoakCount; i++) {
+    await selectForSoak(i % 2 ? 'Edit target' : 'Other target');
+  }
+  await rendered();
   heap.afterSelectionSoak = await heapUsed();
   assert.deepEqual(errors, []);
 } finally {
