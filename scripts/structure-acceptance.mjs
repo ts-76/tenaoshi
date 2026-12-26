@@ -417,6 +417,8 @@ try {
     (code) => code.includes('<section><span>A</span></section>'),
     'Delete from the neighbour menu',
   );
+  // Observe the deletion so Undo cannot mistake the pre-delete document for the restored preview.
+  await frame.locator('section').filter({ hasText: /^A$/ }).waitFor();
   await undoOnce();
 
   // A frame drawn in a flex container stays in flow. A layer drawn inside it nests in the frame
