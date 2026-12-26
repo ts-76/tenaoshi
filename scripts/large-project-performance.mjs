@@ -441,7 +441,8 @@ export function ${name}() {
         await checkpoint();
       }
     }
-    await checkpoint();
+    // A second GC without another edit can skew the final heap reading.
+    if (editSoak.checkpoints.at(-1).cycles !== editSoak.cycles) await checkpoint();
     checkSignal();
   }
 
