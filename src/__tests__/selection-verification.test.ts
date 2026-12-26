@@ -35,3 +35,33 @@ test('a JSX position change preserves verification only on the original DOM inst
     compareMeasurements(original, { ...moved, instanceId: 'remounted' }, { color: 'blue' }).reason,
   ).toBe('target');
 });
+
+test('reports visual changes separately from expected style verification', () => {
+  const before = {
+    ...original,
+    visual: { contrastRatio: 7, overflowX: 0, overflowY: 6, siblingOverlapArea: 0 },
+  };
+  const after = {
+    ...original,
+    visual: { contrastRatio: 4, overflowX: 12, overflowY: 0, siblingOverlapArea: null },
+  };
+  const result = compareMeasurements(before, after);
+  expect(result.passed).toBe(true);
+  expect(result.visualChanges).toEqual([
+    { metric: 'contrastRatio', before: 7, after: 4, delta: -3, status: 'regressed' },
+    { metric: 'overflowX', before: 0, after: 12, delta: 12, status: 'regressed' },
+    { metric: 'overflowY', before: 6, after: 0, delta: -6, status: 'improved' },
+    { metric: 'siblingOverlapArea', before: 0, after: null, delta: null, status: 'unavailable' },
+  ]);
+  expect(compareMeasurements(before, { ...after, width: 800 }).visualChanges).toEqual(
+    result.visualChanges.map((row) => ({
+      ...row,
+      after: null,
+      delta: null,
+      status: 'unavailable',
+    })),
+  );
+  expect(compareMeasurements(before, before).visualChanges.map((row) => row.status)).toEqual(
+    Array(4).fill('unchanged'),
+  );
+});

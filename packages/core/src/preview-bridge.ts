@@ -1,5 +1,6 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 // @ts-nocheck
+import { measureSelectionVisuals } from './mcp-visual-diagnostics.js';
 import { stampDigest } from './stamp-digest.js';
 import {
   trustedWindowMessage,
@@ -31,7 +32,7 @@ export function buildBridgeScript(
   selectedAttr: string,
   snapThresholdPx: number,
 ): string {
-  const call = `(${tenaoshiBridge.toString()})(${snapThresholdPx}, ${trustedWindowMessage.toString()}, ${createFrameQueries.toString()}, ${createElementInstances.toString()}, ${markLayerCopy.toString()}, ${assetPaste.toString()}, ${editorShortcut.toString()}, ${previewSizing.toString()}, ${isPreviewAutoLayoutWrapper.toString()}, ${createPreviewOverrides.toString()}, ${createWorkbenchDrag.toString()}, ${canvasLandings.toString()}, ${canvasAbsoluteBasis.toString()}, ${inspectorRules.toString()}, ${getAnnotationPoint.toString()}, ${installCanvasGestureForwarding.toString()}, ${canvasNavigationKey.toString()}, ${stampDigest.toString()}, ${inspectDeclarations.toString()});`;
+  const call = `(${tenaoshiBridge.toString()})(${snapThresholdPx}, ${trustedWindowMessage.toString()}, ${createFrameQueries.toString()}, ${createElementInstances.toString()}, ${markLayerCopy.toString()}, ${assetPaste.toString()}, ${editorShortcut.toString()}, ${previewSizing.toString()}, ${isPreviewAutoLayoutWrapper.toString()}, ${createPreviewOverrides.toString()}, ${createWorkbenchDrag.toString()}, ${canvasLandings.toString()}, ${canvasAbsoluteBasis.toString()}, ${inspectorRules.toString()}, ${getAnnotationPoint.toString()}, ${installCanvasGestureForwarding.toString()}, ${canvasNavigationKey.toString()}, ${stampDigest.toString()}, ${inspectDeclarations.toString()}, ${measureSelectionVisuals.toString()});`;
   // Replacer functions insert the names literally; a replacement string would expand `$&`.
   // An SSR layout can wait for a client effect before the editor touches hydrated DOM.
   const start = `(function(start){
@@ -82,6 +83,7 @@ export function tenaoshiBridge(
   canvasNavigationKey,
   stampDigest,
   inspectDeclarations,
+  measureSelectionVisuals,
 ) {
   // ── GUARD: Only activate inside the Tenaoshi editor iframe ──────────────
   // When accessed directly in a browser tab (localhost:5173), window === window.top.
@@ -2097,6 +2099,7 @@ export function tenaoshiBridge(
             width: window.innerWidth,
             height: window.innerHeight,
             values,
+            visual: e.data.measureVisual === true ? measureSelectionVisuals(inspected) : undefined,
           };
           if (e.data.traceFlow && mediaMatches) {
             const ancestors = [];

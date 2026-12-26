@@ -209,6 +209,8 @@ Both tools use case-insensitive substring matching. The default limit is 20 (max
 2. After the user applies the change and the preview settles, call `get_selection` again. Pass the fresh IDs, the original `baselineId` and `expected` (for example `{"color":"rgb(171, 205, 239)"}`) to `verify_selection`. Values must match the browser's exact strings. Unspecified measurements must stay unchanged.
 3. After Undo, reselect the same element if the selection cleared, refresh the IDs and omit `expected` to check full restoration. A different page, viewport, remounted element or missing value prevents a pass. Only the latest eight baselines are held in the sharing tab. Turning sharing off clears them. Neither tool edits files.
 
+Visual changes are advisory. Contrast uses an sRGB approximation. Colors outside sRGB are clipped to that gamut, so distinct wide-gamut colors can report the same contrast.
+
 ### Choose an agent prompt
 
 Use `prompts/list` and `prompts/get` in a compatible MCP client. Fetching a prompt only returns instructions. Running it may start work.

@@ -1,8 +1,13 @@
+import type { SelectionVisualSamples } from '@tenaoshi/core';
+
+const visualMetrics = ['contrastRatio', 'overflowX', 'overflowY', 'siblingOverlapArea'] as const;
+
 export type Measurement = {
   page: string;
   width: number;
   height: number;
   values: Record<string, string>;
+  visual?: SelectionVisualSamples;
 };
 export type VerificationArgs = {
   revision: string;
@@ -39,5 +44,27 @@ export function compareMeasurements(
       status: unavailable ? 'unavailable' : actual === goal ? 'pass' : 'fail',
     };
   });
-  return { reason, rows, passed: rows.length > 0 && rows.every((row) => row.status === 'pass') };
+  const visualChanges = visualMetrics.map((metric) => {
+    const previous = before.visual?.[metric] ?? null;
+    const actual = reason ? null : (after.visual?.[metric] ?? null);
+    const delta = previous === null || actual === null ? null : actual - previous;
+    // Sub-pixel layout and small contrast differences do not warrant a warning.
+    const tolerance = metric === 'contrastRatio' ? 0.01 : 1;
+    const improvement = metric === 'contrastRatio' ? delta : delta === null ? null : -delta;
+    const status =
+      improvement === null
+        ? 'unavailable'
+        : Math.abs(improvement) <= tolerance
+          ? 'unchanged'
+          : improvement > 0
+            ? 'improved'
+            : 'regressed';
+    return { metric, before: previous, after: actual, delta, status };
+  });
+  return {
+    reason,
+    rows,
+    passed: rows.length > 0 && rows.every((row) => row.status === 'pass'),
+    visualChanges,
+  };
 }
