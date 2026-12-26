@@ -7,7 +7,7 @@ import { GitReview } from './git-review.js';
 import { ImageAssets } from './image-assets.js';
 import { DesignTokens } from './design-tokens.js';
 import { PreviewAccess } from './preview-access.js';
-import { DetachedLivePreview, useLivePreview } from './live-preview.js';
+import { DetachedLivePreview, LivePreviewControl, useLivePreview } from './live-preview.js';
 import { WatchAst } from './watch-ast.js';
 import { BoardMove } from './board-move.js';
 import { ViewportSizes } from './viewport-sizes.js';
@@ -70,7 +70,6 @@ import { Theme } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
 import {
   Columns3,
-  ExternalLink,
   File,
   Lock,
   Hand,
@@ -890,22 +889,6 @@ function Canvas({
           options={moveModes}
           value={moveMode}
           onChange={(mode) => setMoveMode(mode === 'absolute' ? 'absolute' : 'auto')}
-        />
-        <IconButton
-          label={t('Open Live Preview')}
-          tooltip={t('Open Live Preview in a new tab')}
-          size="sm"
-          variant="ghost"
-          icon={<Icon icon={ExternalLink} size="sm" />}
-          isDisabled={!snapshot.previewReady}
-          onClick={() => {
-            const url = comparisonUrl(
-              editor.livePreviewBase,
-              snapshot.previewPath,
-              snapshot.previewSuffix,
-            );
-            window.open(url, '_blank', 'noopener,noreferrer');
-          }}
         />
         {livePreviewControl}
         <IconButton
@@ -1835,7 +1818,27 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
               split={split}
               setSplit={setSplit}
               compact={compact}
-              livePreviewControl={livePreview.control}
+              livePreviewControl={
+                <>
+                  <LivePreviewControl
+                    placement={livePreview.selectedPlacement}
+                    ready={snapshot.previewReady}
+                    change={livePreview.change}
+                    openTab={() =>
+                      window.open(
+                        comparisonUrl(
+                          editor.livePreviewBase,
+                          snapshot.previewPath,
+                          snapshot.previewSuffix,
+                        ),
+                        '_blank',
+                        'noopener,noreferrer',
+                      )
+                    }
+                  />
+                  {livePreview.blockerNotice}
+                </>
+              }
               onViewportChange={setPreviewViewport}
               annotations={
                 config.annotationsUrl && rightTab === 'annotations'

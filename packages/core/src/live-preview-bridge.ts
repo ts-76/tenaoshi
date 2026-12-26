@@ -4,6 +4,26 @@ export const livePreviewFrameName = 'tenaoshi-live-preview';
 export function livePreviewBridge() {
   let port: MessagePort | undefined;
   let pausedStyle: HTMLStyleElement | undefined;
+  let lastPath = '';
+  function reportPath() {
+    const path = location.pathname;
+    if (!port || lastPath === path) return;
+    lastPath = path;
+    port.postMessage({ type: 'route', path });
+  }
+  const navigation = (window as Window & { navigation?: EventTarget }).navigation;
+  if (navigation) {
+    navigation.addEventListener('currententrychange', reportPath);
+  } else {
+    for (const method of ['pushState', 'replaceState'] as const) {
+      const original = history[method];
+      history[method] = function (...args: Parameters<History[typeof method]>) {
+        original.apply(this, args);
+        reportPath();
+      };
+    }
+    window.addEventListener('popstate', reportPath);
+  }
   window.addEventListener('message', (event) => {
     const channel = event.ports[0];
     if (
@@ -36,6 +56,8 @@ export function livePreviewBridge() {
       type: 'ready',
       failed: !!document.querySelector('meta[name="tenaoshi-http-error"], vite-error-overlay'),
     });
+    lastPath = '';
+    reportPath();
   });
   window.addEventListener('pagehide', () => port?.close());
 }

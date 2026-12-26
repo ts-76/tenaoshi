@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { Icon } from '@astryxdesign/core/Icon';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { ExternalLink } from 'lucide-react';
 import { livePreviewFrameName } from '@tenaoshi/core';
 import { livePreviewWindowPath } from '../editor-html.js';
 import type { EditorSnapshot } from './editor-model.js';
@@ -12,6 +15,7 @@ import {
 import './live-preview.css';
 
 type Dock = 'right' | 'below';
+type Placement = Dock | 'off' | 'window';
 type Scroll = EditorSnapshot['previewScroll'];
 
 function appUrl(base: string, path: string) {
@@ -20,18 +24,105 @@ function appUrl(base: string, path: string) {
   return validPagePath(path) ? comparisonUrl(base, path) : base;
 }
 
+function livePath(path: unknown) {
+  if (typeof path !== 'string') return;
+  const appPath = path.replace(/^\/__tenaoshi_proxy__(?=\/|$)/, '') || '/';
+  if (validPagePath(appPath)) return appPath;
+}
+
+export function LivePreviewControl({
+  placement,
+  ready,
+  change,
+  openTab,
+}: {
+  placement: Placement;
+  ready: boolean;
+  change: (next: Placement) => void;
+  openTab: () => void;
+}) {
+  const t = useMessages();
+  const choices = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const layouts = [
+    ['right', 'Split right'],
+    ['below', 'Split below'],
+    ['window', 'Separate window'],
+    ['off', 'Close Live Preview'],
+  ] as const;
+  return (
+    <>
+      <IconButton
+        label={t('Open Live Preview')}
+        tooltip={t('Live Preview layout')}
+        size="sm"
+        variant="ghost"
+        icon={<Icon icon={ExternalLink} size="sm" />}
+        isDisabled={!ready && placement === 'off'}
+        aria-expanded={open}
+        aria-controls="live-preview-choices"
+        onClick={(event) => {
+          const popover = choices.current;
+          if (!popover) return;
+          const anchor = event.currentTarget.getBoundingClientRect();
+          popover.style.top = `${anchor.bottom + 4}px`;
+          popover.style.left = `${Math.max(4, anchor.right - 176)}px`;
+          popover.togglePopover();
+        }}
+      />
+      <div
+        id="live-preview-choices"
+        className="live-preview-choices"
+        role="group"
+        aria-label={t('Live Preview layout')}
+        popover="auto"
+        ref={choices}
+        onToggle={(event) => setOpen(event.currentTarget.matches(':popover-open'))}
+      >
+        {layouts
+          .filter(([value]) => value !== 'off' || placement !== 'off')
+          .map(([value, label]) => (
+            <button
+              type="button"
+              key={value}
+              aria-pressed={placement === value}
+              onClick={() => {
+                choices.current?.hidePopover();
+                change(value);
+              }}
+            >
+              {t(label)}
+            </button>
+          ))}
+        <button
+          type="button"
+          disabled={!ready}
+          onClick={() => {
+            choices.current?.hidePopover();
+            openTab();
+          }}
+        >
+          {t('Open in new tab')}
+        </button>
+      </div>
+    </>
+  );
+}
+
 function useAppFrame({
   url,
   scroll,
   playing,
   width,
   scheme,
+  onRoute,
 }: {
   url: string;
   scroll?: Scroll;
   playing: boolean;
   width?: number;
   scheme: BoardScheme;
+  onRoute: (path: string) => void;
 }) {
   const t = useMessages();
   const frame = useRef<HTMLIFrameElement>(null);
@@ -58,7 +149,12 @@ function useAppFrame({
     const timeout = window.setTimeout(() => setUnavailable(true), 2500);
     connection.current = { port: port1, timeout };
     port1.onmessage = ({ data }) => {
-      if (connection.current?.port !== port1 || data?.type !== 'ready') return;
+      if (connection.current?.port !== port1) return;
+      if (data?.type === 'route') {
+        const path = livePath(data.path);
+        if (path) onRoute(path);
+      }
+      if (data?.type !== 'ready') return;
       window.clearTimeout(timeout);
       setUnavailable(data.failed === true);
       setReady(port1);
@@ -115,6 +211,7 @@ function PreviewPane({
   setSettings,
   detached,
   move,
+  onRoute,
 }: {
   url: string;
   scroll?: Scroll;
@@ -122,6 +219,7 @@ function PreviewPane({
   setSettings: (next: Partial<PreviewPaneSettings>) => void;
   detached: boolean;
   move: () => void;
+  onRoute: (path: string) => void;
 }) {
   const t = useMessages();
   const { size, scheme, playing, followUrl, followScroll } = settings;
@@ -132,6 +230,7 @@ function PreviewPane({
     playing,
     width: preset?.width,
     scheme,
+    onRoute,
   });
   return (
     <section className="live-preview-pane" aria-label={t('Live Preview')}>
@@ -210,6 +309,7 @@ type PreviewState = {
 type PreviewWindowMessage =
   | { type: 'ping' | 'dock' | 'close' }
   | { type: 'preview'; state: PreviewState }
+  | { type: 'route'; path: string }
   | { type: 'settings'; settings: Partial<PreviewPaneSettings> };
 
 const windowTimeout = 90_000;
@@ -278,6 +378,9 @@ export function DetachedLivePreview() {
           } satisfies PreviewWindowMessage);
         }}
         detached
+        onRoute={(path) =>
+          connection.current?.postMessage({ type: 'route', path } satisfies PreviewWindowMessage)
+        }
         move={() => {
           connection.current?.postMessage({ type: 'dock' } satisfies PreviewWindowMessage);
           window.close();
@@ -292,9 +395,12 @@ export function useLivePreview(base: string, snapshot: EditorSnapshot) {
   const language = useLanguage();
   const [placement, setPlacement] = useState<Dock | 'off'>('off');
   const [detached, setDetached] = useState(false);
-  const popup = useRef<{ channel: BroadcastChannel; deadline: number } | null>(null);
+  const popup = useRef<{ channel: BroadcastChannel; deadline: number; connected: boolean } | null>(
+    null,
+  );
   const [blocked, setBlocked] = useState(false);
   const [path, setPath] = useState('/');
+  const currentRoute = useRef<string>(undefined);
   const [followRevision, bumpFollowRevision] = useState(0);
   const [settings, setSettings] = useState(defaultSettings);
   useEffect(() => {
@@ -360,22 +466,32 @@ export function useLivePreview(base: string, snapshot: EditorSnapshot) {
     }));
   }
 
-  function change(next: Dock | 'off' | 'window') {
+  function change(next: Placement) {
     setBlocked(false);
-    if (placement === 'off' && next !== 'off') setPath(snapshot.previewPath);
+    if (placement === 'off' && next !== 'off') {
+      currentRoute.current = undefined;
+      setPath(snapshot.previewPath);
+    }
     if (next !== 'window') {
+      if (detached && !settings.followUrl && currentRoute.current) setPath(currentRoute.current);
       stopPopup();
       setPlacement(next);
       return;
     }
     if (popup.current) return;
-    if (placement === 'off') setPlacement('right');
     const id = crypto.getRandomValues(new Uint32Array(4)).join('-');
     const channel = new BroadcastChannel(channelName(id));
+    function restoreDocked() {
+      if (!latestPreview.current?.settings.followUrl && currentRoute.current)
+        setPath(currentRoute.current);
+      setPlacement((current) => (current === 'off' ? 'right' : current));
+      stopPopup();
+    }
     const pending = {
       channel,
+      connected: false,
       deadline: window.setTimeout(() => {
-        stopPopup();
+        restoreDocked();
         setBlocked(true);
       }, 5000),
     };
@@ -384,12 +500,22 @@ export function useLivePreview(base: string, snapshot: EditorSnapshot) {
       if (popup.current !== pending) return;
       if (data?.type === 'ping') {
         window.clearTimeout(pending.deadline);
-        pending.deadline = window.setTimeout(stopPopup, windowTimeout);
-        setDetached(true);
+        pending.deadline = window.setTimeout(restoreDocked, windowTimeout);
+        if (!pending.connected) {
+          pending.connected = true;
+          if (!latestPreview.current?.settings.followUrl && currentRoute.current)
+            setPath(currentRoute.current);
+          setPlacement((current) => (current === 'off' ? 'right' : current));
+          setDetached(true);
+          return;
+        }
         const state = latestPreview.current;
         if (state) channel.postMessage({ type: 'preview', state } satisfies PreviewWindowMessage);
       } else if (data?.type === 'dock') {
-        stopPopup();
+        restoreDocked();
+      } else if (data?.type === 'route') {
+        const path = livePath(data.path);
+        if (path) currentRoute.current = path;
       } else if (data?.type === 'settings' && data.settings) {
         updateSettings(data.settings);
       }
@@ -403,28 +529,11 @@ export function useLivePreview(base: string, snapshot: EditorSnapshot) {
   }
 
   return {
-    placement: detached ? 'off' : placement,
-    control: (
-      <>
-        <select
-          className="live-preview-placement"
-          aria-label={t('Live Preview layout')}
-          value={detached ? 'window' : placement}
-          onChange={(event) => change(event.target.value as Dock | 'off' | 'window')}
-        >
-          <option value="off">{t('Live Preview')}</option>
-          <option value="right" disabled={!snapshot.previewReady && placement === 'off'}>
-            {t('Split right')}
-          </option>
-          <option value="below" disabled={!snapshot.previewReady && placement === 'off'}>
-            {t('Split below')}
-          </option>
-          <option value="window" disabled={!snapshot.previewReady && placement === 'off'}>
-            {t('Separate window')}
-          </option>
-        </select>
-        {blocked && <span role="status">{t('Popup blocked. Live Preview is docked.')}</span>}
-      </>
+    placement: detached ? ('off' as const) : placement,
+    selectedPlacement: detached ? ('window' as const) : placement,
+    change,
+    blockerNotice: blocked && (
+      <span role="status">{t('Popup blocked. Live Preview is docked.')}</span>
     ),
     pane:
       detached || placement === 'off' ? null : (
@@ -436,6 +545,9 @@ export function useLivePreview(base: string, snapshot: EditorSnapshot) {
           scroll={scroll}
           detached={false}
           move={() => change('window')}
+          onRoute={(path) => {
+            currentRoute.current = path;
+          }}
         />
       ),
   };

@@ -21,7 +21,7 @@ pnpm dlx tenaoshi playground
 1. Open the URL after `[Tenaoshi] Editor:`. Choose **Desktop** and **Instant**.
 2. Click **First edit** in the preview, set **Width** to `240` and press Enter.
 3. Check that `card.css` changes from `180px` to `240px` and `App.jsx` stays unchanged.
-4. Choose **Open Live Preview**. Reload only the new tab and verify the button is still 240px wide.
+4. Choose **Open Live Preview**, then **Open in new tab**. Reload only the new tab and verify the button is still 240px wide.
 5. Return to the original editor tab and click **Undo**. Verify that the button in both tabs and the width in `card.css` return to `180px`.
 6. Switch to **Mobile** to see the smaller button margin. Open **Design tokens** and try changing `--button-accent`. Select the button, open **Annotations**, and use **Annotate layer** to create a local draft.
 

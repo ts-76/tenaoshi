@@ -582,6 +582,8 @@ export const japanese: Readonly<Record<string, string>> = {
   'Open Live Preview in a new tab': '新しいタブでライブプレビューを開く',
   'Live Preview': 'ライブプレビュー',
   'Live Preview layout': 'ライブプレビューの配置',
+  'Close Live Preview': 'ライブプレビューを閉じる',
+  'Open in new tab': '新しいタブで開く',
   'Live Preview disconnected.': 'ライブプレビューとエディターの接続が切れました。',
   'Live app': '操作用プレビュー',
   'Split right': '右に分割',
