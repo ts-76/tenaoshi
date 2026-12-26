@@ -68,6 +68,7 @@ export interface StagedDestinationCheck {
   tailwindScope?: string;
   property: string;
   inline: boolean;
+  liveRoute?: string | null;
   key: string;
   description: DestinationDescription;
 }

@@ -25,7 +25,7 @@ createRoot(document.querySelector('#app')).render(<main>
   <div {...stylex.props(styles.card)} className={moduleStyles.card}>Module</div>
 </main>)`;
 const css =
-  '.responsive { width: 120px; }\n@media (max-width: 480px) { .responsive { height: 25px; } }\n@media (max-width: 480px) { .early { height: 30px; } }\n.early { width: 120px; }\n.card { width: 120px; }\n@media (max-width: 480px) { .card { width: 96px; } }\n.layout { width: 180px; }\n.staged-high { width: 87px; height: 39px; }\n@media (min-width: calc(1em + 600px)) { .staged-low { width: 82px; } .staged-high { width: 93px; height: 39px; } }\n';
+  '.responsive { width: 120px; }\n@media (max-width: 480px) { .responsive { height: 25px; } }\n@media (max-width: 480px) { .early { height: 30px; } }\n.early { width: 120px; }\n.card { width: 120px; }\n@media (max-width: 480px) { .card { width: 96px; } }\n.layout { width: 180px; }\n.staged-high { width: 87px; height: 39px; }\n@media (min-width: calc(1em + 600px)) { main .staged-low { width: 82px; } .staged-high { width: 93px !important; height: 39px; } }\n';
 const moduleCss = '.card { width: 140px; }\n';
 // Use fixed compiler output so the order can be reversed without installing a toolchain.
 const generated =
@@ -389,15 +389,22 @@ try {
     const apply = review.getByRole('button', { name: 'Apply changes', exact: true });
     await apply.waitFor();
     await review.getByText('2 staged edits').waitFor();
-    const priority = (value) =>
-      frame.locator('.staged-low').evaluate((el, priority) => {
-        const rule = [...el.ownerDocument.styleSheets]
-          .flatMap((sheet) => [...sheet.cssRules])
-          .flatMap((rule) => (rule instanceof CSSMediaRule ? [...rule.cssRules] : [rule]))
-          .find((rule) => rule.selectorText === '.staged-low');
-        rule.style.setProperty('width', '82px', priority);
-        return el.offsetWidth;
-      }, value);
+    const stagedSample = frame.locator('.staged-low');
+    const cssomWidth = (selector, value, priority = '') =>
+      stagedSample.evaluate(
+        (el, { selector, value, priority }) => {
+          const rule = [...el.ownerDocument.styleSheets]
+            .flatMap((sheet) => [...sheet.cssRules])
+            .filter((rule) => rule instanceof CSSMediaRule)
+            .flatMap((rule) => [...rule.cssRules])
+            .find((rule) => rule.selectorText === selector);
+          if (value) rule.style.setProperty('width', value, priority);
+          else rule.style.removeProperty('width');
+          return el.offsetWidth;
+        },
+        { selector, value, priority },
+      );
+    const priority = (value) => cssomWidth('main .staged-low', '82px', value);
     assert.equal(await priority('important'), 87);
     await apply.click();
     await confirm.getByText(/Reviewed: .*\.staged-high/).waitFor();
@@ -424,12 +431,23 @@ try {
 
     await review.getByRole('button', { name: 'Review diff' }).click();
     await apply.waitFor();
+    await cssomWidth('.staged-high', null);
+    await apply.click();
+    await confirm.getByText(/Current: .*\.staged-low/).waitFor();
+    await files();
+    await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await review.getByText('2 staged edits').waitFor();
+    assert.match(await review.innerText(), /104px/);
+    assert.match(await review.innerText(), /49px/);
+    await files();
+
+    await cssomWidth('.staged-high', '93px', 'important');
     await priority('important');
     await apply.click();
     await confirm.getByText(/Current: .*\.staged-low/).waitFor();
     await confirm.getByRole('button', { name: 'Apply reviewed diff' }).click();
     await review.waitFor({ state: 'hidden' });
-    await files(css.replace('93px; height: 39px;', '104px; height: 49px;'));
+    await files(css.replace('93px !important; height: 39px;', '104px !important; height: 49px;'));
     await button('Undo').click();
     await files();
     console.log(

@@ -20,16 +20,27 @@ export async function mixedStyleRoutes(
   flow: { direction?: string; writingMode?: string },
   read: ReadTrace,
   properties: readonly string[] = styleProperties,
+  traceCssProperties?: ReadonlySet<string>,
 ) {
   const routes = new Map<string, string | null>();
   const { sources, rules, matchedRules, width } = context;
   if (!sources || context.preferred !== 'auto') return routes;
   const classes = sources.tailwind.available ? sources.tailwind.classes : [];
-  if (!classes.length && !sources.stylex.length && !sources.cssModules.length) return routes;
+  if (
+    !classes.length &&
+    !sources.stylex.length &&
+    !sources.cssModules.length &&
+    !traceCssProperties?.size
+  )
+    return routes;
   const requests = new Map<string, string[][]>();
   for (const property of properties) {
     const key = camelToKebab(property);
     const names = previewLonghands(key).map((name) => previewNames(name, flow));
+    if (traceCssProperties?.has(property)) {
+      requests.set(property, names);
+      continue;
+    }
     const keys = new Set([...names.flat(), ...propertyShorthands(property)]);
     const methods = new Set<string>();
     if (classes.some((item) => keys.has(camelToKebab(item.property)))) methods.add('tailwind');

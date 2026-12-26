@@ -2241,7 +2241,12 @@ export function createEditorSession(
             stylexValues: (destination) =>
               staged.stylexValues(ref, destination.source, destination.condition),
           };
-          context.mixedRoutes = await mixedStyleRoutes(
+          const cssProperties = new Set(
+            group
+              .filter(({ liveRoute }) => liveRoute !== undefined)
+              .map(({ property }) => property),
+          );
+          const routes = await mixedStyleRoutes(
             context,
             {
               direction: measurement.values.direction,
@@ -2258,7 +2263,15 @@ export function createEditorSession(
                 })
               ).trace,
             group.map(({ property }) => property),
+            cssProperties,
           );
+          // An unchanged winner can still be inherited by the staged rule.
+          // Keep the normal writeback routing unless the live CSS winner moved.
+          for (const { property, liveRoute } of group) {
+            if (liveRoute !== undefined && routes.get(property) === liveRoute)
+              routes.delete(property);
+          }
+          context.mixedRoutes = routes;
           const selection = {
             source,
             owners: componentOwners,
@@ -2758,7 +2771,7 @@ export function createEditorSession(
         stylexValues: shown.stylexValues,
       };
     }
-    const readRoutes = (current: DestinationContext) =>
+    const readRoutes = (current: DestinationContext, traceCssProperties?: ReadonlySet<string>) =>
       mixedStyleRoutes(
         current,
         target.styles,
@@ -2771,7 +2784,8 @@ export function createEditorSession(
               traceState: current.state,
             })
           ).trace,
-        properties,
+        traceCssProperties ? [...traceCssProperties] : properties,
+        traceCssProperties,
       );
     if (visibleScopeStillCurrent) context = await readCurrentDestination();
     const inline =
@@ -2873,6 +2887,17 @@ export function createEditorSession(
     } else {
       edits.push(...(await destinationEdits(ref, context, styles, inline, target)));
     }
+    const cssProperties = new Set(
+      snapshot.stagedMode && context.preferred === 'auto'
+        ? properties.filter(
+            (property) =>
+              !context.mixedRoutes?.has(property) &&
+              !context.inlineHas(property) &&
+              resolveStyleDestination(context, property)?.kind === 'css',
+          )
+        : [],
+    );
+    const liveRoutes = cssProperties.size ? await readRoutes(context, cssProperties) : undefined;
     if (JSON.stringify(selectedEdit(target)) !== JSON.stringify(ref))
       throw new Error('The selected source changed before saving. Try again.');
     if (choice !== snapshot.componentScopeChoice)
@@ -2912,6 +2937,7 @@ export function createEditorSession(
           tailwindScope: context.tailwindScope,
           property,
           inline: context.inlineHas(property),
+          liveRoute: liveRoutes?.get(property),
           key: destinationKey(summary),
           description,
         },
