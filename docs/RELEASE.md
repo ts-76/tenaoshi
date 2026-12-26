@@ -27,8 +27,9 @@ publish. Remove the local archive after inspection or move it outside the checko
   tag and the release notes agree.
 - Review [LICENSE](../LICENSE) (Apache-2.0) and [NOTICE](../NOTICE), including
   the Glide attribution. Check the CLI, root API, Vite and Babel plugins, Next
-  loader, editor JS and CSS. Both `skills/` and `dist/skills/` ship the skill
-  instructions, references and scripts. Evaluation fixtures stay in the repository.
+  loader, editor JS and CSS. The package ships the skill
+  instructions, references and scripts under `dist/skills/`. Evaluation fixtures stay
+  in the repository.
 - Check the public registry again. If the package exists, confirm the maintainers
   control it and the proposed version is unused. Stop on another owner's package,
   unexpected responses or authentication errors. Revisit the name before proceeding

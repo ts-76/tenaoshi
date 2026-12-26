@@ -10,6 +10,11 @@ import {
 } from '../../packages/server/src/mutation-service.js';
 import { HistoryStore } from '../../packages/server/src/history-manager.js';
 import { stampHTMLTemplate } from '../../packages/core/src/utils.js';
+import {
+  listSvelteElements,
+  readSvelteClassAt,
+  setSvelteClassAt,
+} from '../../packages/adapters/svelte/src/template.js';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -201,4 +206,16 @@ test('refuses to inspect or remove a dynamic style binding', async () => {
     error: expect.stringMatching(/^UNSUPPORTED_OPERATION:/),
   });
   expect(f.read()).toBe(original);
+});
+
+test('preserves template coordinates with CRLF, tabs and astral characters', () => {
+  const code = '<main>\r\n\t😀<span class="old">Text</span><b>Next</b>\r\n</main>';
+  expect(listSvelteElements(code)).toEqual([
+    { line: 1, column: 1 },
+    { line: 2, column: 4 },
+    { line: 2, column: 33 },
+  ]);
+  expect(readSvelteClassAt(code, 2, 3)).toBeNull();
+  expect(readSvelteClassAt(code, 1, code.indexOf('<span') + 1)).toBeNull();
+  expect(setSvelteClassAt(code, 2, 4, 'new')).toBe(code.replace('"old"', '"new"'));
 });

@@ -4,7 +4,7 @@
  * of their opening tag in the parsed template, never by a text search.
  */
 import { parse } from 'svelte/compiler';
-import { formattingWhitespace, mergeInlineStyle } from '@tenaoshi/core';
+import { formattingWhitespace, indexSourceLines, mergeInlineStyle } from '@tenaoshi/core';
 
 function elements(code: string): any[] {
   let root: any;
@@ -30,18 +30,9 @@ function elements(code: string): any[] {
   return found.sort((a, b) => a.start - b.start);
 }
 
-function position(code: string, offset: number): { line: number; column: number } {
-  const before = code.slice(0, offset);
-  return { line: before.split('\n').length, column: offset - before.lastIndexOf('\n') };
-}
-
 function target(code: string, line: number, column: number): any | null {
-  return (
-    elements(code).find((node) => {
-      const at = position(code, node.start);
-      return at.line === line && at.column === column;
-    }) ?? null
-  );
+  const start = indexSourceLines(code).offsetAt(line, column);
+  return elements(code).find((node) => node.start === start) ?? null;
 }
 
 function escape(value: string): string {
@@ -123,7 +114,8 @@ function setAttribute(
 
 /** Every template element in document order, with the one-based position of its opening tag. */
 export function listSvelteElements(code: string): { line: number; column: number }[] {
-  return elements(code).map((node) => position(code, node.start));
+  const { positionAt } = indexSourceLines(code);
+  return elements(code).map((node) => positionAt(node.start));
 }
 
 /** The static class of the element at line:column, or null when no such element exists. */

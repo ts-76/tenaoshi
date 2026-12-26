@@ -57,6 +57,7 @@ async function runAcceptance() {
   assert.equal(manifest.publishConfig.registry, 'https://registry.npmjs.org/');
   assert.equal(manifest.license, 'Apache-2.0');
   assert.equal(manifest.bin.tenaoshi, 'dist/cli.js');
+  assert.equal(manifest.dependencies?.['postcss-scss'], undefined);
   const files = new Set(packed.files.map(({ path }) => path));
   for (const file of ['LICENSE', 'NOTICE', 'README.md', 'README.ja.md']) {
     assert.deepEqual(
@@ -75,19 +76,21 @@ async function runAcceptance() {
   ]) {
     assert.ok(files.has(file.replace(/^\.\//, '')), file);
   }
-  for (const file of files) assert.ok(!file.includes('/evals/'), file);
+  for (const file of files) {
+    assert.ok(!file.includes('/evals/'), file);
+    assert.ok(!file.startsWith('skills/'), file);
+  }
   const skills = path.join(repo, 'skills');
   for (const file of fs.readdirSync(skills, { recursive: true })) {
     const name = file.split(path.sep).join('/');
     if (name.includes('/evals/') || !fs.statSync(path.join(skills, file)).isFile()) continue;
-    for (const prefix of ['skills/', 'dist/skills/']) {
-      assert.ok(files.has(prefix + name), prefix + name);
-      assert.deepEqual(
-        fs.readFileSync(path.join(installed, prefix, file)),
-        fs.readFileSync(path.join(skills, file)),
-        prefix + name,
-      );
-    }
+    const packedPath = 'dist/skills/' + name;
+    assert.ok(files.has(packedPath), packedPath);
+    assert.deepEqual(
+      fs.readFileSync(path.join(installed, packedPath)),
+      fs.readFileSync(path.join(skills, file)),
+      packedPath,
+    );
   }
   console.log(
     `PASS: ${manifest.name}@${manifest.version} public package, ${files.size} files, ${packed.integrity}`,
