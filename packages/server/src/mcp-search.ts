@@ -43,7 +43,11 @@ export function searchComponents(paths: ProjectPaths, query: string, limit: numb
   // Only keep compact symbol data from the last scan, never source or JSX trees.
   const previous = lastScan.get(paths);
   const current: ComponentCache = new Map();
-  lastScan.set(paths, current);
+  function rememberScan(truncated: boolean) {
+    // A short MCP query must not evict the rest of a warm palette catalog.
+    // A complete scan always replaces it to drop deleted files.
+    if (!truncated || !previous || current.size >= previous.size) lastScan.set(paths, current);
+  }
   function components(absolute: string): ComponentHit[] {
     if (!/\.[jt]sx?$/i.test(absolute)) return scanSourceFile(absolute);
     const source = fs.readFileSync(absolute, 'utf8');
@@ -78,7 +82,10 @@ export function searchComponents(paths: ProjectPaths, query: string, limit: numb
     }
     try {
       for (let entry = dir.readSync(); entry; entry = dir.readSync()) {
-        if (++entries > 20000) return { items, truncated: true, skipped };
+        if (++entries > 20000) {
+          rememberScan(true);
+          return { items, truncated: true, skipped };
+        }
         if (
           entry.name.startsWith('.') ||
           /^(node_modules|dist|out|build|coverage|vendor|tests?|__tests__)$/.test(entry.name)
@@ -109,7 +116,10 @@ export function searchComponents(paths: ProjectPaths, query: string, limit: numb
             for (const exportName of exportNames?.length ? exportNames : [primary]) {
               if (!name.toLowerCase().includes(term) && !exportName?.toLowerCase().includes(term))
                 continue;
-              if (items.length === limit) return { items, truncated: true, skipped };
+              if (items.length === limit) {
+                rememberScan(true);
+                return { items, truncated: true, skipped };
+              }
               items.push({
                 name,
                 file,
@@ -135,5 +145,6 @@ export function searchComponents(paths: ProjectPaths, query: string, limit: numb
       dir.closeSync();
     }
   }
+  rememberScan(false);
   return { items, truncated: false, skipped };
 }

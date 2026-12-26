@@ -1,3 +1,4 @@
+import * as registry from '../../packages/core/src/component-registry.js';
 import { DirectToken } from '../../packages/server/src/direct-token.js';
 import { PreviewReads } from '../../packages/server/src/preview-reads.js';
 import * as fs from 'node:fs';
@@ -1241,6 +1242,23 @@ test('component search preserves aliases and resolves React memo bindings', asyn
   );
   expect(await search('Inline')).toMatchObject([{ name: 'Inline', exportName: 'Inline', line: 7 }]);
   expect(await search('Unrelated')).toEqual([]);
+});
+
+test('limited MCP searches keep the full palette catalog warm', async () => {
+  const f = fixture();
+  for (let i = 0; i < 4; i++) {
+    fs.writeFileSync(path.join(path.dirname(f.filename), `Card${i}.tsx`), source);
+  }
+  const scan = vi.spyOn(registry, 'scanJsxSource');
+  disposals.push(() => scan.mockRestore());
+  const catalog = () => f.ui({ action: 'command-palette-catalog' });
+  expect((await catalog()).status).toBe(200);
+  expect(scan).toHaveBeenCalledTimes(5);
+  scan.mockClear();
+  const limited = await f.tool('search_components', { query: 'Header', limit: 1 });
+  expect(limited.result.structuredContent.truncated).toBe(true);
+  expect((await catalog()).status).toBe(200);
+  expect(scan).not.toHaveBeenCalled();
 });
 
 test('component search refreshes equal-size external edits and removed files', async () => {
