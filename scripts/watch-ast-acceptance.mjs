@@ -241,6 +241,14 @@ try {
   await drawer.getByText('JSXText · Saved unkeyed', { exact: true }).waitFor();
   await drawer.getByRole('link', { name: 'Open in VS Code' }).waitFor();
   assert.match(await read('App.tsx'), /<p>Saved unkeyed<\/p>/);
+  await button('Undo').click();
+  await drawer.getByText('JSXText · First unkeyed', { exact: true }).waitFor();
+  await drawer.getByRole('link', { name: 'Open in VS Code' }).waitFor();
+  assert.match(await read('App.tsx'), /<p>First unkeyed<\/p>/);
+  await button('Redo').click();
+  await drawer.getByText('JSXText · Saved unkeyed', { exact: true }).waitFor();
+  await drawer.getByRole('link', { name: 'Open in VS Code' }).waitFor();
+  assert.match(await read('App.tsx'), /<p>Saved unkeyed<\/p>/);
 
   console.log(
     'PASS Watch AST follows JSX and CSS, pinned and stale targets, staged edits, Undo, proposals, and input-safe shortcuts',

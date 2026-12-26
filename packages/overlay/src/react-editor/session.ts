@@ -199,7 +199,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   const scopeRevisions = new WeakMap<StyleSources, number>();
   const restoredFiles = new Set<string>();
   const listeners = new Set<() => void>();
-  const watchSaveListeners = new Set<(remaps: SavedRemap[]) => void>();
+  const watchSaveListeners = new Set<(remaps: SavedRemap[], files: ChangedFile[]) => void>();
   const watchSourceListeners = new Set<(target?: WatchTarget) => void>();
   const commandPaletteListeners = new Set<() => void>();
   const canvasDragListeners = new Set<(event: WorkbenchDrag) => void>();
@@ -724,10 +724,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         const files: ChangedFile[] = message.changedFiles || [];
         for (const file of files) digests.set(canonical(file.path), file.newDigest);
         const remaps: SavedRemap[] = message.selectionRemaps || [];
-        if (remaps.length) {
-          remapsWaitingForRender.push(remaps);
-          watchSaveListeners.forEach((advance) => advance(remaps));
-        }
+        if (remaps.length) remapsWaitingForRender.push(remaps);
+        if (files.length) watchSaveListeners.forEach((advance) => advance(remaps, files));
         const selection = snapshot.selection;
         if (selection)
           update({
@@ -3525,7 +3523,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   }
 
   return {
-    onWatchSave(advance: (remaps: SavedRemap[]) => void) {
+    onWatchSave(advance: (remaps: SavedRemap[], files: ChangedFile[]) => void) {
       watchSaveListeners.add(advance);
       return () => {
         watchSaveListeners.delete(advance);

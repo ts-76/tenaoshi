@@ -289,12 +289,10 @@ export function readWatchSource(
       digest: remap.newDigest,
       hash: remap.newHash,
     };
-    let inspected = inspect(buffer.after, file, target, next ?? track);
-    if (inspected.error && !next) {
-      const textTarget = textEditTarget(buffer.before, buffer.after, target, start);
-      if (textTarget) inspected = inspect(buffer.after, file, textTarget);
-    }
-    const { anchor: _, ...result } = inspected;
+    const textTarget = !next && textEditTarget(buffer.before, buffer.after, target, start);
+    const { anchor: _, ...result } = textTarget
+      ? inspect(buffer.after, file, textTarget)
+      : inspect(buffer.after, file, target, next ?? track);
     return withChanges({ id, label, ...result }, buffer, original);
   }
   const write = options.history.recentWrite(absolute);

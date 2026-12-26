@@ -101,6 +101,15 @@ type WatchRequest = {
 };
 type WatchResult = { source?: WatchSource; error?: string };
 
+function rememberAnchor(anchors: Map<string, WatchAnchor>, anchor: WatchAnchor) {
+  anchors.delete(anchor.digest);
+  anchors.set(anchor.digest, anchor);
+  if (anchors.size > 100) {
+    const oldest = anchors.keys().next().value;
+    if (oldest !== undefined) anchors.delete(oldest);
+  }
+}
+
 function useWatchSource(editor: EditorSession, input: WatchRequest, ready: boolean) {
   const [reply, setReply] = useState<{ input: WatchRequest; result: WatchResult }>();
   const cache = useRef<{
@@ -110,21 +119,30 @@ function useWatchSource(editor: EditorSession, input: WatchRequest, ready: boole
     target?: WatchTarget;
     draftId?: string;
   }>({});
+  const anchors = useRef(new Map<string, WatchAnchor>());
   useEffect(
     () =>
-      editor.onWatchSave((remaps) => {
+      editor.onWatchSave((remaps, files) => {
         const { source } = cache.current;
         const anchor = source?.anchor;
         if (!source || !anchor) return;
-        const id = source.absolute.replaceAll('\\', '/') + ':' + anchor.line + ':' + anchor.column;
+        const absolute = source.absolute.replaceAll('\\', '/');
+        const written = files.find((file) => file.path.replaceAll('\\', '/') === absolute);
+        if (!written) return;
+        const id = absolute + ':' + anchor.line + ':' + anchor.column;
         const move = remaps.find(
-          (entry) => entry.oldSourceId === id && entry.oldHash === anchor.hash,
+          (entry) =>
+            entry.oldSourceId === id &&
+            entry.oldHash === anchor.hash &&
+            entry.newDigest === written.newDigest,
         );
-        if (move)
-          cache.current.source = {
-            ...source,
-            anchor: { ...move.newCoordinates, hash: move.newHash, digest: move.newDigest },
-          };
+        // History restores have no writer remap. Reuse an anchor only for the exact restored bytes.
+        const next = move
+          ? { ...move.newCoordinates, hash: move.newHash, digest: move.newDigest }
+          : anchors.current.get(written.newDigest);
+        if (!next) return;
+        rememberAnchor(anchors.current, next);
+        cache.current.source = { ...source, anchor: next };
       }),
     [editor],
   );
@@ -141,6 +159,8 @@ function useWatchSource(editor: EditorSession, input: WatchRequest, ready: boole
       try {
         const source = await editor.readWatch(target, anchor, batch, signal);
         if (signal.aborted || cache.current.source?.anchor !== savedAnchor) return;
+        if (previous.source?.absolute !== source.absolute) anchors.current.clear();
+        if (source.anchor) rememberAnchor(anchors.current, source.anchor);
         cache.current = {
           target,
           draftId,
