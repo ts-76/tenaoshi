@@ -366,6 +366,12 @@ try {
     if (await details.evaluate((el) => el.open)) await details.locator('> summary').click();
     await choose('Edit styles in', 'StyleX · styles.card');
     await saveTo('StyleX');
+    await button('View dependencies').click();
+    const watch = page.getByRole('complementary', { name: 'Watch AST' });
+    const graph = watch.getByRole('region', { name: 'Dependencies' });
+    await graph.getByRole('link', { name: 'App.tsx', exact: true }).waitFor();
+    assert.equal(await graph.getByLabel('Direction').inputValue(), 'dependents');
+    await watch.getByRole('button', { name: 'Close', exact: true }).click();
     await files();
 
     await select('Staged destination');

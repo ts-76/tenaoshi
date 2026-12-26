@@ -52,15 +52,17 @@ export function WatchDependencies({
   editor,
   source,
   sourceUrl,
+  initialDirection = 'dependencies',
   renderImpact,
 }: {
   editor: EditorSession;
   source?: WatchSource;
   sourceUrl: (file: string, line: number, column: number) => string;
+  initialDirection?: DependencyDirection;
   renderImpact?: (paths: string[]) => ReactNode;
 }) {
   const t = useMessages();
-  const [direction, setDirection] = useState<DependencyDirection>('dependencies');
+  const [direction, setDirection] = useState(initialDirection);
   const [kind, setKind] = useState<DependencyKind | ''>('');
   const [depth, setDepth] = useState(4);
   const [offset, setOffset] = useState(0);

@@ -226,7 +226,7 @@ export function createEditorSession(
   const restoredFiles = new Set<string>();
   const listeners = new Set<() => void>();
   const watchSaveListeners = new Set<(remaps: SavedRemap[], files: ChangedFile[]) => void>();
-  const watchSourceListeners = new Set<(target?: WatchTarget) => void>();
+  const watchSourceListeners = new Set<(target?: WatchTarget, dependencies?: boolean) => void>();
   const commandPaletteListeners = new Set<() => void>();
   const canvasDragListeners = new Set<(event: WorkbenchDrag) => void>();
   const inspectorReads = new Map<
@@ -4329,7 +4329,7 @@ export function createEditorSession(
         watchSaveListeners.delete(advance);
       };
     },
-    onWatchSource(open: (target?: WatchTarget) => void) {
+    onWatchSource(open: (target?: WatchTarget, dependencies?: boolean) => void) {
       watchSourceListeners.add(open);
       return () => {
         watchSourceListeners.delete(open);
@@ -4337,6 +4337,9 @@ export function createEditorSession(
     },
     watchCss(target: Extract<WatchTarget, { kind: 'css' }>) {
       watchSourceListeners.forEach((open) => open(target));
+    },
+    watchDependencies(target: WatchTarget) {
+      watchSourceListeners.forEach((open) => open(target, true));
     },
     watchJsx(source: string) {
       const reference = sourceRef(source);

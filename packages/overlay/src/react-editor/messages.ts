@@ -35,6 +35,7 @@ export const japanese: Readonly<Record<string, string>> = {
 
   'The watched CSS declaration is missing.': '監視中のCSS宣言が見つかりません。',
   'Watch CSS declaration': 'CSS宣言を監視',
+  'View dependencies': '依存関係を確認',
   'Watch selected JSX': '選択中のJSXを監視',
   Changes: '変更差分',
   Saved: '保存済み',

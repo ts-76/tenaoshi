@@ -16,6 +16,7 @@ import {
   type InspectorRule,
   type StyleSources,
   type StyleState,
+  type WatchTarget,
 } from '@tenaoshi/core';
 import type { FieldContext } from './inspector-fields.js';
 import type { EditorSession } from './session.js';
@@ -46,6 +47,7 @@ import {
   destinationReadOnly,
   resolveStyleDestination,
   ruleKey,
+  propertyShorthands,
   stylexKey,
   stylexCondition,
   tailwindBreakpoint,
@@ -146,6 +148,31 @@ function PropertyDetails({
   const [error, setError] = useState('');
   const css = destination?.kind === 'css' ? destination.destination : undefined;
   const key = camelToKebab(property);
+  let graphTarget: WatchTarget | undefined;
+  if (css) {
+    const authored = [key, ...propertyShorthands(property)].find((name) =>
+      Object.hasOwn(css.source.declarations, name),
+    );
+    // Every declaration in this rule shares its selector and media condition.
+    const declaration = authored ?? Object.keys(css.source.declarations)[0];
+    if (declaration)
+      graphTarget = {
+        kind: 'css',
+        file: css.source.file,
+        selector: css.rule.selector,
+        media: css.rule.media,
+        property: declaration,
+      };
+  } else if (destination?.kind === 'tailwind' || destination?.kind === 'stylex') {
+    const usage =
+      destination.kind === 'tailwind'
+        ? componentScope(tailwindScopeOptions(context.sources), context.tailwindScope).selected
+            ?.usage
+        : undefined;
+    graphTarget = editor.watchJsx(
+      usage ? `${usage.file}:${usage.line}:${usage.column}` : selection.source,
+    );
+  }
   const base = css?.rule.media
     ? context.rules.find(
         ({ rule }) =>
@@ -238,6 +265,16 @@ function PropertyDetails({
                 }}
               >
                 {t('View uses')}
+              </button>
+            )}
+            {graphTarget && (
+              <button
+                type="button"
+                className="property-scope"
+                aria-controls="watch-ast"
+                onClick={() => editor.watchDependencies(graphTarget)}
+              >
+                {t('View dependencies')}
               </button>
             )}
           </>

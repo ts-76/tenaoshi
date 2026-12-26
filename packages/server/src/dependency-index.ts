@@ -429,7 +429,11 @@ export class DependencyIndex {
       const {
         reference: { kind: edgeKind, site, label },
       } = link;
-      if (edgeKind === 'jsx') jsxReferences++;
+      if (
+        edgeKind === 'jsx' ||
+        (direction === 'dependents' && edgeKind === 'declaration' && other.kind === 'module')
+      )
+        jsxReferences++;
       if (kind && edgeKind !== kind) return;
       if (total++ < offset || neighbors.length >= pageSize) return;
       const status =
