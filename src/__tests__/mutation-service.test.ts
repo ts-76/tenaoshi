@@ -917,3 +917,155 @@ test('impact previews only project complete literal class or token value changes
   expect(impact('.card{color:red}', '.card{color:blue;width:12px}')).toBeUndefined();
   expect(impact('.card{color:red}', '.card{color:var(--primary)}')).toBeUndefined();
 });
+
+function cvaFixture(kind: 'base' | 'variant' = 'base') {
+  const { root, read } = fixture();
+  const usage =
+    'import { recipe as styles } from "./barrel"; export const Button = () => <button className={styles({ size: "sm" })} />;';
+  const barrel = 'export { button as recipe } from "./styles";';
+  const definition =
+    'import { cva as make } from "class-variance-authority"; export const button = make("p-2", { variants: { size: { sm: "h-8" } } });';
+  const sources = { 'Button.tsx': usage, 'barrel.ts': barrel, 'styles.ts': definition };
+  for (const [file, code] of Object.entries(sources)) fs.writeFileSync(path.join(root, file), code);
+  const store = new HistoryStore();
+  const service = new MutationService(root, {
+    onPersist: (diffs) => store.push({ description: 'Edit shared cva styles', diffs }),
+  });
+  const dependencies = ['barrel.ts', 'styles.ts'].map((file) => ({
+    filePath: fs.realpathSync(path.join(root, file)),
+    expectedDigest: contentDigest(read(file)),
+  }));
+  const operation: MutationOperation = {
+    operationId: 'cva',
+    filePath: 'Button.tsx',
+    expectedDigest: contentDigest(usage),
+    line: 1,
+    column: usage.indexOf('<button') + 1,
+    change: {
+      type: 'style',
+      authoringRepresentation: 'tailwind',
+      value: kind === 'base' ? { padding: '16px' } : { height: '40px' },
+      cvaTarget: {
+        kind,
+        definition: 'styles',
+        ...(kind === 'variant' ? { group: 'size', option: 'sm' } : {}),
+        dependencies,
+      },
+    },
+  };
+  const draft = service.beginStaged();
+  service.captureStaged(draft, [operation, ...dependencies]);
+  return { root, read, store, service, operation, draft, sources };
+}
+
+test.each(['base', 'variant'] as const)(
+  'approves an external cva %s edit and restores only the changed file',
+  async (kind) => {
+    const f = cvaFixture(kind);
+    const direct = await f.service.execute('no-review', [f.operation]);
+    expect(direct.code).toBe('STALE_DIGEST');
+    const review = f.service.reviewStaged(f.draft, [f.operation]);
+    expect(review.reviewed, JSON.stringify(review.result)).toBeDefined();
+    if (!review.result.success) throw new Error(review.result.error);
+    expect(review.result.files.map(({ file }) => file)).toEqual(['styles.ts']);
+    const applied = await f.service.execute('apply-cva', [f.operation], review.reviewed);
+    expect(applied.success, applied.error).toBe(true);
+    expect(applied.changedFiles.map(({ path: file }) => path.basename(file))).toEqual([
+      'styles.ts',
+    ]);
+    expect(f.read('styles.ts')).toContain(kind === 'base' ? '"p-4"' : '"h-10"');
+    expect(f.read('Button.tsx')).toBe(f.sources['Button.tsx']);
+    const outside = f.sources['barrel.ts'] + '\n// edited independently';
+    fs.writeFileSync(path.join(f.root, 'barrel.ts'), outside);
+    expect((await f.service.restoreHistory('undo-cva', f.store, 'undo')).success).toBe(true);
+    expect(f.read('styles.ts')).toBe(f.sources['styles.ts']);
+    expect(f.read('barrel.ts')).toBe(outside);
+  },
+);
+
+test.each(['Button.tsx', 'barrel.ts', 'styles.ts'] as const)(
+  'invalidates cva review and apply when %s changes',
+  async (file) => {
+    const f = cvaFixture();
+    const first = f.service.reviewStaged(f.draft, [f.operation]);
+    expect(first.reviewed, JSON.stringify(first.result)).toBeDefined();
+    fs.writeFileSync(path.join(f.root, file), f.sources[file] + '\n// outside edit');
+    const second = f.service.reviewStaged(f.draft, [f.operation]);
+    expect(second.reviewed).toBeUndefined();
+    if (!second.result.success) throw new Error(second.result.error);
+    expect(second.result.conflict?.reason).toBe('overlap');
+    const result = await f.service.execute('stale-cva', [f.operation], first.reviewed);
+    expect(result.code).toBe('STALE_DIGEST');
+    expect(f.read('styles.ts')).not.toContain('"p-4"');
+  },
+);
+
+test('publishes a shared cva base and active external variant with their revision chain', () => {
+  const f = cvaFixture();
+  fs.writeFileSync(path.join(f.root, 'tailwind.config.js'), 'export default {};');
+  const sources = f.service.inspectStyleSources('Button.tsx', f.operation, [
+    {
+      name: 'Button',
+      file: 'Button.tsx',
+      line: f.operation.line,
+      column: f.operation.column,
+      props: {},
+    },
+  ]);
+  expect(sources.editScopes?.sharedBases).toEqual([f.operation.change.cvaTarget]);
+  expect(sources.editScopes?.variants).toMatchObject([
+    {
+      definition: 'styles',
+      group: 'size',
+      option: 'sm',
+      shared: true,
+      cvaTarget: { kind: 'variant', dependencies: f.operation.change.cvaTarget?.dependencies },
+    },
+  ]);
+});
+
+test('refuses a shared base edit that overlaps a class outside the selected scope', () => {
+  const f = cvaFixture();
+  f.operation.change.value = { height: '40px' };
+  const review = f.service.reviewStaged(f.draft, [f.operation]);
+  expect(review.result).toMatchObject({
+    success: false,
+    error: expect.stringContaining('outside the selected cva scope'),
+  });
+});
+
+test('remaps JSX on the same line as a changed local shared base', async () => {
+  const { root, service, read } = fixture();
+  const filePath = 'A.tsx';
+  const before =
+    'import { cva } from "class-variance-authority"; export const styles = cva("p-2"); export const A = () => <button className={styles()} />;';
+  fs.writeFileSync(path.join(root, filePath), before);
+  const operation: MutationOperation = {
+    operationId: 'local-base',
+    filePath,
+    expectedDigest: contentDigest(before),
+    line: 1,
+    column: before.indexOf('<button') + 1,
+    change: {
+      type: 'style',
+      authoringRepresentation: 'tailwind',
+      value: { padding: '40px' },
+      cvaTarget: { kind: 'base', definition: 'styles', dependencies: [] },
+    },
+  };
+  const draft = service.beginStaged();
+  service.captureStaged(draft, [operation]);
+  const review = service.reviewStaged(draft, [operation]);
+  expect(review.reviewed, JSON.stringify(review.result)).toBeDefined();
+  const result = await service.execute('apply-local-base', [operation], review.reviewed);
+  expect(result.success, result.error).toBe(true);
+  expect(result.selectionRemaps).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        oldSourceId: `A.tsx:1:${operation.column}`,
+        newCoordinates: { line: 1, column: read(filePath).indexOf('<button') + 1 },
+      }),
+    ]),
+  );
+  expect(read(filePath)).toContain('"p-10"');
+});

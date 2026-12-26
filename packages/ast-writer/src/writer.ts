@@ -15,6 +15,12 @@ import {
   type ClassPiece,
   type VariantOption,
 } from './class-expression.js';
+import {
+  isStaticCvaCall,
+  resolveExternalCva,
+  staticCvaArguments,
+  type LoadCvaSource,
+} from './cva-resolver.js';
 import { spliceChanges } from './splice.js';
 import { mutateStylex, printStylexEdits, stylexSources } from './stylex.js';
 import {
@@ -31,6 +37,7 @@ import {
   kebabToCamel,
   formattingWhitespace,
   computeNodeHash,
+  type CvaEditTarget,
   type MutationScope,
   type StylexChange,
   type TailwindTheme as CoreTailwindTheme,
@@ -1454,6 +1461,187 @@ function mutateVariant(
     piece.rewrite((c) => !plan.replaces(c), piece === target ? plan.added : undefined);
 }
 
+function explicitCvaPieces(
+  source: string,
+  file: string,
+  line: number,
+  column: number,
+  load: LoadCvaSource,
+  hash?: string,
+) {
+  const ast = tsxParser.parse(source);
+  let result: ReturnType<typeof readClassExpression> | undefined;
+  traverse(ast, {
+    JSXElement(path: NodePath<t.JSXElement>) {
+      const start = path.node.loc?.start;
+      if (start?.line !== line || start.column + 1 !== column) return;
+      if (
+        hash &&
+        hash !== 'nohash' &&
+        computeNodeHash(source.slice(path.node.start!, path.node.end!)) !== hash
+      )
+        throw new Error('STALE_DIGEST: The selected cva element changed.');
+      const opening = path.node.openingElement;
+      const attributes = opening.attributes.filter(
+        (attr) => t.isJSXAttribute(attr) && t.isJSXIdentifier(attr.name, { name: 'className' }),
+      );
+      if (attributes.length !== 1) return;
+      const attr = getStaticAttribute(opening, 'className', path.scope);
+      if (t.isJSXExpressionContainer(attr?.value) && t.isExpression(attr.value.expression)) {
+        result = readClassExpression(attr.value.expression, path.scope, (name, scope) =>
+          resolveExternalCva(name, scope, file, load),
+        );
+      }
+      path.stop();
+    },
+  });
+  return result;
+}
+
+export function inspectCvaTargets(
+  source: string,
+  file: string,
+  line: number,
+  column: number,
+  load: LoadCvaSource,
+) {
+  const result = explicitCvaPieces(source, file, line, column, load);
+  if (!result || result.unresolvedCalls) return [];
+  return result.pieces.flatMap((piece) => {
+    const call = piece.cvaCall;
+    if (
+      !call ||
+      !piece.cvaName ||
+      !piece.literal ||
+      !piece.cvaInvocation ||
+      !staticCvaArguments(piece.cvaInvocation) ||
+      !isStaticCvaCall(call) ||
+      result.repeatedCvaCalls.has(call)
+    )
+      return [];
+    const variant = piece.variant;
+    if (variant) {
+      if (!piece.externalCva || piece.condition !== `by the \`${variant.group}\` variant`)
+        return [];
+    } else if (piece.condition || !piece.lockedBy || call.arguments[0] !== piece.literal) return [];
+    const target = {
+      kind: variant ? ('variant' as const) : ('base' as const),
+      definition: piece.cvaName,
+      ...variant,
+    };
+    return [{ target, files: piece.externalCva?.chainFiles ?? [] }];
+  });
+}
+
+export function editCvaTarget(
+  source: string,
+  file: string,
+  operation: JSXMutation,
+  target: CvaEditTarget,
+  load: LoadCvaSource,
+  theme: TailwindTheme,
+  previous: (file: string, start: number) => string | undefined,
+) {
+  const expression = explicitCvaPieces(
+    source,
+    file,
+    operation.line,
+    operation.column,
+    load,
+    operation.hash,
+  );
+  const pieces = expression?.pieces ?? [];
+  const candidates = pieces.filter(
+    (piece) =>
+      piece.cvaName === target.definition &&
+      piece.literal &&
+      piece.cvaCall &&
+      isStaticCvaCall(piece.cvaCall) &&
+      piece.cvaInvocation &&
+      staticCvaArguments(piece.cvaInvocation) &&
+      (target.kind === 'variant'
+        ? piece.externalCva &&
+          piece.variant?.group === target.group &&
+          piece.variant?.option === target.option &&
+          piece.condition === `by the \`${target.group}\` variant`
+        : target.kind === 'base' &&
+          !piece.condition &&
+          piece.lockedBy &&
+          piece.cvaCall?.arguments[0] === piece.literal),
+  );
+  const piece = candidates[0];
+  const literal = piece?.literal;
+  if (
+    candidates.length !== 1 ||
+    !piece?.cvaCall ||
+    !literal ||
+    expression?.unresolvedCalls ||
+    expression?.repeatedCvaCalls.has(piece.cvaCall) ||
+    literal.start == null ||
+    literal.end == null
+  )
+    throw new Error(
+      'UNSUPPORTED_OPERATION: The selected cva class string is unavailable or ambiguous.',
+    );
+  const change = operation.change;
+  if (
+    change.type !== 'style' ||
+    !change.value ||
+    typeof change.value !== 'object' ||
+    Array.isArray(change.value)
+  )
+    throw new Error('INVALID_OPERATION: A cva edit needs a style change.');
+  const destination = piece.externalCva?.file ?? file;
+  let value = previous(destination, literal.start) ?? literal.value;
+  const breakpoint = operation.breakpoint ?? change.breakpoint;
+  const pseudo = operation.pseudoState ?? change.pseudoState;
+  for (const [property, next] of Object.entries(change.value)) {
+    if (property === 'className') throw new Error('INVALID_OPERATION: Select a style property.');
+    const plan = planClassEdit(
+      value.split(/\s+/).filter(Boolean),
+      property,
+      next,
+      breakpoint,
+      pseudo,
+      theme,
+    );
+    for (const other of pieces) {
+      if (
+        other === piece ||
+        (piece.variant &&
+          other.cvaCall === piece.cvaCall &&
+          (other.variant?.group === piece.variant.group ||
+            other.literal === piece.cvaCall.arguments[0]))
+      )
+        continue;
+      const otherStart = other.literal?.start;
+      const updated =
+        otherStart == null ? undefined : previous(other.externalCva?.file ?? file, otherStart);
+      const overlaps =
+        updated === undefined
+          ? other.tokens.some((token) =>
+              token.partial
+                ? token.prefix !== undefined && plan.overlapsPartial(token.prefix)
+                : plan.overlaps(token.name),
+            )
+          : updated.split(/\s+/).some((token) => token && plan.overlaps(token));
+      if (overlaps)
+        throw new Error(
+          'UNSUPPORTED_OPERATION: The property is also set outside the selected cva scope.',
+        );
+    }
+    value = updateClassString(value, property, next, breakpoint, pseudo, theme);
+  }
+  return {
+    file: destination,
+    dependencies: piece.externalCva?.chainFiles ?? [],
+    start: literal.start,
+    end: literal.end,
+    before: literal.value,
+    after: value,
+  };
+}
+
 /** With `scope`, className may be a cn/clsx/template/cva expression; without it, only a string. */
 function mutateClass(
   node: t.JSXElement,
@@ -1520,6 +1708,7 @@ export interface JSXMutation extends MutationScope {
       removeEmptyAttribute?: boolean;
       /** Edit one cva variant option instead of the element's own classes. */
       variant?: VariantOption;
+      cvaTarget?: CvaEditTarget;
     };
 }
 

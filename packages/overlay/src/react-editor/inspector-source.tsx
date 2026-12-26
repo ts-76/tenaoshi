@@ -562,7 +562,11 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
               ? (newRuleOptions(context).find((option) => option.value === newRuleKey(auto.file))
                   ?.label ?? 'New class in ' + stylesheetLabel(auto.file))
               : 'Choose a source');
-    const componentOptions = tailwindScopeOptions(sources);
+    const componentOptions = tailwindScopeOptions(sources).map((option) =>
+      option.cvaTarget && !snapshot.stagedMode
+        ? { ...option, reason: 'Choose Staged mode to review this shared cva edit.' }
+        : option,
+    );
     const resolvedScope = componentScope(componentOptions, tailwindPreference);
     const tailwindScope =
       resolvedScope.selected?.value ?? (componentOptions.length ? 'choose' : tailwindPreference);

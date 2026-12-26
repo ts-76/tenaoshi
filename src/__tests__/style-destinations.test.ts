@@ -17,6 +17,7 @@ import { createEditorSession } from '../../packages/overlay/src/react-editor/ses
 import type { CssDestination } from '../../packages/overlay/src/react-editor/editor-model.js';
 import {
   authoredCssRules,
+  componentScope,
   dedicatedInlineDestination,
   destinationReadOnly,
   matchesStyleWidth,
@@ -2400,4 +2401,16 @@ test('mixed Auto respects a narrower override and explicit choices when the prev
       { kind: 'css', destination: base },
     );
   }
+});
+
+test('only selects a shared cva base when the editor explicitly chooses it', () => {
+  const sharedBase = { definition: 'styles', kind: 'base' as const, dependencies: [] };
+  const options = tailwindScopeOptions({
+    ...sources,
+    editScopes: { component: 'Button', usages: [], variants: [], sharedBases: [sharedBase] },
+  });
+  const option = options.find(({ cvaTarget }) => cvaTarget === sharedBase);
+  expect(option).toBeDefined();
+  expect(componentScope(options).selected).toBeUndefined();
+  expect(componentScope(options, option?.value).selected?.cvaTarget).toEqual(sharedBase);
 });
