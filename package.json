@@ -93,7 +93,7 @@
     "@modelcontextprotocol/server": "2.5.0",
     "@vue/compiler-sfc": "^3.5.46",
     "chokidar": "^3.6.0",
-    "hono": "4.13.23",
+    "hono": "4.13.26",
     "html-dom-parser": "^8.0.0",
     "magic-string": "^1.4.5",
     "picocolors": "^1.0.0",

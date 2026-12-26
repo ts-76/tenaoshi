@@ -27,7 +27,7 @@
     "@tenaoshi/core": "workspace:^",
     "@tenaoshi/overlay": "workspace:^",
     "chokidar": "^3.6.0",
-    "hono": "4.13.23",
+    "hono": "4.13.26",
     "postcss": "^8.5.34",
     "semver": "^7.8.6",
     "ws": "^8.23.0",
