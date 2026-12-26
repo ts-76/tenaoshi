@@ -433,7 +433,7 @@ export const App = () => <>
       expect(output.join('\n')).toContain(
         supportsForm
           ? 'Elicitation observed: the server received a form response (accept).'
-          : 'Elicitation observed: that tool call used chat fallback',
+          : 'Elicitation observed: the tool asked the client to confirm the edit scope in chat.',
       );
       expect(output.join('\n')).not.toContain('Elicitation observed: unverified.');
       output.length = 0;

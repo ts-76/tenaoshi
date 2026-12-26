@@ -98,7 +98,7 @@ export async function printClientCheck(
   print('Elicitation documentation: ' + docs[name]);
   const status = await observedStatus(url, check);
   if (status === 'manual')
-    print('Elicitation observed: that tool call used chat fallback (protocol or form capability).');
+    print('Elicitation observed: the tool asked the client to confirm the edit scope in chat.');
   else if (status)
     print('Elicitation observed: the server received a form response (' + status + ').');
   else

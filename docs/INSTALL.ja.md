@@ -136,7 +136,7 @@ export default defineConfig({
 
 フォームに対応した MCP 2026-07-28 クライアントでは、選択要素だけに限定するか（`selected`）、ルールに一致する全要素を対象にするか（`shared`）を選べます。10 分以内に同じ引数と一度だけ使える `requestState` で再開します。対象のラベルと注釈本文を確認して選択します。フォームから拒否やキャンセルの回答が届くと、その注釈だけが理由付きで `needs_review` になります。`manual` の場合はチャットで確認して回答を待ちます。チャットで拒否やキャンセルの回答があれば、エージェントは `report_annotation_results` にその注釈の `needs_review` と理由を送り、変更ファイルは添付しません。他の注釈の処理は続けられます。回答は提案の範囲だけを決めます。適用前にエディターで差分を確認し、承認してください。
 
-実際の応答を診断するには、使用中のクライアントで `confirm_edit_scope` を呼び、ツール結果の `elicitationCheck` の値をエージェントに尋ねます。同じプロジェクトで、同じクライアント・スコープ・エディター URL を指定した `tenaoshi mcp doctor` に `--elicitation-check <id>` を加え、10 分以内に実行します。その呼び出しでチャット確認に切り替わったか、フォームの回答が届いたかが表示されます。フォームが画面に表示されたかは、クライアント側で確認します。対応する結果を取得できなければ `unverified` と表示されます。記録は結果だけをメモリに保持し、エディターを再起動すると消えます。
+実際の応答を診断するには、使用中のクライアントで `confirm_edit_scope` を呼び、ツール結果の `elicitationCheck` の値をエージェントに尋ねます。同じプロジェクトで、同じクライアント・スコープ・エディター URL を指定した `tenaoshi mcp doctor` に `--elicitation-check <id>` を加え、10 分以内に実行します。ツールがチャットでの範囲確認を案内したか、フォームの回答がサーバーに届いたかが表示されます。チャットの質問やフォームが表示されたかは、クライアントの画面で確認します。対応する結果を取得できなければ `unverified` と表示されます。記録は結果だけをメモリに保持し、エディターを再起動すると消えます。
 
 Tools・Resources・Prompts の件数は診断用クライアントが取得した結果です。実際に使うクライアントでもプロジェクトを読み込み直し、求められたらワークスペースやサーバーを承認して、ツール一覧を確認します。プロンプト選択欄があれば `inspect_selection` を選べるか確認します。Claude Code は MCP プロンプトをコマンドとして提供しています。VS Code の Copilot セッションは `.mcp.json` からプロジェクト設定を読み込みますが、エディターの MCP プロンプト選択欄は提供されません。[Claude Code のプロンプト](https://code.claude.com/docs/en/mcp#use-mcp-prompts-as-commands) · [VS Code Copilot の MCP 仕様](https://code.visualstudio.com/api/extension-guides/ai/mcp#prompts)
 
