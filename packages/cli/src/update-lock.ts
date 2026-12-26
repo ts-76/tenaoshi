@@ -1,5 +1,5 @@
 import { posix, relative, sep } from 'node:path';
-import { parse } from 'yaml';
+import { parseAllDocuments } from 'yaml';
 
 interface PackageEntry {
   version?: string;
@@ -40,12 +40,15 @@ export function lockedTenaoshi(
     if (typeof entry?.version === 'string' && !entry.link && !entry.inBundle)
       return { version: entry.version, integrity: entry.integrity };
   } else {
-    const lock: PnpmLock = parse(text, { maxAliasCount: 0 });
-    const reference = lock.importers?.[app]?.[target.group]?.tenaoshi?.version;
+    // pnpm 12 can store package-manager metadata in a separate first document.
+    const project = parseAllDocuments(text).at(-1);
+    if (project?.errors.length) throw project.errors[0];
+    const lock: PnpmLock | undefined = project?.toJS({ maxAliasCount: 0 });
+    const reference = lock?.importers?.[app]?.[target.group]?.tenaoshi?.version;
     if (typeof reference === 'string') {
       // An importer can select a peer-specific snapshot of the registry package.
       const version = reference.split('(', 1)[0];
-      const resolution = lock.packages?.['tenaoshi@' + version]?.resolution;
+      const resolution = lock?.packages?.['tenaoshi@' + version]?.resolution;
       if (resolution && !resolution.type) return { version, integrity: resolution.integrity };
     }
   }

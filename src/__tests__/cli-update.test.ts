@@ -52,6 +52,17 @@ function lockText(manager: string, appPath: string, version: string, integrity: 
     });
   }
   return [
+    ...(appPath === '.'
+      ? [
+          '---',
+          'lockfileVersion: 9.0',
+          'importers:',
+          '  .:',
+          '    packageManagerDependencies:',
+          '      pnpm: {specifier: 12.0.0, version: 12.0.0}',
+          '---',
+        ]
+      : []),
     'lockfileVersion: 9.0',
     'importers:',
     '  ' + appPath + ':',
