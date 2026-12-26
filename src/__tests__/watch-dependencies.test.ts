@@ -180,3 +180,25 @@ test('keeps extensionless component edges when a same-name stylesheet is added',
     reverse.neighbors.filter(({ node }) => node.id === after.node.id).map(({ edge }) => edge.kind),
   ).toEqual(['import', 'jsx']);
 });
+
+test('truncates a path when its edge is removed and the target node still exists', () => {
+  const { index, write, button } = fixture();
+  const start = () => index.start(loc('src/Button.tsx', 3), button, 'dependencies');
+  const root = start();
+  const declaration = root.neighbors.find(({ edge }) => edge.kind === 'declaration')!.node;
+  const token = index.branch(declaration.id, root.revision, 'dependencies', 'token').neighbors[0]
+    .node;
+  const trail = [
+    { id: declaration.id, direction: 'dependencies', kind: 'declaration' },
+    { id: token.id, direction: 'dependencies', kind: 'token' },
+    { id: declaration.id, direction: 'dependents', kind: 'token' },
+  ];
+  const follow = (revision: number, steps = trail) =>
+    index.read({ id: root.node.id, revision, direction: 'dependencies', trail: steps });
+  expect(follow(root.revision, trail.slice(0, 2))).toMatchObject({ node: token, pathLength: 2 });
+  expect(follow(root.revision)).toMatchObject({ node: declaration, pathLength: 3 });
+  write('src/Button.module.css', '.button { padding: 0; }');
+  const next = start();
+  expect(index.branch(token.id, next.revision, 'dependents').node.id).toBe(token.id);
+  expect(follow(next.revision)).toMatchObject({ node: declaration, pathLength: 1 });
+});

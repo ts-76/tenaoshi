@@ -34,6 +34,14 @@ export interface DependencyEdge {
 
 export type DependencyDirection = 'dependencies' | 'dependents';
 
+export const maxDependencyPath = 32;
+
+export interface DependencyPathStep {
+  id: string;
+  direction: DependencyDirection;
+  kind: DependencyKind;
+}
+
 export interface DependencyBranch {
   revision: number;
   node: DependencyNode;
@@ -41,10 +49,18 @@ export interface DependencyBranch {
   total: number;
   jsxReferences: number;
   limited: boolean;
+  pathLength?: number;
 }
 
 export type DependencyQuery = {
   direction: DependencyDirection;
   kind?: DependencyKind;
   offset?: number;
-} & ({ location: DependencyLocation; digest: string } | { id: string; revision: number });
+} & (
+  | { location: DependencyLocation; digest: string }
+  | {
+      id: string;
+      revision: number;
+      trail?: DependencyPathStep[];
+    }
+);

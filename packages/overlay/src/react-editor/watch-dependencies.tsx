@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import type {
-  DependencyBranch,
-  DependencyDirection,
-  DependencyKind,
-  DependencyNode,
-  DependencyQuery,
-  WatchSource,
+import {
+  maxDependencyPath,
+  type DependencyBranch,
+  type DependencyDirection,
+  type DependencyKind,
+  type DependencyNode,
+  type DependencyPathStep,
+  type DependencyQuery,
+  type WatchSource,
 } from '@tenaoshi/core';
 import { detailError, useMessages } from './language.js';
 import type { EditorSession } from './session.js';
@@ -62,11 +64,10 @@ export function WatchDependencies({
   const [kind, setKind] = useState<DependencyKind | ''>('');
   const [depth, setDepth] = useState(4);
   const [offset, setOffset] = useState(0);
-  const [trail, setTrail] = useState<DependencyNode[]>([]);
-  const [origin, setOrigin] = useState<DependencyNode>();
+  const [trail, setTrail] = useState<(DependencyPathStep & { label: string })[]>([]);
+  const [origin, setOrigin] = useState(0);
   const [refresh, setRefresh] = useState(0);
-  const focus = trail.at(-1) ?? origin;
-  const rootOffset = focus ? 0 : offset;
+  const rootOffset = trail.length ? 0 : offset;
   const rootQuery = useMemo<DependencyQuery | undefined>(() => {
     const position = source?.saved.node?.location;
     if (source && position)
@@ -80,21 +81,31 @@ export function WatchDependencies({
   }, [source, direction, kind, rootOffset]);
   const root = useBranch(editor, rootQuery, refresh);
   const revision = root?.branch?.revision;
+  const rootId = root?.branch?.node.id;
   const childQuery = useMemo<DependencyQuery | undefined>(() => {
-    if (focus && revision !== undefined)
-      return { id: focus.id, revision, direction, kind: kind || undefined, offset };
-  }, [focus, revision, direction, kind, offset]);
+    if (trail.length && rootId && revision !== undefined)
+      return { id: rootId, revision, trail, direction, kind: kind || undefined, offset };
+  }, [rootId, trail, revision, direction, kind, offset]);
   const child = useBranch(editor, childQuery, refresh);
-  const shown = focus && root?.branch ? child : root;
+  const shown = trail.length && root?.branch ? child : root;
   const branch = shown?.branch;
+  const pathLength = branch?.pathLength;
+  useEffect(() => {
+    if (pathLength !== undefined && pathLength < trail.length) {
+      setTrail(trail.slice(0, pathLength));
+      setOrigin(Math.min(origin, pathLength));
+      setOffset(0);
+    }
+  }, [pathLength, trail, origin]);
   const routes = branch
     ? [branch.node, ...branch.neighbors.map(({ node }) => node)].flatMap(({ route }) =>
         route && !/[[\]:*]/.test(route) ? [route] : [],
       )
     : [];
-  const exhausted = trail.length >= depth - 1;
-  function navigate(nodes: DependencyNode[]) {
-    setTrail(nodes);
+  const exhausted = trail.length >= maxDependencyPath || trail.length - origin >= depth - 1;
+  function navigate(length: number) {
+    setTrail(trail.slice(0, length));
+    setOrigin(Math.min(origin, length));
     setOffset(0);
   }
   function nodeLink(node: DependencyNode) {
@@ -115,8 +126,8 @@ export function WatchDependencies({
             value={direction}
             onChange={(event) => {
               setDirection(event.target.value as DependencyDirection);
-              setOrigin(focus);
-              navigate([]);
+              setOrigin(trail.length);
+              setOffset(0);
             }}
           >
             <option value="dependencies">{t('Depends on')}</option>
@@ -147,7 +158,7 @@ export function WatchDependencies({
             onChange={(event) => {
               const limit = Number(event.target.value);
               setDepth(limit);
-              navigate(trail.slice(0, limit - 1));
+              navigate(origin + limit - 1);
             }}
           >
             {[1, 2, 3, 4, 5, 6, 7, 8].map((value) => (
@@ -159,28 +170,17 @@ export function WatchDependencies({
           {t('Refresh dependencies')}
         </button>
       </div>
-      {(origin || !!trail.length) && (
+      {!!trail.length && (
         <nav aria-label={t('Dependency path')} className="watch-actions">
-          <button
-            type="button"
-            onClick={() => {
-              setOrigin(undefined);
-              navigate([]);
-            }}
-          >
+          <button type="button" onClick={() => navigate(0)}>
             {t('Start')}
           </button>
-          {origin && (
-            <button type="button" disabled={!trail.length} onClick={() => navigate([])}>
-              {origin.label}
-            </button>
-          )}
-          {trail.map((node, index) => (
+          {trail.slice(0, pathLength ?? trail.length).map((node, index) => (
             <button
               type="button"
-              key={node.id}
+              key={index + ':' + node.id}
               disabled={index === trail.length - 1}
-              onClick={() => navigate(trail.slice(0, index + 1))}
+              onClick={() => navigate(index + 1)}
             >
               {node.label}
             </button>
@@ -202,8 +202,8 @@ export function WatchDependencies({
           <ul className="watch-ast-tree">
             {branch.neighbors.map(({ node, edge }, index) => {
               const cycle =
-                (origin ?? root?.branch?.node)?.id === node.id ||
-                trail.some(({ id }) => id === node.id);
+                (origin === 0 && rootId === node.id) ||
+                trail.slice(Math.max(0, origin - 1)).some(({ id }) => id === node.id);
               const site = edge.site.file + ':' + edge.site.line + ':' + edge.site.column;
               const sourceNode = direction === 'dependencies' ? branch.node : node;
               return (
@@ -220,7 +220,16 @@ export function WatchDependencies({
                       {site}
                     </a>
                     {!cycle && !exhausted && node.kind !== 'unresolved' && (
-                      <button type="button" onClick={() => navigate([...trail, node])}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTrail([
+                            ...trail,
+                            { id: node.id, label: node.label, direction, kind: edge.kind },
+                          ]);
+                          setOffset(0);
+                        }}
+                      >
                         {t('Expand {0}', node.label)}
                       </button>
                     )}

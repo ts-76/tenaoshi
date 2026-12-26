@@ -133,8 +133,14 @@ createRoot(document.querySelector('#app')).render(<><Button /><Button /><button 
     /tokens\.css:1:9$/,
   );
   await button('Pin target', drawer).click();
+  await expand(':root · --space-md');
+  const dependencyPath = dependencies.getByRole('navigation', { name: 'Dependency path' });
+  await button(':root · --space-md', dependencyPath).waitFor();
   await write('Button.module.css', '\n.button { padding: var(--space-lg); }');
+  await button('Refresh dependencies', dependencies).click();
   await dependencies.getByText('Token · --space-lg · Unverified', { exact: true }).waitFor();
+  assert.equal(await button(':root · --space-md', dependencyPath).count(), 0);
+  await button('.button · padding', dependencyPath).waitFor();
   await write('Button.module.css', '.button { padding: var(--space-md); }');
   await dependencies.getByRole('link', { name: ':root · --space-md', exact: true }).waitFor();
   await direction.selectOption('dependents');

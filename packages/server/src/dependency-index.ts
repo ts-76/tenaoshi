@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { maxDependencyPath } from '@tenaoshi/core';
 import type {
   DependencyBranch,
   DependencyDirection,
@@ -169,7 +170,43 @@ export class DependencyIndex {
       !Number.isSafeInteger(query.revision)
     )
       throw Error('Invalid dependency branch.');
-    return this.branch(query.id, query.revision, direction, kind, offset);
+    const { id, revision, trail } = query;
+    if (trail === undefined) return this.branch(id, revision, direction, kind, offset);
+    if (
+      !Array.isArray(trail) ||
+      trail.length > maxDependencyPath ||
+      trail.some(
+        (step) =>
+          !step ||
+          typeof step.id !== 'string' ||
+          step.id.length > 8192 ||
+          !kinds.has(step.kind) ||
+          (step.direction !== 'dependencies' && step.direction !== 'dependents'),
+      )
+    )
+      throw Error('Invalid dependency path.');
+    if (revision !== this.revision) throw Error('Dependencies changed. Refresh Watch AST.');
+    let focus = id;
+    let pathLength = 0;
+    for (const step of trail) {
+      const [from, to] = step.direction === 'dependencies' ? [focus, step.id] : [step.id, focus];
+      const connected =
+        this.nodes.has(step.id) &&
+        [...(this.outgoing.get(from) ?? [])].some(
+          ({ reference, target }) =>
+            reference.kind === step.kind &&
+            ('node' in target
+              ? target.node === to
+              : 'key' in target && this.members.get(target.key)?.has(to)),
+        );
+      if (!connected) break;
+      focus = step.id;
+      pathLength++;
+    }
+    return {
+      ...this.branch(focus, revision, direction, kind, pathLength === trail.length ? offset : 0),
+      pathLength,
+    };
   }
 
   private list(rootFile: string) {
