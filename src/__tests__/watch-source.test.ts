@@ -1,4 +1,5 @@
-import { afterEach, expect, test } from 'vite-plus/test';
+import { realpathSync } from 'node:fs';
+import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { computeNodeHash } from '@tenaoshi/core';
 import { AnnotationStore } from '../../packages/server/src/annotation-store.js';
 import { HistoryStore } from '../../packages/server/src/history-manager.js';
@@ -207,4 +208,42 @@ test.each([
     expect(watch.proposals[0].error).toContain('could not be matched');
   }
   expect(project.read()).toBe(before);
+});
+
+test('notifies Watch AST when an external edit restores the bytes saved by Undo', async () => {
+  const project = await startTestProject();
+  const original = '.target { width: 120px; height: 45px; }';
+  project.write('app.css', original);
+  const client = await project.connect();
+  const watcher = (project.server as any).watcher;
+  await vi.waitFor(() => {
+    expect(watcher.getWatched()[realpathSync(project.root)]).toContain('app.css');
+  });
+  const target = {
+    kind: 'css',
+    file: 'app.css',
+    selector: '.target',
+    media: null,
+    property: 'width',
+  };
+  const edit = { ...target, value: '144px' };
+  const saved = await request(
+    client,
+    project.edit({ type: 'css-rule', value: edit }, '.', 'app.css'),
+  );
+  expect(saved.success, saved.error).toBe(true);
+  expect((await request(client, { type: 'UNDO' })).success).toBe(true);
+  expect(project.read('app.css')).toBe(original);
+
+  const updates: string[] = [];
+  client.on('message', (data) => {
+    const message = JSON.parse(String(data));
+    if (message.type === 'external-source-change' && message.file === 'app.css')
+      updates.push(project.read('app.css'));
+  });
+  const external = original.replace('width: 120px; ', '');
+  project.write('app.css', external);
+  await vi.waitFor(() => expect(updates).toContain(external));
+  project.write('app.css', original);
+  await vi.waitFor(() => expect(updates).toContain(original));
 });

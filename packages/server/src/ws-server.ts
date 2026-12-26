@@ -653,6 +653,8 @@ export class TenaoshiServer {
           ],
         });
         const notifyExternalSource = (filePath: string) => {
+          // A later external restore may contain the same bytes as an earlier editor write.
+          this.lastSelfWrites.delete(normalizePathKey(filePath));
           if (/\.(?:[cm]?[jt]sx?|s?css|vue|svelte|astro|html)$/i.test(filePath))
             this.broadcast({
               type: 'external-source-change',
