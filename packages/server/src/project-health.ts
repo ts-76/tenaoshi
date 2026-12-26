@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process';
 import { accessSync, constants, statSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { createConnection } from 'node:net';
 import { dirname } from 'node:path';
 import { diagnoseProject, type ProjectHealthReport } from '@tenaoshi/core';
 import type { ProjectPaths } from './project-paths.js';
+import { runningBuild } from './build-identity.js';
 
 function previewListening(port: number) {
   return new Promise<boolean>((resolve) => {
@@ -59,19 +59,6 @@ function writeAccess(paths: ProjectPaths, selected?: string): ProjectHealthRepor
   }
 }
 
-function runningVersion() {
-  const require = createRequire(import.meta.url);
-  try {
-    const local = require('../package.json');
-    const published = local.name === 'tenaoshi' ? local : require('../../../package.json');
-    return typeof published.version === 'string' && /^[\w.+-]{1,80}$/.test(published.version)
-      ? (published.version as string)
-      : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 export async function projectHealth(
   paths: ProjectPaths,
   ports: { editor: number; preview: number; hosted: boolean },
@@ -90,6 +77,11 @@ export async function projectHealth(
     writable: writeAccess(paths, selectedFile),
     git,
     mcpAvailable,
-    version: runningVersion(),
+    version: runningBuild?.version,
+    environment: {
+      mode: ports.hosted ? 'hosted' : 'proxy',
+      platform: process.platform,
+      nodeMajor: Number(process.versions.node.split('.')[0]),
+    },
   };
 }

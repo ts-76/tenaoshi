@@ -20,6 +20,9 @@ const japanese: Record<string, string> = {
   'Revoke direct MCP access before changing pages.':
     'ページを切り替える前に MCP の直接編集許可を取り消してください。',
   'There are no staged changes to review.': '確認するステージ済みの変更がありません。',
+  'Review the draft from the first edit guide.': '初回編集ガイドから下書きを確認してください。',
+  'Finish or skip the first edit guide first.':
+    '初回編集ガイドを完了するか、スキップしてください。',
   'There is no change to undo.': '元に戻せる変更がありません。',
   'There is no change to redo.': 'やり直せる変更がありません。',
   Command: '操作',

@@ -1,0 +1,37 @@
+.first-edit-guide {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--editor-border);
+  color: var(--color-text-primary);
+}
+.first-edit-instruction {
+  min-width: 0;
+}
+.first-edit-instruction h2,
+.first-edit-instruction p {
+  margin: 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.first-edit-instruction small {
+  margin-inline-start: 4px;
+  color: var(--editor-muted);
+}
+.first-edit-actions,
+.first-edit-help footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.first-edit-help {
+  padding: 16px;
+  max-width: min(440px, calc(100% - 24px));
+}
+.first-edit-help h2 {
+  margin: 0;
+  font-size: 16px;
+}

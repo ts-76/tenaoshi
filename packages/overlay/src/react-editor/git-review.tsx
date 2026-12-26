@@ -6,6 +6,7 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { GitBranch } from 'lucide-react';
 import type { EditorConfig } from '../editor-html.js';
+import type { EditorSnapshot } from './editor-model.js';
 import './git-review.css';
 
 type Status = {
@@ -15,7 +16,13 @@ type Status = {
   files: { path: string; status: string }[];
   managed?: { base: string; start: string; pushed?: string; url?: string };
 };
-export function GitReview({ config, disabled }: { config: EditorConfig; disabled: boolean }) {
+export function GitReview({
+  config,
+  snapshot,
+}: {
+  config: EditorConfig;
+  snapshot: EditorSnapshot;
+}) {
   const t = useMessages();
   const dialog = useRef<HTMLDialogElement>(null);
   const [state, setState] = useState<Status>();
@@ -26,7 +33,12 @@ export function GitReview({ config, disabled }: { config: EditorConfig; disabled
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const locked = busy || disabled;
+  const locked =
+    busy ||
+    snapshot.connection !== 'ready' ||
+    snapshot.saving ||
+    snapshot.hasDraft ||
+    Boolean(snapshot.firstEditActive);
   async function request(operation: string, text?: string) {
     if (locked) return;
     setBusy(true);

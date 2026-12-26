@@ -89,3 +89,11 @@ export { assetPaste, markLayerCopy } from './window-messages.js';
 export { motionUtility } from './motion-utility.js';
 export { diagnose as diagnoseProject, inspectConfig, type ViteTarget } from './project-doctor.js';
 export type { ProjectHealthReport } from './project-health.js';
+export type {
+  BuildIdentity,
+  CheckResult,
+  InstalledBuild,
+  MainVersion,
+  PublishedVersion,
+  UpdateReport,
+} from './update-report.js';

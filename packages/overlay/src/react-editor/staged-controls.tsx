@@ -11,7 +11,7 @@ import {
   type Ref,
 } from 'react';
 import { Button } from '@astryxdesign/core/Button';
-import type { SourcePreviewFile } from '@tenaoshi/core';
+import type { HistoryReceipt, SourcePreviewFile } from '@tenaoshi/core';
 import type { StagedChanges } from './staged.js';
 import './staged-controls.css';
 
@@ -21,6 +21,10 @@ const conflictReasons = {
   overlap: 'The draft and current source change the same property or text.',
   unmatched: 'The original target could not be matched safely in the current source.',
 };
+
+export interface StagedReviewHandle {
+  openReview(guided?: boolean): boolean;
+}
 
 export function SourceDiff({ files }: { files: SourcePreviewFile[] }) {
   const t = useMessages();
@@ -85,19 +89,30 @@ export function StagedControls({
   editor,
   controller,
   disabled,
+  guide,
 }: {
-  ref?: Ref<{ openReview(): boolean }>;
+  ref?: Ref<StagedReviewHandle>;
   impactContext: ImpactContext;
   editor: import('./session.js').EditorSession;
   controller: StagedChanges;
   disabled?: boolean;
+  guide: {
+    kind: string;
+    confirm: string;
+    apply: string;
+    conflict: string;
+    applied(receipt: HistoryReceipt | void): void;
+  };
 }) {
   const t = useMessages();
 
-  const { mode, count, review, applying } = useSyncExternalStore(
-    controller.subscribe,
-    controller.getSnapshot,
-  );
+  const {
+    mode,
+    count,
+    review,
+    applying,
+    guide: guided,
+  } = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const modes = useRef<HTMLSelectElement>(null);
@@ -112,29 +127,32 @@ export function StagedControls({
     else if ((!open || !count) && element.open) element.close();
   }, [open, count]);
 
-  function openReview() {
-    if (!controller.getSnapshot().count) return false;
+  function openReview(forGuide = false) {
+    const current = controller.getSnapshot();
+    if (!current.count || forGuide !== Boolean(current.guide)) return false;
     setOpen(true);
-    if (!disabled) void controller.review();
+    if (!disabled && (!forGuide || current.review.status !== 'ready')) void controller.review();
     return true;
   }
   useImperativeHandle(ref, () => ({ openReview }));
 
   return (
     <div className="staged-controls">
-      <select
-        aria-label={t('Writeback mode')}
-        ref={modes}
-        value={mode}
-        disabled={disabled || count > 0 || applying}
-        onChange={(event) =>
-          controller.setMode(event.target.value === 'staged' ? 'staged' : 'instant')
-        }
-      >
-        <option value="instant">{t('Instant')}</option>
-        <option value="staged">{t('Staged')}</option>
-      </select>
-      {count > 0 && (
+      {!guided && (
+        <select
+          aria-label={t('Writeback mode')}
+          ref={modes}
+          value={mode}
+          disabled={disabled || count > 0 || applying}
+          onChange={(event) =>
+            controller.setMode(event.target.value === 'staged' ? 'staged' : 'instant')
+          }
+        >
+          <option value="instant">{t('Instant')}</option>
+          <option value="staged">{t('Staged')}</option>
+        </select>
+      )}
+      {!guided && count > 0 && (
         <Button
           label={t('Review changes')}
           size="sm"
@@ -145,7 +163,7 @@ export function StagedControls({
               {count}
             </span>
           }
-          onClick={openReview}
+          onClick={() => openReview()}
         />
       )}
       <dialog
@@ -165,6 +183,11 @@ export function StagedControls({
             <div>
               <h2 id={titleId}>{t('Source changes')}</h2>
               <p>{t(count === 1 ? '{0} staged edit' : '{0} staged edits', count)}</p>
+              {guided && (
+                <p>
+                  <strong>{guide.kind}</strong> · {guide.confirm}
+                </p>
+              )}
             </div>
             <Button
               label={t('Close')}
@@ -203,6 +226,7 @@ export function StagedControls({
                   )}
                   {conflict.file && <> · {conflict.file}</>}
                 </p>
+                {guided && conflict.reason && <p>{guide.conflict}</p>}
                 <h3>{t('Original → draft')}</h3>
                 {conflict.draft.length ? (
                   <SourceDiff files={conflict.draft} />
@@ -253,23 +277,30 @@ export function StagedControls({
                   isDisabled={applying}
                   onClick={() => setOpen(false)}
                 />
-                <Button
-                  label={t('Reload preview and compare')}
-                  size="sm"
-                  variant="secondary"
-                  isDisabled={disabled || applying}
-                  onClick={editor.reloadStagedPreview}
-                />
+                {!guided && (
+                  <Button
+                    label={t('Reload preview and compare')}
+                    size="sm"
+                    variant="secondary"
+                    isDisabled={disabled || applying}
+                    onClick={editor.reloadStagedPreview}
+                  />
+                )}
               </>
             )}
             {review.status === 'ready' && !conflict?.reason ? (
               <Button
-                label={t(conflict ? 'Apply to current source' : 'Apply changes')}
+                label={
+                  guided ? guide.apply : t(conflict ? 'Apply to current source' : 'Apply changes')
+                }
                 size="sm"
                 variant="primary"
                 isLoading={applying}
                 isDisabled={disabled || applying || !review.reviewId || !review.files.length}
-                onClick={() => void controller.apply()}
+                onClick={() => {
+                  if (guided) void controller.apply(true).then(guide.applied);
+                  else void controller.apply();
+                }}
               />
             ) : (
               <Button

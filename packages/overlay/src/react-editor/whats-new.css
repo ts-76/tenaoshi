@@ -37,6 +37,11 @@
   max-height: min(700px, calc(100dvh - 32px));
 }
 
+.whats-new-actions {
+  display: flex;
+  gap: 6px;
+}
+
 .whats-new-notes {
   overflow: auto;
   padding: 12px 16px 20px;

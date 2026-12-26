@@ -166,6 +166,11 @@ export interface HistoryEntry {
   squashWindowMs?: number;
 }
 
+export interface HistoryReceipt {
+  entryId: string;
+  revision: string;
+}
+
 export interface JumpToHistoryMessage {
   type: 'JUMP_TO_HISTORY';
   revision?: string;

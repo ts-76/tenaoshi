@@ -2,6 +2,7 @@ import {
   MAX_STAGED_FILES,
   MAX_STAGED_OPERATIONS,
   type AppendModuleClassChange,
+  type HistoryReceipt,
   type SourcePreviewFile,
   type StylexChange,
   type StyleState,
@@ -70,6 +71,7 @@ export interface StagedSnapshot {
   count: number;
   review: Review;
   applying: boolean;
+  guide?: 'editing' | 'saved';
 }
 
 export function createStagedChanges(options: {
@@ -77,7 +79,8 @@ export function createStagedChanges(options: {
   capture(draftId: string, files: { filePath: string; expectedDigest: string }[]): void;
   release(draftId: string): void;
   requestPreview(edits: StagedEdit[], draftId: string): Promise<SourcePreviewResult>;
-  apply(edits: StagedEdit[], reviewId: string): Promise<void>;
+  apply(edits: StagedEdit[], reviewId: string, guided: boolean): Promise<HistoryReceipt | void>;
+  guideSelection?(): string | undefined;
   onChange?(snapshot: StagedSnapshot): void;
 }) {
   const drafts = new Map<string, Draft>();
@@ -85,6 +88,9 @@ export function createStagedChanges(options: {
   let draftId: string | undefined;
   let replayBlocked = false;
   let deferredReplay: Parameters<typeof replay>[0];
+  let previousMode: Mode;
+  let guideTarget: string | undefined;
+  let guideRevision = 0;
   let state: StagedSnapshot = {
     mode: 'instant',
     count: 0,
@@ -146,6 +152,8 @@ export function createStagedChanges(options: {
   function stageMany(entries: { edit: StagedEdit; target?: PreviewTarget }[]) {
     if (state.mode !== 'staged' || state.applying)
       throw new Error('Wait for the staged save to finish.');
+    if (state.guide && (state.guide !== 'editing' || !guideTarget))
+      throw new Error('Select one editable layer for the first edit guide.');
     const next = new Map(drafts);
     const affected = new Set<string>();
     for (const { edit, target } of entries) {
@@ -389,6 +397,15 @@ export function createStagedChanges(options: {
       : undefined;
   }
 
+  function syncGuideTarget() {
+    if (state.guide !== 'editing' || state.applying) return;
+    const target = options.guideSelection?.();
+    if (target === guideTarget) return;
+    guideTarget = target;
+    guideRevision++;
+    if (drafts.size) clear(false);
+  }
+
   async function review() {
     const draft = draftForReview();
     if (!draft || state.applying || state.review.status === 'loading') return;
@@ -418,15 +435,19 @@ export function createStagedChanges(options: {
     return error instanceof Error ? error.message : String(error);
   }
 
-  async function apply() {
+  async function apply(guided = false) {
+    if (guided ? state.guide !== 'editing' : Boolean(state.guide)) return;
+    syncGuideTarget();
     const { review } = state;
     if (state.applying || review.status !== 'ready' || !review.reviewId || !review.files.length)
       return;
     const edits = [...drafts.values()].map(({ edit: { newRuleFile: _, ...edit } }) => edit);
     update({ applying: true });
     try {
-      await options.apply(edits, review.reviewId);
+      const receipt = await options.apply(edits, review.reviewId, guided);
+      if (guided && receipt) update({ guide: 'saved' });
       clear(true);
+      return receipt;
     } catch (error) {
       update({ review: { status: 'error', error: errorMessage(error) }, applying: false });
     }
@@ -441,7 +462,29 @@ export function createStagedChanges(options: {
       };
     },
     setMode(mode: Mode) {
-      if (!drafts.size && !state.applying) update({ mode });
+      if (!state.guide && !drafts.size && !state.applying) update({ mode });
+    },
+    startGuide(saved: boolean) {
+      if (state.guide || drafts.size || state.applying) return false;
+      previousMode = state.mode;
+      guideTarget = options.guideSelection?.();
+      guideRevision++;
+      update({ mode: 'staged', guide: saved ? 'saved' : 'editing' });
+      return true;
+    },
+    stopGuide() {
+      if (!state.guide || state.applying) return false;
+      if (drafts.size) clear(false);
+      guideTarget = undefined;
+      guideRevision++;
+      update({ mode: previousMode, guide: undefined });
+      return true;
+    },
+    syncGuideTarget,
+    guideRevision: () => guideRevision,
+    checkGuideRevision(revision: number) {
+      if (revision !== guideRevision)
+        throw new Error('The first edit guide or its selection changed. Try editing again.');
     },
     stage,
     stageMany,
