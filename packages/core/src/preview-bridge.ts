@@ -93,11 +93,26 @@ export function tenaoshiBridge(
   // A module can throw before creating the app without opening a framework
   // error overlay. Report only the startup failure, without error details.
   let startupError = false;
+  let renderedSource = false;
+  function hasRenderedSource() {
+    if (!renderedSource) {
+      // Vite can stamp the empty HTML mount point before the app renders.
+      const candidates = document.querySelectorAll(
+        'body [__TENAOSHI_SOURCE_ATTR__]:not(script, style, noscript, template, meta, link, title)',
+      );
+      renderedSource = Array.prototype.some.call(candidates, function (element) {
+        const { width, height } = element.getBoundingClientRect();
+        return width > 0 && height > 0 && window.getComputedStyle(element).visibility === 'visible';
+      });
+    }
+    return renderedSource;
+  }
   function hasAppContent() {
     const body = document.body;
-    return !!(
-      body?.innerText?.trim() ||
-      body?.querySelector('button, canvas, iframe, img, input, select, svg, textarea, video')
+    return (
+      hasRenderedSource() ||
+      !!body?.innerText?.trim() ||
+      !!body?.querySelector('button, canvas, iframe, img, input, select, svg, textarea, video')
     );
   }
   window.addEventListener('error', function (event) {
@@ -485,6 +500,8 @@ export function tenaoshiBridge(
     selectionTreeDirty = true;
     var body = document.body;
     if (!body) return;
+    // Remember a successful source render even if a later render empties the tree.
+    hasRenderedSource();
     elementInstances.reset();
     var tree = [];
     for (var i = 0; i < body.children.length; i++) {
