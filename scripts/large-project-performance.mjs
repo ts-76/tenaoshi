@@ -345,7 +345,7 @@ export function ${name}() {
     await measure('graph', async () => {
       await showGraph();
       const graph = drawer.getByRole('region', { name: 'Dependencies' });
-      await graph.getByText(/static relationships/).waitFor();
+      await graph.getByRole('link', { name: 'style.css', exact: true }).waitFor();
       await graph.getByText(/\b1 rendered instances/).waitFor();
       await rendered();
     });
