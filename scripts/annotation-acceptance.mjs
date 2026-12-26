@@ -993,6 +993,13 @@ async function runAcceptance() {
   assert.equal(await readFile(filename, 'utf8'), replacement);
   assert.equal(await readFile(tokensFile, 'utf8'), tokenCss.replace('#123456', '#abcdef'));
   assert.deepEqual(await frame.locator('h1').evaluate(inspectHeading), afterHeading);
+  // The proposal replaced the source file and shifted the previous selection's stamp.
+  await page
+    .getByRole('main', { name: 'Canvas' })
+    .getByText('The previous selection could not be matched.', { exact: false })
+    .waitFor();
+  await frame.locator('[data-tenaoshi-selected]').waitFor({ state: 'detached' });
+  assert.ok(await page.getByRole('button', { name: 'Annotate layer', exact: true }).isDisabled());
   await captureAcceptance(page, 'proposal-applied');
   runDiagnostics.step('Undo proposal and verify restored files');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
