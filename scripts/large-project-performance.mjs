@@ -32,7 +32,12 @@ const root = await mkdtemp(join(scratch, 'large-project-'));
 let vite, editor, browser;
 let browserVersion;
 let heap;
-const selectionSoakCount = 20;
+const selectionSoakCount = Number(process.env.TENAOSHI_BENCH_SELECTIONS ?? 20);
+assert.ok(
+  Number.isSafeInteger(selectionSoakCount) &&
+    selectionSoakCount >= 2 &&
+    selectionSoakCount % 2 === 0,
+);
 try {
   const put = (file, source) => writeFile(join(root, file), source);
   const readSheet = () => readFile(join(root, 'style.css'), 'utf8');
@@ -82,11 +87,26 @@ export function ${name}() {
     assert.ok(Number.isFinite(duration));
     return duration * 1000;
   }
+  const browserSession = await browser.newBrowserCDPSession();
   async function heapUsed() {
     await cdp.send('HeapProfiler.collectGarbage');
     const { usedSize } = await cdp.send('Runtime.getHeapUsage');
     global.gc();
-    return { rendererBytes: usedSize, nodeBytes: process.memoryUsage().heapUsed };
+    const { heapUsed: nodeBytes, rss: nodeRss } = process.memoryUsage();
+    const { processInfo } = await browserSession.send('SystemInfo.getProcessInfo');
+    const ids = new Set(processInfo.map(({ id }) => id));
+    let browserRss = null;
+    if (['darwin', 'linux'].includes(platform())) {
+      const rows = execFileSync('ps', ['-axo', 'pid=,rss='], { encoding: 'utf8' })
+        .trim()
+        .split('\n');
+      browserRss = rows.reduce((sum, row) => {
+        const [pid, kib] = row.trim().split(/\s+/).map(Number);
+        return ids.has(pid) ? sum + kib * 1024 : sum;
+      }, 0);
+      assert.ok(browserRss > 0);
+    }
+    return { rendererBytes: usedSize, nodeBytes, nodeRss, browserRss };
   }
 
   const button = (name) => page.getByRole('button', { name, exact: true });
@@ -310,6 +330,26 @@ export function ${name}() {
     await undo.click();
     await widthIs(80);
     assert.equal(await readSheet(), sheet);
+    await other.click();
+    await targetLayer.click();
+    await selected.waitFor();
+    await button('Watch AST').click();
+    const drawer = page.getByRole('complementary', { name: 'Watch AST' });
+    await drawer
+      .locator('.watch-location')
+      .getByText(/App\.tsx:/)
+      .waitFor();
+    const showGraph = await pointerClick(
+      drawer.getByRole('button', { name: 'Dependencies', exact: true }),
+    );
+    await measure('graph', async () => {
+      await showGraph();
+      const graph = drawer.getByRole('region', { name: 'Dependencies' });
+      await graph.getByText(/static relationships/).waitFor();
+      await graph.getByText(/1 rendered instances/).waitFor();
+      await rendered();
+    });
+    await drawer.getByRole('button', { name: 'Close', exact: true }).click();
     samples.push(current);
     console.error('Completed trial %d/%d', i + 1, trials);
 
@@ -317,6 +357,20 @@ export function ${name}() {
     if (i + 1 === Math.ceil(trials / 2)) heap.mid = await heapUsed();
   }
   heap.last = await heapUsed();
+
+  // An edit outside the editor must be visible on the next catalog request.
+  const file = 'components/Card0599.tsx';
+  const original = await readFile(join(root, file), 'utf8');
+  await put(file, original.replaceAll('Card0599', 'Tile0599'));
+  await button('Command palette').click();
+  await palette.getByRole('combobox').fill('部品 Tile0599');
+  await palette.getByRole('option').filter({ hasText: 'Tile0599' }).waitFor();
+  await page.keyboard.press('Escape');
+  await palette.waitFor({ state: 'hidden' });
+  assert.equal(
+    await readFile(join(root, file), 'utf8'),
+    original.replaceAll('Card0599', 'Tile0599'),
+  );
 
   // Compare the same active selection in one document after warming both rows.
   async function selectForSoak(name) {
@@ -327,12 +381,19 @@ export function ${name}() {
   await selectForSoak('Other target');
   await selectForSoak('Edit target');
   await rendered();
+  const soakStart = performance.now();
+  heap.checkpoints = [];
   heap.beforeSelectionSoak = await heapUsed();
   for (let i = 0; i < selectionSoakCount; i++) {
     await selectForSoak(i % 2 ? 'Edit target' : 'Other target');
+    if ((i + 1) % 100 === 0 && i + 1 < selectionSoakCount) {
+      await rendered();
+      heap.checkpoints.push({ selections: i + 1, ...(await heapUsed()) });
+    }
   }
   await rendered();
   heap.afterSelectionSoak = await heapUsed();
+  heap.soakMs = performance.now() - soakStart;
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();
