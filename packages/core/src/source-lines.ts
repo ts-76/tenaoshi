@@ -10,7 +10,8 @@ export function indexSourceLines(source: string) {
       const start = starts[line - 1];
       if (start === undefined || !Number.isInteger(column) || column < 1) return -1;
       const offset = start + column - 1;
-      return offset < (starts[line] ?? source.length) ? offset : -1;
+      const nextStart = starts[line] ?? source.length + 1;
+      return offset < nextStart ? offset : -1;
     },
     positionAt(offset: number): { line: number; column: number } {
       let low = 0;
