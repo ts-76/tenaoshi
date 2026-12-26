@@ -465,6 +465,28 @@ async function runAcceptance() {
     assert.equal(await read(), source);
     assert.equal(await read('app.css'), css);
   }
+  await select('Static child');
+  const resize = page.getByRole('button', { name: 'Resize from the right edge', exact: true });
+  const resizeBox = await resize.boundingBox();
+  assert.ok(resizeBox);
+  const resizeX = resizeBox.x + resizeBox.width / 2;
+  const resizeY = resizeBox.y + resizeBox.height / 2;
+  const inlineWidth = (target) => target.evaluate((el) => el.style.width);
+  await page.mouse.move(resizeX, resizeY);
+  await page.mouse.down();
+  await page.mouse.move(resizeX + 30, resizeY, { steps: 4 });
+  const activeWidth = await pollPreview(() => inlineWidth(child), Boolean);
+  assert.ok(activeWidth);
+  assert.equal(
+    await pollPreview(() => inlineWidth(mirror), (width) => width === activeWidth),
+    activeWidth,
+  );
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  assert.equal(await pollPreview(() => inlineWidth(mirror), (width) => width === ''), '');
+  assert.equal(await read('app.css'), css);
+  console.log('PASS same-page resize preview and Escape restore the comparison board');
+
   const stageBoardText = async () => {
     await select('Static child');
     await page.getByLabel('Writeback mode').selectOption('staged');

@@ -604,6 +604,21 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
       tailwindScope,
       chooseTailwindScope,
       target,
+      previewMedia(properties: string[]) {
+        const conditions = new Set<string | undefined>();
+        for (const property of properties) {
+          const route = resolveStyleDestination(context, property);
+          if (!route) return null;
+          let condition: string | null | undefined;
+          if (route.kind === 'css') condition = route.destination.rule.media;
+          else if (route.kind === 'stylex') condition = route.condition.media;
+          else if (route.kind === 'new-rule') condition = route.media;
+          else if (route.breakpoint && breakpoint)
+            condition = `(min-width: ${breakpoint.minWidth}px)`;
+          conditions.add(condition?.replace(/^@media\s+/, ''));
+        }
+        return conditions.size > 1 ? null : conditions.values().next().value;
+      },
       chooseState,
       // Auto resolves each dimension on save. A Tailwind scope issue must not
       // prevent a gesture targeting authored CSS or StyleX.

@@ -1628,6 +1628,11 @@ export function tenaoshiBridge(
         operation.channel === 'canvas' &&
         operation.styles
       ) {
+        if (typeof operation.media === 'string' && !window.matchMedia(operation.media).matches) {
+          previewOverrides.clearStyle(target, 'canvas');
+          comparisonStyles.delete(target);
+          return;
+        }
         previewOverrides.applyStyle(target, operation.styles, 'canvas');
         comparisonStyles.add(target);
       }

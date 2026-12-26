@@ -453,7 +453,10 @@ export function CanvasEditing({
       resize.frame = undefined;
       if (!resize.preview) return;
       resize.previewed = true;
-      editor.setCanvasStylePreview(resize.target, resize.preview.styles);
+      editor.setCanvasStylePreview(resize.target, resize.preview.styles, {
+        media: resize.styleScope.previewMedia(Object.keys(resize.preview.styles)),
+        state: resize.styleScope.state,
+      });
       void inspectLanding(resize);
       setOffset(resize.preview.offset);
       const next = resize.preview.alignment;
