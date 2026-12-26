@@ -101,5 +101,8 @@ export type {
   MainVersion,
   ProjectTechnology,
   PublishedVersion,
+  Release,
+  ReleaseCategory,
+  ReleaseNote,
   UpdateReport,
 } from './update-report.js';

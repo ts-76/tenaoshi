@@ -47,6 +47,9 @@ the `annotations` feature ID to offer a shortcut to that panel when it is availa
 Use `targets` (`vite`, `astro`, `next`, `tailwind`, or `mcp`) for notes about specific setups.
 Set `migration: true` on any note that calls for action when upgrading. The editor always shows
 these notes and the breaking changes for the update range.
+Keep this data in the same path on each release tag. Earlier editors read it from the
+`v<version>` tags of versions listed on npm, so they can display migration instructions
+before the user updates. Both the release check and the editor server validate this format.
 
 ```sh
 node scripts/release-notes.mjs --write

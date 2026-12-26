@@ -27,8 +27,9 @@ const labels = {
     noTarget: 'No newer version is known.',
     localBuild: 'The running build may differ from the published release.',
     previous: 'The published version list is from a previous check.',
+    previousNotes: 'Some release notes are from a previous check.',
     unverified: 'Could not verify that the release history is complete.',
-    missing: 'Missing bundled notes',
+    missing: 'Release notes unavailable',
     required: 'Required changes',
     restart: 'Restart after updating',
     restartSteps:
@@ -39,7 +40,7 @@ const labels = {
     unverifiedTechnology: 'Unverified',
     all: 'Show all changes',
     changes: 'Other changes',
-    noChanges: 'No other matching changes in the bundled notes.',
+    noChanges: 'No other matching changes in the release notes.',
   },
   ja: {
     target: '更新先',
@@ -48,8 +49,9 @@ const labels = {
     noTarget: '更新先の候補を確認できません。',
     localBuild: '実行中のビルドは公開版と内容が異なる場合があります。',
     previous: '公開版一覧は前回確認時の結果です。',
+    previousNotes: '一部のリリースノートは前回取得した内容です。',
     unverified: 'リリース履歴に欠落がないか確認できません。',
-    missing: 'リリースノートが同梱されていない版',
+    missing: 'リリースノートを確認できない版',
     required: '必須の変更',
     restart: '更新後の再起動',
     restartSteps:
@@ -60,7 +62,7 @@ const labels = {
     unverifiedTechnology: '利用状況を未確認',
     all: 'すべての変更を表示',
     changes: 'その他の変更',
-    noChanges: '同梱のリリースノートに該当する変更はありません。',
+    noChanges: 'リリースノートに該当する変更はありません。',
   },
 };
 
@@ -84,8 +86,14 @@ export function MigrationGuide({
   const channel = preview ? report?.next : report?.latest;
   const running = report?.running?.version ?? runningVersion;
   const history = report?.history;
+  const publishedNotes = report?.releaseNotes;
+  const bundledVersions = new Set(releases.map(({ version }) => version));
+  const availableNotes = [
+    ...releases,
+    ...(publishedNotes?.value ?? []).filter(({ version }) => !bundledVersions.has(version)),
+  ];
   const range = versionRange(
-    releases,
+    availableNotes,
     running,
     requestedTarget,
     channel?.value?.version,
@@ -138,6 +146,9 @@ export function MigrationGuide({
         {report?.running?.clean === false && <p>{t.localBuild}</p>}
         {!range.target && <p>{t.noTarget}</p>}
         {history?.value && (history.previous || failed) && <p>{t.previous}</p>}
+        {!!publishedNotes?.value?.length && (publishedNotes.previous || failed) && (
+          <p>{t.previousNotes}</p>
+        )}
         {(!range.verified || history?.previous || failed) && <p>{t.unverified}</p>}
         {range.missing.length > 0 && (
           <p>

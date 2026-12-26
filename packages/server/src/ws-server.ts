@@ -575,11 +575,13 @@ export class TenaoshiServer {
               return;
             }
             const root = this.projectPaths.root;
-            void Promise.all([
-              updates.report(root, mode, requestUrl.searchParams.get('preview') === '1'),
-              updates.publishedVersions(mode),
-            ]).then(
-              ([report, history]) => {
+            const preview = requestUrl.searchParams.get('preview') === '1';
+            const publications = updates.publishedVersions(mode).then(async (history) => ({
+              history,
+              releaseNotes: await updates.publishedNotes(mode, history.value ?? [], preview),
+            }));
+            void Promise.all([updates.report(root, mode, preview), publications]).then(
+              ([report, publication]) => {
                 res
                   .writeHead(200, {
                     'Content-Type': 'application/json; charset=utf-8',
@@ -589,7 +591,7 @@ export class TenaoshiServer {
                   .end(
                     JSON.stringify({
                       ...report,
-                      history,
+                      ...publication,
                       projectTechnologies: migrationProject(root),
                     }),
                   );

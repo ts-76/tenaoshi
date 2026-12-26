@@ -4,12 +4,14 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { compare, prerelease, valid } from 'semver';
 import { z } from 'zod';
-import type { CheckResult, InstalledBuild, UpdateReport } from '@tenaoshi/core';
+import type { CheckResult, InstalledBuild, Release, UpdateReport } from '@tenaoshi/core';
 import { commitSha, installedBuild, restartStatus, runningBuild } from './build-identity.js';
+import { releaseData, releaseVersions } from './release-notes-schema.js';
 
 const registry = 'https://registry.npmjs.org';
 const repository = 'https://github.com/ts-76/tenaoshi';
 const github = 'https://api.github.com/repos/ts-76/tenaoshi';
+const taggedSource = 'https://raw.githubusercontent.com/ts-76/tenaoshi/refs/tags/v';
 const oneDay = 24 * 60 * 60 * 1000;
 const sha = z.string().refine((value) => !!commitSha(value));
 const published = z.object({
@@ -30,11 +32,16 @@ const packageHistory = z.object({
 type Publication = z.infer<typeof published>;
 type CheckMode = 'local' | 'auto' | 'manual';
 
-async function getJson(url: string, absent = false, accept = 'application/json') {
+async function getJson(
+  url: string,
+  absent = false,
+  accept = 'application/json',
+  signal = AbortSignal.timeout(4000),
+) {
   // Keep lookup URLs, headers and identifiers independent of the edited app.
   const response = await fetch(url, {
     redirect: 'error',
-    signal: AbortSignal.timeout(4000),
+    signal,
     headers: { Accept: accept },
   });
   if (response.status === 404 && absent) return null;
@@ -211,9 +218,10 @@ export class UpdateChecks {
   private readonly next: PublicCheck<Publication | null>;
   private readonly main: PublicCheck<z.infer<typeof mainVersion>>;
   private readonly history: PublicCheck<string[]>;
+  private readonly releaseNotes = new Map<string, PublicCheck<Release[]>>();
 
   constructor(
-    directory = join(
+    private readonly directory = join(
       process.env.XDG_CACHE_HOME || join(homedir(), '.cache'),
       'tenaoshi',
       'updates',
@@ -231,6 +239,59 @@ export class UpdateChecks {
         await getJson(registry + '/tenaoshi', false, 'application/vnd.npm.install-v1+json'),
       );
       return versions.parse(Object.keys(data.versions));
+    });
+  }
+
+  async publishedNotes(mode: CheckMode, published: string[], preview: boolean) {
+    const running = valid(runningBuild?.version);
+    const candidates = published
+      .filter(
+        (version) =>
+          valid(version) === version &&
+          (preview || !prerelease(version)) &&
+          (!running || compare(version, running) > 0),
+      )
+      .sort((a, b) => compare(b, a));
+    const wanted = new Set(candidates);
+    const notes = new Map<string, Release>();
+    const deadline = AbortSignal.timeout(5000);
+    let previous = false;
+    // A tag normally carries the cumulative history. Look up older tags only
+    // for gaps, including backports published after a newer release's tag.
+    for (let index = 0; index < candidates.length && !deadline.aborted;) {
+      const batch: string[] = [];
+      const batchSize = index === 0 ? 1 : 4;
+      while (index < candidates.length && batch.length < batchSize) {
+        const version = candidates[index++];
+        if (!notes.has(version)) batch.push(version);
+      }
+      const results = await Promise.all(
+        batch.map((version) => this.taggedNotes(version, mode, deadline)),
+      );
+      for (const result of results) {
+        for (const release of result.value ?? []) {
+          if (!wanted.has(release.version) || notes.has(release.version)) continue;
+          notes.set(release.version, release);
+          previous ||= result.previous === true;
+        }
+      }
+    }
+    return { value: [...notes.values()], previous };
+  }
+
+  private taggedNotes(version: string, mode: CheckMode, deadline: AbortSignal) {
+    let check = this.releaseNotes.get(version);
+    if (!check) {
+      check = new PublicCheck(join(this.directory, `notes-${version}.json`), releaseVersions);
+      this.releaseNotes.set(version, check);
+    }
+    return check.read(mode, version, async () => {
+      const url = taggedSource + version + '/packages/overlay/src/react-editor/release-notes.json';
+      const signal = AbortSignal.any([deadline, AbortSignal.timeout(4000)]);
+      const { releases } = releaseData.parse(await getJson(url, false, 'application/json', signal));
+      if (!releases.some((release) => release.version === version))
+        throw new Error('The tag has no release notes for its own version.');
+      return releases;
     });
   }
 

@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { installedBuild, restartStatus } from '../../packages/server/src/build-identity.js';
 import { UpdateChecks, updateStatus } from '../../packages/server/src/update-check.js';
+import releaseNotes from '../../packages/overlay/src/react-editor/release-notes.json' with { type: 'json' };
 
 const base = 'a'.repeat(40);
 const head = 'b'.repeat(40);
@@ -18,6 +19,10 @@ const nextUrl = registry + '/tenaoshi/next';
 const mainUrl = github + '/git/ref/heads/main';
 const compareUrl = github + '/compare/' + base + '...' + head + '?per_page=1';
 const attestationsUrl = registry + '/-/npm/v1/attestations/tenaoshi%401.1.0';
+const tagNotes = (version: string) =>
+  'https://raw.githubusercontent.com/ts-76/tenaoshi/refs/tags/v' +
+  version +
+  '/packages/overlay/src/react-editor/release-notes.json';
 
 let root: string;
 let app: string;
@@ -141,6 +146,43 @@ describe('build and distribution comparison', () => {
 });
 
 describe('public update checks', () => {
+  it('validates tagged notes and serves only published versions, with local cache fallback', async () => {
+    const entry = (version: string) => ({
+      version,
+      date: '2027-01-01',
+      notes: { breaking: [{ en: 'Move the settings.', ja: '設定を移行します。', prs: [] }] },
+    });
+    const published = ['9.1.0', '9.0.1', '9.0.0', '9.2.0-rc.1'];
+    const fetch = publicResponses({
+      [tagNotes('9.1.0')]: {
+        headings: releaseNotes.headings,
+        releases: [entry('9.1.0'), entry('9.0.1'), entry('9.1.1')],
+      },
+      [tagNotes('9.0.0')]: {
+        headings: releaseNotes.headings,
+        releases: [
+          { ...entry('9.0.0'), notes: { breaking: [{ en: 'Missing Japanese', prs: [] }] } },
+        ],
+      },
+    });
+    const checker = new UpdateChecks(cache);
+    expect(await checker.publishedNotes('local', published, false)).toEqual({
+      value: [],
+      previous: false,
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    const loaded = await checker.publishedNotes('auto', published, false);
+    expect(loaded).toEqual({ value: [entry('9.1.0'), entry('9.0.1')], previous: false });
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([tagNotes('9.1.0'), tagNotes('9.0.0')]);
+    expect(await new UpdateChecks(cache).publishedNotes('local', published, false)).toEqual(loaded);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    publicResponses({ [tagNotes('9.1.0')]: 429, [tagNotes('9.0.0')]: 404 });
+    expect(await checker.publishedNotes('manual', published, false)).toEqual({
+      ...loaded,
+      previous: true,
+    });
+  });
+
   it('uses a separate npm history cache and preserves versions after a failed refresh', async () => {
     const fetch = publicResponses({
       [historyUrl]: { name: 'tenaoshi', versions: { '1.1.0': {}, '1.0.0': {} } },

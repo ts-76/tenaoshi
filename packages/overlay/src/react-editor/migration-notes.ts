@@ -1,21 +1,8 @@
 import { compare, prerelease, valid } from 'semver';
-import type { ProjectTechnology } from '@tenaoshi/core';
+import type { ProjectTechnology, Release, ReleaseCategory, ReleaseNote } from '@tenaoshi/core';
 import data from './release-notes.json' with { type: 'json' };
 
-export type ReleaseCategory = keyof typeof data.headings;
-export type ReleaseNote = {
-  en: string;
-  ja: string;
-  prs: number[];
-  feature?: string;
-  targets?: ProjectTechnology[];
-  migration?: true;
-};
-export type Release = {
-  version: string;
-  date: string;
-  notes: Partial<Record<ReleaseCategory, ReleaseNote[]>>;
-};
+export type { Release, ReleaseNote };
 export const releases = data.releases as Release[];
 export const sections = Object.keys(data.headings) as ReleaseCategory[];
 

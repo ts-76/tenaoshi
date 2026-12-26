@@ -27,6 +27,22 @@ export interface CheckResult<T> {
 }
 
 export type ProjectTechnology = 'vite' | 'astro' | 'next' | 'tailwind' | 'mcp';
+export type ReleaseCategory = 'security' | 'breaking' | 'features' | 'improvements' | 'fixes';
+
+export interface ReleaseNote {
+  en: string;
+  ja: string;
+  prs: number[];
+  feature?: string;
+  targets?: ProjectTechnology[];
+  migration?: true;
+}
+
+export interface Release {
+  version: string;
+  date: string;
+  notes: Partial<Record<ReleaseCategory, ReleaseNote[]>>;
+}
 
 export interface UpdateReport {
   running?: BuildIdentity;
@@ -37,5 +53,6 @@ export interface UpdateReport {
   next?: CheckResult<PublishedVersion | null>;
   main: CheckResult<MainVersion>;
   history?: CheckResult<string[]>;
+  releaseNotes?: CheckResult<Release[]>;
   projectTechnologies?: ProjectTechnology[];
 }

@@ -1,54 +1,20 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { z } from 'zod';
+import { releaseData } from '../packages/server/src/release-notes-schema.ts';
 import data from '../packages/overlay/src/react-editor/release-notes.json' with { type: 'json' };
 import manifest from '../package.json' with { type: 'json' };
 
-const category = z.enum(['security', 'breaking', 'features', 'improvements', 'fixes']);
-const text = z
-  .string()
-  .trim()
-  .min(1)
-  .regex(/^[^\r\n]+$/);
-const translation = z.strictObject({ en: text, ja: text });
-const note = translation.extend({
-  prs: z.array(z.number().int().positive()),
-  feature: z.string().min(1).optional(),
-  targets: z
-    .array(z.enum(['vite', 'astro', 'next', 'tailwind', 'mcp']))
-    .min(1)
-    .optional(),
-  migration: z.literal(true).optional(),
-});
-const releaseData = z.strictObject({
-  headings: z.record(category, translation),
-  releases: z
-    .array(
-      z.strictObject({
-        version: z.string().regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/),
-        date: z.iso.date(),
-        notes: z.record(category, z.array(note)),
-      }),
-    )
-    .min(1),
-});
-
 export function validateReleaseNotes(input, version) {
   const parsed = releaseData.parse(input);
-  const versions = new Set();
   let previousDate;
   for (const entry of parsed.releases) {
-    if (versions.has(entry.version)) throw new Error(`Duplicate release v${entry.version}.`);
     if (previousDate && entry.date > previousDate) {
       throw new Error(`List releases newest first (v${entry.version} is out of order).`);
     }
-    if (!Object.values(entry.notes).some((notes) => notes.length > 0)) {
-      throw new Error(`Release v${entry.version} has no notes.`);
-    }
-    versions.add(entry.version);
     previousDate = entry.date;
   }
-  if (!versions.has(version)) throw new Error(`Missing release notes for v${version}.`);
+  if (!parsed.releases.some((entry) => entry.version === version))
+    throw new Error(`Missing release notes for v${version}.`);
   return parsed;
 }
 
@@ -62,7 +28,7 @@ function releaseBody({ headings }, entry, depth) {
       `${'#'.repeat(depth + 1)} ${language === 'en' ? 'English' : '日本語'}`,
       ...Object.entries(headings).flatMap(([key, label]) => {
         const notes = entry.notes[key];
-        if (!notes.length) return [];
+        if (!notes?.length) return [];
         return [
           `${'#'.repeat(depth + 2)} ${label[language]}`,
           notes

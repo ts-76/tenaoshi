@@ -16,11 +16,17 @@ const liveFetch = globalThis.fetch;
 const latest = 'https://registry.npmjs.org/tenaoshi/latest';
 const next = 'https://registry.npmjs.org/tenaoshi/next';
 const history = 'https://registry.npmjs.org/tenaoshi';
+const tagRoot = 'https://raw.githubusercontent.com/ts-76/tenaoshi/refs/tags/v';
+const tagPath = '/packages/overlay/src/react-editor/release-notes.json';
+const future = '0.3.0';
+const backport = '0.2.1';
+const missingFuture = '0.2.2';
 const repo = 'https://api.github.com/repos/ts-76/tenaoshi';
 const base = 'a'.repeat(40);
 const head = 'b'.repeat(40);
 const outbound = [];
 let rateLimited = false;
+let publishFuture = false;
 globalThis.fetch = async (url, options) => {
   if (typeof url !== 'string' || !url.startsWith('https://')) return liveFetch(url, options);
   outbound.push(url);
@@ -33,21 +39,72 @@ globalThis.fetch = async (url, options) => {
     return Response.json({
       name: 'tenaoshi',
       versions: Object.fromEntries(
-        ['0.1.0', '0.1.1', '0.1.2', manifest.version, '0.3.0-beta.1'].map((version) => [
-          version,
-          {},
-        ]),
+        [
+          '0.1.0',
+          '0.1.1',
+          '0.1.2',
+          manifest.version,
+          '0.3.0-beta.1',
+          ...(publishFuture ? [future, backport, missingFuture] : []),
+        ].map((version) => [version, {}]),
       ),
     });
   }
   if (url === latest || url === next) {
     return Response.json({
       name: 'tenaoshi',
-      version: url === latest ? manifest.version : '0.3.0-beta.1',
+      version: url === latest ? (publishFuture ? future : manifest.version) : '0.3.0-beta.1',
       repository: { url: 'git+https://github.com/ts-76/tenaoshi.git' },
       gitHead: base,
     });
   }
+  if (url === tagRoot + future + tagPath) {
+    return Response.json({
+      headings: releaseNotes.headings,
+      releases: [
+        {
+          version: future,
+          date: '2027-01-01',
+          notes: {
+            breaking: [
+              { en: 'Rename the preview option.', ja: 'プレビューの設定名を変更します。', prs: [] },
+            ],
+            fixes: [
+              {
+                en: 'Migrate the preview settings before restarting.',
+                ja: '再起動する前にプレビュー設定を移行してください。',
+                prs: [],
+                migration: true,
+                targets: ['next'],
+              },
+            ],
+          },
+        },
+      ],
+    });
+  }
+  if (url === tagRoot + backport + tagPath) {
+    return Response.json({
+      headings: releaseNotes.headings,
+      releases: [
+        {
+          version: backport,
+          date: '2027-01-02',
+          notes: {
+            breaking: [
+              {
+                en: 'Remove the old stylesheet option.',
+                ja: '旧スタイル設定を削除します。',
+                prs: [],
+              },
+            ],
+          },
+        },
+      ],
+    });
+  }
+  if (url === tagRoot + missingFuture + tagPath || url === tagRoot + '0.3.0-beta.1' + tagPath)
+    return new Response(null, { status: 404 });
   if (url === repo + '/git/ref/heads/main') return Response.json({ object: { sha: head } });
   assert.equal(url, repo + '/compare/' + base + '...' + head + '?per_page=1');
   return Response.json({ status: 'ahead', ahead_by: 3, behind_by: 0 });
@@ -320,7 +377,7 @@ try {
   const tailwind = otherNotes.getByText(/Edit Tailwind motion definitions/);
   const mcp = otherNotes.getByText(/See recent MCP activity/);
   const setup = otherNotes.getByText(/can preview and apply the Vite plugin setup/);
-  await dialog.getByText('Missing bundled notes · v0.1.2', { exact: true }).waitFor();
+  await dialog.getByText('Release notes unavailable · v0.1.2', { exact: true }).waitFor();
   await otherNotes.getByText(/Initial Tenaoshi release/).waitFor();
   await setup.waitFor();
   await breaking.waitFor();
@@ -372,7 +429,7 @@ try {
   await refreshMigration();
   await dialog.getByText('The published version list is from a previous check.').waitFor();
   await dialog.getByText('Could not verify that the release history is complete.').waitFor();
-  await dialog.getByText('Missing bundled notes · v0.1.2', { exact: true }).waitFor();
+  await dialog.getByText('Release notes unavailable · v0.1.2', { exact: true }).waitFor();
   await breaking.waitFor();
   await migration.waitFor();
   assert.equal(
@@ -382,6 +439,43 @@ try {
   );
   console.log(
     'PASS: upgrade ranges, local project signals, all changes, missing and stale history, and required actions in Chromium.',
+  );
+
+  await page.unroute(origin + updatesPath + '?*');
+  await writeFile(projectManifest, JSON.stringify({ devDependencies: { vite: '^6.0.0' } }));
+  rateLimited = false;
+  publishFuture = true;
+  const futureReport = await refreshMigration();
+  assert.equal(futureReport.running.version, manifest.version);
+  assert.equal(releaseNotes.releases[0].version, manifest.version);
+  assert.ok(releaseNotes.releases.every(({ version }) => version !== future));
+  const futureBreaking = required.getByText('Rename the preview option.', { exact: true });
+  const futureMigration = required.getByText('Migrate the preview settings before restarting.', {
+    exact: true,
+  });
+  const backportBreaking = required.getByText('Remove the old stylesheet option.', { exact: true });
+  await futureBreaking.waitFor();
+  await futureMigration.waitFor();
+  await backportBreaking.waitFor();
+  assert.equal(await target.inputValue(), future);
+  assert.equal(await showAll.isChecked(), false);
+  assert.equal(await breaking.count(), 0);
+  await dialog
+    .getByText(`Release notes unavailable · v${missingFuture}`, { exact: true })
+    .waitFor();
+  await target.selectOption(backport);
+  await backportBreaking.waitFor();
+  assert.equal(await futureBreaking.count(), 0);
+  await target.selectOption(future);
+
+  rateLimited = true;
+  await refreshMigration();
+  await dialog.getByText('Some release notes are from a previous check.').waitFor();
+  await futureBreaking.waitFor();
+  await futureMigration.waitFor();
+  await restart.waitFor();
+  console.log(
+    'PASS: an unmodified running editor shows required notes from newer publication tags and keeps cached notes after a network failure.',
   );
 } finally {
   globalThis.fetch = liveFetch;
