@@ -74,6 +74,7 @@ try {
   let loseApplyReply = false;
   let transaction;
   let navigationWrites;
+  let navigationRuleReads;
   await context.routeWebSocket(
     (url) => url.port === String(port) && url.pathname === '/',
     (socket) => {
@@ -82,11 +83,18 @@ try {
         const message = JSON.parse(data);
         if (message.type === 'edit' || message.type === 'batch-edit')
           navigationWrites?.push(message.type);
+        if (message.type === 'inspect-css-rule')
+          navigationRuleReads?.set(message.requestId, { selector: message.selector });
         if (loseApplyReply && message.type === 'batch-edit') transaction = message.transactionId;
         server.send(data);
       });
       server.onMessage((data) => {
         const message = JSON.parse(data);
+        const rule = navigationRuleReads?.get(message.requestId);
+        if (rule && message.type === 'inspector-style-source') {
+          rule.width = message.styles?.declarations?.width;
+          rule.error = message.code ?? (message.error ? 'source read failed' : undefined);
+        }
         if (message.type === 'status' && message.transactionId === transaction && loseApplyReply)
           return;
         socket.send(data);
@@ -792,11 +800,31 @@ try {
   console.log('PASS manual recovery keeps mismatched and unverifiable CSS destinations pending');
 
   const destinations = await context.newPage();
+  await destinations.addInitScript(() => {
+    if (window !== window.top) return;
+    window.draftPreviewTrace = [];
+    window.addEventListener('message', ({ data }) => {
+      if (data?.type === 'tenaoshi:element-selected') {
+        window.draftPreviewTrace.push({
+          selected: data.textContent,
+          width: data.computedStyles?.width,
+          sizing: data.sizing?.width,
+        });
+      } else if (data?.type === 'tenaoshi:inspector-rules-result' && Array.isArray(data.rules)) {
+        window.draftPreviewTrace.push({
+          selectors: data.rules.map(({ selector }) => selector),
+          incomplete: data.cascadeIncomplete,
+        });
+      }
+      if (window.draftPreviewTrace.length > 12) window.draftPreviewTrace.shift();
+    });
+  });
   await destinations.goto(origin);
   await pickTarget(destinations);
   const destinationWidth = destinations.getByRole('textbox', { name: 'Width', exact: true });
   const destinationPreview = destinations.frameLocator('iframe[title="App preview"]');
   await destinationWidth.and(destinations.locator(':enabled')).fill('175');
+  navigationRuleReads = new Map();
   await destinationPreview.locator('body').evaluate(() => window.location.assign('/alternate'));
   await destinationPreview.getByText('Alternate page marker').waitFor();
   await target(destinations).and(destinations.locator('[data-primary=true]')).waitFor();
@@ -805,20 +833,24 @@ try {
   const initialWidth = await readyWidth.inputValue();
   navigationWrites = [];
   await readyWidth.press('Enter');
-  assert.notEqual(initialWidth, '175');
-  assert.equal(
-    await pollPreview(
-      () => readyWidth.inputValue(),
-      (value) => value === '210px',
-    ),
-    '210px',
+  const resolvedWidth = await pollPreview(
+    () => readyWidth.inputValue(),
+    (value) => value === '210px',
   );
-  assert.equal(
-    await destinationPreview
-      .locator('button.alternate')
-      .evaluate((button) => getComputedStyle(button).width),
-    '210px',
-  );
+  const previewWidth = await destinationPreview
+    .getByRole('button', { name: 'Draft target', exact: true })
+    .evaluate((button) => ({ className: button.className, width: getComputedStyle(button).width }));
+  const diagnostic = JSON.stringify({
+    initialWidth,
+    resolvedWidth,
+    preview: previewWidth,
+    writes: navigationWrites,
+    sourceReads: [...navigationRuleReads.values()],
+    previewTrace: await destinations.evaluate(() => window.draftPreviewTrace),
+  });
+  assert.notEqual(initialWidth, '175', diagnostic);
+  assert.deepEqual(previewWidth, { className: 'alternate', width: '210px' }, diagnostic);
+  assert.equal(resolvedWidth, '210px', diagnostic);
   assert.equal(await otherSheet(), css);
   const destinationInputs = (await persisted(destinations)).flatMap(
     (entry) => entry.draft?.fields ?? [],
@@ -827,8 +859,9 @@ try {
     destinationInputs.map(({ target, value }) => [target.path, value]),
     [['/', '175']],
   );
-  assert.deepEqual(navigationWrites, []);
+  assert.deepEqual(navigationWrites, [], diagnostic);
   navigationWrites = undefined;
+  navigationRuleReads = undefined;
   await destinations.close();
   console.log('PASS Enter after navigation does not save a different page’s unfinished input');
 
