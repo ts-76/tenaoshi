@@ -389,7 +389,10 @@ async function runAcceptance() {
         );
         await picker.getByLabel('Page path').fill('/unavailable');
         await compare.click();
-        assert.match(await (await failedPage).text(), /class="chip"/);
+        // The comparison can remove the failed iframe before Playwright can read its response body.
+        const unavailable = await page.request.get((await failedPage).url());
+        assert.equal(unavailable.status(), 503);
+        assert.match(await unavailable.text(), /class="chip"/);
         await pairs.nth(2).locator('[role=alert], .css-pair:visible').first().waitFor();
         assert.equal(await pairs.nth(2).locator('.css-pair:visible').count(), 0);
         await pairs
