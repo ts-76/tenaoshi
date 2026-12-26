@@ -1243,6 +1243,23 @@ test('component search preserves aliases and resolves React memo bindings', asyn
   expect(await search('Unrelated')).toEqual([]);
 });
 
+test('component search refreshes equal-size external edits and removed files', async () => {
+  const f = fixture();
+  const search = async (query: string) =>
+    (await f.tool('search_components', { query })).result.structuredContent.items;
+  const code = 'export function Card(){ return <aside/> }';
+  fs.writeFileSync(f.filename, code);
+  const { atime, mtime } = fs.statSync(f.filename);
+  expect(await search('Card')).toHaveLength(1);
+  expect(await search('ard')).toHaveLength(1);
+  fs.writeFileSync(f.filename, code.replace('Card', 'Tile'));
+  fs.utimesSync(f.filename, atime, mtime);
+  expect(await search('Card')).toEqual([]);
+  expect(await search('Tile')).toHaveLength(1);
+  fs.unlinkSync(f.filename);
+  expect(await search('Tile')).toEqual([]);
+});
+
 test('responsive diagnostics reject duplicate, fractional and out-of-range widths before loading frames', async () => {
   const f = fixture();
   for (const widths of [
