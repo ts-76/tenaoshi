@@ -138,6 +138,7 @@ try {
   assert.equal(source(), before);
   const opened = page.context().waitForEvent('page');
   await page.getByRole('button', { name: 'Open Live Preview' }).click();
+  await page.getByRole('button', { name: 'Open in new tab' }).click();
   const live = await opened;
   try {
     await live.waitForURL('http://localhost:' + port + '/');
@@ -148,10 +149,10 @@ try {
   } finally {
     await live.close();
   }
-  const layoutChoice = page.getByRole('combobox', { name: 'Live Preview layout' });
+  await page.getByRole('button', { name: 'Open Live Preview' }).click();
   const [detached] = await Promise.all([
     page.context().waitForEvent('page'),
-    layoutChoice.selectOption('window'),
+    page.getByRole('button', { name: 'Separate window' }).click(),
   ]);
   const liveFrame = detached.frameLocator('iframe[title="Live app"]');
   const liveHeading = liveFrame.getByRole('heading', { level: 1 });
@@ -193,7 +194,8 @@ try {
   await liveHeading.getByText('First Next edit', { exact: true }).waitFor();
   await detached.getByRole('button', { name: 'Dock preview' }).click();
   await page.frameLocator('iframe[title="Live app"]').getByRole('heading').waitFor();
-  await layoutChoice.selectOption('off');
+  await page.getByRole('button', { name: 'Open Live Preview' }).click();
+  await page.getByRole('button', { name: 'Close Live Preview' }).click();
   assert.deepEqual(errors, []);
   const preview = async () =>
     (await page.locator('iframe[title="App preview"]').elementHandle()).contentFrame();
@@ -261,6 +263,7 @@ try {
     await page.goto(remote);
     const open = page.context().waitForEvent('page');
     await page.getByRole('button', { name: 'Open Live Preview' }).click();
+    await page.getByRole('button', { name: 'Open in new tab' }).click();
     const tab = await open;
     try {
       await tab.waitForURL(

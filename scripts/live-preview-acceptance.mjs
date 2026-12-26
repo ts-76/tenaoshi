@@ -91,8 +91,12 @@ try {
   await heading.click();
   const field = page.getByRole('textbox', { name: 'Text content', exact: true });
   await field.waitFor();
-  const layout = page.getByRole('combobox', { name: 'Live Preview layout' });
+  const layout = page.locator('.live-preview-layout');
   const btn = (name, owner = page) => owner.getByRole('button', { name, exact: true });
+  const chooseLayout = async (name) => {
+    await btn('Open Live Preview').click();
+    await btn(name).click();
+  };
   const tab = (name) => page.getByRole('tab', { name, exact: true });
   const previewHeading = (owner = page) => preview(owner).contentFrame().getByRole('heading');
   const followUrl = (owner = page) => owner.getByRole('checkbox', { name: 'Follow URL' });
@@ -110,7 +114,36 @@ try {
   await heading.getByText('Unpublished heading', { exact: true }).waitFor();
   await field.fill('Unsubmitted inspector text');
 
-  // Reject the first popup from a fresh editor, then exercise both split axes.
+  // Slow down the detached shell. Only its app frame should load from a closed layout.
+  const context = page.context();
+  const appOrigin = new URL((await currentFrame(editorFrame)).url()).origin;
+  let appDocuments = 0;
+  const countAppDocument = (request) => {
+    if (request.isNavigationRequest() && new URL(request.url()).origin === appOrigin)
+      appDocuments++;
+  };
+  context.on('request', countAppDocument);
+  await context.route(
+    '**/__tenaoshi/live-preview',
+    async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 850));
+      assert.equal(await preview(page).count(), 0);
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const [delayedPopup] = await Promise.all([
+    context.waitForEvent('page'),
+    chooseLayout('Separate window'),
+  ]);
+  await previewHeading(delayedPopup).waitFor();
+  context.off('request', countAppDocument);
+  assert.equal(appDocuments, 1);
+  const popupClosed = delayedPopup.waitForEvent('close');
+  await chooseLayout('Close Live Preview');
+  await popupClosed;
+
+  // Only a failed popup falls back to a new split from the closed layout.
   await page.evaluate(() => {
     const open = window.open;
     window.open = () => {
@@ -118,7 +151,7 @@ try {
       return null;
     };
   });
-  await layout.selectOption('window');
+  await chooseLayout('Separate window');
   await page.getByText('Popup blocked. Live Preview is docked.').waitFor();
   await previewHeading().waitFor();
   async function boxes() {
@@ -129,7 +162,13 @@ try {
   }
   const [left, right] = await boxes();
   assert.ok(right.x >= left.x + left.width - 1);
-  await layout.selectOption('below');
+  await page.setViewportSize({ width: 1200, height: 1000 });
+  await btn('Hand tool').click();
+  await btn('Select').click();
+  assert.equal(await btn('Select').getAttribute('aria-pressed'), 'true');
+  await btn('Fit').click();
+  await page.setViewportSize({ width: 1720, height: 1000 });
+  await chooseLayout('Split below');
   const [above, below] = await boxes();
   assert.ok(below.y >= above.y + above.height - 1);
 
@@ -137,11 +176,19 @@ try {
   await (
     await currentFrame(editorFrame)
   ).evaluate(() => sessionStorage.setItem('fixture-auth', 'canvas-auth'));
+  await (
+    await currentFrame(preview(page))
+  ).evaluate(() => history.pushState(null, '', '/split-route?access_token=dock-secret#frag'));
   const [popup] = await Promise.all([
     page.context().waitForEvent('page'),
     btn('Pop out preview').click(),
   ]);
   await previewHeading(popup).waitFor();
+  assert.equal(await path(preview(popup)), '/split-route');
+  assert.equal(
+    await (await currentFrame(preview(popup))).evaluate(() => location.search + location.hash),
+    '',
+  );
   assert.equal(await previewHeading(popup).textContent(), 'Saved heading');
   assert.equal(await popup.evaluate(() => window.opener), null);
   assert.equal(await popup.evaluate(() => sessionStorage.getItem('fixture-editor-auth')), null);
@@ -245,9 +292,20 @@ try {
   await previewHeading(popup).getByText('Saved heading', { exact: true }).waitFor();
   assert.equal(await readFile(appFile, 'utf8'), source);
 
+  await followUrl(popup).uncheck();
+  await (
+    await currentFrame(preview(popup))
+  ).evaluate(() => history.pushState(null, '', '/return-route?access_token=popup-secret#frag'));
+  await input(preview(popup)).fill('unsent popup form');
   await btn('Dock preview', popup).click();
   await previewHeading().waitFor();
-  assert.equal(await layout.inputValue(), 'below');
+  assert.equal(await path(preview(page)), '/return-route');
+  assert.equal(
+    await (await currentFrame(preview(page))).evaluate(() => location.search + location.hash),
+    '',
+  );
+  assert.equal(await input(preview(page)).inputValue(), '');
+  assert.equal(await layout.getAttribute('data-placement'), 'below');
   assert.equal(
     await page.getByRole('combobox', { name: 'Preview color scheme' }).inputValue(),
     'dark',
@@ -259,7 +317,7 @@ try {
   await previewHeading(closedManually).waitFor();
   await closedManually.close({ runBeforeUnload: true });
   await previewHeading().waitFor();
-  assert.equal(await layout.inputValue(), 'below');
+  assert.equal(await layout.getAttribute('data-placement'), 'below');
   assert.ok(!(await selection()).isError);
 
   const [failedWindow] = await Promise.all([
