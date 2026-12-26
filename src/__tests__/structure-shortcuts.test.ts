@@ -174,7 +174,12 @@ test('groups adjacent siblings via a single transaction, then selects the wrappe
       b2 = layer('new-b', 25);
     const group = layer('wrapper', 7, 'div', [a2, b2]);
     const newRoot = layer('new-root', 1, 'main', [group]);
+    f.editor.verifyPreview();
+    const loadProbe = f.posted.at(-1);
     f.preview({ type: 'tenaoshi:dom-tree', tree: [newRoot], rendered: true });
+    f.preview({ type: 'tenaoshi:preview-probed', challenge: loadProbe.challenge });
+    f.preview({ type: 'tenaoshi:dom-tree', tree: [newRoot], rendered: false });
+    expect(f.editor.getSnapshot().layers).toEqual([parent]);
     f.saved(batch.batchId, [
       [parent, newRoot],
       [a, a2],
@@ -829,6 +834,32 @@ test('uses server history during ordinary iframe navigation', async () => {
     expect(request).toMatchObject({ type: 'undo', transactionId: expect.any(String) });
     f.server({ type: 'status', transactionId: request.transactionId, success: true });
     await expect(undo).resolves.toBe(true);
+  } finally {
+    f.stop();
+  }
+});
+
+test('a new canvas selection cancels a pending automatic selection', () => {
+  const old = layer('old', 7);
+  const destination = layer('destination', 10);
+  const chosen = layer('chosen', 20);
+  const f = connect([old]);
+  try {
+    f.editor.jsxSelection(destination.id);
+    f.preview({ type: 'tenaoshi:dom-tree', tree: [destination, chosen], rendered: true });
+    expect(f.posted.at(-1)).toMatchObject({
+      type: 'tenaoshi:select-element-by-id',
+      instanceId: destination.instanceId,
+    });
+    f.select(chosen);
+    const messages = f.posted.length;
+    f.preview({
+      type: 'tenaoshi:dom-tree',
+      tree: [{ ...destination, instanceId: 'remounted' }, chosen],
+      rendered: true,
+    });
+    expect(f.editor.getSnapshot().selection?.instanceId).toBe(chosen.instanceId);
+    expect(f.posted).toHaveLength(messages);
   } finally {
     f.stop();
   }

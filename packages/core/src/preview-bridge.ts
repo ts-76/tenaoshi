@@ -864,7 +864,7 @@ export function tenaoshiBridge(
     }
     return String(start ? -offset : size + offset);
   }
-  function sendMsg(type, el, isShift, refresh, selectedDisplays) {
+  function sendMsg(type, el, isShift, refresh, selectedDisplays, selectionSnapshot) {
     if (type === 'tenaoshi:element-selected') rememberSlot(el);
     var r = el.getBoundingClientRect();
     var cs = window.getComputedStyle(el);
@@ -952,6 +952,7 @@ export function tenaoshiBridge(
         isUnstamped: !el.hasAttribute('__TENAOSHI_SOURCE_ATTR__'),
         isShift: !!isShift,
         refresh: !!refresh,
+        ...(selectionSnapshot && { selectionSnapshot: true }),
         rect: { x: r.left, y: r.top, width: r.width, height: r.height },
         isHover: type === 'tenaoshi:element-hovered',
         owners: type === 'tenaoshi:element-hovered' ? [] : tenaoshiOwners(el),
@@ -1140,7 +1141,7 @@ export function tenaoshiBridge(
           old[i].removeAttribute('__TENAOSHI_SELECTED_ATTR__');
         }
         selected = null;
-        postToEditor({ type: 'tenaoshi:clear-selection' }, '*');
+        postToEditor({ type: 'tenaoshi:clear-selection', fromPointer: true }, '*');
       }
     },
     true,
@@ -1728,7 +1729,7 @@ export function tenaoshiBridge(
           selected?.isConnected &&
           elementInstances.identify(selected) !== e.data.selectedInstance
         )
-          sendMsg('tenaoshi:element-selected', selected, false);
+          sendMsg('tenaoshi:element-selected', selected, false, false, undefined, true);
       }
       return;
     }

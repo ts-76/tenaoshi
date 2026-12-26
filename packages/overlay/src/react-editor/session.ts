@@ -237,7 +237,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   let upstreamListening = true;
   let socket: WebSocket | null = null;
   let remapsWaitingForRender: SelectionRemap[][] = [];
-  let held: MessageEvent[] = [];
+  let held: { event: MessageEvent; rendered: boolean }[] = [];
   let replayStaged = false;
   const sourcePreviews = new Map<string, { finish(result?: SourcePreviewResult): void }>();
   let treeSignature = '';
@@ -782,7 +782,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     else write.resolve();
     const messages = held;
     held = [];
-    messages.forEach(receivePreview);
+    messages.forEach(({ event, rendered }) => receivePreview(event, rendered));
   }
 
   const transport = createMutationTransport({
@@ -1068,7 +1068,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     update({ reconcilingPreview: false });
   }
 
-  function receivePreview(event: MessageEvent) {
+  function receivePreview(event: MessageEvent, heldRender = false) {
     if (!trustedWindowMessage(event, frame?.contentWindow, preview.href)) return;
     const data = event.data;
     if (data.type === 'tenaoshi:ready') {
@@ -1155,19 +1155,20 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       );
       return;
     }
+    const treeMessage = data.type === 'tenaoshi:dom-tree';
+    const rendered = treeMessage && (heldRender || !!data.rendered || renderDuringLoad);
+    if (treeMessage) renderDuringLoad = false;
     if (
       pending &&
-      (pending.history || held.length || (data.type === 'tenaoshi:dom-tree' && data.rendered)) &&
+      (pending.history || held.length || rendered) &&
       ['tenaoshi:dom-tree', 'tenaoshi:overlay', 'tenaoshi:clear-selection'].includes(data.type)
     ) {
-      held.push(event);
+      held.push({ event, rendered });
       return;
     }
-    if (data.type === 'tenaoshi:dom-tree' && Array.isArray(data.tree)) {
+    if (treeMessage && Array.isArray(data.tree)) {
       sharing.tree(data.documentId);
       const firstTree = !snapshot.previewReady;
-      const rendered = data.rendered || renderDuringLoad;
-      renderDuringLoad = false;
       if (firstTree) update({ previewReady: true });
       if (rendered) {
         remapsWaitingForRender = [];
@@ -1317,8 +1318,12 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       }
       if (selectAfterRender && data.refresh) return;
       if (!data.refresh) {
-        if (selectAfterRender?.instanceId === data.instanceId) selectAfterRender = undefined;
-        if (restoreStructure?.instanceId === data.instanceId) restoreStructure = undefined;
+        // A newly chosen element supersedes our queued automatic selection.
+        // A probe can also echo an existing selection without user input.
+        if (!data.selectionSnapshot || selectAfterRender?.instanceId === data.instanceId)
+          selectAfterRender = undefined;
+        if (!data.selectionSnapshot || restoreStructure?.instanceId === data.instanceId)
+          restoreStructure = undefined;
       }
       const source = liveSource(data.source);
       // A remount can replace a selected DOM node without reloading the iframe. The bridge
@@ -1433,6 +1438,11 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           update({ contextMenu: { ...pendingMenu.point, instanceId: data.instanceId } });
       }
     } else if (data.type === 'tenaoshi:clear-selection') {
+      if (data.fromPointer) {
+        selectAfterRender = undefined;
+        restoreStructure = undefined;
+        if (snapshot.reconcilingPreview) cancelSelectionRecovery();
+      }
       const previous = snapshot.selection;
       let restore: Layer | undefined;
       if (data.ambiguousInstanceId) {
@@ -4379,6 +4389,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     },
     select(layer: Layer, isShift = false) {
       if (snapshot.protection.invisible.has(layer.instanceId)) return;
+      selectAfterRender = undefined;
+      restoreStructure = undefined;
       if (snapshot.reconcilingPreview && layerPath(snapshot.layers, layer.instanceId))
         cancelSelectionRecovery();
       if (snapshot.interacting) setInteractionMode(false);
