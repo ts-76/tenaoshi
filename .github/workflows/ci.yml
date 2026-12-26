@@ -68,7 +68,8 @@ jobs:
           path: ${{ runner.temp }}/editor.tar
           overwrite: true
           if-no-files-found: error
-          retention-days: 7
+          # Browser-only reruns reuse this build throughout the 30-day rerun window.
+          retention-days: 30
 
   acceptance:
     name: Browser (${{ matrix.shard }})
