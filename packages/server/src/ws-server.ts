@@ -576,12 +576,8 @@ export class TenaoshiServer {
             }
             const root = this.projectPaths.root;
             const preview = requestUrl.searchParams.get('preview') === '1';
-            const publications = updates.publishedVersions(mode).then(async (history) => ({
-              history,
-              releaseNotes: await updates.publishedNotes(mode, history.value ?? [], preview),
-            }));
-            void Promise.all([updates.report(root, mode, preview), publications]).then(
-              ([report, publication]) => {
+            void updates.report(root, mode, preview, { includeHistory: true }).then(
+              (report) => {
                 res
                   .writeHead(200, {
                     'Content-Type': 'application/json; charset=utf-8',
@@ -591,7 +587,6 @@ export class TenaoshiServer {
                   .end(
                     JSON.stringify({
                       ...report,
-                      ...publication,
                       projectTechnologies: migrationProject(root),
                     }),
                   );

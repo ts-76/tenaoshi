@@ -146,6 +146,47 @@ describe('build and distribution comparison', () => {
 });
 
 describe('public update checks', () => {
+  it.each([
+    { preview: false, selected: '9.1.0', other: '9.2.0-rc.1' },
+    { preview: true, selected: '9.2.0-rc.1', other: '9.1.0' },
+  ])(
+    'uses the selected channel when history is unavailable (preview: $preview)',
+    async ({ preview, selected, other }) => {
+      const entry = {
+        version: selected,
+        date: '2027-01-01',
+        notes: { breaking: [{ en: 'Move the settings.', ja: '設定を移行します。', prs: [] }] },
+      };
+      const fetch = publicResponses({
+        [latestUrl]: version('9.1.0'),
+        [nextUrl]: version('9.2.0-rc.1'),
+        [historyUrl]: 503,
+        [mainUrl]: { object: { sha: base } },
+        [tagNotes(selected)]: { headings: releaseNotes.headings, releases: [entry] },
+      });
+      const checker = new UpdateChecks(cache);
+      const options = { includeHistory: true };
+      expect((await checker.report(app, 'local', preview, options)).releaseNotes?.value).toEqual(
+        [],
+      );
+      expect(fetch).not.toHaveBeenCalled();
+
+      const report = await checker.report(app, 'auto', preview, options);
+      expect(report.history?.value).toBeUndefined();
+      expect(report.releaseNotes?.value).toEqual([entry]);
+      const calls = fetch.mock.calls.map(([url]) => url);
+      expect(calls).toContain(tagNotes(selected));
+      expect(calls).not.toContain(tagNotes(other));
+      expect(calls.includes(nextUrl)).toBe(preview);
+
+      fetch.mockClear();
+      const cached = await new UpdateChecks(cache).report(app, 'local', preview, options);
+      expect(cached.history?.value).toBeUndefined();
+      expect(cached.releaseNotes?.value).toEqual([entry]);
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
   it('validates tagged notes and serves only published versions, with local cache fallback', async () => {
     const entry = (version: string) => ({
       version,

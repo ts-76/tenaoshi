@@ -297,23 +297,38 @@ export class UpdateChecks {
     });
   }
 
-  async report(root: string, mode: CheckMode, preview: boolean): Promise<UpdateReport> {
-    const [latest, next] = await Promise.all([
+  async report(
+    root: string,
+    mode: CheckMode,
+    preview: boolean,
+    { includeHistory = false } = {},
+  ): Promise<UpdateReport> {
+    const [latest, next, history] = await Promise.all([
       this.latest.read(mode, '', async () => published.parse(await npmVersion('latest'))),
       preview ? this.next.read(mode, '', () => npmVersion('next')) : undefined,
+      includeHistory ? this.publishedVersions(mode) : undefined,
     ]);
     const release = latest.value;
+    const target = preview ? next?.value : release;
     const scope = JSON.stringify(release ?? null);
-    const main = await this.main.read(mode, scope, () => githubMain(release));
+    // The selected npm tag confirms its own version even when the version list
+    // is unavailable. Keep the list separate so the guide can report the gap.
+    const candidates = new Set(history?.value);
+    if (target) candidates.add(target.version);
+    const [main, releaseNotes] = await Promise.all([
+      this.main.read(mode, scope, () => githubMain(release)),
+      history ? this.publishedNotes(mode, [...candidates], preview) : undefined,
+    ]);
     const installed = installedBuild(root);
     return {
       running: runningBuild,
       installed,
       restart: restartStatus(runningBuild, installed),
-      update: updateStatus(installed, preview ? next?.value : release, preview),
+      update: updateStatus(installed, target, preview),
       latest,
       next,
       main: latest.previous && main.value ? { ...main, previous: true } : main,
+      ...(history && { history, releaseNotes }),
     };
   }
 }

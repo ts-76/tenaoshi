@@ -29,6 +29,7 @@ const head = 'b'.repeat(40);
 const outbound = [];
 let rateLimited = false;
 let publishFuture = false;
+let historyUnavailable = false;
 globalThis.fetch = async (url, options) => {
   if (typeof url !== 'string' || !url.startsWith('https://')) return liveFetch(url, options);
   outbound.push(url);
@@ -38,6 +39,7 @@ globalThis.fetch = async (url, options) => {
   });
   if (rateLimited) return new Response(null, { status: 429 });
   if (url === history) {
+    if (historyUnavailable) return new Response(null, { status: 503 });
     return Response.json({
       name: 'tenaoshi',
       versions: Object.fromEntries(
@@ -447,8 +449,11 @@ try {
   await writeFile(projectManifest, JSON.stringify({ devDependencies: { vite: '^6.0.0' } }));
   rateLimited = false;
   publishFuture = true;
+  historyUnavailable = true;
   const futureReport = await refreshMigration();
   assert.equal(futureReport.running.version, manifest.version);
+  assert.equal(futureReport.history.value.includes(future), false);
+  assert.equal(futureReport.history.previous, true);
   assert.equal(releaseNotes.releases[0].version, manifest.version);
   assert.ok(releaseNotes.releases.every(({ version }) => version !== future));
   const futureBreaking = required.getByText('Rename the preview option.', { exact: true });
@@ -458,6 +463,12 @@ try {
   const backportBreaking = required.getByText('Remove the old stylesheet option.', { exact: true });
   await futureBreaking.waitFor();
   await futureMigration.waitFor();
+  await dialog.getByText('Could not verify that the release history is complete.').waitFor();
+  assert.equal(await target.inputValue(), future);
+  assert.equal(await backportBreaking.count(), 0);
+
+  historyUnavailable = false;
+  await refreshMigration();
   await backportBreaking.waitFor();
   assert.equal(await target.inputValue(), future);
   assert.equal(await showAll.isChecked(), false);
