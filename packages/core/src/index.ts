@@ -39,6 +39,8 @@ export { camelToKebab, kebabToCamel, parseInlineStyle, mergeInlineStyle } from '
 export * from './staged-edits.js';
 export * from './source-error.js';
 export type * from './watch-source.js';
+export type * from './watch-dependencies.js';
+export { maxDependencyPath } from './watch-dependencies.js';
 
 export {
   editorShortcut,
