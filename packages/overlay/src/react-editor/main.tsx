@@ -1815,7 +1815,10 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
               )}
               <ProjectHealth editor={editor} snapshot={snapshot} sharing={sharingPreview} />
               <WorkspaceLayoutPicker arrangement={arrangement} apply={applyArrangement} />
-              <WhatsNew openAnnotations={config.annotationsUrl ? showAnnotationPanel : undefined} />
+              <WhatsNew
+                token={config.token}
+                openAnnotations={config.annotationsUrl ? showAnnotationPanel : undefined}
+              />
               <select
                 aria-label={t('Editor language')}
                 value={language}

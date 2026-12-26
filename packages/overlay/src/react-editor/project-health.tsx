@@ -6,6 +6,13 @@ import { Activity } from 'lucide-react';
 import { useMessages } from './language.js';
 import type { EditorSnapshot } from './editor-model.js';
 import type { EditorSession } from './session.js';
+import { DiagnosticReport } from './diagnostic-report-dialog.js';
+import {
+  createDiagnosticReport,
+  type DiagnosticId,
+  type DiagnosticReportData,
+  type DiagnosticState,
+} from './diagnostic-report.js';
 import './project-health.css';
 
 const stateLabel = {
@@ -14,7 +21,13 @@ const stateLabel = {
   unknown: 'Unverified',
   off: 'Optional feature off',
 };
-type Row = { label: string; state: keyof typeof stateLabel; detail: string; raw?: string };
+type Row = {
+  id: DiagnosticId;
+  label: string;
+  state: DiagnosticState;
+  detail: string;
+  raw?: string;
+};
 type Report = Awaited<ReturnType<EditorSession['readProjectHealth']>>;
 
 export function ProjectHealth({
@@ -31,26 +44,24 @@ export function ProjectHealth({
   const heading = useId();
   const [open, setOpen] = useState(false);
   const [refresh, setRefresh] = useState(0);
-  const [report, setReport] = useState<Report>();
-  const [error, setError] = useState(false);
+  const [read, setRead] = useState<Report | null>();
+  const lastCheckMs = useRef<number | undefined>(undefined);
+  const [exportData, setExportData] = useState<DiagnosticReportData>();
+  const report = read ?? undefined;
+  const error = read === null;
+  const busy = open && snapshot.connection === 'ready' && read === undefined;
   const instance = snapshot.selection?.instanceId;
   useEffect(() => {
-    if (!open || snapshot.connection !== 'ready') {
-      setReport(undefined);
-      setError(false);
-      return;
-    }
+    setRead(undefined);
+    if (!open || snapshot.connection !== 'ready') return;
     const controller = new AbortController();
-    setError(false);
-    setReport(undefined);
-    void editor.readProjectHealth(controller.signal).then(
-      (current) => {
-        if (!controller.signal.aborted) setReport(current);
-      },
-      () => {
-        if (!controller.signal.aborted) setError(true);
-      },
-    );
+    const started = performance.now();
+    function finish(current: Report | null) {
+      if (controller.signal.aborted) return;
+      lastCheckMs.current = performance.now() - started;
+      setRead(current);
+    }
+    void editor.readProjectHealth(controller.signal).then(finish, () => finish(null));
     return () => controller.abort();
   }, [
     editor,
@@ -78,6 +89,7 @@ export function ProjectHealth({
   const hasSourceIds = open && previewConnected && editor.hasPreviewSourceIds();
   const rows: Row[] = [
     {
+      id: 'configuration',
       label: 'Static configuration (doctor)',
       state: !server ? 'unknown' : server.doctor.status === 'configured' ? 'ok' : 'action',
       detail: !server
@@ -95,6 +107,7 @@ export function ProjectHealth({
       raw: server?.doctor.message,
     },
     {
+      id: 'editor',
       label: 'Editor server',
       state:
         snapshot.connection === 'ready'
@@ -109,6 +122,7 @@ export function ProjectHealth({
           : t('Start the editor server and reload the editor to reconnect.'),
     },
     {
+      id: 'preview',
       label: 'Preview server and bridge',
       state:
         server?.previewListening === false
@@ -127,6 +141,7 @@ export function ProjectHealth({
             : t('Wait for the preview to report its bridge, or reload it after starting the app.'),
     },
     {
+      id: 'sourceIdentifiers',
       label: 'Source identifiers',
       state: !previewConnected
         ? 'unknown'
@@ -146,6 +161,7 @@ export function ProjectHealth({
             : t('The preview reports authored source identifiers.'),
     },
     {
+      id: 'hotReload',
       label: 'Hot reload (HMR)',
       state: 'unknown',
       detail: hotUpdateAttempted
@@ -153,6 +169,7 @@ export function ProjectHealth({
         : t('No hot update was confirmed for this preview. Check HMR in the dev server.'),
     },
     {
+      id: 'writeAccess',
       label: 'Source write access',
       state: writable === 'yes' ? 'ok' : writable === 'no' ? 'action' : 'unknown',
       detail:
@@ -167,6 +184,7 @@ export function ProjectHealth({
             : t('Select a layer with a current source identifier to check write permissions.'),
     },
     {
+      id: 'cssResolution',
       label: 'CSS resolution',
       state: !css
         ? 'unknown'
@@ -184,6 +202,7 @@ export function ProjectHealth({
             : t('Select a layer with authored styles to verify CSS resolution.'),
     },
     {
+      id: 'git',
       label: 'Git',
       state: server?.git === 'worktree' ? 'ok' : server?.git === 'none' ? 'off' : 'unknown',
       detail:
@@ -194,6 +213,7 @@ export function ProjectHealth({
             : t('Check Git availability from the app directory.'),
     },
     {
+      id: 'mcpSharing',
       label: 'MCP preview sharing',
       state: !server ? 'unknown' : server.mcpAvailable && sharing ? 'ok' : 'off',
       detail:
@@ -204,6 +224,7 @@ export function ProjectHealth({
             : t('MCP preview sharing is unavailable until annotations are available.'),
     },
     {
+      id: 'version',
       label: 'Running version',
       state: server?.version ? 'ok' : 'unknown',
       detail: server?.version ?? t('The running package version could not be read.'),
@@ -239,10 +260,7 @@ export function ProjectHealth({
               onClick={() => dialog.current?.close()}
             />
           </header>
-          <div
-            className="staged-review"
-            aria-busy={open && snapshot.connection === 'ready' && !report && !error}
-          >
+          <div className="staged-review" aria-busy={busy}>
             {error && (
               <p role="alert" className="staged-error">
                 {t(
@@ -272,9 +290,31 @@ export function ProjectHealth({
               variant="secondary"
               onClick={() => setRefresh((value) => value + 1)}
             />
+            <Button
+              label={t('Diagnostic report')}
+              aria-haspopup="dialog"
+              size="sm"
+              variant="secondary"
+              isDisabled={busy}
+              onClick={() =>
+                setExportData(
+                  createDiagnosticReport({
+                    server,
+                    connection: snapshot.connection,
+                    previewConnected,
+                    rows,
+                    readFailed: error,
+                    durationMs: lastCheckMs.current,
+                  }),
+                )
+              }
+            />
           </footer>
         </div>
       </dialog>
+      {exportData && (
+        <DiagnosticReport report={exportData} onClose={() => setExportData(undefined)} />
+      )}
     </>
   );
 }

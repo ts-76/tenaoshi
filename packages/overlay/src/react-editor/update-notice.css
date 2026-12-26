@@ -1,0 +1,55 @@
+.whats-new-trigger[data-update] {
+  position: relative;
+}
+
+.whats-new-trigger[data-update]::after {
+  position: absolute;
+  inset: -2px -2px auto auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--editor-active-text);
+  content: '';
+}
+
+.update-notice {
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--editor-border);
+  border-radius: 6px;
+}
+
+.update-notice summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.update-notice-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 10px;
+}
+
+.update-notice-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.update-notice-versions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 8px 12px;
+  margin: 12px 0 0;
+}
+
+.update-notice-versions dd {
+  margin: 0;
+}
+
+.update-notice-versions small {
+  display: block;
+  color: var(--editor-muted);
+}

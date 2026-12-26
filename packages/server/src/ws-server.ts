@@ -46,6 +46,7 @@ import { trustedRequest, validateMessage } from './session-security.js';
 import { getEditorAsset } from './editor-assets.js';
 import { maintainRegistryFile } from './registry-file.js';
 import { previewListening, projectHealth } from './project-health.js';
+import { UpdateChecks } from './update-check.js';
 import type { EditCallback, EditChange } from '@tenaoshi/core';
 
 interface SocketDraft {
@@ -507,6 +508,7 @@ export class TenaoshiServer {
         );
         const previewReads = new PreviewReads();
         const direct = new DirectToken();
+        const updates = new UpdateChecks();
         let annotationStore: AnnotationStore | undefined;
         let annotationListener: ReturnType<typeof getRequestListener> | undefined;
         try {
@@ -551,6 +553,39 @@ export class TenaoshiServer {
             return;
           }
           const editorHost = !this.isolated() || loopbackLiteral(req.headers.host);
+          if (pathname === '/__tenaoshi/api/updates') {
+            const authorization = Buffer.from(req.headers.authorization || '');
+            const expected = Buffer.from('Bearer ' + this.sessionToken);
+            if (
+              !editorHost ||
+              req.method !== 'POST' ||
+              authorization.length !== expected.length ||
+              !timingSafeEqual(authorization, expected)
+            ) {
+              res.writeHead(403).end();
+              return;
+            }
+            const mode = requestUrl.searchParams.get('mode');
+            if (mode !== 'local' && mode !== 'auto' && mode !== 'manual') {
+              res.writeHead(400).end();
+              return;
+            }
+            void updates
+              .report(this.projectPaths.root, mode, requestUrl.searchParams.get('preview') === '1')
+              .then(
+                (report) => {
+                  res
+                    .writeHead(200, {
+                      'Content-Type': 'application/json; charset=utf-8',
+                      'Cache-Control': 'no-store',
+                      'X-Content-Type-Options': 'nosniff',
+                    })
+                    .end(JSON.stringify(report));
+                },
+                () => res.writeHead(500).end(),
+              );
+            return;
+          }
           if (pathname === '/__tenaoshi/api/annotations' || pathname === '/__tenaoshi/mcp') {
             if (!editorHost || !annotationListener) {
               res.writeHead(404);
