@@ -1464,7 +1464,9 @@ export function createEditorSession(
       }
     } else if (data.type === 'tenaoshi:overlay' && typeof data.instanceId === 'string') {
       if (data.isHover) {
-        if (snapshot.hovered !== data.instanceId) update({ hovered: data.instanceId });
+        // The Layers pointer already highlights the row via CSS :hover.
+        const hovered = data.fromLayer === true ? null : data.instanceId;
+        if (snapshot.hovered !== hovered) update({ hovered });
         return;
       }
       if (typeof data.source !== 'string' || !data.computedStyles) return;

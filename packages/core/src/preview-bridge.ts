@@ -917,6 +917,7 @@ export function tenaoshiBridge(
           type: 'tenaoshi:overlay',
           instanceId: elementInstances.identify(el),
           isHover: true,
+          fromLayer: hoveredFromLayer,
         },
         '*',
       );
