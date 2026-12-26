@@ -2,7 +2,7 @@
 import { build } from 'esbuild';
 import { rollup } from 'rollup';
 import { dts } from 'rollup-plugin-dts';
-import { spawn } from 'child_process';
+import { execFileSync, spawn } from 'child_process';
 import { createRequire } from 'module';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -33,11 +33,32 @@ function locatePackage(chain) {
 }
 const distDir = path.join(projectRoot, 'dist');
 
+function git(args) {
+  try {
+    return execFileSync('git', args, {
+      cwd: projectRoot,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 3000,
+    }).trim();
+  } catch {
+    return undefined;
+  }
+}
+
+const buildInfo = {
+  version: manifest.version,
+  sha: git(['rev-parse', '--verify', 'HEAD']),
+  clean: git(['status', '--porcelain']) === '',
+};
+const buildIdentity = { __TENAOSHI_BUILD__: JSON.stringify(buildInfo) };
+
 // Clean dist directory
 if (fs.existsSync(distDir)) {
   fs.rmSync(distDir, { recursive: true, force: true });
 }
 fs.mkdirSync(distDir, { recursive: true });
+fs.writeFileSync(path.join(distDir, 'build-info.json'), JSON.stringify(buildInfo) + '\n');
 
 const externals = [
   '@hono/node-server',
@@ -50,6 +71,7 @@ const externals = [
   '@vue/compiler-sfc',
   'chokidar',
   'hono',
+  'semver',
   'html-dom-parser',
   'magic-string',
   'picocolors',
@@ -254,6 +276,7 @@ async function runBuild() {
     platform: 'node',
     target: 'node20',
     format: 'esm',
+    define: buildIdentity,
     banner: {
       js: esmBanner,
     },
@@ -271,6 +294,7 @@ async function runBuild() {
     platform: 'node',
     target: 'node20',
     format: 'esm',
+    define: buildIdentity,
     banner: {
       js: esmBanner,
     },
@@ -300,6 +324,7 @@ async function runBuild() {
     platform: 'node',
     target: 'node20',
     format: 'esm',
+    define: buildIdentity,
     banner: {
       js: esmBanner,
     },

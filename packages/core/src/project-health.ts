@@ -7,4 +7,9 @@ export interface ProjectHealthReport {
   git: 'worktree' | 'none' | 'unverified';
   mcpAvailable: boolean;
   version?: string;
+  environment?: {
+    mode: 'hosted' | 'proxy';
+    platform: NodeJS.Platform;
+    nodeMajor: number;
+  };
 }

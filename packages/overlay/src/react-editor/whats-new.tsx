@@ -2,6 +2,7 @@ import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { useLanguage } from './language.js';
 import data from './release-notes.json' with { type: 'json' };
 import './whats-new.css';
+import { UpdateNotice, updateNotification, useUpdateNotice } from './update-notice.js';
 
 declare const __TENAOSHI_VERSION__: string;
 const currentVersion = __TENAOSHI_VERSION__;
@@ -19,7 +20,7 @@ const labels = {
   en: {
     title: "What's New",
     version: 'Release',
-    current: 'Installed',
+    current: 'Running',
     unread: 'Unread',
     missing: 'Release notes for v{version} are unavailable.',
     annotations: 'Open Annotations',
@@ -29,7 +30,7 @@ const labels = {
   ja: {
     title: 'リリース履歴',
     version: 'リリース',
-    current: '利用中',
+    current: '実行中',
     unread: '未読',
     missing: 'v{version} のリリースノートは同梱されていません。',
     annotations: '注釈を開く',
@@ -65,9 +66,11 @@ function NoteText({ text }: { text: string }) {
 }
 
 export function WhatsNew({
+  token,
   openAnnotations,
   openHelp,
 }: {
+  token: string;
   openAnnotations?: () => void;
   openHelp: () => void;
 }) {
@@ -81,6 +84,8 @@ export function WhatsNew({
   const [selected, setSelected] = useState(versions[0]?.version ?? '');
   const release = versions.find(({ version }) => version === selected);
   const unread = versions.filter(({ version }) => !read.has(version)).length;
+  const updates = useUpdateNotice(token);
+  const notification = updateNotification(updates, language);
 
   useEffect(() => {
     function sync(event: StorageEvent) {
@@ -106,11 +111,16 @@ export function WhatsNew({
         type="button"
         className="whats-new-trigger"
         aria-haspopup="dialog"
-        aria-label={unread ? `${t.title} · ${t.unread} ${unread}` : t.title}
+        aria-label={[t.title, unread ? `${t.unread} ${unread}` : '', notification]
+          .filter(Boolean)
+          .join(' · ')}
+        data-update={notification || undefined}
+        title={notification || undefined}
         onClick={() => {
           dialog.current?.showModal();
           close.current?.focus();
           markRead(selected);
+          updates.check();
         }}
       >
         {t.title}
@@ -142,6 +152,7 @@ export function WhatsNew({
             </div>
           </header>
           <div className="whats-new-notes" ref={notes}>
+            <UpdateNotice notice={updates} />
             {!current && <p>{t.missing.replace('{version}', currentVersion)}</p>}
             {release && (
               <>

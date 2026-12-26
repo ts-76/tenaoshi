@@ -1802,6 +1802,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
               <ProjectHealth editor={editor} snapshot={snapshot} sharing={sharingPreview} />
               <WorkspaceLayoutPicker arrangement={arrangement} apply={applyArrangement} />
               <WhatsNew
+                token={config.token}
                 openAnnotations={config.annotationsUrl ? showAnnotationPanel : undefined}
                 openHelp={firstEdit.openHelp}
               />
