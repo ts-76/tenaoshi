@@ -80,7 +80,15 @@ try {
   const source = () => fs.readFileSync(pageFile, 'utf8');
   fs.writeFileSync(
     pageFile,
-    "import { count } from '../count';\n" + source().replace('<h1>', '<h1 data-count={count}>'),
+    "import { count } from '../count';\n" +
+      source()
+        .replace('<h1>', '<h1 data-count={count}>')
+        .replace('</main>', '<a href="/details">Open details</a></main>'),
+  );
+  fs.mkdirSync(path.join(app, 'app/details'));
+  fs.writeFileSync(
+    path.join(app, 'app/details/page.jsx'),
+    'export default function Details() { return <main><h1>Details</h1><label>Test form<input /></label></main>; }',
   );
   const layout = path.join(app, 'app/layout.jsx');
   fs.writeFileSync(layout, "import './globals.css';\n" + fs.readFileSync(layout, 'utf8'));
@@ -140,6 +148,19 @@ try {
   } finally {
     await live.close();
   }
+  const layoutChoice = page.getByRole('combobox', { name: 'Live Preview layout' });
+  const [detached] = await Promise.all([
+    page.context().waitForEvent('page'),
+    layoutChoice.selectOption('window'),
+  ]);
+  const liveFrame = detached.frameLocator('iframe[title="Live app"]');
+  const liveHeading = liveFrame.getByRole('heading', { level: 1 });
+  await liveFrame.getByRole('link', { name: 'Open details' }).click();
+  await liveHeading.getByText('Details', { exact: true }).waitFor();
+  await liveFrame.getByRole('textbox', { name: 'Test form' }).fill('Live Preview only');
+  assert.equal(await heading.textContent(), 'First Next edit');
+  await detached.getByRole('checkbox', { name: 'Follow URL' }).check();
+  await liveHeading.getByText('First Next edit', { exact: true }).waitFor();
   await page
     .getByRole('textbox', { name: 'Text content', exact: true })
     .fill('Saved in Next', { timeout: 10000 });
@@ -165,8 +186,13 @@ try {
     );
   }
   await verify(after, 'Saved in Next');
+  await liveHeading.getByText('Saved in Next', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await verify(before, 'First Next edit');
+  await liveHeading.getByText('First Next edit', { exact: true }).waitFor();
+  await detached.getByRole('button', { name: 'Dock preview' }).click();
+  await page.frameLocator('iframe[title="Live app"]').getByRole('heading').waitFor();
+  await layoutChoice.selectOption('off');
   assert.deepEqual(errors, []);
   const preview = async () =>
     (await page.locator('iframe[title="App preview"]').elementHandle()).contentFrame();
