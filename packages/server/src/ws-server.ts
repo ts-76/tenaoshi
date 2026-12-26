@@ -17,7 +17,7 @@ import type { Duplex } from 'stream';
 import * as fs from 'fs';
 import { createHash, randomUUID, randomBytes, timingSafeEqual } from 'node:crypto';
 import { homedir } from 'node:os';
-import { getEditorHTML } from '@tenaoshi/overlay';
+import { getEditorHTML, getLivePreviewHTML, livePreviewWindowPath } from '@tenaoshi/overlay';
 import {
   buildComponentTree,
   TenaoshiConfig,
@@ -608,6 +608,17 @@ export class TenaoshiServer {
               res.writeHead(500);
               res.end('Editor asset is missing. Reinstall Tenaoshi.');
             }
+            return;
+          }
+          if (pathname === livePreviewWindowPath && editorHost) {
+            res.writeHead(200, {
+              'Content-Type': 'text/html; charset=utf-8',
+              'X-Content-Type-Options': 'nosniff',
+              'X-Frame-Options': 'DENY',
+              'Cache-Control': 'no-store',
+              'Referrer-Policy': 'no-referrer',
+            });
+            res.end(getLivePreviewHTML());
             return;
           }
 

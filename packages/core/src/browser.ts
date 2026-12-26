@@ -1,4 +1,5 @@
 export * from './window-messages.js';
+export { livePreviewFrameName } from './live-preview-bridge.js';
 export * from './source-error.js';
 export { MAX_STAGED_FILES, MAX_STAGED_OPERATIONS } from './staged-edits.js';
 export { camelToKebab } from './style-utils.js';
