@@ -65,22 +65,62 @@ const docs: Record<ClientName, string> = {
   manual: 'Form support depends on the selected client.',
 };
 
-export function printClientCheck(name: ClientName, print: Print) {
-  print('Elicitation: ' + docs[name]);
+async function observedStatus(url: URL, check: string | undefined) {
+  const token = process.env[tokenVariable];
+  if (!token || !check || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(check))
+    return null;
+  const statusUrl = new URL(url.href);
+  statusUrl.pathname += '/elicitation';
+  statusUrl.searchParams.set('check', check);
+  try {
+    const response = await fetch(statusUrl, {
+      headers: { Authorization: 'Bearer ' + token },
+      redirect: 'error',
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) return null;
+    const body = (await response.json()) as { status?: unknown } | null;
+    const status = body?.status;
+    return status === 'manual' || status === 'accept' || status === 'decline' || status === 'cancel'
+      ? status
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function printClientCheck(
+  name: ClientName,
+  url: URL,
+  check: string | undefined,
+  print: Print,
+) {
+  print('Elicitation documentation: ' + docs[name]);
+  const status = await observedStatus(url, check);
+  if (status === 'manual')
+    print('Elicitation observed: that tool call used chat fallback (protocol or form capability).');
+  else if (status)
+    print('Elicitation observed: the server received a form response (' + status + ').');
+  else
+    print(
+      check === undefined
+        ? 'Elicitation observed: unverified. Supply the elicitationCheck from your client’s tool result.'
+        : 'Elicitation observed: unverified. No matching result is available from this server.',
+    );
   if (name === 'vscode') {
     print(
-      'Actual client: unverified. Open the tool picker in your Copilot session, enable tenaoshi, and ask Copilot to call get_editor_context.',
+      'Client configuration loading: check in your Copilot session. Open the tool picker, enable tenaoshi, and ask Copilot to call get_editor_context.',
     );
     print(
       'Use the Resources and Prompts results above to check the endpoint catalogs. Copilot sessions do not show the MCP prompt picker or automatically list native resources in the editor resource browser.',
     );
   } else {
     print(
-      'Actual client: unverified. Reload its MCP configuration and check Tools, Resources and Prompts there.',
+      'Client configuration loading: reload its MCP configuration and check Tools, Resources and Prompts there.',
     );
   }
   print(
-    'For a queued annotation with an ambiguous CSS rule, call confirm_edit_scope with the exact rule from read_annotation_styles. Confirm that the client displays a form and returns your choice. Tenaoshi requires MCP 2026-07-28 and form capability.',
+    'For a queued annotation with an ambiguous CSS rule, call confirm_edit_scope in the client with the exact rule from read_annotation_styles. Check for a form in the client, then rerun doctor with --elicitation-check and the elicitationCheck from that tool result. Tenaoshi requires MCP 2026-07-28 and form capability.',
   );
   print(
     'If the form is unavailable, ask in chat whether to edit only the selected element or all matches of the rule and wait for an answer. On refusal or cancellation, report needs_review with a reason and no changes for that annotation.',

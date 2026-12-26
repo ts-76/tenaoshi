@@ -3,7 +3,7 @@ import { PreviewReads } from '../../packages/server/src/preview-reads.js';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterEach, expect, test } from 'vite-plus/test';
+import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { createAnnotationRoutes } from '../../packages/server/src/annotation-routes.js';
 import { AnnotationStore } from '../../packages/server/src/annotation-store.js';
 import { HistoryStore } from '../../packages/server/src/history-manager.js';
@@ -1288,6 +1288,10 @@ export const App=()=> <>
   const args = { batchId, annotationId, file: 'app.css', selector: '.action', media: null };
   const before = f.store.getBatch(batchId);
   const name = 'confirm_edit_scope';
+  const observed = (check: string, token = mcpToken) =>
+    f.request(mcpPath + '/elicitation?check=' + check, {
+      headers: { Authorization: 'Bearer ' + token },
+    });
   const call = (
     extra: Record<string, unknown> = {},
     capabilities: Record<string, unknown> = { elicitation: { form: {} } },
@@ -1305,10 +1309,15 @@ export const App=()=> <>
       },
       { 'Mcp-Protocol-Version': '2026-07-28', 'Mcp-Method': 'tools/call', 'Mcp-Name': name },
     );
-  expect((await f.tool(name, args)).result.structuredContent).toMatchObject({
+  const fallback = (await f.tool(name, args)).result.structuredContent;
+  expect(fallback).toMatchObject({
     status: 'manual',
     scope: null,
   });
+  expect((await observed(fallback.elicitationCheck, editorToken)).status).toBe(401);
+  const fallbackStatus = await observed(fallback.elicitationCheck);
+  expect(fallbackStatus.headers.get('cache-control')).toBe('no-store');
+  expect(await fallbackStatus.json()).toEqual({ status: 'manual' });
   expect((await call({}, {})).result.structuredContent.status).toBe('manual');
   const ask = async () => {
     const { result } = await call();
@@ -1321,6 +1330,7 @@ export const App=()=> <>
         },
       },
     });
+    expect((await observed(result.requestState)).status).toBe(404);
     return result.requestState;
   };
   for (const choice of [
@@ -1328,10 +1338,12 @@ export const App=()=> <>
     { action: 'accept', content: { scope: 'shared' } },
   ]) {
     const reply = { requestState: await ask(), inputResponses: { choice } };
-    expect((await call(reply)).result.structuredContent).toMatchObject({
+    const accepted = (await call(reply)).result.structuredContent;
+    expect(accepted).toMatchObject({
       status: choice.action,
       scope: choice.content?.scope ?? null,
     });
+    expect(await (await observed(accepted.elicitationCheck)).json()).toEqual({ status: 'accept' });
     expect((await call(reply)).result.isError).toBe(true);
   }
   expect(
@@ -1371,10 +1383,12 @@ export const App=()=> <>
       requestState: initial.requestState,
       inputResponses: { choice: { action } },
     };
-    expect((await call(reply)).result.structuredContent).toMatchObject({
+    const declined = (await call(reply)).result.structuredContent;
+    expect(declined).toMatchObject({
       status: action,
       scope: null,
     });
+    expect(await (await observed(declined.elicitationCheck)).json()).toEqual({ status: action });
     expect((await call(reply)).result.isError).toBe(true);
     const batch = f.store.getBatch(batchId);
     expect(batch.annotations[index]).toMatchObject({
@@ -1398,6 +1412,54 @@ export const App=()=> <>
   });
   expect(reported.result.isError).not.toBe(true);
   expect(await f.store.reviewGroups(batchId)).toHaveLength(1);
+  expect(fs.readFileSync(f.filename, 'utf8')).toBe(code);
+  expect(fs.readFileSync(styleFile, 'utf8')).toBe(css);
+  const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 600000);
+  try {
+    expect((await observed(fallback.elicitationCheck)).status).toBe(404);
+  } finally {
+    now.mockRestore();
+  }
+});
+
+test.each(['decline', 'cancel'])('chat fallback can report %s without a change', async (action) => {
+  const f = fixture();
+  const code = `import './app.css';
+export const App = () => <>
+<button className="action">Save</button><button className="action">Delete</button>
+</>;
+`;
+  const css = '.action { color:red }';
+  const styleFile = path.join(path.dirname(f.filename), 'app.css');
+  fs.writeFileSync(f.filename, code);
+  fs.writeFileSync(styleFile, css);
+  const note = f.store.create(
+    'Restyle the Save button',
+    { ...pin, source: 'App.tsx:3:1' },
+    contentDigest(code),
+  );
+  const { batchId } = f.store.submit([note.id]);
+  const fallback = await f.tool('confirm_edit_scope', {
+    batchId,
+    annotationId: note.id,
+    file: 'app.css',
+    selector: '.action',
+    media: null,
+  });
+  expect(fallback.result.structuredContent).toMatchObject({
+    status: 'manual',
+    message: expect.stringContaining('Ask the user in chat and wait'),
+  });
+  expect(f.store.getBatch(batchId).annotations[0].status).toBe('queued');
+  const report = await f.tool('report_annotation_results', {
+    batchId,
+    results: [{ id: note.id, status: 'needs_review', message: 'User chose to ' + action }],
+  });
+  expect(report.result.structuredContent.annotations[0]).toMatchObject({
+    status: 'needs_review',
+    hasProposal: false,
+  });
+  expect(report.result.structuredContent.proposedFiles).toEqual([]);
   expect(fs.readFileSync(f.filename, 'utf8')).toBe(code);
   expect(fs.readFileSync(styleFile, 'utf8')).toBe(css);
 });

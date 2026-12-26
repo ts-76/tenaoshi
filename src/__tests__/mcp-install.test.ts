@@ -14,7 +14,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 import { runMcp } from '../../packages/cli/src/mcp.js';
 import { createAnnotationRoutes } from '../../packages/server/src/annotation-routes.js';
 import { AnnotationStore } from '../../packages/server/src/annotation-store.js';
-import { MutationService } from '../../packages/server/src/mutation-service.js';
+import { MutationService, contentDigest } from '../../packages/server/src/mutation-service.js';
 
 const editorUrl = 'http://127.0.0.1:7777/__tenaoshi/';
 const endpoint = 'http://127.0.0.1:7777/__tenaoshi/mcp';
@@ -360,13 +360,93 @@ test.each(['codex', 'vscode'])(
       expect(output.join('\n')).toContain('Configuration: expected entry found.');
       for (const catalog of ['Tools', 'Resources', 'Prompts'])
         expect(output.join('\n')).toMatch(new RegExp(catalog + ': listed \\([1-9]'));
-      expect(output.join('\n')).toContain('Actual client: unverified.');
+      expect(output.join('\n')).toContain('Elicitation observed: unverified.');
+      expect(output.join('\n')).toContain('Elicitation documentation:');
       if (client === 'vscode') {
         expect(output.join('\n')).toContain('ask Copilot to call get_editor_context');
         expect(output.join('\n')).toContain('Use the Resources and Prompts results above');
         expect(output.join('\n')).not.toContain('check Tools, Resources and Prompts there');
       }
       expect(output.join('\n')).toContain('ask in chat');
+
+      const code = `import './app.css';
+export const App = () => <>
+<button className="action">Save</button><button className="action">Delete</button>
+</>;
+`;
+      writeFileSync(join(directory, 'App.jsx'), code);
+      writeFileSync(join(directory, 'app.css'), '.action { color: red }');
+      const note = store.create(
+        'Restyle the Save button',
+        { url: '/', x: 0, y: 0, viewportWidth: 800, viewportHeight: 600, source: 'App.jsx:3:1' },
+        contentDigest(code),
+      );
+      const { batchId } = store.submit([note.id]);
+      const name = 'confirm_edit_scope';
+      const supportsForm = client === 'codex';
+      async function call(id: number, continuation = {}) {
+        const response = await fetch('http://127.0.0.1:' + port + '/__tenaoshi/mcp', {
+          method: 'POST',
+          headers: {
+            authorization: 'Bearer ' + token,
+            accept: 'application/json, text/event-stream',
+            'content-type': 'application/json',
+            'Mcp-Protocol-Version': '2026-07-28',
+            'Mcp-Method': 'tools/call',
+            'Mcp-Name': name,
+          },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id,
+            method: 'tools/call',
+            params: {
+              name,
+              arguments: {
+                batchId,
+                annotationId: note.id,
+                file: 'app.css',
+                selector: '.action',
+                media: null,
+              },
+              _meta: {
+                'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+                'io.modelcontextprotocol/clientCapabilities': supportsForm
+                  ? { elicitation: { form: {} } }
+                  : {},
+              },
+              ...continuation,
+            },
+          }),
+        });
+        return (await response.json()).result;
+      }
+      const initial = await call(1);
+      const result = supportsForm
+        ? await call(2, {
+            requestState: initial.requestState,
+            inputResponses: { choice: { action: 'accept', content: { scope: 'selected' } } },
+          })
+        : initial;
+      const { elicitationCheck } = result.structuredContent;
+      output.length = 0;
+      expect(await run(['doctor', ...args, '--elicitation-check', elicitationCheck])).toBe(true);
+      expect(output.join('\n')).toContain(
+        supportsForm
+          ? 'Elicitation observed: the server received a form response (accept).'
+          : 'Elicitation observed: that tool call used chat fallback',
+      );
+      expect(output.join('\n')).not.toContain('Elicitation observed: unverified.');
+      output.length = 0;
+      expect(
+        await run([
+          'doctor',
+          ...args,
+          '--elicitation-check',
+          '6fecede4-bc30-4dd6-95e4-07f4c5bfaa6b',
+        ]),
+      ).toBe(true);
+      expect(output.join('\n')).toContain('Elicitation observed: unverified.');
+
       vi.stubEnv('TENAOSHI_MCP_TOKEN', 'wrong-fixture-token');
       output.length = 0;
       expect(await run(['doctor', ...args])).toBe(false);
