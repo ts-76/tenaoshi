@@ -465,113 +465,6 @@ async function runAcceptance() {
     assert.equal(await read(), source);
     assert.equal(await read('app.css'), css);
   }
-  const mirrorFrame = page.locator('.comparison-board iframe').first();
-  const mirrorWidth = await mirror.evaluate(
-    (element) => element.ownerDocument.defaultView.innerWidth,
-  );
-  const mirrorStamp = await mirror.getAttribute('data-source');
-  const sendBoardStyle = (operation) =>
-    mirrorFrame.evaluate((element, operation) => {
-      const url = new URL(element.src);
-      element.contentWindow.postMessage(
-        { type: 'tenaoshi:comparison-preview', url: url.href, operation },
-        url.origin,
-      );
-    }, operation);
-  const mediaStyle = {
-    type: 'tenaoshi:preview-style',
-    channel: 'canvas',
-    sourceId: mirrorStamp,
-    styles: { width: '215px' },
-  };
-  const inlineWidth = () => mirror.evaluate((element) => element.style.width);
-  await sendBoardStyle({ ...mediaStyle, media: `(min-width: ${mirrorWidth}px)` });
-  assert.equal(await pollPreview(inlineWidth, (width) => width === '215px'), '215px');
-  await sendBoardStyle({ ...mediaStyle, media: `(min-width: ${mirrorWidth + 1}px)` });
-  assert.equal(await pollPreview(inlineWidth, (width) => width === ''), '');
-  assert.equal(await read('app.css'), css);
-  console.log(
-    'PASS board bridge applies matching media and restores styles when it stops matching',
-  );
-
-  const stageBoardText = async () => {
-    await select('Static child');
-    await page.getByLabel('Writeback mode').selectOption('staged');
-    await page.getByRole('textbox', { name: 'Text content', exact: true }).fill('Board draft');
-    const started = await page.evaluate(() => performance.timeOrigin + performance.now());
-    await btn('Apply text').click();
-    assert.equal(
-      await pollPreview(
-        () => child.textContent(),
-        (value) => value === 'Board draft',
-      ),
-      'Board draft',
-    );
-    return started;
-  };
-  const discardBoardText = async () => {
-    await btn('Review changes').click();
-    await btn('Discard changes').click();
-    assert.equal(
-      await pollPreview(
-        () => child.textContent(),
-        (value) => value === 'Static child',
-      ),
-      'Static child',
-    );
-    await page.getByLabel('Writeback mode').selectOption('instant');
-  };
-  await mirror.evaluate((el) => {
-    const observer = new MutationObserver(() => {
-      if (el.textContent !== 'Board draft') return;
-      el.dataset.previewArrival = String(performance.timeOrigin + performance.now());
-      observer.disconnect();
-    });
-    observer.observe(el, { childList: true, characterData: true, subtree: true });
-  });
-  const boardEditStarted = await stageBoardText();
-  assert.equal(
-    await pollPreview(
-      () => mirror.textContent(),
-      (value) => value === 'Board draft',
-    ),
-    'Board draft',
-  );
-  const elapsed = Number(await mirror.getAttribute('data-preview-arrival')) - boardEditStarted;
-  assert.ok(Number.isFinite(elapsed) && elapsed >= 0);
-  await discardBoardText();
-  assert.equal(
-    await pollPreview(
-      () => mirror.textContent(),
-      (value) => value === 'Static child',
-    ),
-    'Static child',
-  );
-  assert.equal(await read(), source);
-  console.log('PASS same-page staged text and discard; editor to comparison board: %d ms', elapsed);
-  await stageBoardText();
-  assert.equal(
-    await pollPreview(
-      () => mirror.textContent(),
-      (value) => value === 'Board draft',
-    ),
-    'Board draft',
-  );
-  const mirrorUrl = await mirror.evaluate((element) => element.ownerDocument.URL);
-  await Promise.all([
-    page.waitForEvent('framenavigated', (preview) => preview.url() === mirrorUrl),
-    mirror.evaluate((element) => element.ownerDocument.defaultView.location.reload()),
-  ]);
-  assert.equal(
-    await pollPreview(
-      () => mirror.textContent(),
-      (value) => value === 'Static child',
-    ),
-    'Static child',
-  );
-  await discardBoardText();
-  console.log('PASS a reloaded comparison board contains only the source text');
-
   await compare.click();
   console.log('PASS live and comparison previews follow the OS color scheme');
   diagnostics.step('multiple boards and appearance');
@@ -606,11 +499,6 @@ async function runAcceptance() {
   const pricingBoard = '/pricing|390|640|rgb(17, 17, 17)';
   await checkBoard(child, homeBoard);
   await checkBoard(mirror, pricingBoard);
-  await stageBoardText();
-  assert.equal(await mirror.textContent(), 'Static child');
-  await discardBoardText();
-  console.log('PASS staged text skips a different page with the same source');
-
   await page.getByLabel('Editor appearance').selectOption('dark');
   await checkBoard(child, homeBoard);
   await checkBoard(mirror, pricingBoard);
@@ -619,6 +507,38 @@ async function runAcceptance() {
     await captureAcceptance(page, 'boards-dark');
   }
   await page.getByLabel('Editor appearance').selectOption('system');
+  const stageBoardText = async () => {
+    await select('Static child');
+    await page.getByLabel('Writeback mode').selectOption('staged');
+    await page.getByRole('textbox', { name: 'Text content', exact: true }).fill('Board draft');
+    const started = await page.evaluate(() => performance.timeOrigin + performance.now());
+    await btn('Apply text').click();
+    assert.equal(
+      await pollPreview(
+        () => child.textContent(),
+        (value) => value === 'Board draft',
+      ),
+      'Board draft',
+    );
+    return started;
+  };
+  const discardBoardText = async () => {
+    await btn('Review changes').click();
+    await btn('Discard changes').click();
+    assert.equal(
+      await pollPreview(
+        () => child.textContent(),
+        (value) => value === 'Static child',
+      ),
+      'Static child',
+    );
+    await page.getByLabel('Writeback mode').selectOption('instant');
+  };
+  await stageBoardText();
+  assert.equal(await mirror.textContent(), 'Static child');
+  await discardBoardText();
+  console.log('PASS staged text skips a different page with the same source');
+
   diagnostics.step('board movement, persistence and guides');
   await select('Static child');
   await btn('Zoom in').click();
@@ -710,6 +630,88 @@ async function runAcceptance() {
   await page.locator('.comparison-board').waitFor({ state: 'detached' });
   await select('Static child');
   console.log('PASS independent board layout, preferences, switching, restoration and reset');
+  await compare.click();
+  const mirrorFrame = page.locator('.comparison-board iframe').first();
+  const mirrorWidth = await mirror.evaluate(
+    (element) => element.ownerDocument.defaultView.innerWidth,
+  );
+  const mirrorStamp = await mirror.getAttribute('data-source');
+  const sendBoardStyle = (operation) =>
+    mirrorFrame.evaluate((element, operation) => {
+      const url = new URL(element.src);
+      element.contentWindow.postMessage(
+        { type: 'tenaoshi:comparison-preview', url: url.href, operation },
+        url.origin,
+      );
+    }, operation);
+  const mediaStyle = {
+    type: 'tenaoshi:preview-style',
+    channel: 'canvas',
+    sourceId: mirrorStamp,
+    styles: { width: '215px' },
+  };
+  const inlineWidth = () => mirror.evaluate((element) => element.style.width);
+  await sendBoardStyle({ ...mediaStyle, media: `(min-width: ${mirrorWidth}px)` });
+  assert.equal(await pollPreview(inlineWidth, (width) => width === '215px'), '215px');
+  await sendBoardStyle({ ...mediaStyle, media: `(min-width: ${mirrorWidth + 1}px)` });
+  assert.equal(await pollPreview(inlineWidth, (width) => width === ''), '');
+  assert.equal(await read('app.css'), css);
+  console.log(
+    'PASS board bridge applies matching media and restores styles when it stops matching',
+  );
+
+  await mirror.evaluate((el) => {
+    const observer = new MutationObserver(() => {
+      if (el.textContent !== 'Board draft') return;
+      el.dataset.previewArrival = String(performance.timeOrigin + performance.now());
+      observer.disconnect();
+    });
+    observer.observe(el, { childList: true, characterData: true, subtree: true });
+  });
+  const boardEditStarted = await stageBoardText();
+  assert.equal(
+    await pollPreview(
+      () => mirror.textContent(),
+      (value) => value === 'Board draft',
+    ),
+    'Board draft',
+  );
+  const elapsed = Number(await mirror.getAttribute('data-preview-arrival')) - boardEditStarted;
+  assert.ok(Number.isFinite(elapsed) && elapsed >= 0);
+  await discardBoardText();
+  assert.equal(
+    await pollPreview(
+      () => mirror.textContent(),
+      (value) => value === 'Static child',
+    ),
+    'Static child',
+  );
+  assert.equal(await read(), source);
+  console.log('PASS same-page staged text and discard; editor to comparison board: %d ms', elapsed);
+  await stageBoardText();
+  assert.equal(
+    await pollPreview(
+      () => mirror.textContent(),
+      (value) => value === 'Board draft',
+    ),
+    'Board draft',
+  );
+  const mirrorUrl = await mirror.evaluate((element) => element.ownerDocument.URL);
+  await Promise.all([
+    page.waitForEvent('framenavigated', (preview) => preview.url() === mirrorUrl),
+    mirror.evaluate((element) => element.ownerDocument.defaultView.location.reload()),
+  ]);
+  assert.equal(
+    await pollPreview(
+      () => mirror.textContent(),
+      (value) => value === 'Static child',
+    ),
+    'Static child',
+  );
+  await discardBoardText();
+  console.log('PASS a reloaded comparison board contains only the source text');
+
+  await compare.click();
   {
     diagnostics.step('scoped canvas resize across real board widths');
     await btn('Page boards').click();
