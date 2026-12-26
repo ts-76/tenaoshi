@@ -26,6 +26,7 @@ export function trustedWindowMessage(
 
 export type EditorShortcut =
   | 'command-palette'
+  | 'watch-source'
   | 'auto-layout'
   | 'undo'
   | 'redo'
@@ -41,7 +42,7 @@ export type EditorShortcut =
   | 'cancel-tool';
 
 /** Serialized into the preview bridge as well as used by the React editor. */
-export function editorShortcut(event: KeyboardEvent): EditorShortcut | undefined {
+export function editorShortcut(event: KeyboardEvent, canvas = false): EditorShortcut | undefined {
   if (event.defaultPrevented || event.altKey || event.repeat || event.isComposing) return;
   const key = event.key.toLowerCase();
   if (
@@ -60,6 +61,13 @@ export function editorShortcut(event: KeyboardEvent): EditorShortcut | undefined
     if (event.shiftKey && key === 'a') return 'auto-layout';
     if (event.shiftKey) return;
     if (key === 'delete' || key === 'backspace') return 'delete';
+    if (
+      canvas &&
+      key === 'd' &&
+      event.keyCode !== 229 &&
+      !(event.target instanceof Element && event.target.closest('[role="textbox"]'))
+    )
+      return 'watch-source';
     if (key === 'f') return 'frame';
     if (key === 'r') return 'rectangle';
     if (key === 't') return 'text';

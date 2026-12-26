@@ -2,6 +2,7 @@
 import { DirectToken } from './direct-token.js';
 import { GitReview } from './git-review.js';
 import { PreviewReads } from './preview-reads.js';
+import { readWatchSource } from './watch-source.js';
 import { getRequestListener } from '@hono/node-server';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
@@ -689,6 +690,19 @@ export class TenaoshiServer {
             '**/.nuxt/**',
           ],
         });
+        const notifyExternalSource = (filePath: string) => {
+          // A later external restore may contain the same bytes as an earlier editor write.
+          this.lastSelfWrites.delete(normalizePathKey(filePath));
+          if (/\.(?:[cm]?[jt]sx?|s?css|vue|svelte|astro|html)$/i.test(filePath))
+            this.broadcast({
+              type: 'external-source-change',
+              file: path.relative(this.projectPaths.root, filePath),
+            });
+        };
+        this.watcher.once('ready', () => {
+          this.watcher.on('add', notifyExternalSource);
+          this.watcher.on('unlink', notifyExternalSource);
+        });
         this.watcher.on('change', (filePath: string) => {
           const normPath = normalizePathKey(filePath);
           const lastWrite = this.lastSelfWrites.get(normPath);
@@ -705,11 +719,7 @@ export class TenaoshiServer {
             `[Tenaoshi] File drift detected on ${normPath}, bumping generation counter to ${this.fileGenerations.get(normPath)}`,
           );
 
-          if (/\.(?:[cm]?[jt]sx?|s?css|vue|svelte|astro|html)$/i.test(filePath))
-            this.broadcast({
-              type: 'external-source-change',
-              file: path.relative(this.projectPaths.root, filePath),
-            });
+          notifyExternalSource(filePath);
           // Bidirectional sync: parse JSX elements on drift and broadcast scene_update to overlay
           try {
             if (fs.existsSync(filePath)) {
@@ -912,6 +922,45 @@ export class TenaoshiServer {
                 ].includes(message.type)
               ) {
                 await this.handleSourceMutation(ws, message, staged?.review);
+                return;
+              }
+
+              if (message.type === 'watch-source') {
+                const { requestId, target, anchor, batch, draftId, edits } = message;
+                if (typeof requestId !== 'string' || !/^[\w-]{1,128}$/.test(requestId)) return;
+                const reply = (result: object) =>
+                  ws.send(JSON.stringify({ type: 'source-preview', requestId, ...result }));
+                try {
+                  const draft = staged;
+                  const watch = readWatchSource(this.projectPaths, target, anchor, {
+                    history: this.history,
+                    annotations: annotationStore,
+                    batch: typeof batch === 'string' && batch.length <= 128 ? batch : undefined,
+                    staged:
+                      draft &&
+                      draft.id === draftId &&
+                      Array.isArray(edits) &&
+                      edits.length > 0 &&
+                      edits.length <= MAX_STAGED_OPERATIONS
+                        ? (file) =>
+                            this.mutations.reviewStaged(
+                              draft.source,
+                              this.sourceOperations(edits, requestId),
+                              file,
+                            )
+                        : draftId
+                          ? () => ({
+                              result: {
+                                success: false,
+                                ...errorReply(new Error('The staged source is unavailable.')),
+                              },
+                            })
+                          : undefined,
+                  });
+                  reply({ success: true, files: [], watch });
+                } catch (error) {
+                  reply({ success: false, ...errorReply(error) });
+                }
                 return;
               }
 

@@ -31,6 +31,24 @@ test.each([
   expect(editorShortcut({ key, ...modifiers } as KeyboardEvent)).toBe(action);
 });
 
+test('opens Watch AST in canvas mode without overriding Duplicate or IME input', () => {
+  const shortcut = (modifiers = {}) =>
+    editorShortcut({ key: 'd', ...modifiers } as KeyboardEvent, true);
+  expect(shortcut()).toBe('watch-source');
+  expect(shortcut({ ctrlKey: true })).toBe('duplicate');
+  expect(shortcut({ metaKey: true })).toBe('duplicate');
+  expect(shortcut({ isComposing: true })).toBeUndefined();
+  expect(shortcut({ keyCode: 229 })).toBeUndefined();
+  expect(shortcut({ shiftKey: true })).toBeUndefined();
+  class Textbox {
+    closest(selector: string) {
+      return selector.includes('[role="textbox"]') ? this : null;
+    }
+  }
+  vi.stubGlobal('Element', Textbox);
+  expect(shortcut({ target: new Textbox() })).toBeUndefined();
+});
+
 test('preserves native clipboard, deletion and typing inside editable elements', () => {
   class EditingElement {
     closest(selector: string) {

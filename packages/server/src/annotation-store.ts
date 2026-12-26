@@ -1046,6 +1046,18 @@ export class AnnotationStore {
     };
   }
 
+  watchChanges(id: string, file: string) {
+    const { groups, replacements, parts } = this.proposal(id);
+    return [...groups]
+      .filter(([, changes]) => changes.some((change) => change.file === file))
+      .slice(0, 12)
+      .flatMap(([key]) =>
+        replacements([key])
+          .filter((change) => change.file === file)
+          .map((change) => ({ ...change, id: key, label: parts.get(key)?.label })),
+      );
+  }
+
   async reviewGroups(id: string): Promise<AnnotationReviewGroup[]> {
     const { groups, replacements, pendingJsx, parts, reasons } = this.proposal(id);
     return Promise.all(
