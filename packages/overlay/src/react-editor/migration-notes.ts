@@ -45,7 +45,9 @@ export function versionRange(
     (!target || compare(version, target) <= 0);
   // For an unknown starting version, include known changes up to the destination.
   // Without a destination, no numeric interval can be confirmed.
-  const included = releases.filter(({ version }) => inRange(version));
+  const included = releases
+    .filter(({ version }) => inRange(version))
+    .sort((a, b) => compare(b.version, a.version));
   const missing = candidates.filter((version) => inRange(version) && !known.has(version));
   return {
     candidates,

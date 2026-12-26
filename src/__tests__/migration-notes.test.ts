@@ -36,6 +36,17 @@ describe('migration range', () => {
     expect(stable.included).toEqual([]);
   });
 
+  it('orders displayed releases and destinations the same way after a backport', () => {
+    const lateBackport = [
+      { ...bundled[1], date: '2026-12-26' },
+      { ...bundled[0], date: '2026-12-25' },
+    ];
+    const range = versionRange(lateBackport, '1.9.0', undefined, '2.0.0', published, false);
+    expect(range.candidates).toEqual(['2.0.0', '1.11.0', '1.10.0']);
+    expect(range.included.map(({ version }) => version)).toEqual(['2.0.0', '1.10.0']);
+    expect(lateBackport.map(({ version }) => version)).toEqual(['1.10.0', '2.0.0']);
+  });
+
   it('retains known notes when publication history or the source version is unavailable', () => {
     const offline = versionRange(bundled, '1.9.0', undefined, undefined, undefined, false);
     expect(offline.included.map(({ version }) => version)).toEqual(['2.0.0', '1.10.0']);
