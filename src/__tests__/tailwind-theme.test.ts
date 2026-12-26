@@ -270,6 +270,16 @@ describe('Color parsing', () => {
     expect(parseColor('var(--x)')).toBeNull();
   });
 
+  test('does not match wide-gamut colors through sRGB clipping', () => {
+    const theme = defaultTailwindTheme();
+    const wideRed = 'oklch(62.8% 0.4 29.23)';
+    theme.colors.set('brand', '#ff0000');
+    expect(colorToken(wideRed, theme)).toBeNull();
+    theme.colors.set('wide-red', wideRed);
+    expect(colorToken(wideRed, theme)).toBe('wide-red');
+    expect(colorToken('#ff0000', theme, ['wide-red'])).toBe('brand');
+  });
+
   test('default theme names classify but never match a value', () => {
     expect(colorToken('#ef4444', defaultTailwindTheme())).toBeNull();
     expect(colorToken('#ffffff', defaultTailwindTheme())).toBe('white');
