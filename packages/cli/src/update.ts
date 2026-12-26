@@ -2,6 +2,7 @@ import { createInterface } from 'node:readline';
 import { parseArgs, stripVTControlCharacters } from 'node:util';
 import { installedBuild, lookupUpdateVersion, updateStatus } from '@tenaoshi/server';
 import { applyEdits, modify } from 'jsonc-parser';
+import { lockedTenaoshi } from './update-lock.js';
 import {
   applyUpdate,
   locateUpdate,
@@ -67,14 +68,23 @@ export async function update(args: string[]) {
       );
     const rollback =
       values.rollback === undefined ? undefined : readRollback(plan, values.rollback);
-    let version: string | undefined;
+    let version: string;
+    let integrity: string | undefined;
     if (rollback) {
       const previous = JSON.parse(rollback.bytes[0].toString());
-      print('Restore tenaoshi declaration: ' + previous[plan.group].tenaoshi);
+      version = lockedTenaoshi(plan, rollback.bytes[1]).version;
+      print(
+        'Restore tenaoshi declaration: ' +
+          previous[plan.group].tenaoshi +
+          ' (locked at ' +
+          version +
+          ')',
+      );
     } else {
       const release = await lookupUpdateVersion(values.to);
       const status = updateStatus(installed, release, false);
       version = release.version;
+      integrity = release.integrity;
       print('Public version: ' + version);
       if (values.to === undefined && (status === 'current' || status === 'ahead')) {
         print('Update: ' + status + '. Use --to <version> to select a specific release.');
@@ -87,7 +97,12 @@ export async function update(args: string[]) {
     print('In ' + plan.root + ': ' + [plan.manager, ...plan.install].join(' '));
     print('The install refreshes node_modules with lifecycle scripts disabled.');
     if (values['dry-run']) return true;
-    if (!rollback) requireCommittedFiles(plan);
+    if (!rollback) {
+      if (!integrity)
+        throw new Error('npm did not provide integrity metadata for the public release.');
+      requireCommittedFiles(plan);
+      lockedTenaoshi(plan, plan.files[1].bytes);
+    }
 
     controller.signal.throwIfAborted();
     const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
@@ -122,17 +137,23 @@ export async function update(args: string[]) {
         }),
       );
       bytes = await stageUpdate(plan, Buffer.from(manifest), controller.signal);
+      const staged = lockedTenaoshi(plan, bytes[1]);
+      if (staged.version !== version || staged.integrity !== integrity)
+        throw new Error(
+          'The staged lockfile does not match the integrity of public tenaoshi@' +
+            version +
+            '. Check the project registry and dependency overrides.',
+        );
     }
     const id = await applyUpdate(
       plan,
       bytes,
       controller.signal,
       () => {
-        if (version === undefined) return;
         const current = installedBuild(app);
         if (!current || current.local || current.version !== version)
           throw new Error(
-            'The installed Tenaoshi does not match the approved public version ' + version + '.',
+            'The installed Tenaoshi does not match the expected version ' + version + '.',
           );
       },
       rollback?.receipt,
@@ -147,7 +168,7 @@ export async function update(args: string[]) {
       print(
         'To undo from that app, run ' +
           exec +
-          ' tenaoshi update --rollback ' +
+          ' tenaoshi update . --rollback ' +
           id +
           ' with a CLI that supports update.',
       );

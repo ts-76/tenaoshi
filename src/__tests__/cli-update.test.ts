@@ -27,6 +27,7 @@ vi.mock('node:readline', () => ({
 
 const previous = '0.1.1';
 const next = '0.2.0';
+const publicIntegrity = 'sha512-public-release';
 let temp: string;
 let messages: string[];
 
@@ -35,29 +36,69 @@ function write(path: string, contents: string) {
   writeFileSync(path, contents);
 }
 
-function fixture(manager: 'npm' | 'pnpm') {
+function lockText(manager: string, appPath: string, version: string, integrity: string) {
+  if (manager === 'npm') {
+    return JSON.stringify({
+      lockfileVersion: 3,
+      packages: {
+        '': {},
+        'apps/target': {},
+        'node_modules/tenaoshi': {
+          version,
+          integrity: appPath === '.' ? integrity : 'sha512-public-release',
+        },
+        ...(appPath !== '.' && { 'apps/target/node_modules/tenaoshi': { version, integrity } }),
+      },
+    });
+  }
+  return [
+    'lockfileVersion: 9.0',
+    'importers:',
+    '  ' + appPath + ':',
+    '    devDependencies:',
+    '      tenaoshi:',
+    '        specifier: ' + version,
+    '        version: ' + version + '(peer@1.0.0)',
+    'packages:',
+    '  tenaoshi@' + version + ':',
+    '    resolution: {integrity: ' + integrity + '}',
+  ].join('\n');
+}
+
+function fixture(manager: 'npm' | 'pnpm', rootTarget = false) {
   const root = join(temp, 'workspace');
-  const app = join(root, 'apps', 'target');
+  const appPath = rootTarget ? '.' : 'apps/target';
+  const app = join(root, appPath);
   const sibling = join(root, 'apps', 'sibling');
   const manifest = join(app, 'package.json');
   const otherManifest = join(sibling, 'package.json');
   const lock = join(root, manager === 'npm' ? 'package-lock.json' : 'pnpm-lock.yaml');
   const packageFile = join(app, 'node_modules', 'tenaoshi', 'package.json');
+  const rootManifest = {
+    name: 'test-workspace',
+    private: true,
+    packageManager: manager + '@12.0.0',
+    ...(manager === 'npm' && { workspaces: ['apps/*'] }),
+  };
   const original =
-    JSON.stringify({ name: 'app', devDependencies: { tenaoshi: previous } }, null, 2) + '\n';
-  write(
-    join(root, 'package.json'),
-    JSON.stringify({
-      name: 'test-workspace',
-      private: true,
-      packageManager: manager + '@12.0.0',
-      ...(manager === 'npm' && { workspaces: ['apps/*'] }),
-    }),
-  );
+    JSON.stringify(
+      {
+        ...(rootTarget ? rootManifest : { name: 'app' }),
+        devDependencies: { tenaoshi: previous },
+      },
+      null,
+      2,
+    ) + '\n';
+  write(join(root, 'package.json'), JSON.stringify(rootManifest));
   if (manager === 'pnpm') write(join(root, 'pnpm-workspace.yaml'), 'packages:\n  - apps/*\n');
   write(manifest, original);
-  write(otherManifest, JSON.stringify({ name: 'sibling' }));
-  write(lock, previous);
+  const other = JSON.stringify({
+    name: 'sibling',
+    ...(rootTarget && { devDependencies: { tenaoshi: previous } }),
+  });
+  write(otherManifest, other);
+  const lockFor = (version: string) => lockText(manager, appPath, version, publicIntegrity);
+  write(lock, lockFor(previous));
   write(packageFile, JSON.stringify({ name: 'tenaoshi', version: previous }));
   write(join(root, '.gitignore'), 'node_modules/\n');
   const git = (...args: string[]) =>
@@ -86,22 +127,28 @@ const args = process.argv.slice(2);
 const stage = args.includes('--package-lock-only') || args.includes('--lockfile-only');
 const mode = process.env.TEST_UPDATE_MODE;
 const live = process.env.TEST_UPDATE_ROOT;
-const manifest = path.join('apps', 'target', 'package.json');
+const app = ${JSON.stringify(appPath)};
+const manifest = path.join(app, 'package.json');
 const lock = ${JSON.stringify(lock.split('/').at(-1))};
 const version = JSON.parse(fs.readFileSync(manifest)).devDependencies.tenaoshi;
+const makeLock = (${lockText.toString()});
+const expectedLock = makeLock(${JSON.stringify(manager)}, app, version, ${JSON.stringify(publicIntegrity)});
 fs.appendFileSync(process.env.TEST_UPDATE_LOG, JSON.stringify({stage, cwd, args}) + '\\n');
 if (stage) {
   if (cwd === live) process.exit(2);
-  fs.writeFileSync(lock, version);
+  fs.writeFileSync(lock, mode === 'wrong-integrity'
+    ? makeLock(${JSON.stringify(manager)}, app, version, 'sha512-other-build')
+    : expectedLock);
   if (mode === 'stage-failure') process.exit(3);
   if (mode === 'external-before-apply')
     fs.appendFileSync(path.join(live, lock), ' external');
 } else {
-  if (cwd !== live || fs.readFileSync(lock, 'utf8') !== version) process.exit(4);
+  if (cwd !== live || fs.readFileSync(lock, 'utf8') !== expectedLock) process.exit(4);
   if (mode === 'install-failure') process.exit(5);
   if (mode === 'external-during-install')
     fs.appendFileSync(lock, ' external');
-  fs.writeFileSync(path.join('apps', 'target', 'node_modules', 'tenaoshi', 'package.json'),
+  if (mode === 'no-install') process.exit(0);
+  fs.writeFileSync(path.join(app, 'node_modules', 'tenaoshi', 'package.json'),
     JSON.stringify({name: 'tenaoshi', version}));
 }
 `,
@@ -118,6 +165,8 @@ if (stage) {
     otherManifest,
     lock,
     original,
+    other,
+    lockFor,
     packageFile,
     cli: (...args: string[]) => update([app, ...args]),
     receipts: () =>
@@ -133,7 +182,9 @@ if (stage) {
   };
 }
 
-const simulatedRegistry = vi.fn(async () => Response.json({ name: 'tenaoshi', version: next }));
+const simulatedRegistry = vi.fn(async () =>
+  Response.json({ name: 'tenaoshi', version: next, dist: { integrity: publicIntegrity } }),
+);
 
 beforeEach(() => {
   temp = realpathSync(mkdtempSync(join(tmpdir(), 'tenaoshi-cli-update-test-')));
@@ -169,7 +220,7 @@ describe.each(['npm', 'pnpm'] as const)('%s update in a workspace', (manager) =>
     prompt.answer = 'no';
     expect(await f.cli('--to', next), messages.join('\n')).toBe(true);
     expect(readFileSync(f.manifest, 'utf8')).toBe(f.original);
-    expect(readFileSync(f.lock, 'utf8')).toBe(previous);
+    expect(readFileSync(f.lock, 'utf8')).toBe(f.lockFor(previous));
     expect(f.installed()).toBe(previous);
     expect(f.calls()).toEqual([]);
     expect(f.receipts()).toEqual([]);
@@ -189,8 +240,8 @@ describe.each(['npm', 'pnpm'] as const)('%s update in a workspace', (manager) =>
     const f = fixture(manager);
     expect(await f.cli('--to', next), messages.join('\n')).toBe(true);
     expect(readFileSync(f.manifest, 'utf8')).toBe(f.original.replace(previous, next));
-    expect(readFileSync(f.lock, 'utf8')).toBe(next);
-    expect(readFileSync(f.otherManifest, 'utf8')).toBe('{"name":"sibling"}');
+    expect(readFileSync(f.lock, 'utf8')).toBe(f.lockFor(next));
+    expect(readFileSync(f.otherManifest, 'utf8')).toBe(f.other);
     expect(f.installed()).toBe(next);
     expect(f.calls().map(({ stage, cwd }) => [stage, cwd === f.root])).toEqual([
       [true, false],
@@ -201,7 +252,7 @@ describe.each(['npm', 'pnpm'] as const)('%s update in a workspace', (manager) =>
     expect(messages.join('\n')).toContain('tenaoshi doctor');
     expect(await f.cli('--rollback', id)).toBe(true);
     expect(readFileSync(f.manifest, 'utf8')).toBe(f.original);
-    expect(readFileSync(f.lock, 'utf8')).toBe(previous);
+    expect(readFileSync(f.lock, 'utf8')).toBe(f.lockFor(previous));
     expect(f.installed()).toBe(previous);
     expect(f.calls()).toHaveLength(3);
   });
@@ -225,7 +276,7 @@ describe.each(['npm', 'pnpm'] as const)('%s update in a workspace', (manager) =>
       expect(await f.cli()).toBe(false);
       const after = mode === 'external-during-install' ? next : previous;
       expect(readFileSync(f.lock, 'utf8')).toBe(
-        mode.startsWith('external') ? after + ' external' : previous,
+        mode.startsWith('external') ? f.lockFor(after) + ' external' : f.lockFor(previous),
       );
       expect(readFileSync(f.manifest, 'utf8')).toBe(f.original);
       expect(f.calls()).toHaveLength(
@@ -237,6 +288,53 @@ describe.each(['npm', 'pnpm'] as const)('%s update in a workspace', (manager) =>
       }
     },
   );
+
+  it('refuses to update while a sibling has uncommitted dependency changes', async () => {
+    const f = fixture(manager);
+    const edited = JSON.stringify({ name: 'sibling', dependencies: { app: 'workspace:*' } });
+    write(f.otherManifest, edited);
+    expect(await f.cli()).toBe(false);
+    expect(messages.join('\n')).toContain('workspace package.json files');
+    expect(f.calls()).toEqual([]);
+    expect(readFileSync(f.otherManifest, 'utf8')).toBe(edited);
+    expect(readFileSync(f.lock, 'utf8')).toBe(f.lockFor(previous));
+  });
+
+  it('rejects a same-version staged lock entry with a different integrity', async () => {
+    const f = fixture(manager);
+    vi.stubEnv('TEST_UPDATE_MODE', 'wrong-integrity');
+    expect(await f.cli('--to', next)).toBe(false);
+    expect(messages.join('\n')).toContain(
+      'does not match the integrity of public tenaoshi@' + next,
+    );
+    expect(f.calls().map(({ stage }) => stage)).toEqual([true]);
+    expect(f.receipts()).toEqual([]);
+    expect(readFileSync(f.manifest, 'utf8')).toBe(f.original);
+    expect(readFileSync(f.lock, 'utf8')).toBe(f.lockFor(previous));
+    expect(f.installed()).toBe(previous);
+  });
+
+  it('keeps the newer files and reports recovery if rollback did not actually install the old version', async () => {
+    const f = fixture(manager);
+    expect(await f.cli('--to', next), messages.join('\n')).toBe(true);
+    vi.stubEnv('TEST_UPDATE_MODE', 'no-install');
+    expect(await f.cli('--rollback', f.receipts()[0])).toBe(false);
+    expect(messages.join('\n')).toContain('does not match the expected version ' + previous);
+    expect(messages.join('\n')).toContain('Recovery copies:');
+    expect(messages.join('\n')).not.toContain('Previous dependency files restored.');
+    expect(readFileSync(f.lock, 'utf8')).toBe(f.lockFor(next));
+    expect(f.installed()).toBe(next);
+  });
+
+  it('prints an explicit rollback target for the root when a child also depends on Tenaoshi', async () => {
+    const f = fixture(manager, true);
+    expect(await f.cli('--to', next), messages.join('\n')).toBe(true);
+    const [id] = f.receipts();
+    expect(messages.join('\n')).toContain('tenaoshi update . --rollback ' + id);
+    expect(await f.cli('--rollback', id), messages.join('\n')).toBe(true);
+    expect(f.installed()).toBe(previous);
+    expect(readFileSync(f.otherManifest, 'utf8')).toBe(f.other);
+  });
 
   it('rechecks the reviewed files after approval and refuses rollback over subsequent edits', async () => {
     const f = fixture(manager);

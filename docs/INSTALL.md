@@ -74,17 +74,18 @@ declare Tenaoshi. Omit `--to` to choose npm latest. An exact published version a
 into a prerelease or select an older release.
 
 Apply and rollback support npm projects with `package-lock.json` and pnpm projects with a shared
-`pnpm-lock.yaml`. Commit the app manifest and lockfile before applying. After you approve, Tenaoshi
-resolves the new lockfile in a temporary directory, rechecks the project files, and installs from the
-approved manifest and lockfile with lifecycle scripts disabled. The install refreshes workspace
-dependencies, so review the plan before approving. Local dependencies, shrinkwrap, and
-package-manager hooks require manual updates.
+`pnpm-lock.yaml`. Commit the workspace manifests, workspace definition, and shared lockfile
+before applying. After you approve, Tenaoshi resolves the new lockfile in a temporary directory,
+checks the selected release against public npm integrity metadata, rechecks the project files,
+and installs from the approved manifest and lockfile with lifecycle scripts disabled. The install
+refreshes workspace dependencies. Local dependencies, shrinkwrap, and package-manager hooks
+require manual updates.
 
 After applying, run the printed `doctor` command and restart the app and any separate editor
-process. To restore the prior manifest and lockfile, use the printed `update --rollback <id>`
+process. To restore the prior manifest and lockfile, use the printed `update . --rollback <id>`
 command from the same app with a CLI that includes `update`. If the target release has an older
 CLI, invoke a CLI that supports rollback using its absolute path. Rollback asks for confirmation
-and checks both files against the update receipt before reinstalling.
+and checks both files against the update receipt before reinstalling and verifying the restored version.
 
 On install failure, Tenaoshi restores the project files it can still identify as its own changes.
 If a file changed externally, compare it with the printed recovery copies before merging changes.

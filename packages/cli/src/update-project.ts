@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
 import { isRegistryDependency } from '@tenaoshi/server';
 import { applyInitFiles, readInitFile, unchangedInitFile, type InitFile } from './init-files.js';
 import { command, dependencies, findProject, lockfiles, managerFor } from './package-project.js';
@@ -42,6 +42,7 @@ const commands = {
     install: [
       'ci',
       '--no-global',
+      '--no-dry-run',
       '--include=dev',
       '--include=optional',
       '--ignore-scripts',
@@ -132,20 +133,33 @@ function git(plan: Plan, ...args: string[]) {
 }
 
 export function requireCommittedFiles(plan: Plan) {
+  const paths = plan.inputs
+    .filter(
+      ({ path, exists }) =>
+        exists &&
+        (basename(path) === 'package.json' ||
+          path === plan.files[1].path ||
+          basename(path) === 'pnpm-workspace.yaml'),
+    )
+    .map(({ path }) => relative(plan.root, path).split(sep).join('/'));
   try {
-    for (const file of plan.files) {
-      const path = relative(plan.root, file.path);
-      if (
-        !git(plan, 'ls-files', '-v', '--', path).startsWith('H ') ||
-        git(plan, 'status', '--porcelain=v1', '--', path)
-      )
-        throw new Error(file.path);
-    }
-  } catch {
-    throw new Error(
-      'Commit or set aside changes to the target package.json and lockfile before updating. Apply requires tracked, clean files in Git.',
+    const tracked = new Set(
+      git(plan, 'ls-files', '-v', '-z', '--', ...paths)
+        .split('\0')
+        .filter((entry) => entry.startsWith('H '))
+        .map((entry) => entry.slice(2)),
     );
+    if (
+      paths.every((path) => tracked.has(path)) &&
+      !git(plan, 'status', '--porcelain=v1', '--', ...paths)
+    )
+      return;
+  } catch {
+    // A missing or unreadable index cannot establish that the inputs are clean.
   }
+  throw new Error(
+    'Commit or set aside changes to workspace package.json files, the workspace definition, and the shared lockfile before updating. Apply requires tracked, clean files in Git.',
+  );
 }
 
 function verifyInputs(plan: Plan, expected = plan.inputs) {
@@ -167,6 +181,7 @@ function verifyInputs(plan: Plan, expected = plan.inputs) {
 
 export async function stageUpdate(plan: Plan, manifest: Buffer, signal: AbortSignal) {
   verifyInputs(plan);
+  requireCommittedFiles(plan);
   const scratch = mkdtempSync(join(tmpdir(), 'tenaoshi-update-'));
   try {
     const inScratch = (file: InitFile) => join(scratch, relative(plan.root, file.path));

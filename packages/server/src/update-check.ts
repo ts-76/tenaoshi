@@ -37,13 +37,17 @@ async function getJson(url: string, absent = false) {
   return response.json();
 }
 
-async function npmVersion(selector: string) {
+async function npmMetadata(selector: string) {
   const data = await getJson(
     registry + '/tenaoshi/' + encodeURIComponent(selector),
     selector === 'next',
   );
   if (data === null && selector === 'next') return null;
   if (data?.name !== 'tenaoshi') throw new Error('Unexpected registry package.');
+  return data;
+}
+
+function publication(data: Awaited<ReturnType<typeof npmMetadata>>) {
   const upstream = data.repository?.url === 'git+' + repository + '.git';
   return published.parse({
     version: data.version,
@@ -52,16 +56,23 @@ async function npmVersion(selector: string) {
   });
 }
 
+async function npmVersion(selector: 'latest' | 'next') {
+  const data = await npmMetadata(selector);
+  return data === null ? null : publication(data);
+}
+
 // The CLI needs a fresh public answer without writing a cache or consulting GitHub.
 export async function lookupUpdateVersion(version?: string) {
   if (version !== undefined && valid(version) !== version)
     throw new Error('Specify an exact published version, for example 1.2.3.');
-  const release = published.parse(await npmVersion(version ?? 'latest'));
+  const data = await npmMetadata(version ?? 'latest');
+  const release = publication(data);
   if (version !== undefined && release.version !== version)
     throw new Error('The registry did not return the requested version.');
   if (version === undefined && prerelease(release.version))
     throw new Error('npm latest is a prerelease. Specify its exact version to opt in.');
-  return release;
+  const integrity = data.dist?.integrity;
+  return { ...release, integrity: typeof integrity === 'string' ? integrity : undefined };
 }
 
 async function sourceCommit(release: Publication) {
