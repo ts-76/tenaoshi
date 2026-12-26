@@ -264,7 +264,9 @@ export function propertyName(prop: t.ObjectProperty): string | null {
     ? prop.key.name
     : t.isStringLiteral(prop.key)
       ? prop.key.value
-      : null;
+      : t.isNumericLiteral(prop.key)
+        ? String(prop.key.value)
+        : null;
 }
 
 /** Read the class lists of a className expression. Unreadable parts, such as `className`, are skipped. */

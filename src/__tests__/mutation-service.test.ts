@@ -1333,3 +1333,47 @@ test.each([false, true])(
     ).toEqual([]);
   },
 );
+
+test.each([
+  ['2', '"2"'],
+  ['"2"', '2'],
+  ['[2]', '2'],
+])('inspects a cva variant with key %s and argument %s', async (key, argument) => {
+  const f = cvaFixture('variant');
+  const file = f.operation.filePath;
+  const usage = f.sources['Button.tsx'].replace('size: "sm"', 'size: ' + argument);
+  const definition = f.sources['styles.ts'].replace('sm: "h-8"', key + ': "h-8"');
+  fs.writeFileSync(path.join(f.root, file), usage);
+  fs.writeFileSync(path.join(f.root, 'styles.ts'), definition);
+  fs.writeFileSync(path.join(f.root, 'tailwind.config.js'), 'export default {};');
+  const operation = { ...f.operation, expectedDigest: contentDigest(usage) };
+  const inspected = f.service.inspectStyleSources(file, operation, [
+    {
+      name: 'Button',
+      file,
+      line: 1,
+      column: operation.column,
+      props: {},
+    },
+  ]);
+  if (key === '[2]') {
+    expect(inspected.editScopes?.variants).toEqual([]);
+    return;
+  }
+  const variant = inspected.editScopes?.variants[0];
+  expect(variant).toMatchObject({ group: 'size', option: '2', definition: 'styles' });
+  if (!variant?.cvaTarget) throw new Error('Missing cva scope');
+  operation.change = { ...operation.change, cvaTarget: variant.cvaTarget };
+  const draft = f.service.beginStaged();
+  f.service.captureStaged(draft, [operation, ...variant.cvaTarget.dependencies]);
+  const review = f.service.reviewStaged(draft, [operation]);
+  expect(review.result).toMatchObject({
+    success: true,
+    files: [expect.objectContaining({ file: 'styles.ts' })],
+  });
+  const applied = await f.service.execute('numeric-variant', [operation], review.reviewed);
+  expect(applied.success).toBe(true);
+  expect(f.read('styles.ts')).toBe(definition.replace('h-8', 'h-10'));
+  expect((await f.service.restoreHistory('undo-numeric', f.store, 'undo')).success).toBe(true);
+  expect(f.read('styles.ts')).toBe(definition);
+});
