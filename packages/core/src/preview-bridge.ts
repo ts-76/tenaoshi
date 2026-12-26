@@ -2073,6 +2073,7 @@ export function tenaoshiBridge(
       const mediaMatches = deltas.width || deltas.height ? matchAtDraftViewport : undefined;
       if (Array.isArray(e.data.measureNames)) {
         let measurement;
+        let flowTrace;
         if (inspected) {
           const computed = window.getComputedStyle(inspected);
           const rect = inspected.getBoundingClientRect();
@@ -2085,12 +2086,31 @@ export function tenaoshiBridge(
             height: window.innerHeight,
             values,
           };
+          if (e.data.traceFlow && mediaMatches) {
+            const ancestors = [];
+            let node: Element | null = inspected;
+            while (node && ancestors.length < 32) {
+              ancestors.push({
+                trace: inspectDeclarations(
+                  node,
+                  ['writing-mode', 'direction', 'all'],
+                  undefined,
+                  true,
+                  mediaMatches,
+                ),
+                direction: node instanceof HTMLElement ? node.dir : undefined,
+              });
+              node = node.parentElement;
+            }
+            flowTrace = { ancestors, complete: !node && inspected.getRootNode() === document };
+          }
         }
         postToEditor(
           {
             type: 'tenaoshi:inspector-rules-result',
             requestId: e.data.requestId,
             measurement,
+            flowTrace,
             owners: inspected && e.data.includeOwners ? tenaoshiOwners(inspected) : undefined,
           },
           e.origin,

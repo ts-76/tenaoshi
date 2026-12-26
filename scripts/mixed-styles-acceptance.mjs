@@ -23,10 +23,13 @@ createRoot(document.querySelector('#app')).render(<main>
   <div className="early w-12">Earlier</div>
   <div className="staged-low staged-high">Staged destination</div>
   <div className="staged-portrait">Staged portrait</div>
+  <section className="flow-host"><div className="flow-width flow-alias">Staged writing mode</div></section>
+  <section className="direction-host"><div className="direction-left direction-alias">Staged direction</div></section>
   <div {...stylex.props(styles.card)} className={moduleStyles.card}>Module</div>
 </main>)`;
 const css =
-  '.responsive { width: 120px; }\n@media (max-width: 480px) { .responsive { height: 25px; } }\n@media (max-width: 480px) { .early { height: 30px; } }\n.early { width: 120px; }\n.card { width: 120px; }\n@media (max-width: 480px) { .card { width: 96px; } }\n.layout { width: 180px; }\n.staged-high { width: 87px; height: 39px; }\n@media (min-width: calc(1em + 600px)) { main .staged-low { width: 82px; } .staged-high { width: 93px !important; height: 39px; } }\n.staged-portrait { width: 190px; }\n@media (max-width: 600px) and (orientation: portrait) and (max-height: 875px) { .staged-portrait { width: 90px; } }\n';
+  '.responsive { width: 120px; }\n@media (max-width: 480px) { .responsive { height: 25px; } }\n@media (max-width: 480px) { .early { height: 30px; } }\n.early { width: 120px; }\n.card { width: 120px; }\n@media (max-width: 480px) { .card { width: 96px; } }\n.layout { width: 180px; }\n.staged-high { width: 87px; height: 39px; }\n@media (min-width: calc(1em + 600px)) { main .staged-low { width: 82px; } .staged-high { width: 93px !important; height: 39px; } }\n.staged-portrait { width: 190px; }\n@media (max-width: 600px) and (orientation: portrait) and (max-height: 875px) { .staged-portrait { width: 90px; } }\n' +
+  '.flow-width { width: 70px; }\n.flow-alias { block-size: 90px; }\n.direction-left { padding-left: 12px; }\n.direction-alias { padding-inline-end: 16px; }\n@media (min-width: 800px) { .flow-host { writing-mode: vertical-rl; } .direction-host { direction: rtl; } }\n';
 const moduleCss = '.card { width: 140px; }\n';
 // Use fixed compiler output so the order can be reversed without installing a toolchain.
 const generated =
@@ -476,6 +479,68 @@ try {
     await button('Undo').click();
     await files();
     await portraitWidth(90);
+
+    const flow = frame.locator('.flow-width');
+    const direction = frame.locator('.direction-left');
+    await select('Staged writing mode');
+    await saveTo('.flow-width');
+    assert.equal(await flow.evaluate((el) => getComputedStyle(el).writingMode), 'horizontal-tb');
+    await width.fill('73');
+    await width.press('Enter');
+    await select('Staged direction');
+    const padding = page.getByRole('textbox', { name: 'Left padding', exact: true });
+    await padding.focus();
+    await saveTo('.direction-left');
+    assert.equal(await direction.evaluate((el) => getComputedStyle(el).direction), 'ltr');
+    await padding.fill('19');
+    await padding.press('Enter');
+    await choose('Viewport', 'Laptop');
+    assert.equal(await flow.evaluate((el) => getComputedStyle(el).writingMode), 'vertical-rl');
+    assert.equal(await direction.evaluate((el) => getComputedStyle(el).direction), 'rtl');
+    await button('Review changes').click();
+    await review.getByText('2 staged edits', { exact: true }).waitFor();
+    await apply.click();
+    await review.waitFor({ state: 'hidden' });
+    await files(
+      css
+        .replace('width: 70px;', 'width: 73px;')
+        .replace('padding-left: 12px;', 'padding-left: 19px;'),
+    );
+    await button('Undo').click();
+    await files();
+
+    await choose('Viewport', 'iPhone 14');
+    await select('Staged writing mode');
+    await saveTo('.flow-width');
+    await width.fill('75');
+    await width.press('Enter');
+    await choose('Viewport', 'Laptop');
+    const changePhoneFlow = (active) =>
+      flow.evaluate((el, active) => {
+        const sheet = [...el.ownerDocument.styleSheets].find((entry) =>
+          entry.ownerNode?.getAttribute('data-vite-dev-id')?.endsWith('/app.css'),
+        );
+        if (active)
+          sheet.insertRule(
+            '@media (max-width: 600px) { .flow-host { writing-mode: vertical-rl; } }',
+            sheet.cssRules.length,
+          );
+        else sheet.deleteRule(sheet.cssRules.length - 1);
+      }, active);
+    await changePhoneFlow(true);
+    await button('Review changes').click();
+    await apply.click();
+    await confirm.getByText(/Current: .*\.flow-alias/).waitFor();
+    await files();
+    await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await review.getByText('1 staged edit', { exact: true }).waitFor();
+    await files();
+    await changePhoneFlow(false);
+    await apply.click();
+    await review.waitFor({ state: 'hidden' });
+    await files(css.replace('width: 70px;', 'width: 75px;'));
+    await button('Undo').click();
+    await files();
     console.log(
       'PASS mixed Auto routing, viewport, state, numeric input, resize, Undo, rejection and staged destination review',
     );

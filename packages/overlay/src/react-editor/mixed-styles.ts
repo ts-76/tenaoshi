@@ -1,6 +1,11 @@
 import { camelToKebab, type DeclarationTrace, type TraceDeclaration } from '@tenaoshi/core';
 import { styleProperties } from './editor-model.js';
-import { previewLonghands, previewNames, rankDeclarations } from './style-cascade.js';
+import {
+  hasLogicalAlias,
+  previewLonghands,
+  previewNames,
+  rankDeclarations,
+} from './style-cascade.js';
 import {
   authoredCssRules,
   propertyShorthands,
@@ -17,7 +22,7 @@ export async function mixedStyleRoutes(
     DestinationContext,
     'preferred' | 'sources' | 'rules' | 'matchedRules' | 'width' | 'cascadeIncomplete' | 'state'
   >,
-  flow: { direction?: string; writingMode?: string },
+  flow: { direction?: string; writingMode?: string } | undefined,
   read: ReadTrace,
   properties: readonly string[] = styleProperties,
   traceCssProperties?: ReadonlySet<string>,
@@ -35,8 +40,12 @@ export async function mixedStyleRoutes(
     return routes;
   const requests = new Map<string, string[][]>();
   for (const property of properties) {
+    if (!flow && hasLogicalAlias(property)) {
+      routes.set(property, null);
+      continue;
+    }
     const key = camelToKebab(property);
-    const names = previewLonghands(key).map((name) => previewNames(name, flow));
+    const names = previewLonghands(key).map((name) => previewNames(name, flow ?? {}));
     if (traceCssProperties?.has(property)) {
       requests.set(property, names);
       continue;

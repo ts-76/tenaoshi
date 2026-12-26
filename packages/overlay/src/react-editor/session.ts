@@ -78,10 +78,12 @@ import {
   declarationProperties,
   equivalentProperties,
   expandedInlineValues,
+  hasLogicalAlias,
   inlineDeclarations,
   inlineOverrides,
   kebabToCamel,
   overlappingInlineDeclarations,
+  viewportStyleFlow,
 } from './style-cascade.js';
 import {
   canRecoverText,
@@ -189,6 +191,7 @@ type InspectorResponse = {
   plainImage?: boolean;
   rules?: InspectorRule[];
   measurement?: import('./selection-verification.js').Measurement;
+  flowTrace?: Parameters<typeof viewportStyleFlow>[0];
   owners?: ComponentOwner[];
   computed?: string;
   trace?: DeclarationTrace;
@@ -2209,11 +2212,16 @@ export function createEditorSession(
           if (!snapshot.previewReady || !instanceId || !source || !ref || !expectedDigest || !width)
             return group.map((check) => ({ check, current: undefined }));
 
-          const { measurement, owners } = await readInspector('preview', {
+          const viewport = { width, height };
+          const needsFlow =
+            preferred === 'auto' && group.some(({ property }) => hasLogicalAlias(property));
+          const { measurement, owners, flowTrace } = await readInspector('preview', {
             type: 'tenaoshi:inspector-rules',
             instanceId,
             measureNames: ['direction', 'writing-mode'],
             includeOwners: true,
+            traceFlow: needsFlow,
+            viewport,
           });
           if (!measurement) return group.map((check) => ({ check, current: undefined }));
           const componentOwners = owners?.map((owner) => ({
@@ -2221,7 +2229,6 @@ export function createEditorSession(
             source: liveSource(owner.source),
           }));
           const editRef = { ...ref, expectedDigest };
-          const viewport = { width, height };
           const auto = await readAutoStyleContext(
             editRef,
             instanceId,
@@ -2254,12 +2261,17 @@ export function createEditorSession(
               .filter(({ liveRoute }) => liveRoute !== undefined)
               .map(({ property }) => property),
           );
+          const flow = flowTrace
+            ? viewportStyleFlow(flowTrace)
+            : measurement.width === width && (height === undefined || measurement.height === height)
+              ? {
+                  direction: measurement.values.direction,
+                  writingMode: measurement.values['writing-mode'],
+                }
+              : undefined;
           const routes = await mixedStyleRoutes(
             context,
-            {
-              direction: measurement.values.direction,
-              writingMode: measurement.values['writing-mode'],
-            },
+            flow,
             async (traceNames) =>
               (
                 await readInspector('preview', {
@@ -2276,7 +2288,11 @@ export function createEditorSession(
           // An unchanged winner can still be inherited by the staged rule.
           // Keep the normal writeback routing unless the live CSS winner moved.
           for (const { property, liveRoute } of group) {
-            if (liveRoute !== undefined && routes.get(property) === liveRoute)
+            if (
+              liveRoute !== undefined &&
+              routes.get(property) === liveRoute &&
+              (flow || !hasLogicalAlias(property))
+            )
               routes.delete(property);
           }
           context.mixedRoutes = routes;
