@@ -118,6 +118,7 @@ export function tenaoshiBridge(
     node.removeAttribute('data-tenaoshi-preview-hidden');
   }
   var interactionMode = false;
+  var inlineEditEpoch = 0;
   var editorShortcuts = false;
   var commandPaletteFocus = null;
   if (document.documentElement) {
@@ -1176,6 +1177,7 @@ export function tenaoshiBridge(
           el.children.length === 0
         ) {
           var originalText = el.textContent;
+          var editEpoch = inlineEditEpoch;
           var originalContentEditable = el.getAttribute('contenteditable');
           el.contentEditable = 'plaintext-only';
           el.focus();
@@ -1210,6 +1212,9 @@ export function tenaoshiBridge(
             var newText = el.textContent ? el.textContent.trim() : '';
             var src =
               (el.getAttribute && el.getAttribute('__TENAOSHI_SOURCE_ATTR__')) || getElId(el);
+            // Let the editor apply the preview only after accepting this edit's session.
+            if (el.textContent !== originalText) el.textContent = originalText;
+            if (editEpoch !== inlineEditEpoch) return;
             if (newText !== (originalText ? originalText.trim() : '')) {
               // The edit is trimmed, but an edge space that separates the text from adjacent page text is a word break.
               var value = newText,
@@ -1234,6 +1239,8 @@ export function tenaoshiBridge(
               window.parent.postMessage(
                 {
                   type: 'tenaoshi:inline-text-edit',
+                  documentId: previewDocumentId,
+                  epoch: editEpoch,
                   source: src,
                   instanceId: elementInstances.identify(el),
                   previousValue: originalText || '',
@@ -1241,8 +1248,6 @@ export function tenaoshiBridge(
                 },
                 '*',
               );
-            } else if (el.textContent !== originalText) {
-              el.textContent = originalText;
             }
           }
 
@@ -2229,6 +2234,10 @@ export function tenaoshiBridge(
         { type: 'tenaoshi:query-result', id: e.data.id, result: answer },
         '*',
       );
+      return;
+    }
+    if (e.data.type === 'tenaoshi:set-inline-edit-epoch') {
+      inlineEditEpoch = e.data.epoch;
       return;
     }
     if (e.data.type === 'tenaoshi:set-interaction-mode') {

@@ -9,6 +9,7 @@ export interface EditorConfig {
   livePreviewOrigin?: string;
   gitEnabled?: boolean;
   annotationsUrl?: string;
+  playground?: boolean;
   viewport: { width: number; height: number };
 }
 
@@ -30,6 +31,7 @@ export function getEditorHTML(
     hosted: boolean;
     previewOrigin?: string;
     annotationsUrl?: string;
+    playground?: boolean;
   },
 ) {
   const data: EditorConfig = {
@@ -41,6 +43,7 @@ export function getEditorHTML(
     viewport: config.defaultViewport,
     gitEnabled: !config.remoteAccess,
     annotationsUrl: options.annotationsUrl,
+    playground: options.playground,
   };
   const bootstrap = JSON.stringify(data).replaceAll('<', '\\u003c');
   return `<!doctype html>

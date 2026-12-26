@@ -24,6 +24,7 @@ import {
   type DeclarationTrace,
   type EditorShortcut,
   type ErrorReply,
+  type HistoryReceipt,
   type SourceErrorCode,
   type SourcePreviewResult,
   type WorkbenchDrag,
@@ -180,7 +181,7 @@ type InspectorResponse = {
   health?: import('@tenaoshi/core').ProjectHealthReport;
 };
 type ChangedFile = { path: string; newDigest: string };
-type Applied = (remaps: SelectionRemap[], files: ChangedFile[]) => void;
+type Applied = (remaps: SelectionRemap[], files: ChangedFile[], receipt?: HistoryReceipt) => void;
 
 export function createEditorSession(
   config: EditorConfig,
@@ -224,6 +225,7 @@ export function createEditorSession(
   let remapsWaitingForRender: SelectionRemap[][] = [];
   let held: MessageEvent[] = [];
   let replayStaged = false;
+  let inlineEditEpoch = 0;
   const sourcePreviews = new Map<string, { finish(result?: SourcePreviewResult): void }>();
   let treeSignature = '';
   let restoreIndex: number | undefined;
@@ -330,6 +332,7 @@ export function createEditorSession(
       };
     }
     if (wasMultiple !== snapshot.selectedIds.length > 1) syncOverlayMode();
+    staged.syncGuideTarget();
     listeners.forEach((listener) => listener());
   }
 
@@ -471,9 +474,55 @@ export function createEditorSession(
     release: (draftId) => send({ type: 'release-staged-source', draftId }),
     requestPreview: (edits, draftId, strict) =>
       requestDiff({ type: 'preview-batch', edits, draftId, strict }),
-    apply: (edits, reviewId) => submit({ type: 'batch-edit', edits, reviewId }, () => {}),
     onDraft: drafts?.setStaged,
-    onChange: (state) => update({ stagedMode: state.mode === 'staged', hasDraft: state.count > 0 }),
+    async apply(edits, reviewId, guided) {
+      let receipt: HistoryReceipt | undefined;
+      await submit(
+        { type: 'batch-edit', edits, reviewId, guided },
+        (_remaps, _files, historyReceipt) => {
+          receipt = historyReceipt;
+        },
+        false,
+        guided,
+      );
+      return receipt;
+    },
+    guideSelection() {
+      const {
+        selection,
+        selectedIds,
+        selectionLocked,
+        previewPath,
+        previewSuffix,
+        previewDocumentId,
+      } = snapshot;
+      if (
+        !selection ||
+        selectedIds.length !== 1 ||
+        selectionLocked ||
+        selection.sharedInstances !== 1
+      )
+        return;
+      return JSON.stringify([
+        previewPath,
+        previewSuffix,
+        previewDocumentId,
+        selection.instanceId,
+        selection.source,
+      ]);
+    },
+    onChange: (state) => {
+      const firstEditActive = Boolean(state.guide);
+      if (firstEditActive !== Boolean(snapshot.firstEditActive)) {
+        inlineEditEpoch++;
+        sendToPreview({ type: 'tenaoshi:set-inline-edit-epoch', epoch: inlineEditEpoch });
+      }
+      update({
+        stagedMode: state.mode === 'staged',
+        hasDraft: state.count > 0,
+        firstEditActive,
+      });
+    },
   });
 
   function setInteractionMode(enabled: boolean) {
@@ -761,7 +810,7 @@ export function createEditorSession(
               ? undefined
               : mapping.remap(clipboard, remaps);
         }
-        pending.applied(remaps, files);
+        pending.applied(remaps, files, message.historyReceipt);
         update({ styleRulesRevision: snapshot.styleRulesRevision + 1 });
         refreshMapping();
       }
@@ -907,6 +956,7 @@ export function createEditorSession(
         title: previewTitle(typeof data.title === 'string' ? data.title : ''),
       });
       sendToPreview({ type: 'tenaoshi:enable-editor-shortcuts' });
+      sendToPreview({ type: 'tenaoshi:set-inline-edit-epoch', epoch: inlineEditEpoch });
       syncOverlayMode();
       if (snapshot.interacting)
         sendToPreview({ type: 'tenaoshi:set-interaction-mode', enabled: true });
@@ -1229,6 +1279,8 @@ export function createEditorSession(
       }
     } else if (data.type === 'tenaoshi:inline-text-edit') {
       if (
+        data.epoch === inlineEditEpoch &&
+        data.documentId === snapshot.previewDocumentId &&
         typeof data.source === 'string' &&
         typeof data.value === 'string' &&
         typeof data.instanceId === 'string' &&
@@ -1278,8 +1330,17 @@ export function createEditorSession(
     }
   }
 
-  function submit(message: object, applied: Applied, history = false): Promise<void> {
+  function submit(
+    message: object,
+    applied: Applied,
+    history = false,
+    guided = false,
+  ): Promise<void> {
     return new Promise((resolve, reject) => {
+      if (snapshot.firstEditActive && !guided) {
+        reject(new Error('Finish or skip the first edit guide first.'));
+        return;
+      }
       if (snapshot.connection !== 'ready' || pending) {
         reject(new Error('Tenaoshi is disconnected or another change is saving.'));
         return;
@@ -2095,6 +2156,7 @@ export function createEditorSession(
     context: DestinationContext,
     property: StyleProperty,
   ) {
+    const guideRevision = staged.guideRevision();
     const ref = selectedEdit(target);
     const destination = resolveStyleDestination(context, property);
     if (context.sources && context.sources.digest !== ref.expectedDigest)
@@ -2125,6 +2187,7 @@ export function createEditorSession(
       }))
     )
       return;
+    staged.checkGuideRevision(guideRevision);
     await saveStyleEdits([cssEdit(source, rule.selector, rule.media, key, null)]);
   }
 
@@ -2134,6 +2197,7 @@ export function createEditorSession(
     styles: Styles,
     visibleScopeStillCurrent?: () => boolean,
   ) {
+    const guideRevision = staged.guideRevision();
     const choice = snapshot.componentScopeChoice;
     const ref = selectedEdit(target);
     const shown = context;
@@ -2290,10 +2354,12 @@ export function createEditorSession(
           'The writeback destination changed during review. Review it again before saving.',
         ),
       );
+    staged.checkGuideRevision(guideRevision);
     await saveStyleEdits(edits);
   }
 
   async function writeAutoStyles(target: Selection, styles: Styles) {
+    const guideRevision = staged.guideRevision();
     const ref = selectedEdit(target);
     const choice = snapshot.componentScopeChoice;
     const context = await readAutoStyleContext(
@@ -2306,6 +2372,7 @@ export function createEditorSession(
       throw new Error('The selected source changed before saving. Try again.');
     if (choice !== snapshot.componentScopeChoice)
       throw new Error('The component scope changed before saving. Try again.');
+    staged.checkGuideRevision(guideRevision);
     return writeDestinationStyles(target, { ...context, tailwindScope: choice?.value }, styles);
   }
 
@@ -2555,6 +2622,7 @@ export function createEditorSession(
     styles: Partial<Record<StyleProperty, string>>,
     offsets?: Map<string, string>,
   ) {
+    const guideRevision = staged.guideRevision();
     requireUnlocked(ids);
     validateStyles(styles);
     if (ids.length < 2 || ids.length > MAX_STAGED_OPERATIONS) {
@@ -2650,6 +2718,7 @@ export function createEditorSession(
     requireUnlocked(ids);
     if (offsets && (batchReason(ids) || !canInsert(snapshot) || snapshot.stagedMode))
       throw new Error('The selection changed. Try again.');
+    staged.checkGuideRevision(guideRevision);
     await saveStyleEdits(edits, () => {
       const selectedStyles = { ...snapshot.selectedStyles };
       for (const id of ids) selectedStyles[id] = { ...selectedStyles[id], ...styles };
@@ -2886,16 +2955,24 @@ export function createEditorSession(
     }
   }
 
-  async function changeHistory(action: HistoryAction, index?: number) {
-    if (!canRunShortcut(action)) return false;
+  async function changeHistory(action: HistoryAction, index?: number, receipt?: HistoryReceipt) {
+    if (receipt) {
+      if (
+        staged.getSnapshot().guide !== 'saved' ||
+        historyCommandBlock({ ...snapshot, firstEditActive: false }, action)
+      )
+        return false;
+    } else if (!canRunShortcut(action)) return false;
     if (snapshot.insertTool) setInsertTool(null);
     layerSelection = undefined;
     update({ actionError: null });
     try {
       await submit(
-        index === undefined
-          ? { type: action }
-          : { type: 'JUMP_TO_HISTORY', index, revision: snapshot.history?.revision },
+        receipt
+          ? { type: 'undo', revision: receipt.revision, expectedEntryId: receipt.entryId }
+          : index === undefined
+            ? { type: action }
+            : { type: 'JUMP_TO_HISTORY', index, revision: snapshot.history?.revision },
         (_remaps, files) => {
           if (!files.length) return;
           for (const file of files) {
@@ -2925,6 +3002,7 @@ export function createEditorSession(
           sendToPreview({ type: 'tenaoshi:clear-selection' });
         },
         true,
+        Boolean(receipt),
       );
       return true;
     } catch (error) {
@@ -2939,6 +3017,7 @@ export function createEditorSession(
     if (
       snapshot.connection !== 'ready' ||
       snapshot.saving ||
+      snapshot.firstEditActive ||
       snapshot.interacting ||
       snapshot.hasDraft
     )
@@ -2958,9 +3037,11 @@ export function createEditorSession(
     flow?: { position: boolean; translate: boolean },
   ) {
     if (move.id === targetId) return;
+    const guideRevision = staged.guideRevision();
     update({ actionError: null });
     try {
       const expectedDigest = await move.revision;
+      staged.checkGuideRevision(guideRevision);
       const ref = sourceRef(move.source);
       if (
         !ref ||
@@ -2969,6 +3050,7 @@ export function createEditorSession(
         snapshot.layers !== move.layers ||
         restoredFiles.has(ref.file) ||
         snapshot.interacting ||
+        snapshot.firstEditActive ||
         snapshot.hasDraft
       ) {
         throw new Error('The preview or source changed. Try dragging the layer again.');
@@ -3043,7 +3125,11 @@ export function createEditorSession(
           throw new Error('The selected source changed before saving. Try again.');
         return edits;
       };
-      const restoreFlowHere = async () => saveStyleEdits(await restoreFlowEdits());
+      const restoreFlowHere = async () => {
+        const edits = await restoreFlowEdits();
+        staged.checkGuideRevision(guideRevision);
+        return saveStyleEdits(edits);
+      };
       let change;
       if (reorder) {
         const originalIndex = peers.indexOf(sourceLayer);
@@ -3678,6 +3764,7 @@ export function createEditorSession(
       return true;
     },
     staged,
+    undoGuidedEdit: (receipt: HistoryReceipt) => changeHistory('undo', undefined, receipt),
     reloadStagedPreview() {
       if (frame) {
         const ready = snapshot.previewReady;

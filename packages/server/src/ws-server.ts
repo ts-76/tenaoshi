@@ -46,6 +46,7 @@ import { trustedRequest, validateMessage } from './session-security.js';
 import { getEditorAsset } from './editor-assets.js';
 import { maintainRegistryFile } from './registry-file.js';
 import { projectHealth } from './project-health.js';
+import { UpdateChecks } from './update-check.js';
 import type { EditCallback, EditChange } from '@tenaoshi/core';
 
 interface SocketDraft {
@@ -405,9 +406,9 @@ export class TenaoshiServer {
   ) {
     this.projectPaths = new ProjectPaths(projectRoot);
     this.mutations = new MutationService(this.projectPaths.root, {
-      onPersist: (diffs, operations, annotationIds) => {
+      onPersist: (diffs, operations, annotationIds, guided) => {
         if (!diffs.length) return;
-        this.history.push(
+        const receipt = this.history.push(
           {
             description: operations
               .map((op) => {
@@ -433,7 +434,8 @@ export class TenaoshiServer {
               })
               .join(', '),
             diffs,
-            ...typingStep(operations),
+            // A guided save must have its own Undo step, even if it edits recently typed text.
+            ...(!guided && typingStep(operations)),
           },
           annotationIds,
         );
@@ -445,6 +447,7 @@ export class TenaoshiServer {
           });
           this.broadcast({ type: 'HISTORY_UPDATE', ...this.history.review() });
         }
+        return receipt;
       },
     });
     this.port = port;
@@ -505,6 +508,7 @@ export class TenaoshiServer {
         );
         const previewReads = new PreviewReads();
         const direct = new DirectToken();
+        const updates = new UpdateChecks();
         let annotationStore: AnnotationStore | undefined;
         let annotationListener: ReturnType<typeof getRequestListener> | undefined;
         try {
@@ -549,6 +553,39 @@ export class TenaoshiServer {
             return;
           }
           const editorHost = !this.isolated() || loopbackLiteral(req.headers.host);
+          if (pathname === '/__tenaoshi/api/updates') {
+            const authorization = Buffer.from(req.headers.authorization || '');
+            const expected = Buffer.from('Bearer ' + this.sessionToken);
+            if (
+              !editorHost ||
+              req.method !== 'POST' ||
+              authorization.length !== expected.length ||
+              !timingSafeEqual(authorization, expected)
+            ) {
+              res.writeHead(403).end();
+              return;
+            }
+            const mode = requestUrl.searchParams.get('mode');
+            if (mode !== 'local' && mode !== 'auto' && mode !== 'manual') {
+              res.writeHead(400).end();
+              return;
+            }
+            void updates
+              .report(this.projectPaths.root, mode, requestUrl.searchParams.get('preview') === '1')
+              .then(
+                (report) => {
+                  res
+                    .writeHead(200, {
+                      'Content-Type': 'application/json; charset=utf-8',
+                      'Cache-Control': 'no-store',
+                      'X-Content-Type-Options': 'nosniff',
+                    })
+                    .end(JSON.stringify(report));
+                },
+                () => res.writeHead(500).end(),
+              );
+            return;
+          }
           if (pathname === '/__tenaoshi/api/annotations' || pathname === '/__tenaoshi/mcp') {
             if (!editorHost || !annotationListener) {
               res.writeHead(404);
@@ -610,6 +647,7 @@ export class TenaoshiServer {
                 workspaceId: createHash('sha256').update(this.projectPaths.root).digest('hex'),
                 previewOrigin,
                 annotationsUrl: annotationListener ? '/__tenaoshi/api/annotations' : undefined,
+                playground: process.env.TENAOSHI_PLAYGROUND === '1',
               }),
             );
             return;
@@ -1095,11 +1133,21 @@ export class TenaoshiServer {
                 try {
                   if (message.type === 'JUMP_TO_HISTORY' && !Number.isInteger(action))
                     throw Error('INVALID_HISTORY: Choose an available history point.');
+                  if (
+                    message.expectedEntryId !== undefined &&
+                    (action !== 'undo' ||
+                      typeof message.expectedEntryId !== 'string' ||
+                      !message.expectedEntryId ||
+                      typeof message.revision !== 'string' ||
+                      !message.revision)
+                  )
+                    throw Error('INVALID_HISTORY: Guided Undo needs a history entry and revision.');
                   const result = await this.mutations.restoreHistory(
                     transactionId,
                     this.history,
                     action,
                     message.revision,
+                    message.expectedEntryId,
                   );
                   if (result.success) {
                     for (const file of result.changedFiles) this.recordSelfWrite(file.path);
@@ -1289,7 +1337,7 @@ export class TenaoshiServer {
     }
     let operations = this.sourceOperations(edits, transactionId);
     let reviewed: ReviewedStagedSource | null | undefined;
-    if (message.reviewId !== undefined) {
+    if (message.reviewId !== undefined || message.guided === true) {
       reviewed = null;
       if (
         message.type === 'batch-edit' &&
@@ -1297,7 +1345,7 @@ export class TenaoshiServer {
         review.id === message.reviewId &&
         review.signature === stagedSignature(operations)
       ) {
-        reviewed = review.reviewed;
+        reviewed = { ...review.reviewed, guided: message.guided === true };
         operations = reviewed.operations.map((op, index) => ({
           ...op,
           operationId: operations[index].operationId,

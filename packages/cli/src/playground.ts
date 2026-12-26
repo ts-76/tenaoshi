@@ -103,6 +103,7 @@ export async function playground() {
     env.GIT_CEILING_DIRECTORIES = dirname(directory);
     const annotations = join(directory, 'annotations');
     env.TENAOSHI_ANNOTATION_STATE_DIR = annotations;
+    env.TENAOSHI_PLAYGROUND = '1';
     delete env.TENAOSHI_MCP_TOKEN;
     console.log('[Tenaoshi] Preparing playground dependencies…');
     await runChild(
