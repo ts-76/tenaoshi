@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { Console } from 'node:console';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { arch, cpus, loadavg, platform, release, totalmem } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -32,12 +32,44 @@ assert.ok(
     selectionSoakCount >= 2 &&
     selectionSoakCount % 2 === 0,
 );
+const reportPath = process.env.TENAOSHI_BENCH_REPORT;
+const editSoakSeconds = process.env.TENAOSHI_BENCH_EDIT_SOAK_SECONDS;
+const checkpointSeconds = Number(process.env.TENAOSHI_BENCH_CHECKPOINT_SECONDS ?? 60);
+if (editSoakSeconds !== undefined) {
+  assert.ok(Number.isSafeInteger(Number(editSoakSeconds)) && Number(editSoakSeconds) > 0);
+  assert.ok(Number.isSafeInteger(checkpointSeconds) && checkpointSeconds > 0);
+  assert.ok(reportPath, 'Set TENAOSHI_BENCH_REPORT to retain checkpoints');
+}
 const scratch = join(repo, '.tmp');
 await mkdir(scratch, { recursive: true });
 const root = await mkdtemp(join(scratch, 'large-project-'));
 let vite, editor, browser;
 let browserVersion;
 let heap;
+let editSoak;
+let failure;
+const cleanupErrors = [];
+let signal;
+const interrupt = () => {
+  signal = 'SIGINT';
+};
+const terminate = () => {
+  signal = 'SIGTERM';
+};
+if (editSoakSeconds !== undefined) {
+  editSoak = {
+    requestedSeconds: Number(editSoakSeconds),
+    checkpointSeconds,
+    status: 'running',
+    cycles: 0,
+    checkpoints: [],
+  };
+  process.on('SIGINT', interrupt);
+  process.on('SIGTERM', terminate);
+}
+function checkSignal() {
+  if (signal) throw new Error(`Interrupted by ${signal}`);
+}
 try {
   const put = (file, source) => writeFile(join(root, file), source);
   const readSheet = () => readFile(join(root, 'style.css'), 'utf8');
@@ -73,7 +105,10 @@ export function ${name}() {
     );
   }
 
-  browser = await chromium.launch({ channel: 'chromium' });
+  browser = await chromium.launch({
+    channel: 'chromium',
+    ...(editSoak ? { handleSIGINT: false, handleSIGTERM: false } : {}),
+  });
   browserVersion = browser.version();
   const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1500, height: 1000 } });
   page.setDefaultTimeout(15000);
@@ -184,6 +219,8 @@ export function ${name}() {
 
   let current = {};
   const start = performance.now();
+  const priorSigterm = process.listeners('SIGTERM');
+  const priorStdinEnd = process.stdin.listeners('end');
   vite = await createServer({
     root,
     configFile: false,
@@ -191,6 +228,15 @@ export function ${name}() {
     plugins: [tenaoshiSourceStamping({ editor: false })],
     server: { host: '127.0.0.1', port: 0 },
   });
+  if (editSoak) {
+    // Vite can exit the host process before diagnostics and cleanup finish.
+    for (const listener of process.listeners('SIGTERM')) {
+      if (!priorSigterm.includes(listener)) process.off('SIGTERM', listener);
+    }
+    for (const listener of process.stdin.listeners('end')) {
+      if (!priorStdinEnd.includes(listener)) process.stdin.off('end', listener);
+    }
+  }
   await vite.listen();
   editor = new TenaoshiServer(0, vite.httpServer.address().port, undefined, root);
   await editor.start();
@@ -198,18 +244,11 @@ export function ${name}() {
   await ready();
   current.startup = performance.now() - start;
 
-  for (let i = 0; i < trials; i++) {
-    if (i > 0) {
-      current = {};
-      await measure('startup', async () => {
-        await page.reload();
-        await ready();
-      });
-    }
-
-    const targetLayer = layer('Edit target');
-    const selected = targetLayer.and(page.locator('[data-primary=true]'));
-    const other = layer('Other target');
+  const targetLayer = layer('Edit target');
+  const selected = targetLayer.and(page.locator('[data-primary=true]'));
+  const other = layer('Other target');
+  const undo = button('Undo').and(page.locator(':enabled'));
+  async function editCycle() {
     await other.click();
     await other.and(page.locator('[data-primary=true]')).waitFor();
     const selectTarget = await pointerClick(targetLayer);
@@ -277,7 +316,6 @@ export function ${name}() {
       await widthIs(96);
       assert.match(await readSheet(), /width:\s*96px/);
     });
-    const undo = button('Undo').and(page.locator(':enabled'));
     const undoSave = await pointerClick(undo);
     await measure('undo', async () => {
       await undoSave();
@@ -289,7 +327,19 @@ export function ${name}() {
       await targetLayer.click();
       await selected.waitFor();
     }
+  }
 
+  for (let i = 0; i < trials; i++) {
+    if (i > 0) {
+      current = {};
+      await measure('startup', async () => {
+        await page.reload();
+        await ready();
+      });
+    }
+
+    checkSignal();
+    await editCycle();
     const handle = button('Resize from the right edge').and(page.locator(':enabled'));
     const box = await handle.boundingBox();
     assert.ok(box);
@@ -358,6 +408,44 @@ export function ${name}() {
   }
   heap.last = await heapUsed();
 
+  if (editSoak) {
+    // Warm the same selection and edit path before taking the baseline.
+    checkSignal();
+    current = {};
+    await editCycle();
+    const started = performance.now();
+    async function checkpoint() {
+      await rendered();
+      editSoak.checkpoints.push({
+        elapsedMs: performance.now() - started,
+        cycles: editSoak.cycles,
+        load: loadavg(),
+        ...(await heapUsed()),
+      });
+      await writeReport();
+      console.error('Edit soak checkpoint after %d cycles', editSoak.cycles);
+    }
+    await checkpoint();
+    while (
+      performance.now() - started < editSoak.requestedSeconds * 1000 ||
+      editSoak.cycles === 0
+    ) {
+      checkSignal();
+      await editCycle();
+      editSoak.cycles++;
+      assert.deepEqual(errors, []);
+      if (
+        performance.now() - started - editSoak.checkpoints.at(-1).elapsedMs >=
+        checkpointSeconds * 1000
+      ) {
+        await checkpoint();
+      }
+    }
+    // A second GC without another edit can skew the final heap reading.
+    if (editSoak.checkpoints.at(-1).cycles !== editSoak.cycles) await checkpoint();
+    checkSignal();
+  }
+
   // An edit outside the editor must be visible on the next catalog request.
   const file = 'components/Card0599.tsx';
   const original = await readFile(join(root, file), 'utf8');
@@ -385,6 +473,7 @@ export function ${name}() {
   heap.checkpoints = [];
   heap.beforeSelectionSoak = await heapUsed();
   for (let i = 0; i < selectionSoakCount; i++) {
+    checkSignal();
     await selectForSoak(i % 2 ? 'Edit target' : 'Other target');
     if ((i + 1) % 100 === 0 && i + 1 < selectionSoakCount) {
       await rendered();
@@ -396,12 +485,46 @@ export function ${name}() {
   heap.afterSelectionSoak = await heapUsed();
   heap.soakMs = performance.now() - soakStart;
   assert.deepEqual(errors, []);
+  checkSignal();
+} catch (error) {
+  failure = error;
 } finally {
-  await browser?.close();
-  await editor?.stop();
-  await vite?.close();
-  await rm(root, { recursive: true, force: true });
+  for (const cleanup of [
+    () => browser?.close(),
+    () => editor?.stop(),
+    () => vite?.close(),
+    () => rm(root, { recursive: true, force: true }),
+  ]) {
+    try {
+      await cleanup();
+    } catch (error) {
+      cleanupErrors.push(error);
+    }
+  }
+  process.off('SIGINT', interrupt);
+  process.off('SIGTERM', terminate);
 }
+
+if (editSoak) {
+  editSoak.status = signal
+    ? 'interrupted'
+    : failure || cleanupErrors.length
+      ? 'failed'
+      : 'completed';
+  if (failure) editSoak.error = String(failure);
+  if (signal) editSoak.signal = signal;
+  editSoak.cleanupErrors = cleanupErrors.map(String);
+  await writeReport();
+}
+if (cleanupErrors.length) {
+  throw new AggregateError(
+    failure ? [failure, ...cleanupErrors] : cleanupErrors,
+    'Benchmark cleanup failed',
+  );
+}
+if (failure) throw failure;
+checkSignal();
+if (!editSoak) await writeReport();
 
 function summarize(values) {
   const sorted = values.toSorted((a, b) => a - b);
@@ -414,37 +537,48 @@ function summarize(values) {
 }
 function group(rows) {
   return Object.fromEntries(
-    Object.keys(rows[0]).map((key) => [key, summarize(rows.flatMap((row) => row[key]))]),
+    Object.keys(rows[0] ?? {}).map((key) => [key, summarize(rows.flatMap((row) => row[key]))]),
   );
 }
-const report = JSON.stringify(
-  {
-    environment: {
-      revision: execFileSync('git', ['rev-parse', 'HEAD'], {
-        cwd: repo,
-        encoding: 'utf8',
-      }).trim(),
-      dist,
-      os: [platform(), release(), arch()].join(' '),
-      cpu: cpus()[0]?.model,
-      logicalCpus: cpus().length,
-      ramBytes: totalmem(),
-      node: process.version,
-      browser: browserVersion,
-      loadBefore,
-      loadAfter: loadavg(),
+async function writeReport() {
+  const report = JSON.stringify(
+    {
+      environment: {
+        revision: execFileSync('git', ['rev-parse', 'HEAD'], {
+          cwd: repo,
+          encoding: 'utf8',
+        }).trim(),
+        dist,
+        os: [platform(), release(), arch()].join(' '),
+        cpu: cpus()[0]?.model,
+        logicalCpus: cpus().length,
+        ramBytes: totalmem(),
+        node: process.version,
+        browser: browserVersion,
+        loadBefore,
+        loadAfter: loadavg(),
+      },
+      fixture: { componentCount, layerCount, trials, selectionSoakCount },
+      first: group(samples.slice(0, 1)),
+      repeat: group(samples.slice(1)),
+      heap,
+      samples,
+      ...(editSoak ? { editSoak } : {}),
     },
-    fixture: { componentCount, layerCount, trials, selectionSoakCount },
-    first: group(samples.slice(0, 1)),
-    repeat: group(samples.slice(1)),
-    heap,
-    samples,
-  },
-  null,
-  2,
-);
-if (process.env.TENAOSHI_BENCH_REPORT) {
-  await writeFile(process.env.TENAOSHI_BENCH_REPORT, report + '\n');
-} else {
-  process.stdout.write(report + '\n');
+    null,
+    2,
+  );
+  if (editSoak) {
+    const temporary = `${reportPath}.${process.pid}.tmp`;
+    try {
+      await writeFile(temporary, report + '\n');
+      await rename(temporary, reportPath);
+    } finally {
+      await rm(temporary, { force: true });
+    }
+  } else if (reportPath) {
+    await writeFile(reportPath, report + '\n');
+  } else {
+    process.stdout.write(report + '\n');
+  }
 }
