@@ -317,6 +317,29 @@ async function runAcceptance() {
       baselineId: baseline.baselineId,
       expected,
     });
+  // Use an opaque background so the contrast comparison has a known input.
+  await heading.evaluate((el) => {
+    el.style.backgroundColor = 'white';
+  });
+  const visualBaseline = await tool('measure_selection', {
+    ...(await targetArgs()),
+    properties: ['color'],
+  });
+  await heading.evaluate((el) => {
+    el.style.backgroundColor = 'rgb(18, 52, 86)';
+  });
+  const visual = await tool('verify_selection', {
+    ...(await targetArgs()),
+    baselineId: visualBaseline.baselineId,
+  });
+  assert.equal(visual.passed, true);
+  const contrast = visual.visualChanges.find((row) => row.metric === 'contrastRatio');
+  assert.ok(contrast.before > 4.5);
+  assert.equal(contrast.after, 1);
+  assert.equal(contrast.status, 'regressed');
+  await heading.evaluate((el) => {
+    el.style.removeProperty('background-color');
+  });
   for (const index of [0, 1]) {
     await page.getByRole('button', { name: 'Design tokens', exact: true }).click();
     await tokens.getByRole('button', { name: /--accent/ }).click();
