@@ -149,6 +149,49 @@ try {
   await undo.click();
   await frame.locator('h1[style*="justify-content: start"][style*="align-items: start"]').waitFor();
   assert.equal(await readFile(filename, 'utf8'), original);
+  const fill = page.getByRole('textbox', { name: 'Fill', exact: true });
+  const fillField = page.locator('.metric-field').filter({ has: fill });
+  const swatch = fillField.locator('.inspector-color-preview > span');
+  const picker = page.getByLabel('Fill picker', { exact: true });
+  const alpha = page.getByRole('slider', { name: 'Fill alpha', exact: true });
+  const supportedColors = [
+    'lab(60% 80 70 / 0.377)',
+    'lch(60% 110 40 / 0.377)',
+    'oklab(0.7 0.3 0.2 / 0.377)',
+    'oklch(0.7 0.3 40 / 0.377)',
+    'color(display-p3 1 0.3 0 / 0.377)',
+    'color(srgb-linear 1 0.3 0 / 0.377)',
+  ];
+  for (const color of supportedColors) {
+    await fill.fill(color);
+    assert.equal(await picker.count(), 0);
+    assert.equal(await alpha.count(), 0);
+    assert.ok(
+      await swatch.evaluate((element, value) => {
+        const expected = document.createElement('span');
+        expected.style.backgroundColor = value;
+        return (
+          !!expected.style.backgroundColor &&
+          expected.style.backgroundColor === element.style.backgroundColor
+        );
+      }, color),
+    );
+    assert.equal(await fill.inputValue(), color);
+  }
+  await fill.fill('oklch(invalid)');
+  assert.equal(await picker.count(), 0);
+  assert.equal(await alpha.count(), 0);
+  assert.equal(await swatch.evaluate((element) => element.style.backgroundColor), '');
+  await fill.press('Escape');
+  assert.equal(await readFile(filename, 'utf8'), original);
+
+  const wideGamut = 'color(display-p3 1 0.3 0 / 0.377)';
+  await fill.fill(wideGamut);
+  await fill.press('Enter');
+  await heading.and(frame.locator('h1[class]')).waitFor();
+  assert.match(await readFile(stylesheet, 'utf8'), /color\(display-p3 1 0\.3 0 \/ 0\.377\)/);
+  await undo.click();
+  await heading.and(frame.locator('h1:not([class])')).waitFor();
   assert.deepEqual(pageErrors, []);
   console.log(
     'PASS: locked proportions and keyboard alignment each write two declarations and revert with one Undo',
