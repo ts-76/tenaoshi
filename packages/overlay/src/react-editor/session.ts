@@ -4714,6 +4714,22 @@ export function createEditorSession(
     selectCanvasPoint(point: { x: number; y: number }, isShift: boolean) {
       sendToPreview({ type: 'tenaoshi:workbench-select-point', ...point, isShift });
     },
+    async measureCanvasSnapSiblings(instanceId: string, signal: AbortSignal) {
+      const path = layerPath(snapshot.layers, instanceId);
+      if (!path) return [];
+      const siblings = (path.at(-2)?.children ?? snapshot.layers).filter(
+        (layer) =>
+          layer.instanceId !== instanceId && !snapshot.protection.invisible.has(layer.instanceId),
+      );
+      if (siblings.length < 2) return [];
+      const ids = [instanceId, ...siblings.map((layer) => layer.instanceId)];
+      const { boxes } = await readInspector(
+        'preview',
+        { type: 'tenaoshi:measure-layers', ids, visibleOnly: true },
+        signal,
+      );
+      return boxes?.[0]?.id === instanceId ? boxes.slice(1) : [];
+    },
     canvasPlacement(instanceId: string, point: { x: number; y: number }, measureAbsolute = false) {
       return new Promise<CanvasPlacement | undefined>((resolve) => {
         const requestId = crypto.randomUUID();
