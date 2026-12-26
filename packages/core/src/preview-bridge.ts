@@ -99,9 +99,82 @@ export function tenaoshiBridge(
   var comparisonPreviewUrl: string | undefined;
   var comparisonStyleElement: HTMLStyleElement | undefined;
   var comparisonStyleTarget: Element | undefined;
+  var comparisonRules: CSSStyleRule[] = [];
+  function previewStylexRule(
+    target: Element,
+    property: string,
+    value: string,
+    previous: string | number,
+    media: string | null,
+  ) {
+    const matches: CSSStyleRule[] = [];
+    const sample = document.createElement('span').style;
+    sample.setProperty(property, String(previous));
+    if (!sample.getPropertyValue(property) && typeof previous === 'number')
+      sample.setProperty(property, previous + 'px');
+    const expected = sample.getPropertyValue(property);
+    if (!expected) return false;
+    const normalize = (query: string | null) => query?.replace(/\s+/g, '') ?? null;
+    const condition = normalize(media);
+    function visit(rules: CSSRuleList, query: string | null) {
+      for (const rule of Array.from(rules)) {
+        if (rule.type === 1) {
+          const style = rule as CSSStyleRule;
+          const compiledCondition = normalize(query);
+          // StyleX can append an upper bound when another condition supersedes this one.
+          if (
+            (compiledCondition === condition ||
+              (condition && compiledCondition?.startsWith(condition + 'and('))) &&
+            /^(?:\.[\w-]+)+$/.test(style.selectorText) &&
+            target.matches(style.selectorText) &&
+            style.style.getPropertyValue(property) === expected
+          )
+            matches.push(style);
+        } else if ('cssRules' in rule) {
+          const group = rule as CSSGroupingRule;
+          if (rule.type === 4) {
+            if (!query) visit(group.cssRules, (rule as CSSMediaRule).conditionText);
+          } else visit(group.cssRules, query);
+        }
+      }
+    }
+    for (const sheet of [
+      ...Array.from(document.styleSheets),
+      ...(document.adoptedStyleSheets ?? []),
+    ]) {
+      try {
+        visit(sheet.cssRules, null);
+      } catch {
+        /* Inaccessible stylesheet. */
+      }
+    }
+    if (matches.length !== 1) return false;
+    const original = matches[0];
+    const parent = (original.parentRule as CSSGroupingRule | null) ?? original.parentStyleSheet;
+    if (!parent) return false;
+    const index = Array.from(parent.cssRules).indexOf(original) + 1;
+    const marker = 'data-tenaoshi-resize-preview';
+    const inserted = parent.insertRule(
+      original.selectorText + ':where([' + marker + ']) {}',
+      index,
+    );
+    const rule = parent.cssRules[inserted] as CSSStyleRule;
+    rule.style.setProperty(property, value, original.style.getPropertyPriority(property));
+    comparisonRules.push(rule);
+    comparisonStyleTarget = target;
+    target.setAttribute(marker, '');
+    return true;
+  }
   function clearComparisonStyles() {
     for (const element of comparisonStyles) previewOverrides.clearStyle(element, 'canvas');
     comparisonStyles.clear();
+    for (const rule of comparisonRules) {
+      const parent = (rule.parentRule as CSSGroupingRule | null) ?? rule.parentStyleSheet;
+      if (!parent) continue;
+      const index = Array.from(parent.cssRules).indexOf(rule);
+      if (index >= 0) parent.deleteRule(index);
+    }
+    comparisonRules = [];
     comparisonStyleElement?.remove();
     comparisonStyleTarget?.removeAttribute('data-tenaoshi-resize-preview');
     comparisonStyleElement = undefined;
@@ -1658,6 +1731,12 @@ export function tenaoshiBridge(
             const scopedStyles = {};
             for (const [name, value] of Object.entries(rule.styles)) {
               const property = name.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
+              const previous = rule.stylexValues?.[name];
+              if (
+                previous !== undefined &&
+                previewStylexRule(target, property, String(value), previous, rule.media)
+              )
+                continue;
               if (target.style?.getPropertyValue(property)) inlineStyles[property] = value;
               else scopedStyles[property] = value;
             }

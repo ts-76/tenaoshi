@@ -3472,6 +3472,7 @@ export function createEditorSession(
       styles: Record<string, string>;
       targetOnly?: true;
       blockedBy?: { media: string; className?: string }[];
+      stylexValues?: Record<string, string | number>;
     }[],
   ) {
     const identity = {

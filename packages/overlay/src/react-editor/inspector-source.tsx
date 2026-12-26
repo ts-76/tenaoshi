@@ -623,6 +623,7 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
             styles: Record<string, string>;
             targetOnly?: true;
             blockedBy?: { media: string; className?: string }[];
+            stylexValues?: Record<string, string | number>;
           }
         >();
         for (const [property, value] of Object.entries(styles)) {
@@ -646,6 +647,7 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
           const file = targetOnly ? '' : address.file;
           const selector = targetOnly ? '' : address.selector;
           const blockedBy: { media: string; className?: string }[] = [];
+          let stylexValue: string | number | undefined;
           if (route.kind === 'tailwind' && sources) {
             const breakpoints = new Map(
               sources.tailwind.breakpoints.map(({ name, minWidth }) => [name, minWidth]),
@@ -665,6 +667,11 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
             const value = route.source.values.find(
               (item) => camelToKebab(item.property) === camelToKebab(property),
             );
+            const authoredValue = route.condition.media
+              ? value?.conditions[route.condition.media]
+              : value?.value;
+            if (!inline && (typeof authoredValue === 'string' || typeof authoredValue === 'number'))
+              stylexValue = authoredValue;
             const conditions = Object.keys(value?.conditions ?? {});
             const index = route.condition.media ? conditions.indexOf(route.condition.media) : -1;
             for (const condition of conditions.slice(index + 1)) {
@@ -682,6 +689,7 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
             ...(blockedBy.length && { blockedBy }),
           };
           group.styles[property] = value;
+          if (stylexValue !== undefined) (group.stylexValues ??= {})[property] = stylexValue;
           groups.set(key, group);
         }
         return [...groups.values()];
