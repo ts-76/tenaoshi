@@ -1947,10 +1947,10 @@ export function createEditorSession(
     );
   }
 
-  async function styleRules(instanceId: string, signal?: AbortSignal) {
+  async function styleRules(instanceId: string, signal?: AbortSignal, viewportWidth?: number) {
     const { rules, stylesheets, cascadeIncomplete } = await readInspector(
       'preview',
-      { type: 'tenaoshi:inspector-rules', instanceId },
+      { type: 'tenaoshi:inspector-rules', instanceId, viewportWidth },
       signal,
     );
     return {
@@ -2136,8 +2136,12 @@ export function createEditorSession(
     instanceId: string,
     width: number,
     readSources = inspectStyleSources(ref),
+    viewportWidth?: number,
   ) {
-    const [sources, preview] = await Promise.all([readSources, styleRules(instanceId)]);
+    const [sources, preview] = await Promise.all([
+      readSources,
+      styleRules(instanceId, undefined, viewportWidth),
+    ]);
     const entries = await readAuthoredCssRules(preview.rules, sources, width);
     const rules = entries.flatMap((entry) => (entry.destination ? [entry.destination] : []));
     return {
@@ -2156,7 +2160,13 @@ export function createEditorSession(
   async function confirmStagedDestinations(checks: StagedDestinationCheck[]) {
     const groups = new Map<string, StagedDestinationCheck[]>();
     for (const check of checks) {
-      const key = JSON.stringify([check.target, check.preferred, check.state, check.tailwindScope]);
+      const key = JSON.stringify([
+        check.target,
+        check.preferred,
+        check.width,
+        check.state,
+        check.tailwindScope,
+      ]);
       const group = groups.get(key);
       if (group) group.push(check);
       else groups.set(key, [check]);
@@ -2179,7 +2189,7 @@ export function createEditorSession(
       const results = await Promise.all(
         [...groups.values()].map(async (group) => {
           const { target, preferred, state, tailwindScope } = group[0];
-          const width = frame?.clientWidth;
+          const width = group[0].width ?? frame?.clientWidth;
           const instanceId = draftInstance(target);
           const layer =
             instanceId &&
@@ -2209,6 +2219,7 @@ export function createEditorSession(
             instanceId,
             width,
             inspectStyleSources(editRef, componentOwners),
+            width,
           );
           const { selected: scope } = componentScope(
             tailwindScopeOptions(auto.sources),
@@ -2243,6 +2254,7 @@ export function createEditorSession(
                   instanceId,
                   traceNames,
                   traceState: state,
+                  viewportWidth: width,
                 })
               ).trace,
             group.map(({ property }) => property),
@@ -2895,6 +2907,7 @@ export function createEditorSession(
             unique: target.sharedInstances === 1,
           },
           preferred: context.preferred,
+          width: context.width,
           state: context.state,
           tailwindScope: context.tailwindScope,
           property,

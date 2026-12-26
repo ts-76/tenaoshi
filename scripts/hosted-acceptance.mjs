@@ -576,11 +576,32 @@ try {
     'responsive.css',
   );
   await diff.waitFor({ state: 'hidden' });
+  assert.equal(
+    read('responsive.css'),
+    beforeDraft.replace('150px; height: 42px;', '160px; height: 42px;'),
+  );
+  assert.deepEqual(await responsiveButton.evaluate(dimensions), ['220px', '48px']);
+  await setViewport('Mobile');
+  await expectTarget('Auto · .responsive · (width <= 600px)');
+  assert.deepEqual(
+    await pollPreview(
+      () => responsiveButton.evaluate(dimensions),
+      ([width]) => width === '160px',
+    ),
+    ['160px', '42px'],
+  );
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await waitForSource(
     (css) => css === beforeDraft,
     'Undo restores only the last CSS edit',
     'responsive.css',
+  );
+  assert.deepEqual(
+    await pollPreview(
+      () => responsiveButton.evaluate(dimensions),
+      ([width]) => width === '150px',
+    ),
+    ['150px', '42px'],
   );
   await mode.selectOption('instant');
   console.log('PASS: staged canvas resize persists the scoped CSS and undoes it as one change');

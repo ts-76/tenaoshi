@@ -25,7 +25,7 @@ createRoot(document.querySelector('#app')).render(<main>
   <div {...stylex.props(styles.card)} className={moduleStyles.card}>Module</div>
 </main>)`;
 const css =
-  '.responsive { width: 120px; }\n@media (max-width: 480px) { .responsive { height: 25px; } }\n@media (max-width: 480px) { .early { height: 30px; } }\n.early { width: 120px; }\n.card { width: 120px; }\n@media (max-width: 480px) { .card { width: 96px; } }\n.layout { width: 180px; }\n.staged-low { width: 82px; }\n.staged-high { width: 93px; height: 39px; }\n';
+  '.responsive { width: 120px; }\n@media (max-width: 480px) { .responsive { height: 25px; } }\n@media (max-width: 480px) { .early { height: 30px; } }\n.early { width: 120px; }\n.card { width: 120px; }\n@media (max-width: 480px) { .card { width: 96px; } }\n.layout { width: 180px; }\n.staged-high { width: 87px; height: 39px; }\n@media (min-width: calc(1em + 600px)) { .staged-low { width: 82px; } .staged-high { width: 93px; height: 39px; } }\n';
 const moduleCss = '.card { width: 140px; }\n';
 // Use fixed compiler output so the order can be reversed without installing a toolchain.
 const generated =
@@ -369,13 +369,15 @@ try {
     await files();
 
     await select('Staged destination');
+    await choose('Viewport', 'Desktop');
     await page.getByLabel('Writeback mode').selectOption('staged');
-    await saveTo('.staged-high');
+    await saveTo('min-width');
     await width.fill('104');
     await width.press('Enter');
     const height = page.getByRole('textbox', { name: 'Height', exact: true });
     await height.fill('49');
     await height.press('Enter');
+    await choose('Viewport', 'iPhone 14');
     await button('Review changes').click();
     const review = page.getByRole('dialog', { name: 'Source changes' });
     const apply = review.getByRole('button', { name: 'Apply changes', exact: true });
@@ -385,11 +387,12 @@ try {
       frame.locator('.staged-low').evaluate((el, priority) => {
         const rule = [...el.ownerDocument.styleSheets]
           .flatMap((sheet) => [...sheet.cssRules])
+          .flatMap((rule) => (rule instanceof CSSMediaRule ? [...rule.cssRules] : [rule]))
           .find((rule) => rule.selectorText === '.staged-low');
         rule.style.setProperty('width', '82px', priority);
         return el.offsetWidth;
       }, value);
-    assert.equal(await priority('important'), 82);
+    assert.equal(await priority('important'), 87);
     await apply.click();
     await confirm.getByText(/Reviewed: .*\.staged-high/).waitFor();
     await confirm.getByText(/Current: .*\.staged-low/).waitFor();
@@ -404,7 +407,7 @@ try {
 
     await apply.click();
     await confirm.getByText(/Current: .*\.staged-low/).waitFor();
-    assert.equal(await priority(''), 93);
+    assert.equal(await priority(''), 87);
     await confirm.getByRole('button', { name: 'Apply reviewed diff' }).click();
     await review
       .getByRole('alert')

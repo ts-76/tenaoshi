@@ -2024,6 +2024,40 @@ export function tenaoshiBridge(
     }
     if (e.data.type === 'tenaoshi:inspector-rules') {
       var inspected = elementInstances.find(e.data.instanceId);
+      // Shift width thresholds so the browser can evaluate the draft's viewport
+      // against the live CSSOM while the user works at another width.
+      const draftWidth = e.data.viewportWidth;
+      const delta = Number.isFinite(draftWidth) && draftWidth > 0 ? innerWidth - draftWidth : 0;
+      function matchAtDraftWidth(query: string) {
+        const shift = (value: string) =>
+          `calc(${value} ${delta < 0 ? '-' : '+'} ${Math.abs(delta)}px)`;
+        const groups: number[] = [];
+        let offset = 0;
+        let adjusted = '';
+        for (const { 0: paren, index } of query.matchAll(/[()]/g)) {
+          if (paren === '(') {
+            groups.push(index);
+            continue;
+          }
+          const start = groups.pop();
+          if (start === undefined || start < offset) continue;
+          const feature = query.slice(start + 1, index);
+          const legacy = /^\s*((?:(?:min|max)-)?width)\s*:\s*(.+?)\s*$/i.exec(feature);
+          const terms = feature.split(/([<>]=?|=)/).map((term) => term.trim());
+          const name = terms.findIndex((term) => term.toLowerCase() === 'width');
+          let replacement: string;
+          if (legacy) replacement = `${legacy[1]}: ${shift(legacy[2])}`;
+          else if (name !== -1 && (terms.length === 3 || terms.length === 5))
+            replacement = terms
+              .map((term, i) => (i === name || i % 2 ? term : shift(term)))
+              .join(' ');
+          else continue;
+          adjusted += query.slice(offset, start) + '(' + replacement + ')';
+          offset = index + 1;
+        }
+        return matchMedia(adjusted + query.slice(offset)).matches;
+      }
+      const mediaMatches = delta ? matchAtDraftWidth : undefined;
       if (Array.isArray(e.data.measureNames)) {
         let measurement;
         if (inspected) {
@@ -2053,7 +2087,7 @@ export function tenaoshiBridge(
       if (Array.isArray(e.data.traceNames)) {
         const names = e.data.traceNames.slice(0, 24);
         const trace = inspected
-          ? inspectDeclarations(inspected, names, e.data.traceState)
+          ? inspectDeclarations(inspected, names, e.data.traceState, false, mediaMatches)
           : undefined;
         // The declaration ranking does not model animation or transition origins.
         // Include paused and filling effects, but ignore unrelated properties.
@@ -2090,7 +2124,7 @@ export function tenaoshiBridge(
       }
       var stylesheets = [];
       // Look one match ahead so exactly 60 matches remain editable.
-      var rules = inspected ? inspectorRules(window, inspected, stylesheets, 61) : [];
+      var rules = inspected ? inspectorRules(window, inspected, stylesheets, 61, mediaMatches) : [];
       var motion;
       if (inspected && e.data.motion) {
         // Design mode suppresses computed animation-name. Read authored rules
