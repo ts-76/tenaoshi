@@ -948,6 +948,7 @@ function cvaFixture(kind: 'base' | 'variant' = 'base') {
       cvaTarget: {
         kind,
         definition: 'styles',
+        definitionFile: dependencies[1].filePath,
         ...(kind === 'variant' ? { group: 'size', option: 'sm' } : {}),
         imports: [
           {
@@ -1098,55 +1099,62 @@ test('a missing cva barrel preserves the captured draft diff and rejects a previ
   expect(f.read('styles.ts')).toBe(f.sources['styles.ts']);
 });
 
-test('review captures both definitions when external cva recipes are composed', async () => {
-  const f = cvaFixture();
-  const sourceFile = f.operation.filePath;
-  const code = f.sources['Button.tsx']
-    .replace('export const Button', 'import { shape } from "./shape"; export const Button')
-    .replace('styles({ size: "sm" })', 'cn(styles({ size: "sm" }), shape())');
-  const shape =
-    'import { cva } from "class-variance-authority"; export const shape = cva("rounded");';
-  fs.writeFileSync(path.join(f.root, sourceFile), code);
-  fs.writeFileSync(path.join(f.root, 'shape.ts'), shape);
-  fs.writeFileSync(path.join(f.root, 'tailwind.config.js'), 'export default {};');
-  const operation = {
-    ...f.operation,
-    expectedDigest: contentDigest(code),
-    column: code.indexOf('<button') + 1,
-  };
-  const inspected = f.service.inspectStyleSources(sourceFile, operation, [
-    {
-      name: 'Button',
-      file: sourceFile,
-      line: 1,
-      column: operation.column,
-      props: {},
-    },
-  ]);
-  const cvaTarget = inspected.editScopes?.sharedBases?.find(
-    ({ definition }) => definition === 'styles',
-  );
-  expect(cvaTarget?.dependencies.map(({ filePath }) => path.basename(filePath))).toEqual([
-    'barrel.ts',
-    'styles.ts',
-    'shape.ts',
-  ]);
-  if (!cvaTarget) throw new Error('The shared base scope was not offered.');
-  operation.change = { ...operation.change, cvaTarget };
-  const draft = f.service.beginStaged();
-  f.service.captureStaged(draft, [operation, ...cvaTarget.dependencies]);
-  const review = f.service.reviewStaged(draft, [operation]);
-  expect(review.reviewed, JSON.stringify(review.result)).toBeDefined();
-  const result = await f.service.execute('apply-composed-recipe', [operation], review.reviewed);
-  expect(result.changedFiles.map(({ path: file }) => path.basename(file))).toEqual(['styles.ts']);
-  expect(f.read('shape.ts')).toBe(shape);
-  fs.writeFileSync(path.join(f.root, 'shape.ts'), shape + '\n// separate edit');
-  expect((await f.service.restoreHistory('undo-composed-recipe', f.store, 'undo')).success).toBe(
-    true,
-  );
-  expect(f.read('styles.ts')).toBe(f.sources['styles.ts']);
-  expect(f.read('shape.ts')).toBe(shape + '\n// separate edit');
-});
+test.each([false, true])(
+  'review captures both definitions when external recipes are composed (reverse=%s)',
+  async (reverse) => {
+    const f = cvaFixture();
+    const sourceFile = f.operation.filePath;
+    const code = f.sources['Button.tsx']
+      .replace('export const Button', 'import { shape } from "./shape"; export const Button')
+      .replace(
+        'styles({ size: "sm" })',
+        reverse ? 'cn(shape(), styles({ size: "sm" }))' : 'cn(styles({ size: "sm" }), shape())',
+      );
+    const shape =
+      'import { cva } from "class-variance-authority"; export const shape = cva("rounded");';
+    fs.writeFileSync(path.join(f.root, sourceFile), code);
+    fs.writeFileSync(path.join(f.root, 'shape.ts'), shape);
+    fs.writeFileSync(path.join(f.root, 'tailwind.config.js'), 'export default {};');
+    const operation = {
+      ...f.operation,
+      expectedDigest: contentDigest(code),
+      column: code.indexOf('<button') + 1,
+    };
+    const inspected = f.service.inspectStyleSources(sourceFile, operation, [
+      {
+        name: 'Button',
+        file: sourceFile,
+        line: 1,
+        column: operation.column,
+        props: {},
+      },
+    ]);
+    const cvaTarget = inspected.editScopes?.sharedBases?.find(
+      ({ definition }) => definition === 'styles',
+    );
+    expect(cvaTarget?.dependencies.map(({ filePath }) => path.basename(filePath)).sort()).toEqual([
+      'barrel.ts',
+      'shape.ts',
+      'styles.ts',
+    ]);
+    expect(cvaTarget?.definitionFile).toBe(fs.realpathSync(path.join(f.root, 'styles.ts')));
+    if (!cvaTarget) throw new Error('The shared base scope was not offered.');
+    operation.change = { ...operation.change, cvaTarget };
+    const draft = f.service.beginStaged();
+    f.service.captureStaged(draft, [operation, ...cvaTarget.dependencies]);
+    const review = f.service.reviewStaged(draft, [operation]);
+    expect(review.reviewed, JSON.stringify(review.result)).toBeDefined();
+    const result = await f.service.execute('apply-composed-recipe', [operation], review.reviewed);
+    expect(result.changedFiles.map(({ path: file }) => path.basename(file))).toEqual(['styles.ts']);
+    expect(f.read('shape.ts')).toBe(shape);
+    fs.writeFileSync(path.join(f.root, 'shape.ts'), shape + '\n// separate edit');
+    expect((await f.service.restoreHistory('undo-composed-recipe', f.store, 'undo')).success).toBe(
+      true,
+    );
+    expect(f.read('styles.ts')).toBe(f.sources['styles.ts']);
+    expect(f.read('shape.ts')).toBe(shape + '\n// separate edit');
+  },
+);
 
 test('a mutated JSX rest spread hides the explicit shared cva scope', () => {
   const f = cvaFixture();
@@ -1263,3 +1271,65 @@ test('retargeting a cva import symlink blocks approval even when all captured fi
   expect(f.read('styles.ts')).toBe(a);
   expect(f.read('other.ts')).toBe(b);
 });
+
+test.each([false, true])(
+  'edits same-named external variants independently (reverse=%s)',
+  async (reverse) => {
+    const f = cvaFixture();
+    const file = f.operation.filePath;
+    const recipes = ['styles({ size: "sm" })', 'shape({ size: "sm" })'];
+    if (reverse) recipes.reverse();
+    const code =
+      'import { shape } from "./shape"; ' +
+      f.sources['Button.tsx'].replace('styles({ size: "sm" })', 'cn(' + recipes.join(', ') + ')');
+    const shape =
+      'import { cva } from "class-variance-authority"; export const shape = cva("rounded", { variants: { size: { sm: "shadow-sm" } } });';
+    fs.writeFileSync(path.join(f.root, file), code);
+    fs.writeFileSync(path.join(f.root, 'shape.ts'), shape);
+    fs.writeFileSync(path.join(f.root, 'tailwind.config.js'), 'export default {};');
+    const operation = {
+      ...f.operation,
+      expectedDigest: contentDigest(code),
+      column: code.indexOf('<button') + 1,
+    };
+    const owners = [{ name: 'Button', file, line: 1, column: operation.column, props: {} }];
+    const scopes = f.service.inspectStyleSources(file, operation, owners).editScopes;
+    expect(scopes?.variants.map(({ definition }) => definition).sort()).toEqual([
+      'shape',
+      'styles',
+    ]);
+    for (const [definition, destination, value] of [
+      ['styles', 'styles.ts', { height: '40px' }],
+      ['shape', 'shape.ts', { boxShadow: 'none' }],
+    ] as const) {
+      const cvaTarget = scopes?.variants.find(
+        (variant) => variant.definition === definition,
+      )?.cvaTarget;
+      expect(cvaTarget?.definitionFile).toBe(fs.realpathSync(path.join(f.root, destination)));
+      if (!cvaTarget) throw new Error('Missing external variant');
+      const edit = { ...operation, change: { ...operation.change, value, cvaTarget } };
+      const draft = f.service.beginStaged();
+      f.service.captureStaged(draft, [edit, ...cvaTarget.dependencies]);
+      const approval = f.service.reviewStaged(draft, [edit]);
+      expect(approval.result).toMatchObject({
+        success: true,
+        files: [expect.objectContaining({ file: destination })],
+      });
+      const apply = await f.service.execute('apply-' + definition, [edit], approval.reviewed);
+      expect(apply.changedFiles.map(({ path: file }) => path.basename(file))).toEqual([
+        destination,
+      ]);
+      expect((await f.service.restoreHistory('undo-' + definition, f.store, 'undo')).success).toBe(
+        true,
+      );
+      expect(f.read('styles.ts')).toBe(f.sources['styles.ts']);
+      expect(f.read('shape.ts')).toBe(shape);
+    }
+    const repeated = code.replace('shape({ size: "sm" })', 'styles({ size: "sm" })');
+    fs.writeFileSync(path.join(f.root, file), repeated);
+    const repeatedTarget = { ...operation, expectedDigest: contentDigest(repeated) };
+    expect(
+      f.service.inspectStyleSources(file, repeatedTarget, owners).editScopes?.variants,
+    ).toEqual([]);
+  },
+);

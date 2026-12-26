@@ -70,6 +70,7 @@ export interface CvaEditTarget {
   kind: 'base' | 'variant';
   group?: string;
   option?: string;
+  definitionFile?: string;
   imports?: CvaImportResolution[];
   dependencies: { filePath: string; expectedDigest: string }[];
 }

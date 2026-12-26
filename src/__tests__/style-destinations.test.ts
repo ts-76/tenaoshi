@@ -1,3 +1,4 @@
+import { summarizeDestination } from '../../packages/overlay/src/react-editor/destination-summary.js';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -2477,3 +2478,41 @@ test('rejects an inline migration before staging a shared cva base edit', async 
     f.stop();
   }
 });
+
+test.each([false, true])(
+  'the shared cva summary names its selected definition (reverse=%s)',
+  (reverse) => {
+    const dependencies = ['/fixture/spacing.ts', '/fixture/shape.ts'].map((filePath) => ({
+      filePath,
+      expectedDigest: 'before',
+    }));
+    if (reverse) dependencies.reverse();
+    const inspected = {
+      ...sources,
+      editScopes: {
+        component: 'Button',
+        variants: [],
+        usages: [],
+        sharedBases: [
+          {
+            kind: 'base' as const,
+            definition: 'spacing',
+            definitionFile: '/fixture/spacing.ts',
+            dependencies,
+          },
+        ],
+      },
+    };
+    const scope = tailwindScopeOptions(inspected).find(({ cvaTarget }) => cvaTarget)!;
+    const summary = summarizeDestination(
+      { source: '/fixture/App.tsx:1:7', sharedInstances: 2 },
+      routing({
+        preferred: 'tailwind',
+        sources: inspected,
+        tailwindScope: scope.value,
+      }),
+      'padding',
+    );
+    expect(summary?.file).toBe('/fixture/spacing.ts');
+  },
+);

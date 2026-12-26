@@ -1535,6 +1535,7 @@ export function inspectCvaTargets(
     const target = {
       kind: variant ? ('variant' as const) : ('base' as const),
       definition: piece.cvaName,
+      definitionFile: piece.externalCva?.file ?? file,
       ...variant,
     };
     return [{ target, files: result.dependencies }];
@@ -1600,6 +1601,8 @@ export function editCvaTarget(
   )
     throw new Error('INVALID_OPERATION: A cva edit needs a style change.');
   const destination = piece.externalCva?.file ?? file;
+  if (target.definitionFile && destination !== target.definitionFile)
+    throw new Error('STALE_DIGEST: The selected cva definition file changed.');
   let value = previous(destination, literal.start) ?? literal.value;
   const breakpoint = operation.breakpoint ?? change.breakpoint;
   const pseudo = operation.pseudoState ?? change.pseudoState;

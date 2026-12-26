@@ -59,7 +59,7 @@ export function summarizeDestination(
     );
     return {
       target,
-      file: selected?.cvaTarget?.dependencies.at(-1)?.filePath ?? usage?.file ?? site?.file,
+      file: selected?.cvaTarget?.definitionFile ?? usage?.file ?? site?.file,
       line: selected?.variant || selected?.cvaTarget ? undefined : (usage?.line ?? site?.line),
       selector,
       media: breakpoint ? `${breakpoint.name} ≥ ${breakpoint.minWidth}px` : target.breakpoint,

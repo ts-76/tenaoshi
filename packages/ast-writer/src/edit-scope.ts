@@ -377,8 +377,14 @@ export function activeVariants(
     resolveExternal,
   ).pieces;
   return result.filter((option) => {
+    const external = editable.some(
+      (piece) => piece.externalCva && piece.cvaName === option.definition,
+    );
     const matches = editable.filter(
-      (piece) => piece.variant?.group === option.group && piece.variant.option === option.option,
+      (piece) =>
+        piece.variant?.group === option.group &&
+        piece.variant.option === option.option &&
+        (!external || piece.cvaName === option.definition),
     );
     return (
       matches.length === 1 &&
