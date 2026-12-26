@@ -29,6 +29,6 @@
     "recast": "^0.24.3"
   },
   "devDependencies": {
-    "typescript": "^5.4.2"
+    "typescript": "^7.1.2"
   }
 }
