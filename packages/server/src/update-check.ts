@@ -258,21 +258,23 @@ export class UpdateChecks {
     let previous = false;
     // A tag normally carries the cumulative history. Look up older tags only
     // for gaps, including backports published after a newer release's tag.
-    for (let index = 0; index < candidates.length && !deadline.aborted;) {
+    for (let index = 0; index < candidates.length;) {
       const batch: string[] = [];
       const batchSize = index === 0 ? 1 : 4;
       while (index < candidates.length && batch.length < batchSize) {
         const version = candidates[index++];
         if (!notes.has(version)) batch.push(version);
       }
+      // The network deadline only stops new requests. Cached notes stay visible.
+      const cacheOnly = deadline.aborted && mode !== 'local';
       const results = await Promise.all(
-        batch.map((version) => this.taggedNotes(version, mode, deadline)),
+        batch.map((version) => this.taggedNotes(version, cacheOnly ? 'local' : mode, deadline)),
       );
       for (const result of results) {
         for (const release of result.value ?? []) {
           if (!wanted.has(release.version) || notes.has(release.version)) continue;
           notes.set(release.version, release);
-          previous ||= result.previous === true;
+          previous ||= cacheOnly || result.previous === true;
         }
       }
     }

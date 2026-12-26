@@ -181,6 +181,22 @@ describe('public update checks', () => {
       ...loaded,
       previous: true,
     });
+
+    const deadline = new AbortController();
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) =>
+      ms === 5000 ? deadline.signal : timeout(ms),
+    );
+    const slow = vi.fn(async (_url: string) => {
+      deadline.abort();
+      return new Response(null, { status: 429 });
+    });
+    vi.stubGlobal('fetch', slow);
+    expect(await checker.publishedNotes('manual', ['9.3.0', ...published], false)).toEqual({
+      ...loaded,
+      previous: true,
+    });
+    expect(slow.mock.calls).toEqual([[tagNotes('9.3.0'), expect.any(Object)]]);
   });
 
   it('uses a separate npm history cache and preserves versions after a failed refresh', async () => {
