@@ -296,6 +296,9 @@ async function runAcceptance() {
   app = await startApp(port, false);
   await health.getByRole('button', { name: 'Close', exact: true }).click();
   await page.reload();
+  // Wait for the restarted app to render before diagnosing its unstamped preview.
+  await sample.waitFor();
+  assert.equal(await sample.getAttribute('data-source'), null);
   await open.click();
   await health.getByText(/No source identifiers were observed/).waitFor();
   assert.deepEqual(await readdir(root), filesBefore);
