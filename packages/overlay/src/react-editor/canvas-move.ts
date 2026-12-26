@@ -1,3 +1,4 @@
+import type { prepareCanvasGapSnap } from './canvas-gap-snap.js';
 import type { CanvasAbsoluteBasis } from '@tenaoshi/core';
 import type { Selection } from './editor-model.js';
 
@@ -28,6 +29,7 @@ export function moveLayer(
   delta: Point,
   guides: readonly CanvasGuide[],
   tolerance: number,
+  gapSnap?: ReturnType<typeof prepareCanvasGapSnap>,
 ) {
   const alignment: Partial<Point> = {};
   const adjusted = { ...delta };
@@ -45,6 +47,11 @@ export function moveLayer(
       adjusted[axis] = offset;
       alignment[axis] = guide.position;
     }
+  }
+  const gap = gapSnap?.(adjusted, tolerance, alignment);
+  if (gap) {
+    adjusted[gap.axis] = gap.offset;
+    alignment[gap.axis] = gap.position;
   }
   const x = adjusted.x ? Math.round((origin.x + adjusted.x) * 100) / 100 : origin.x;
   const y = adjusted.y ? Math.round((origin.y + adjusted.y) * 100) / 100 : origin.y;

@@ -10,11 +10,18 @@ import { mutateProp } from './props.js';
 import { layoutStyles } from './layout.js';
 import {
   CLASS_HELPERS,
+  immutableProps,
   readClassExpression,
   type BindingScope,
   type ClassPiece,
   type VariantOption,
 } from './class-expression.js';
+import {
+  isStaticCvaCall,
+  resolveExternalCva,
+  staticCvaArguments,
+  type LoadCvaSource,
+} from './cva-resolver.js';
 import { spliceChanges } from './splice.js';
 import { mutateStylex, printStylexEdits, stylexSources } from './stylex.js';
 import {
@@ -31,6 +38,7 @@ import {
   kebabToCamel,
   formattingWhitespace,
   computeNodeHash,
+  type CvaEditTarget,
   type MutationScope,
   type StylexChange,
   type TailwindTheme as CoreTailwindTheme,
@@ -42,11 +50,10 @@ export function printEdited(source: string, ast: any): string {
   if (spliced !== null) return spliced;
   // Recast prints every changed string with one quote style. Keep single quotes when every changed string had them.
   const quotes = new Set<string>();
-  traverse(ast, {
-    StringLiteral(p: { node: t.StringLiteral }) {
-      const raw = p.node.extra?.raw;
-      if (typeof raw === 'string' && p.node.extra?.rawValue !== p.node.value) quotes.add(raw[0]);
-    },
+  t.traverseFast(ast, (node) => {
+    if (!t.isStringLiteral(node)) return;
+    const raw = node.extra?.raw;
+    if (typeof raw === 'string' && node.extra?.rawValue !== node.value) quotes.add(raw[0]);
   });
   return printTsx(ast, {
     lineTerminator: source.includes('\r\n') ? '\r\n' : '\n',
@@ -76,14 +83,13 @@ export function findJSXElementAt(sourceCode: string, line: number, column: numbe
 
   let targetNode: any = null;
 
-  traverse(ast, {
-    JSXOpeningElement(path: any) {
-      const loc = path.node.loc;
-      if (loc && loc.start.line === line && loc.start.column === column - 1) {
-        targetNode = path.node;
-        path.stop();
-      }
-    },
+  t.traverseFast(ast, (node) => {
+    if (!t.isJSXOpeningElement(node)) return;
+    const loc = node.loc;
+    if (loc && loc.start.line === line && loc.start.column === column - 1) {
+      targetNode = node;
+      return t.traverseFast.stop;
+    }
   });
 
   return targetNode;
@@ -1235,7 +1241,10 @@ export function restWithout(
   if (!t.isIdentifier(spread.argument)) return false;
   const rest = spread.argument.name;
   const binding = scope?.getBinding(rest);
-  let pattern = binding?.constant ? binding.path?.node : null;
+  let pattern =
+    binding?.constant && (name !== 'className' || immutableProps(binding, undefined, name))
+      ? binding.path?.node
+      : null;
   if (t.isVariableDeclarator(pattern)) pattern = pattern.id;
   if (t.isAssignmentPattern(pattern)) pattern = pattern.left;
   if (!t.isObjectPattern(pattern)) return false;
@@ -1305,9 +1314,17 @@ function mutateClassExpression(
     throw new Error(
       'UNSUPPORTED_OPERATION: Replacing every class needs a static className string.',
     );
-  const { pieces, prepend } = readClassExpression(expression, scope);
-  if (variant)
+  const { pieces, prepend, repeatedCvaCalls } = readClassExpression(expression, scope);
+  if (variant) {
+    const candidates = pieces.filter(
+      (piece) => piece.variant?.group === variant.group && piece.variant.option === variant.option,
+    );
+    if (candidates.some((piece) => piece.cvaCall && repeatedCvaCalls.has(piece.cvaCall)))
+      throw new Error(
+        'UNSUPPORTED_OPERATION: The selected cva definition is invoked more than once.',
+      );
     return mutateVariant(pieces, property, value, breakpoint, pseudoState, theme, variant);
+  }
   const always = pieces.filter((piece) => !piece.condition);
   const plan = planClassEdit(
     always.flatMap((piece) =>
@@ -1395,6 +1412,14 @@ function mutateVariant(
     throw new Error(
       `UNSUPPORTED_OPERATION: The \`${variant.group}\` variant has no "${variant.option}" class string.`,
     );
+  const definition = own[0].cvaCall;
+  if (
+    own.some(
+      (piece) =>
+        piece.cvaCall !== definition || piece.condition !== `by the \`${variant.group}\` variant`,
+    )
+  )
+    throw new Error('UNSUPPORTED_OPERATION: The selected cva variant is ambiguous or conditional.');
   const plan = planClassEdit(
     own.flatMap((piece) =>
       piece.tokens.filter((token) => !token.partial).map((token) => token.name),
@@ -1407,7 +1432,11 @@ function mutateVariant(
   );
   const label = property.replace(/[A-Z]/g, (letter) => ' ' + letter.toLowerCase());
   for (const piece of pieces) {
-    if (own.includes(piece) || piece.variant?.group === variant.group) continue;
+    if (
+      own.includes(piece) ||
+      (piece.cvaCall === definition && piece.variant?.group === variant.group)
+    )
+      continue;
     for (const token of piece.tokens) {
       if (token.prefix !== undefined && plan.overlapsPartial(token.prefix)) {
         throw new Error(
@@ -1432,6 +1461,196 @@ function mutateVariant(
     );
   for (const piece of own)
     piece.rewrite((c) => !plan.replaces(c), piece === target ? plan.added : undefined);
+}
+
+function explicitCvaPieces(
+  source: string,
+  file: string,
+  line: number,
+  column: number,
+  load: LoadCvaSource,
+  hash?: string,
+) {
+  const ast = tsxParser.parse(source);
+  let result: ReturnType<typeof readClassExpression> | undefined;
+  const dependencies = new Set<string>();
+  const trackedLoad: LoadCvaSource = (from, specifier) => {
+    const source = load(from, specifier);
+    if (source) dependencies.add(source.file);
+    return source;
+  };
+  traverse(ast, {
+    JSXElement(path: NodePath<t.JSXElement>) {
+      const start = path.node.loc?.start;
+      if (start?.line !== line || start.column + 1 !== column) return;
+      if (
+        hash &&
+        hash !== 'nohash' &&
+        computeNodeHash(source.slice(path.node.start!, path.node.end!)) !== hash
+      )
+        throw new Error('STALE_DIGEST: The selected cva element changed.');
+      const opening = path.node.openingElement;
+      const attributes = opening.attributes.filter(
+        (attr) => t.isJSXAttribute(attr) && t.isJSXIdentifier(attr.name, { name: 'className' }),
+      );
+      if (attributes.length !== 1) return;
+      const attr = getStaticAttribute(opening, 'className', path.scope);
+      if (t.isJSXExpressionContainer(attr?.value) && t.isExpression(attr.value.expression)) {
+        result = readClassExpression(attr.value.expression, path.scope, (name, scope) =>
+          resolveExternalCva(name, scope, file, trackedLoad),
+        );
+      }
+      path.stop();
+    },
+  });
+  return result && { ...result, dependencies: [...dependencies] };
+}
+
+export function inspectCvaTargets(
+  source: string,
+  file: string,
+  line: number,
+  column: number,
+  load: LoadCvaSource,
+) {
+  const result = explicitCvaPieces(source, file, line, column, load);
+  if (!result || result.unresolvedCalls) return [];
+  return result.pieces.flatMap((piece) => {
+    const call = piece.cvaCall;
+    if (
+      !call ||
+      !piece.cvaName ||
+      !piece.literal ||
+      !piece.cvaInvocation ||
+      !staticCvaArguments(piece.cvaInvocation) ||
+      !isStaticCvaCall(call) ||
+      result.repeatedCvaCalls.has(call)
+    )
+      return [];
+    const variant = piece.variant;
+    if (variant) {
+      if (!piece.externalCva || piece.condition !== `by the \`${variant.group}\` variant`)
+        return [];
+    } else if (piece.condition || !piece.lockedBy || call.arguments[0] !== piece.literal) return [];
+    const target = {
+      kind: variant ? ('variant' as const) : ('base' as const),
+      definition: piece.cvaName,
+      definitionFile: piece.externalCva?.file ?? file,
+      ...variant,
+    };
+    return [{ target, files: result.dependencies }];
+  });
+}
+
+export function editCvaTarget(
+  source: string,
+  file: string,
+  operation: JSXMutation,
+  target: CvaEditTarget,
+  load: LoadCvaSource,
+  theme: TailwindTheme,
+  previous: (file: string, start: number) => string | undefined,
+) {
+  const expression = explicitCvaPieces(
+    source,
+    file,
+    operation.line,
+    operation.column,
+    load,
+    operation.hash,
+  );
+  const pieces = expression?.pieces ?? [];
+  const candidates = pieces.filter(
+    (piece) =>
+      piece.cvaName === target.definition &&
+      piece.literal &&
+      piece.cvaCall &&
+      isStaticCvaCall(piece.cvaCall) &&
+      piece.cvaInvocation &&
+      staticCvaArguments(piece.cvaInvocation) &&
+      (target.kind === 'variant'
+        ? piece.externalCva &&
+          piece.variant?.group === target.group &&
+          piece.variant?.option === target.option &&
+          piece.condition === `by the \`${target.group}\` variant`
+        : target.kind === 'base' &&
+          !piece.condition &&
+          piece.lockedBy &&
+          piece.cvaCall?.arguments[0] === piece.literal),
+  );
+  const piece = candidates[0];
+  const literal = piece?.literal;
+  if (
+    candidates.length !== 1 ||
+    !piece?.cvaCall ||
+    !literal ||
+    expression?.unresolvedCalls ||
+    expression?.repeatedCvaCalls.has(piece.cvaCall) ||
+    literal.start == null ||
+    literal.end == null
+  )
+    throw new Error(
+      'UNSUPPORTED_OPERATION: The selected cva class string is unavailable or ambiguous.',
+    );
+  const change = operation.change;
+  if (
+    change.type !== 'style' ||
+    !change.value ||
+    typeof change.value !== 'object' ||
+    Array.isArray(change.value)
+  )
+    throw new Error('INVALID_OPERATION: A cva edit needs a style change.');
+  const destination = piece.externalCva?.file ?? file;
+  if (target.definitionFile && destination !== target.definitionFile)
+    throw new Error('STALE_DIGEST: The selected cva definition file changed.');
+  let value = previous(destination, literal.start) ?? literal.value;
+  const breakpoint = operation.breakpoint ?? change.breakpoint;
+  const pseudo = operation.pseudoState ?? change.pseudoState;
+  for (const [property, next] of Object.entries(change.value)) {
+    if (property === 'className') throw new Error('INVALID_OPERATION: Select a style property.');
+    const plan = planClassEdit(
+      value.split(/\s+/).filter(Boolean),
+      property,
+      next,
+      breakpoint,
+      pseudo,
+      theme,
+    );
+    for (const other of pieces) {
+      if (
+        other === piece ||
+        (piece.variant &&
+          other.cvaCall === piece.cvaCall &&
+          (other.variant?.group === piece.variant.group ||
+            other.literal === piece.cvaCall.arguments[0]))
+      )
+        continue;
+      const otherStart = other.literal?.start;
+      const updated =
+        otherStart == null ? undefined : previous(other.externalCva?.file ?? file, otherStart);
+      const overlaps =
+        updated === undefined
+          ? other.tokens.some((token) =>
+              token.partial
+                ? token.prefix !== undefined && plan.overlapsPartial(token.prefix)
+                : plan.overlaps(token.name),
+            )
+          : updated.split(/\s+/).some((token) => token && plan.overlaps(token));
+      if (overlaps)
+        throw new Error(
+          'UNSUPPORTED_OPERATION: The property is also set outside the selected cva scope.',
+        );
+    }
+    value = updateClassString(value, property, next, breakpoint, pseudo, theme);
+  }
+  return {
+    file: destination,
+    dependencies: expression?.dependencies ?? [],
+    start: literal.start,
+    end: literal.end,
+    before: literal.value,
+    after: value,
+  };
 }
 
 /** With `scope`, className may be a cn/clsx/template/cva expression; without it, only a string. */
@@ -1500,15 +1719,14 @@ export interface JSXMutation extends MutationScope {
       removeEmptyAttribute?: boolean;
       /** Edit one cva variant option instead of the element's own classes. */
       variant?: VariantOption;
+      cvaTarget?: CvaEditTarget;
     };
 }
 
 function jsxNodes(ast: any): t.JSXElement[] {
   const nodes: t.JSXElement[] = [];
-  traverse(ast, {
-    JSXElement(p: { node: t.JSXElement }) {
-      nodes.push(p.node);
-    },
+  t.traverseFast(ast, (node) => {
+    if (t.isJSXElement(node)) nodes.push(node);
   });
   return nodes;
 }
@@ -1531,13 +1749,6 @@ export function transformJSXBatch(
   const theme = options.theme ?? DEFAULT_THEME;
   const ast = recastParse(source, { parser: tsxParser });
   const nodes = jsxNodes(ast);
-  // Scopes let class edits resolve `...props` and cva definitions.
-  const scopes = new Map<t.JSXElement, BindingScope>();
-  traverse(ast, {
-    JSXElement(p: { node: t.JSXElement; scope: BindingScope }) {
-      scopes.set(p.node, p.scope);
-    },
-  });
   // Recast expands leading tabs and normalizes line endings before parsing.
   // Resolve public coordinates and hashes against Babel's untouched input,
   // then pair the structure-identical trees by traversal order.
@@ -1595,6 +1806,30 @@ export function transformJSXBatch(
     }
     return nodes[originalNodes.indexOf(node)];
   });
+  // Capture bindings before edits. An earlier batch operation can change the next target’s attributes.
+  const scopes = new Map<t.JSXElement, BindingScope>();
+  const needsScope = operations.some(({ change }, index) => {
+    if (['prop', 'text', 'stylex'].includes(change.type)) return false;
+    if (operations.length > 1 || structural.length || change.type === 'append-module-class') {
+      return true;
+    }
+    return targets[index].openingElement.attributes.some(
+      (attr) =>
+        t.isJSXSpreadAttribute(attr) ||
+        (t.isJSXAttribute(attr) &&
+          t.isJSXIdentifier(attr.name, { name: 'className' }) &&
+          t.isJSXExpressionContainer(attr.value) &&
+          !t.isStringLiteral(attr.value.expression)),
+    );
+  });
+  if (needsScope) {
+    const targetSet = new Set(targets);
+    traverse(ast, {
+      JSXElement(path: { node: t.JSXElement; scope: BindingScope }) {
+        if (targetSet.has(path.node)) scopes.set(path.node, path.scope);
+      },
+    });
+  }
   const stylexEdits = new Map<t.ObjectProperty, Set<string>>();
   operations.forEach((op, index) => {
     const scope = scopes.get(targets[index]);
@@ -1826,16 +2061,11 @@ export function transformJSXBatch(
     : printEdited(source, ast);
   const survivingNodes = jsxNodes(ast);
   const checked = babelParse(code, { sourceType: 'module', plugins: ['jsx', 'typescript'] });
-  const locations: { line: number; column: number; hash: string }[] = [];
-  traverse(checked, {
-    JSXElement(p: { node: t.JSXElement }) {
-      locations.push({
-        line: p.node.loc!.start.line,
-        column: p.node.loc!.start.column + 1,
-        hash: computeNodeHash(code.slice(p.node.start!, p.node.end!)),
-      });
-    },
-  });
+  const locations = jsxNodes(checked).map((node) => ({
+    line: node.loc!.start.line,
+    column: node.loc!.start.column + 1,
+    hash: computeNodeHash(code.slice(node.start!, node.end!)),
+  }));
   if (locations.length !== survivingNodes.length)
     throw new Error('INVALID_OUTPUT: The printed JSX structure changed unexpectedly.');
   // Printing a changed node can move every following sibling and descendant.

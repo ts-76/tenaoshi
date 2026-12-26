@@ -1,5 +1,6 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 // @ts-nocheck
+import { measureSelectionVisuals } from './mcp-visual-diagnostics.js';
 import { stampDigest } from './stamp-digest.js';
 import {
   trustedWindowMessage,
@@ -31,7 +32,7 @@ export function buildBridgeScript(
   selectedAttr: string,
   snapThresholdPx: number,
 ): string {
-  const call = `(${tenaoshiBridge.toString()})(${snapThresholdPx}, ${trustedWindowMessage.toString()}, ${createFrameQueries.toString()}, ${createElementInstances.toString()}, ${markLayerCopy.toString()}, ${assetPaste.toString()}, ${editorShortcut.toString()}, ${previewSizing.toString()}, ${isPreviewAutoLayoutWrapper.toString()}, ${createPreviewOverrides.toString()}, ${createWorkbenchDrag.toString()}, ${canvasLandings.toString()}, ${canvasAbsoluteBasis.toString()}, ${inspectorRules.toString()}, ${getAnnotationPoint.toString()}, ${installCanvasGestureForwarding.toString()}, ${canvasNavigationKey.toString()}, ${stampDigest.toString()}, ${inspectDeclarations.toString()});`;
+  const call = `(${tenaoshiBridge.toString()})(${snapThresholdPx}, ${trustedWindowMessage.toString()}, ${createFrameQueries.toString()}, ${createElementInstances.toString()}, ${markLayerCopy.toString()}, ${assetPaste.toString()}, ${editorShortcut.toString()}, ${previewSizing.toString()}, ${isPreviewAutoLayoutWrapper.toString()}, ${createPreviewOverrides.toString()}, ${createWorkbenchDrag.toString()}, ${canvasLandings.toString()}, ${canvasAbsoluteBasis.toString()}, ${inspectorRules.toString()}, ${getAnnotationPoint.toString()}, ${installCanvasGestureForwarding.toString()}, ${canvasNavigationKey.toString()}, ${stampDigest.toString()}, ${inspectDeclarations.toString()}, ${measureSelectionVisuals.toString()});`;
   // Replacer functions insert the names literally; a replacement string would expand `$&`.
   // An SSR layout can wait for a client effect before the editor touches hydrated DOM.
   const start = `(function(start){
@@ -82,6 +83,7 @@ export function tenaoshiBridge(
   canvasNavigationKey,
   stampDigest,
   inspectDeclarations,
+  measureSelectionVisuals,
 ) {
   // ── GUARD: Only activate inside the Tenaoshi editor iframe ──────────────
   // When accessed directly in a browser tab (localhost:5173), window === window.top.
@@ -1026,6 +1028,7 @@ export function tenaoshiBridge(
         liveStates: liveStates(el),
         source: getElId(el),
         instanceId: elementInstances.identify(el),
+        sourceDigest: el.getAttribute('__TENAOSHI_SOURCE_ATTR__-revision'),
         isUnstamped: !el.hasAttribute('__TENAOSHI_SOURCE_ATTR__'),
         isShift: !!isShift,
         refresh: !!refresh,
@@ -2034,8 +2037,10 @@ export function tenaoshiBridge(
         return elementInstances.find(id);
       });
       var boxes = [];
+      var visibleOnly = e.data.visibleOnly === true;
       var common = nodes[0] && nodes[0].parentElement;
       var supported = !!common;
+      var clipBounds = [];
       for (var ancestor = common; ancestor; ancestor = ancestor.parentElement) {
         var parentStyle = window.getComputedStyle(ancestor);
         if (
@@ -2045,6 +2050,36 @@ export function tenaoshiBridge(
           Number(parentStyle.zoom || 1) !== 1
         )
           supported = false;
+        if (visibleOnly && ancestor !== document.documentElement) {
+          clipBounds.push({
+            ancestor,
+            clipX: parentStyle.overflowX !== 'visible',
+            clipY: parentStyle.overflowY !== 'visible',
+          });
+        }
+      }
+      clipBounds.reverse();
+      var visibleBounds = new Map();
+      var visibleLeft = 0;
+      var visibleTop = 0;
+      var visibleRight = window.innerWidth;
+      var visibleBottom = window.innerHeight;
+      for (var clip of clipBounds) {
+        var element = clip.ancestor;
+        if (clip.clipX || clip.clipY) {
+          var bounds = element.getBoundingClientRect();
+          var left = bounds.left + element.clientLeft;
+          var top = bounds.top + element.clientTop;
+          if (clip.clipX) {
+            visibleLeft = Math.max(visibleLeft, left);
+            visibleRight = Math.min(visibleRight, left + element.clientWidth);
+          }
+          if (clip.clipY) {
+            visibleTop = Math.max(visibleTop, top);
+            visibleBottom = Math.min(visibleBottom, top + element.clientHeight);
+          }
+        }
+        visibleBounds.set(element, [visibleLeft, visibleTop, visibleRight, visibleBottom]);
       }
       nodes.forEach(function (node, index) {
         if (!supported || !node || node.parentElement !== common || !(node instanceof HTMLElement))
@@ -2058,6 +2093,24 @@ export function tenaoshiBridge(
         )
           return;
         var rect = node.getBoundingClientRect();
+        if (visibleOnly) {
+          // An absolutely positioned element escapes overflow below its containing block.
+          var clipParent = css.position === 'absolute' ? node.offsetParent : common;
+          var [left, top, right, bottom] = visibleBounds.get(clipParent) ?? [
+            0,
+            0,
+            window.innerWidth,
+            window.innerHeight,
+          ];
+          if (
+            rect.width <= 0 ||
+            rect.height <= 0 ||
+            Math.max(rect.left, left) >= Math.min(rect.right, right) ||
+            Math.max(rect.top, top) >= Math.min(rect.bottom, bottom) ||
+            node.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) === false
+          )
+            return;
+        }
         boxes.push({
           id: e.data.ids[index],
           x: rect.left,
@@ -2206,6 +2259,7 @@ export function tenaoshiBridge(
             width: window.innerWidth,
             height: window.innerHeight,
             values,
+            visual: e.data.measureVisual === true ? measureSelectionVisuals(inspected) : undefined,
           };
           if (e.data.traceFlow && mediaMatches) {
             const ancestors = [];

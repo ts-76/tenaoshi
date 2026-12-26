@@ -32,6 +32,7 @@ import { chooseCanvasLanding, layerMoveTargets } from './layer-reorder.js';
 import { sizeStyles } from './sizing.js';
 import { ContextMenu } from './context-menu.js';
 import type { StyleScope } from './inspector-source.js';
+import { prepareCanvasGapSnap } from './canvas-gap-snap.js';
 import { CanvasGrid } from './canvas-grid.js';
 import './canvas-editing.css';
 
@@ -65,6 +66,8 @@ interface Drag {
   mode: MoveMode;
   styleScope: StyleScope;
   frame?: number;
+  gapSnap?: ReturnType<typeof prepareCanvasGapSnap>;
+  snapViewport?: { scroll: Point; documentId?: string; request: AbortController };
   preview?: { styles: Styles; alignment: Partial<Point>; offset?: Point };
   previewed?: boolean;
   layerMove?: LayerMove | null;
@@ -293,6 +296,7 @@ export function CanvasEditing({
       const resize = current.current;
       if (!resize) return;
       current.current = null;
+      resize.snapViewport?.request.abort();
       if (resize.frame !== undefined) cancelAnimationFrame(resize.frame);
       if (resize.handle?.hasPointerCapture(resize.pointerId))
         resize.handle.releasePointerCapture(resize.pointerId);
@@ -364,6 +368,24 @@ export function CanvasEditing({
     }
   }
 
+  function prepareDragSnap(drag: Drag) {
+    if ('direction' in drag.gesture) return;
+    const { rect } = drag.gesture;
+    const { previewScroll, previewDocumentId, previewScrolling } = editor.getSnapshot();
+    if (previewScrolling) return;
+    const request = new AbortController();
+    drag.snapViewport = { scroll: previewScroll, documentId: previewDocumentId, request };
+    void editor.measureCanvasSnapSiblings(drag.target.instanceId, request.signal).then(
+      (boxes) => {
+        if (current.current === drag && drag.snapViewport && boxes.length >= 2)
+          drag.gapSnap = prepareCanvasGapSnap(rect, boxes);
+      },
+      () => {
+        // A missing measurement still allows ordinary movement and ruler snapping.
+      },
+    );
+  }
+
   function begin(event: PointerEvent<HTMLButtonElement>, gesture: Gesture) {
     if (current.current || settling.current || !canEdit || !event.isPrimary || event.button !== 0)
       return;
@@ -382,6 +404,7 @@ export function CanvasEditing({
       mode: moveMode,
       styleScope,
     };
+    prepareDragSnap(current.current);
   }
 
   function editAt(
@@ -406,12 +429,27 @@ export function CanvasEditing({
     if (!drag.preview && Math.hypot(x, y) * drag.scale < 4) return { styles: {}, alignment: {} };
     if (!x && !y && !draft) return { styles: {}, alignment: {} };
     const { rect, translate: origin } = drag.gesture;
+    const { previewScroll, previewDocumentId, previewScrolling } = editor.getSnapshot();
+    const viewport = drag.snapViewport;
+    if (
+      viewport &&
+      (viewport.documentId !== previewDocumentId ||
+        viewport.scroll.x !== previewScroll.x ||
+        viewport.scroll.y !== previewScroll.y ||
+        previewScrolling)
+    ) {
+      viewport.request.abort();
+      drag.snapViewport = undefined;
+      drag.gapSnap = undefined;
+    }
+    const snapping = !event.altKey && !!(x || y);
     const movement = moveLayer(
       rect,
       origin,
       { x, y },
-      event.altKey || (!x && !y) ? noGuides : guides,
+      snapping ? guides : noGuides,
       6 / drag.scale,
+      snapping ? drag.gapSnap : undefined,
     );
     return {
       styles: movement.changed || draft ? { translate: movement.translate } : {},
@@ -554,6 +592,7 @@ export function CanvasEditing({
         mode: moveMode,
         styleScope,
       };
+      prepareDragSnap(current.current);
     } else if (
       active &&
       !active.handle &&

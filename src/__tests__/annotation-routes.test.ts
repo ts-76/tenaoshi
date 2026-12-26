@@ -941,34 +941,41 @@ test('rejecting a pending JSX proposal prevents stale approval and MCP replay', 
   expect(f.read()).toBe(markup);
 });
 
-test('JSX proposals reject unpinned targets, dynamic markup and stale revisions at both stages', async () => {
-  const f = await pinnedJsx('<section>');
-  const args = { operation: 'insert', index: 0, jsx: '<em>C</em>' };
-  for (const invalid of [
-    { apply: true },
-    { file: 'other.tsx' },
-    f.at('<div>'),
-    { expectedDigest: 'a'.repeat(64) },
-    { index: 5 },
-    { jsx: '<b>{x}</b>' },
-    { jsx: '<b/>; run()' },
-    { jsx: '<Widget />' },
-    { jsx: '<div><header><footer/></header></div>' },
-    { jsx: '<span onClick={fn}/>' },
-  ])
-    expect((await f.propose({ ...args, ...invalid })).isError, JSON.stringify(invalid)).toBe(true);
-  const external = markup.replace('A</', 'changed</');
-  fs.writeFileSync(f.filename, external);
-  expect((await f.propose(args)).isError).toBe(true);
-  expect((await f.propose({ ...args, expectedDigest: contentDigest(external) })).isError).toBe(
-    true,
-  );
-  fs.writeFileSync(f.filename, markup);
-  expect((await f.propose(args)).isError).toBeFalsy();
-  fs.writeFileSync(f.filename, external);
-  expect((await f.ui({ action: 'apply', batchId: f.batchId })).status).toBe(409);
-  expect(f.read()).toBe(external);
-});
+test.each([
+  markup.replace('A</', 'changed</'),
+  markup.replace('<section>', '<article>').replace('</section>', '</article>'),
+])(
+  'JSX proposals reject unpinned targets, dynamic markup and stale revisions at both stages (%s)',
+  async (external) => {
+    const f = await pinnedJsx('<section>');
+    const args = { operation: 'insert', index: 0, jsx: '<em>C</em>' };
+    for (const invalid of [
+      { apply: true },
+      { file: 'other.tsx' },
+      f.at('<div>'),
+      { expectedDigest: 'a'.repeat(64) },
+      { index: 5 },
+      { jsx: '<b>{x}</b>' },
+      { jsx: '<b/>; run()' },
+      { jsx: '<Widget />' },
+      { jsx: '<div><header><footer/></header></div>' },
+      { jsx: '<span onClick={fn}/>' },
+    ])
+      expect((await f.propose({ ...args, ...invalid })).isError, JSON.stringify(invalid)).toBe(
+        true,
+      );
+    fs.writeFileSync(f.filename, external);
+    expect((await f.propose(args)).isError).toBe(true);
+    expect((await f.propose({ ...args, expectedDigest: contentDigest(external) })).isError).toBe(
+      true,
+    );
+    fs.writeFileSync(f.filename, markup);
+    expect((await f.propose(args)).isError).toBeFalsy();
+    fs.writeFileSync(f.filename, external);
+    expect((await f.ui({ action: 'apply', batchId: f.batchId })).status).toBe(409);
+    expect(f.read()).toBe(external);
+  },
+);
 
 test('MCP refuses cycles, invalid block placement, ambiguous children and cross-scope moves', async () => {
   const code = markup.replace(

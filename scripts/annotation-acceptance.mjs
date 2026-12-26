@@ -286,6 +286,11 @@ async function runAcceptance() {
     extra.style.cssText = '--accent: #ff0000; color: var(--accent)';
     extra.id = 'override';
     el.after(extra);
+    const child = document.createElement('span');
+    child.dataset.overflowFixture = '';
+    child.hidden = true;
+    child.style.cssText = 'position:absolute;top:0;left:0;width:160px;height:160px';
+    el.append(child);
   });
   await page.getByRole('button', { name: 'Fixture heading', exact: true }).click();
   await frame.locator('h1[data-tenaoshi-selected]').waitFor();
@@ -317,6 +322,86 @@ async function runAcceptance() {
       baselineId: baseline.baselineId,
       expected,
     });
+  runDiagnostics.step('verify advisory visual changes');
+  const originalHeadingStyle = await heading.getAttribute('style');
+  await heading.evaluate((el) => {
+    el.style.cssText +=
+      ';width:100px;height:100px;position:relative;overflow:hidden;background-color:white;color:oklch(20% 0 0)';
+    el.querySelector('[data-overflow-fixture]').hidden = false;
+  });
+  // The bridge refreshes the selected element on the next frame after a mutation.
+  const settleVisualPreview = () =>
+    heading.evaluate(
+      () =>
+        new Promise((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        }),
+    );
+  const measureVisual = async () => {
+    await settleVisualPreview();
+    return tool('measure_selection', await targetArgs());
+  };
+  const verifyVisual = async (baselineId) => {
+    await settleVisualPreview();
+    return tool('verify_selection', { ...(await targetArgs()), baselineId });
+  };
+  const hidden = await measureVisual();
+  await heading.evaluate((el) => {
+    el.style.overflow = 'visible';
+    el.style.color = 'oklch(98% 0 0)';
+  });
+  const exposed = await measureVisual();
+  const visual = await verifyVisual(hidden.baselineId);
+  assert.equal(visual.passed, true);
+  const contrast = visual.visualChanges.find((row) => row.metric === 'contrastRatio');
+  assert.ok(contrast.before > 4.5);
+  assert.ok(contrast.after >= 1 && contrast.after < 1.2);
+  assert.equal(contrast.status, 'regressed');
+  await heading.evaluate((el) => {
+    el.style.overflow = 'hidden';
+  });
+  const reclipped = await verifyVisual(exposed.baselineId);
+  assert.equal(reclipped.passed, true);
+  for (const metric of ['overflowX', 'overflowY']) {
+    assert.deepEqual(
+      visual.visualChanges.find((row) => row.metric === metric),
+      {
+        metric,
+        before: 0,
+        after: 60,
+        delta: 60,
+        status: 'regressed',
+      },
+    );
+    assert.deepEqual(
+      reclipped.visualChanges.find((row) => row.metric === metric),
+      {
+        metric,
+        before: 60,
+        after: 0,
+        delta: -60,
+        status: 'improved',
+      },
+    );
+  }
+  await heading.evaluate((el) => {
+    el.style.color = 'rgb(255, 0, 0)';
+  });
+  const srgbRed = await measureVisual();
+  await heading.evaluate((el) => {
+    el.style.color = 'color(display-p3 1 0 0)';
+  });
+  const wideGamut = await verifyVisual(srgbRed.baselineId);
+  const clippedContrast = wideGamut.visualChanges.find((row) => row.metric === 'contrastRatio');
+  assert.equal(wideGamut.passed, true);
+  assert.ok(Math.abs(clippedContrast.before - 4) < 0.01);
+  assert.equal(clippedContrast.after, clippedContrast.before);
+  assert.equal(clippedContrast.status, 'unchanged');
+  await heading.evaluate((el, style) => {
+    el.querySelector('[data-overflow-fixture]').hidden = true;
+    if (style === null) el.removeAttribute('style');
+    else el.setAttribute('style', style);
+  }, originalHeadingStyle);
   for (const index of [0, 1]) {
     await page.getByRole('button', { name: 'Design tokens', exact: true }).click();
     await tokens.getByRole('button', { name: /--accent/ }).click();

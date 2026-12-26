@@ -112,6 +112,8 @@ export const japanese: Readonly<Record<string, string>> = {
   'The Git checkout changed after editing began.':
     '編集開始後にGitのチェックアウト先が変わりました。',
   'The file or its source path no longer exists.': 'ファイルまたは元のパスが見つかりません。',
+  'A source file used by this cva edit changed after editing began.':
+    'この cva 編集が参照するソースファイルは、編集を始めた後に変更されました。',
   'The draft and current source change the same property or text.':
     '下書きと現在のソースで同じプロパティまたはテキストが変更されています。',
   'The original target could not be matched safely in the current source.':

@@ -4,7 +4,7 @@
  * exactly at line:column; its attributes are scanned with quotes and `{}`
  * expressions respected. Anything dynamic or ambiguous is refused, not guessed.
  */
-import { formattingWhitespace, mergeInlineStyle } from '@tenaoshi/core';
+import { formattingWhitespace, indexSourceLines, mergeInlineStyle } from '@tenaoshi/core';
 
 interface Attribute {
   name: string;
@@ -64,11 +64,6 @@ function tagStarts(code: string): number[] {
     starts.push(match.index);
   }
   return starts;
-}
-
-function position(code: string, offset: number): { line: number; column: number } {
-  const before = code.slice(0, offset);
-  return { line: before.split('\n').length, column: offset - before.lastIndexOf('\n') };
 }
 
 /** The offset after the `}` that closes the `{` at `open`, with strings and nested braces skipped. */
@@ -135,11 +130,8 @@ function readTag(code: string, start: number): Tag {
 }
 
 function target(code: string, line: number, column: number): Tag | null {
-  const start = tagStarts(code).find((offset) => {
-    const at = position(code, offset);
-    return at.line === line && at.column === column;
-  });
-  return start === undefined ? null : readTag(code, start);
+  const start = indexSourceLines(code).offsetAt(line, column);
+  return tagStarts(code).includes(start) ? readTag(code, start) : null;
 }
 
 function staticAttribute(tag: Tag, name: string): Attribute | null {
@@ -189,7 +181,8 @@ function setAttribute(
 
 /** Every stamped template element in document order, with the one-based position of its opening tag. */
 export function listAstroElements(code: string): { line: number; column: number }[] {
-  return tagStarts(code).map((offset) => position(code, offset));
+  const { positionAt } = indexSourceLines(code);
+  return tagStarts(code).map(positionAt);
 }
 
 /** The static class of the element at line:column, or null when no such element exists. */

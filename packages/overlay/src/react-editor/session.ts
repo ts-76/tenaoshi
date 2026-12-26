@@ -460,6 +460,7 @@ export function createEditorSession(
           type: 'tenaoshi:inspector-rules',
           instanceId,
           measureNames,
+          measureVisual: true,
         })
       ).measurement,
   );
@@ -922,6 +923,7 @@ export function createEditorSession(
     const digest = source && !restoredFiles.has(source.file) && digests.get(source.file);
     const ready =
       !!digest &&
+      (!selectionRevision || selectionRevision.digest === digest) &&
       previewCanSave() &&
       snapshot.connection === 'ready' &&
       !!snapshot.selection &&
@@ -1552,6 +1554,36 @@ export function createEditorSession(
         layerSelection = undefined;
         selectionRevision = undefined;
       }
+      // Pin the revision from the same render that supplied the coordinates.
+      // Passive refreshes must not replace the revision of an existing selection.
+      const previewDigest =
+        typeof data.sourceDigest === 'string' && /^[a-f0-9]{64}$/.test(data.sourceDigest)
+          ? data.sourceDigest
+          : undefined;
+      if (previewDigest && selectionRevision && selectionRevision.digest !== previewDigest) {
+        if (pending) {
+          held.push({ event, rendered });
+          return;
+        }
+        // A queued refresh of the pre-save DOM can arrive after our acknowledgement.
+        if (
+          data.refresh &&
+          snapshot.selection?.instanceId === data.instanceId &&
+          snapshot.selection?.previewDigest === previewDigest
+        )
+          return;
+        update({
+          selection: null,
+          selectedIds: [],
+          selectedStyles: {},
+          sourceReady: false,
+          contextMenu: null,
+        });
+        sendToPreview({ type: 'tenaoshi:clear-selection' });
+        return;
+      }
+      if (previewDigest)
+        selectionRevision = { instanceId: data.instanceId, source, digest: previewDigest };
       const selectedIds =
         !replaced && (data.isShift || data.refresh)
           ? [...new Set([...snapshot.selectedIds, data.instanceId])]
@@ -1574,6 +1606,7 @@ export function createEditorSession(
           instanceId: data.instanceId,
           source,
           previewSource: data.source,
+          previewDigest,
           liveStates: typeof data.liveStates === 'string' ? data.liveStates : undefined,
           svg: data.svg,
           plainImage: data.plainImage === true,
@@ -1791,10 +1824,18 @@ export function createEditorSession(
 
   // Inspection must keep working while locked. Properties caches these reads across unlock.
   function selectedSource(target: Selection) {
+    const current = snapshot.selection;
     const ref =
-      snapshot.selection?.instanceId === target.instanceId && sourceRef(snapshot.selection.source);
+      current?.instanceId === target.instanceId &&
+      current.previewDigest === target.previewDigest &&
+      sourceRef(current.source);
     const digest = ref && digests.get(ref.file);
-    if (!ref || !digest || !snapshot.sourceReady)
+    if (
+      !ref ||
+      !digest ||
+      !snapshot.sourceReady ||
+      (selectionRevision && selectionRevision.digest !== digest)
+    )
       throw new Error('The selected source is unavailable.');
     return { ...ref, expectedDigest: digest };
   }
@@ -2149,8 +2190,10 @@ export function createEditorSession(
       }
       return { ref: { file, line, column, expectedDigest } };
     }
+    if (scope.cvaTarget && !snapshot.stagedMode)
+      throw new Error('Choose Staged mode to review this shared cva edit.');
     const variant = scope.variant && { group: scope.variant.group, option: scope.variant.option };
-    return { ref, variant };
+    return { ref, variant, cvaTarget: scope.cvaTarget };
   }
 
   function stagedTailwindValues(
@@ -2162,8 +2205,8 @@ export function createEditorSession(
   ) {
     if (!snapshot.hasDraft) return {};
     try {
-      const { ref, variant } = tailwindTarget(target, sources, choice);
-      return staged.tailwindValues(ref, breakpoint, state, variant);
+      const { ref, variant, cvaTarget } = tailwindTarget(target, sources, choice);
+      return staged.tailwindValues(ref, breakpoint, state, variant, cvaTarget);
     } catch {
       return {};
     }
@@ -2298,7 +2341,13 @@ export function createEditorSession(
             inlineHas: (property) =>
               group.some((check) => check.property === property && check.inline),
             tailwindValues: (breakpoint, pseudo) =>
-              staged.tailwindValues(scope?.usage ?? ref, breakpoint, pseudo, variant),
+              staged.tailwindValues(
+                scope?.usage ?? ref,
+                breakpoint,
+                pseudo,
+                variant,
+                scope?.cvaTarget,
+              ),
             stylexValues: (destination) =>
               staged.stylexValues(ref, destination.source, destination.condition),
           };
@@ -2520,7 +2569,7 @@ export function createEditorSession(
         context.tailwindScope,
       );
       if (!selected) throw new Error(reason);
-      if (selected.usage || selected.variant)
+      if (selected.usage || selected.variant || selected.cvaTarget)
         throw new Error(
           'Moving inline styles would also change the shared definition. Choose Definition first.',
         );
@@ -2595,7 +2644,7 @@ export function createEditorSession(
     if (destination.kind === 'tailwind') {
       const tailwind = target
         ? tailwindTarget(target, context.sources, context.tailwindScope)
-        : { ref, variant: undefined };
+        : { ref, variant: undefined, cvaTarget: undefined };
       const write = (
         value: Record<string, string>,
         breakpoint?: string,
@@ -2610,6 +2659,7 @@ export function createEditorSession(
             breakpoint,
             pseudoState,
             variant: tailwind.variant,
+            cvaTarget: tailwind.cvaTarget,
           },
         });
       if (scoped && preserve.length) write(baseValues);
@@ -4773,6 +4823,22 @@ export function createEditorSession(
     },
     selectCanvasPoint(point: { x: number; y: number }, isShift: boolean) {
       sendToPreview({ type: 'tenaoshi:workbench-select-point', ...point, isShift });
+    },
+    async measureCanvasSnapSiblings(instanceId: string, signal: AbortSignal) {
+      const path = layerPath(snapshot.layers, instanceId);
+      if (!path) return [];
+      const siblings = (path.at(-2)?.children ?? snapshot.layers).filter(
+        (layer) =>
+          layer.instanceId !== instanceId && !snapshot.protection.invisible.has(layer.instanceId),
+      );
+      if (siblings.length < 2) return [];
+      const ids = [instanceId, ...siblings.map((layer) => layer.instanceId)];
+      const { boxes } = await readInspector(
+        'preview',
+        { type: 'tenaoshi:measure-layers', ids, visibleOnly: true },
+        signal,
+      );
+      return boxes?.[0]?.id === instanceId ? boxes.slice(1) : [];
     },
     canvasPlacement(instanceId: string, point: { x: number; y: number }, measureAbsolute = false) {
       return new Promise<CanvasPlacement | undefined>((resolve) => {

@@ -135,7 +135,8 @@ function linearToSrgb(x: number): number {
 }
 
 function hslToRgb(h: number, s: number, l: number): [number, number, number] {
-  const k = (n: number) => (n + h / 30) % 12;
+  const hue = ((h % 360) + 360) % 360;
+  const k = (n: number) => (n + hue / 30) % 12;
   const f = (n: number) =>
     l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
   return [f(0), f(8), f(4)].map((v) => Math.round(v * 255)) as [number, number, number];
@@ -143,8 +144,12 @@ function hslToRgb(h: number, s: number, l: number): [number, number, number] {
 
 /** Parse the CSS color forms Tailwind themes use: hex, rgb(), hsl(), oklch(). */
 export function parseColor(input: string): RGBA | null {
+  return parseSrgb(input, false);
+}
+
+function parseSrgb(input: string, requireInGamut: boolean): RGBA | null {
   const value = input.trim().toLowerCase();
-  if (NAMED_COLORS[value]) return parseColor(NAMED_COLORS[value]);
+  if (NAMED_COLORS[value]) return parseSrgb(NAMED_COLORS[value], requireInGamut);
   const hex = value.match(/^#([0-9a-f]{3,8})$/);
   if (hex) {
     let digits = hex[1];
@@ -176,7 +181,8 @@ export function parseColor(input: string): RGBA | null {
     return { r, g, b, a };
   }
   if (fn[1].startsWith('hsl')) {
-    const [r, g, b] = hslToRgb(num(c1), num(c2) / 100, num(c3) / 100);
+    const percent = (part: string) => Math.min(100, Math.max(0, num(part))) / 100;
+    const [r, g, b] = hslToRgb(num(c1), percent(c2), percent(c3));
     return { r, g, b, a };
   }
   const L = c1.endsWith('%') ? num(c1) / 100 : num(c1);
@@ -187,12 +193,12 @@ export function parseColor(input: string): RGBA | null {
   const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3;
   const m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3;
   const s = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
-  return {
-    r: linearToSrgb(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
-    g: linearToSrgb(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
-    b: linearToSrgb(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s),
-    a,
-  };
+  const r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+  const g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+  const b = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s;
+  if (requireInGamut && [r, g, b].some((channel) => channel < -1e-7 || channel > 1 + 1e-7))
+    return null;
+  return { r: linearToSrgb(r), g: linearToSrgb(g), b: linearToSrgb(b), a };
 }
 
 /** px for px/rem/em lengths (16px root) and bare numbers; null otherwise. */
@@ -272,14 +278,16 @@ export function colorToken(
   theme: TailwindTheme,
   preferred: string[] = [],
 ): string | null {
-  const target = parseColor(value);
-  if (!target) return null;
+  const expression = value.trim();
+  const target = parseSrgb(expression, true);
   const order = [...new Set([...preferred, ...theme.projectColors, ...theme.colors.keys()])];
   let withOpacity: string | null = null;
   for (const name of order) {
     const raw = theme.colors.get(name);
-    const color = raw ? parseColor(raw) : null;
-    if (!color || ['current', 'inherit'].includes(name)) continue;
+    if (!raw || ['current', 'inherit'].includes(name)) continue;
+    if (/^oklch\(/i.test(expression) && raw.trim() === expression) return name;
+    const color = parseSrgb(raw, true);
+    if (!color || !target) continue;
     const sameRgb =
       Math.abs(color.r - target.r) <= 1 &&
       Math.abs(color.g - target.g) <= 1 &&

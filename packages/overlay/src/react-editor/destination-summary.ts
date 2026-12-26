@@ -51,14 +51,16 @@ export function summarizeDestination(
     const usage = selected?.usage;
     const selector = selected?.variant
       ? `${selected.variant.definition} · ${selected.variant.group}=${selected.variant.option}`
-      : 'Tailwind';
+      : selected?.cvaTarget
+        ? `${selected.cvaTarget.definition} · Shared base`
+        : 'Tailwind';
     const breakpoint = context.sources?.tailwind.breakpoints.find(
       ({ name }) => name === target.breakpoint,
     );
     return {
       target,
-      file: usage?.file ?? site?.file,
-      line: selected?.variant ? undefined : (usage?.line ?? site?.line),
+      file: selected?.cvaTarget?.definitionFile ?? usage?.file ?? site?.file,
+      line: selected?.variant || selected?.cvaTarget ? undefined : (usage?.line ?? site?.line),
       selector,
       media: breakpoint ? `${breakpoint.name} ≥ ${breakpoint.minWidth}px` : target.breakpoint,
       state: target.state,
