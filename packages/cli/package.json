@@ -19,7 +19,7 @@
   },
   "dependencies": {
     "@babel/parser": "^8.1.9",
-    "@modelcontextprotocol/client": "2.5.0",
+    "@modelcontextprotocol/client": "2.6.0",
     "@tenaoshi/core": "workspace:^",
     "@tenaoshi/server": "workspace:^",
     "jsonc-parser": "3.3.1",
