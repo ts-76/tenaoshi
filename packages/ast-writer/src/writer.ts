@@ -76,12 +76,11 @@ export function findJSXElementAt(sourceCode: string, line: number, column: numbe
   let targetNode: any = null;
 
   t.traverseFast(ast, (node) => {
-    if (targetNode) return t.traverseFast.skip;
     if (!t.isJSXOpeningElement(node)) return;
     const loc = node.loc;
     if (loc && loc.start.line === line && loc.start.column === column - 1) {
       targetNode = node;
-      return t.traverseFast.skip;
+      return t.traverseFast.stop;
     }
   });
 
