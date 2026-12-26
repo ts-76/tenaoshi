@@ -158,6 +158,7 @@ try {
   const btn = (name) => page.getByRole('button', { name, exact: true });
   const previewFrame = async () => (await iframe.elementHandle()).contentFrame();
   const viewport = (current) => current.evaluate(() => location.search + location.hash);
+  const mounts = () => page.evaluate(() => window.recoveryTest.mounts);
   const selectionReady = () => page.locator('.save-hint').waitFor();
   const title = async (value) => {
     await text.fill(value);
@@ -174,6 +175,10 @@ try {
   };
 
   async function retryAfterRepair() {
+    // An automatic retry must not be able to satisfy this manual retry check.
+    await page.getByText('Check Project Health for recovery details.').waitFor({ timeout: 35000 });
+    await status.getByText('Preview build or runtime error', { exact: true }).waitFor();
+    const beforeRetry = await mounts();
     const failedUrl = new URL((await previewFrame()).url());
     const matches = (url) =>
       url.origin === failedUrl.origin &&
@@ -223,6 +228,7 @@ try {
       throw new Error(JSON.stringify(diagnostics), { cause: error });
     });
     await selectedText('Preview recovery');
+    assert.equal(await mounts(), beforeRetry + 1);
   }
 
   await heading.waitFor();
@@ -291,7 +297,6 @@ try {
   await selectionReady();
 
   // Vite keeps the last page underneath the compile error overlay.
-  const mounts = () => page.evaluate(() => window.recoveryTest.mounts);
   const beforeError = await mounts();
   await writeFile(file, source + '\nexport const invalid = ;');
   await status.getByText('Preview build or runtime error', { exact: true }).waitFor();
@@ -475,6 +480,7 @@ try {
     .getByRole('heading', { name: 'Recovered after the target appears', exact: true })
     .waitFor();
   await btn('Review changes').click();
+  const beforeRecoveredApply = await page.evaluate(() => window.recoveryTest.documents.at(-1));
   await recoveredReview.getByRole('button', { name: 'Apply changes', exact: true }).click();
   const appliedRecovered = missingTargetSource
     .replace('>Preview recovery<', '>Recovered visible heading<')
@@ -487,6 +493,11 @@ try {
     appliedRecovered,
   );
   assert.equal(writes, 2);
+  await page.waitForFunction(
+    (id) => window.recoveryTest.documents.at(-1) !== id,
+    beforeRecoveredApply,
+  );
+  await frame.getByRole('heading', { name: 'Recovered visible heading', exact: true }).waitFor();
   console.log('PASS visible draft targets are previewed before the complete draft is applied once');
 
   await writeback.selectOption('instant');
