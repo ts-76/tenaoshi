@@ -263,8 +263,16 @@ export function DraftRecovery({
     staged: boolean;
   }>();
   const view = store?.getView();
+  const blockedByGuide = (draft: SavedDraft) =>
+    !!editor.staged.getSnapshot().guide &&
+    (!!draft.staged || draft.fields.some((field) => writebackMode(field) === 'staged'));
+  const guideBlocksRestore = !!offer && blockedByGuide(offer);
   const restoreDisabled =
-    busy || snapshot.connection !== 'ready' || !snapshot.previewReady || snapshot.saving;
+    busy ||
+    guideBlocksRestore ||
+    snapshot.connection !== 'ready' ||
+    !snapshot.previewReady ||
+    snapshot.saving;
 
   function openReview() {
     setProblem(false);
@@ -298,13 +306,14 @@ export function DraftRecovery({
   }, [editor, store]);
 
   async function restore(draft: SavedDraft, choice: RestoreChoice) {
-    if (!store || busy) return;
+    if (!store || busy || blockedByGuide(draft)) return;
     setBusy(true);
     setProblem(false);
     setWaiting(undefined);
     setReplacementBlock(undefined);
     try {
       const result = await reviewRecovery(editor, draft, notes, store, choices);
+      if (blockedByGuide(draft)) return;
       setLayerOptions({
         candidates: result.pendingTargets,
         occupied: result.occupied,
@@ -503,6 +512,13 @@ export function DraftRecovery({
                 </div>
               </header>
               <div className="staged-review">
+                {guideBlocksRestore && (
+                  <p role="status">
+                    {t(
+                      'Skip the first edit guide before restoring Staged inputs. Your draft is still saved.',
+                    )}
+                  </p>
+                )}
                 {offer.staged && (
                   <>
                     <h3>{t('Staged changes')}</h3>

@@ -1,6 +1,8 @@
 import { projectHealthJapanese } from './project-health-messages.js';
 
 export const japanese: Readonly<Record<string, string>> = {
+  'Skip the first edit guide before restoring Staged inputs. Your draft is still saved.':
+    'Staged の入力を復元するには、先に初回編集ガイドをスキップしてください。下書きは退避したままです。',
   'Inputs for another page or writeback mode are still waiting to be restored.':
     '別のページや書き込みモードの入力は、復元待ちのままです。',
   'Some inputs are still saved. Their source renders multiple layers and the original layer could not be identified.':

@@ -508,7 +508,7 @@ export function createStagedChanges(options: {
 
   return {
     restore(saved: SavedStaged) {
-      if (drafts.size || state.applying || !saved.entries.length) return false;
+      if (state.guide || drafts.size || state.applying || !saved.entries.length) return false;
       draftId = crypto.randomUUID();
       recovered = true;
       options.capture(draftId, [

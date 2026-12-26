@@ -953,6 +953,49 @@ try {
   await destinations.close();
   console.log('PASS Enter after navigation does not save a different page’s unfinished input');
 
+  const guided = await context.newPage();
+  await guided.goto(origin);
+  const guide = guided.locator('.first-edit-guide');
+  const guidedWidth = guided
+    .getByRole('textbox', { name: 'Width', exact: true })
+    .and(guided.locator(':enabled'));
+  const guidedReview = getButton('Review recovered draft', guided);
+  const guidedRecovery = guided.getByRole('dialog', { name: 'Review recovered draft' });
+  const guidedRestore = getButton('Restore draft', guided);
+  await guided.getByRole('button', { name: /^What's New/ }).click();
+  await getButton('Help', guided).click();
+  await getButton('Start first edit guide', guided).click();
+  await pickTarget(guided);
+  await guidedWidth.fill('161');
+  await guidedWidth.press('Enter');
+  await guide.getByRole('button', { name: 'Check save destination', exact: true }).waitFor();
+  assert.equal(await otherSheet(), css);
+  for (let reload = 0; reload < 2; reload++) {
+    await guided.reload();
+    await guide.getByRole('button', { name: 'Skip guide', exact: true }).waitFor();
+    await guidedReview.click();
+    await guidedRecovery.locator('pre').filter({ hasText: '161px' }).waitFor();
+    await guidedRecovery
+      .getByRole('status')
+      .filter({ hasText: 'Skip the first edit guide before restoring Staged inputs.' })
+      .waitFor();
+    assert.ok(await guidedRestore.isDisabled());
+    assert.equal(await otherSheet(), css);
+    await guidedRecovery.getByRole('button', { name: 'Close', exact: true }).click();
+  }
+  await guide.getByRole('button', { name: 'Skip guide', exact: true }).click();
+  await guidedReview.click();
+  await guidedRestore.click();
+  await guidedRecovery.waitFor({ state: 'hidden' });
+  await getButton('Review changes', guided).click();
+  const guidedSourceReview = guided.getByRole('dialog', { name: 'Source changes' });
+  await guidedSourceReview.locator('pre').filter({ hasText: '161px' }).waitFor();
+  assert.equal(await otherSheet(), css);
+  await guided.close();
+  console.log(
+    'PASS staged recovery waits for the resumed guide and keeps its draft through reloads',
+  );
+
   await pickTarget();
   await compose('An expired draft');
   await page.addInitScript(() => {
