@@ -10,6 +10,11 @@ import {
 } from '../../packages/server/src/mutation-service.js';
 import { HistoryStore } from '../../packages/server/src/history-manager.js';
 import { stampHTMLTemplate } from '../../packages/core/src/utils.js';
+import {
+  listAstroElements,
+  readAstroClassAt,
+  setAstroClassAt,
+} from '../../packages/adapters/astro/src/template.js';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -248,4 +253,16 @@ test('refuses to inspect or remove a dynamic style binding', async () => {
     error: expect.stringMatching(/^UNSUPPORTED_OPERATION:/),
   });
   expect(f.read()).toBe(original);
+});
+
+test('preserves template coordinates with CRLF, tabs and astral characters', () => {
+  const code = '<main>\r\n\t😀<span class="old">Text</span><b>Next</b>\r\n</main>';
+  expect(listAstroElements(code)).toEqual([
+    { line: 1, column: 1 },
+    { line: 2, column: 4 },
+    { line: 2, column: 33 },
+  ]);
+  expect(readAstroClassAt(code, 2, 3)).toBeNull();
+  expect(readAstroClassAt(code, 1, code.indexOf('<span') + 1)).toBeNull();
+  expect(setAstroClassAt(code, 2, 4, 'new')).toBe(code.replace('"old"', '"new"'));
 });

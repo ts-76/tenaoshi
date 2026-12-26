@@ -42,11 +42,10 @@ export function printEdited(source: string, ast: any): string {
   if (spliced !== null) return spliced;
   // Recast prints every changed string with one quote style. Keep single quotes when every changed string had them.
   const quotes = new Set<string>();
-  traverse(ast, {
-    StringLiteral(p: { node: t.StringLiteral }) {
-      const raw = p.node.extra?.raw;
-      if (typeof raw === 'string' && p.node.extra?.rawValue !== p.node.value) quotes.add(raw[0]);
-    },
+  t.traverseFast(ast, (node) => {
+    if (!t.isStringLiteral(node)) return;
+    const raw = node.extra?.raw;
+    if (typeof raw === 'string' && node.extra?.rawValue !== node.value) quotes.add(raw[0]);
   });
   return printTsx(ast, {
     lineTerminator: source.includes('\r\n') ? '\r\n' : '\n',
@@ -76,14 +75,13 @@ export function findJSXElementAt(sourceCode: string, line: number, column: numbe
 
   let targetNode: any = null;
 
-  traverse(ast, {
-    JSXOpeningElement(path: any) {
-      const loc = path.node.loc;
-      if (loc && loc.start.line === line && loc.start.column === column - 1) {
-        targetNode = path.node;
-        path.stop();
-      }
-    },
+  t.traverseFast(ast, (node) => {
+    if (!t.isJSXOpeningElement(node)) return;
+    const loc = node.loc;
+    if (loc && loc.start.line === line && loc.start.column === column - 1) {
+      targetNode = node;
+      return t.traverseFast.stop;
+    }
   });
 
   return targetNode;
@@ -1505,10 +1503,8 @@ export interface JSXMutation extends MutationScope {
 
 function jsxNodes(ast: any): t.JSXElement[] {
   const nodes: t.JSXElement[] = [];
-  traverse(ast, {
-    JSXElement(p: { node: t.JSXElement }) {
-      nodes.push(p.node);
-    },
+  t.traverseFast(ast, (node) => {
+    if (t.isJSXElement(node)) nodes.push(node);
   });
   return nodes;
 }
@@ -1531,13 +1527,6 @@ export function transformJSXBatch(
   const theme = options.theme ?? DEFAULT_THEME;
   const ast = recastParse(source, { parser: tsxParser });
   const nodes = jsxNodes(ast);
-  // Scopes let class edits resolve `...props` and cva definitions.
-  const scopes = new Map<t.JSXElement, BindingScope>();
-  traverse(ast, {
-    JSXElement(p: { node: t.JSXElement; scope: BindingScope }) {
-      scopes.set(p.node, p.scope);
-    },
-  });
   // Recast expands leading tabs and normalizes line endings before parsing.
   // Resolve public coordinates and hashes against Babel's untouched input,
   // then pair the structure-identical trees by traversal order.
@@ -1595,6 +1584,30 @@ export function transformJSXBatch(
     }
     return nodes[originalNodes.indexOf(node)];
   });
+  // Capture bindings before edits. An earlier batch operation can change the next target’s attributes.
+  const scopes = new Map<t.JSXElement, BindingScope>();
+  const needsScope = operations.some(({ change }, index) => {
+    if (['prop', 'text', 'stylex'].includes(change.type)) return false;
+    if (operations.length > 1 || structural.length || change.type === 'append-module-class') {
+      return true;
+    }
+    return targets[index].openingElement.attributes.some(
+      (attr) =>
+        t.isJSXSpreadAttribute(attr) ||
+        (t.isJSXAttribute(attr) &&
+          t.isJSXIdentifier(attr.name, { name: 'className' }) &&
+          t.isJSXExpressionContainer(attr.value) &&
+          !t.isStringLiteral(attr.value.expression)),
+    );
+  });
+  if (needsScope) {
+    const targetSet = new Set(targets);
+    traverse(ast, {
+      JSXElement(path: { node: t.JSXElement; scope: BindingScope }) {
+        if (targetSet.has(path.node)) scopes.set(path.node, path.scope);
+      },
+    });
+  }
   const stylexEdits = new Map<t.ObjectProperty, Set<string>>();
   operations.forEach((op, index) => {
     const scope = scopes.get(targets[index]);
@@ -1826,16 +1839,11 @@ export function transformJSXBatch(
     : printEdited(source, ast);
   const survivingNodes = jsxNodes(ast);
   const checked = babelParse(code, { sourceType: 'module', plugins: ['jsx', 'typescript'] });
-  const locations: { line: number; column: number; hash: string }[] = [];
-  traverse(checked, {
-    JSXElement(p: { node: t.JSXElement }) {
-      locations.push({
-        line: p.node.loc!.start.line,
-        column: p.node.loc!.start.column + 1,
-        hash: computeNodeHash(code.slice(p.node.start!, p.node.end!)),
-      });
-    },
-  });
+  const locations = jsxNodes(checked).map((node) => ({
+    line: node.loc!.start.line,
+    column: node.loc!.start.column + 1,
+    hash: computeNodeHash(code.slice(node.start!, node.end!)),
+  }));
   if (locations.length !== survivingNodes.length)
     throw new Error('INVALID_OUTPUT: The printed JSX structure changed unexpectedly.');
   // Printing a changed node can move every following sibling and descendant.
