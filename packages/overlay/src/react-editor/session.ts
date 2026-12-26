@@ -246,6 +246,7 @@ export function createEditorSession(
   let challengeSequence = 0;
   let previewRetry: Timer | undefined;
   let previewAttempts = 0;
+  let failedPreviewUrl: string | undefined;
   let healthySince: number | undefined;
   let previewRevision = 0;
   let socketRetry: Timer | undefined;
@@ -530,9 +531,10 @@ export function createEditorSession(
     stopPreviewRetry();
     if (!frame) return;
     const url =
-      snapshot.previewSuffix !== undefined
+      failedPreviewUrl ??
+      (snapshot.previewSuffix !== undefined
         ? comparisonUrl(preview.href, snapshot.previewPath, snapshot.previewSuffix)
-        : (snapshot.previewReload?.url ?? frame.src);
+        : (snapshot.previewReload?.url ?? frame.src));
     leaveDocument();
     update({ previewRetrying: true, previewReload: { revision: ++previewRevision, url } });
   }
@@ -1105,6 +1107,7 @@ export function createEditorSession(
     title?: string;
   }) {
     leaveDocument();
+    failedPreviewUrl = undefined;
     sharing.ready(data.documentId);
     replayStaged = true;
     const needsRecheck = !!selectionToRestore && !selectAfterRender && !restoringStructure();
@@ -1220,6 +1223,14 @@ export function createEditorSession(
         return;
       clearDocumentProbe();
       if (data.buildError) {
+        const viewport = previewViewport(data);
+        // Keep the retry destination without accepting the failed document as editable.
+        if (viewport)
+          failedPreviewUrl = comparisonUrl(
+            preview.href,
+            viewport.previewPath,
+            viewport.previewSuffix,
+          );
         failPreview('build');
         return;
       }
@@ -4642,6 +4653,7 @@ export function createEditorSession(
       leaveDocument();
       stopPreviewRetry();
       previewAttempts = 0;
+      failedPreviewUrl = undefined;
       selectionToRestore = undefined;
       layerSelection = menuAfterSelect = restoreStructure = selectAfterRender = undefined;
       setInsertTool(null);
