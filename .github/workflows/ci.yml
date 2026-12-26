@@ -100,6 +100,7 @@ jobs:
         run: vp exec playwright install --with-deps chromium firefox
 
       - name: Browser acceptance checks
+        timeout-minutes: 10
         env:
           TENAOSHI_ACCEPTANCE_SHARD: ${{ matrix.shard }}
         run: vp run test:acceptance
