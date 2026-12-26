@@ -892,6 +892,7 @@ export function createEditorSession(
     const digest = source && !restoredFiles.has(source.file) && digests.get(source.file);
     const ready =
       !!digest &&
+      (!selectionRevision || selectionRevision.digest === digest) &&
       previewCanSave() &&
       snapshot.connection === 'ready' &&
       !!snapshot.selection &&
@@ -1522,6 +1523,36 @@ export function createEditorSession(
         layerSelection = undefined;
         selectionRevision = undefined;
       }
+      // Pin the revision from the same render that supplied the coordinates.
+      // Passive refreshes must not replace the revision of an existing selection.
+      const previewDigest =
+        typeof data.sourceDigest === 'string' && /^[a-f0-9]{64}$/.test(data.sourceDigest)
+          ? data.sourceDigest
+          : undefined;
+      if (previewDigest && selectionRevision && selectionRevision.digest !== previewDigest) {
+        if (pending) {
+          held.push({ event, rendered });
+          return;
+        }
+        // A queued refresh of the pre-save DOM can arrive after our acknowledgement.
+        if (
+          data.refresh &&
+          snapshot.selection?.instanceId === data.instanceId &&
+          snapshot.selection?.previewDigest === previewDigest
+        )
+          return;
+        update({
+          selection: null,
+          selectedIds: [],
+          selectedStyles: {},
+          sourceReady: false,
+          contextMenu: null,
+        });
+        sendToPreview({ type: 'tenaoshi:clear-selection' });
+        return;
+      }
+      if (previewDigest)
+        selectionRevision = { instanceId: data.instanceId, source, digest: previewDigest };
       const selectedIds =
         !replaced && (data.isShift || data.refresh)
           ? [...new Set([...snapshot.selectedIds, data.instanceId])]
@@ -1544,6 +1575,7 @@ export function createEditorSession(
           instanceId: data.instanceId,
           source,
           previewSource: data.source,
+          previewDigest,
           liveStates: typeof data.liveStates === 'string' ? data.liveStates : undefined,
           svg: data.svg,
           plainImage: data.plainImage === true,
@@ -1761,10 +1793,18 @@ export function createEditorSession(
 
   // Inspection must keep working while locked. Properties caches these reads across unlock.
   function selectedSource(target: Selection) {
+    const current = snapshot.selection;
     const ref =
-      snapshot.selection?.instanceId === target.instanceId && sourceRef(snapshot.selection.source);
+      current?.instanceId === target.instanceId &&
+      current.previewDigest === target.previewDigest &&
+      sourceRef(current.source);
     const digest = ref && digests.get(ref.file);
-    if (!ref || !digest || !snapshot.sourceReady)
+    if (
+      !ref ||
+      !digest ||
+      !snapshot.sourceReady ||
+      (selectionRevision && selectionRevision.digest !== digest)
+    )
       throw new Error('The selected source is unavailable.');
     return { ...ref, expectedDigest: digest };
   }

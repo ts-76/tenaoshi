@@ -663,6 +663,103 @@ test.each(['vite', 'conflict', 'repeated', 'unmapped', 'same', 'same conflict', 
   },
 );
 
+test.each(['instant', 'staged'] as const)(
+  'refuses %s edits when a stale render points to a replaced element',
+  async (mode) => {
+    const target = layer('original', 1);
+    const f = connect([target]);
+    const revision = (code: string) =>
+      stampJSX(code, file, 'data-source').code.match(/data-source-revision="([^"]+)"/)![1];
+    const before = revision('<span>Original</span>');
+    const after = revision('<span>Replacement</span>');
+    const select = (sourceDigest: string, refresh = false) =>
+      f.preview({
+        type: 'tenaoshi:overlay',
+        source: target.id,
+        sourceDigest,
+        instanceId: target.instanceId,
+        refresh,
+        computedStyles: { tagName: 'span', display: 'block' },
+      });
+    try {
+      f.editor.staged.setMode(mode);
+      select(before);
+      f.server({ type: 'tree', file, requestedFile: file, digest: before });
+      expect(f.editor.getSnapshot().sourceReady).toBe(true);
+      f.server({ type: 'scene_update', file });
+      f.server({ type: 'tree', file, requestedFile: file, digest: after });
+
+      // The old DOM can still emit a new selection event before HMR completes.
+      select(before);
+      expect(f.editor.getSnapshot().sourceReady).toBe(false);
+      const staleTarget = f.editor.getSnapshot().selection!;
+      const sent = f.sent.length;
+      await expect(f.editor.writeText(staleTarget, 'wrong')).rejects.toThrow(
+        'The selected source is unavailable.',
+      );
+      expect(f.sent).toHaveLength(sent);
+      expect(f.editor.staged.getSnapshot().count).toBe(0);
+
+      // A passive refresh reusing the DOM instance must not select its replacement.
+      select(after, true);
+      expect(f.editor.getSnapshot().selection).toBeNull();
+      select(after);
+      expect(f.editor.getSnapshot().sourceReady).toBe(true);
+      await expect(f.editor.writeText(staleTarget, 'wrong')).rejects.toThrow(
+        'The selected source is unavailable.',
+      );
+    } finally {
+      f.stop();
+    }
+  },
+);
+
+test.each(['before', 'after'])(
+  'keeps the selected revision writable with a refresh %s the save acknowledgement',
+  async (order) => {
+    const target = layer('original', 1);
+    const f = connect([target]);
+    const before = 'a'.repeat(64);
+    const after = 'b'.repeat(64);
+    const select = (sourceDigest: string, refresh = false) =>
+      f.preview({
+        type: 'tenaoshi:overlay',
+        source: target.id,
+        sourceDigest,
+        instanceId: target.instanceId,
+        refresh,
+        computedStyles: { tagName: 'span', display: 'block' },
+      });
+    try {
+      select(before);
+      f.server({ type: 'tree', file, requestedFile: file, digest: before });
+      const save = f.editor.writeText(f.editor.getSnapshot().selection!, 'first');
+      if (order === 'before') {
+        select(after, true);
+        expect(f.editor.getSnapshot().selection?.instanceId).toBe(target.instanceId);
+      }
+      const { batchId } = f.sent.at(-1);
+      f.server({
+        type: 'status',
+        transactionId: batchId,
+        success: true,
+        changedFiles: [{ path: file, newDigest: after }],
+      });
+      await save;
+      if (order === 'after') {
+        select(before, true);
+        expect(f.editor.getSnapshot().selection?.instanceId).toBe(target.instanceId);
+        select(after, true);
+      }
+      expect(f.editor.getSnapshot().selection?.instanceId).toBe(target.instanceId);
+      expect(f.editor.getSnapshot().selection?.previewDigest).toBe(after);
+      expect(f.editor.getSnapshot().sourceReady).toBe(true);
+    } finally {
+      f.stop();
+    }
+  },
+);
+
 test.each(['tailwind.config.js', 'tailwind.config.ts', 'App.tsx'])(
   'Undo waits for mounted source stamps only for components: %s',
   async (name) => {
