@@ -3,8 +3,8 @@ import { parse as babelParse } from '@babel/parser';
 import traverse, { type NodePath } from '@babel/traverse';
 import generate from '@babel/generator';
 import * as t from '@babel/types';
-import { parse as recastParse, print as recastPrint } from 'recast';
-import { tsxParser } from './tsx-parser.js';
+import { parse as recastParse } from 'recast';
+import { printTsx, tsxParser } from './tsx-parser.js';
 import { mutateStructure, structuralKinds, type StructuralChange } from './structure.js';
 import { mutateProp } from './props.js';
 import { layoutStyles } from './layout.js';
@@ -48,7 +48,7 @@ export function printEdited(source: string, ast: any): string {
       if (typeof raw === 'string' && p.node.extra?.rawValue !== p.node.value) quotes.add(raw[0]);
     },
   });
-  return recastPrint(ast, {
+  return printTsx(ast, {
     lineTerminator: source.includes('\r\n') ? '\r\n' : '\n',
     ...(quotes.size === 1 && quotes.has("'") ? { quote: 'single' as const } : {}),
   }).code;
@@ -2323,7 +2323,7 @@ export function updateClassName(
 
   validateTypeScript(updatedSourceCode);
 
-  const newJSXCode = recastPrint(target).code;
+  const newJSXCode = printTsx(target).code;
   const confirmAst = recastParse(newJSXCode, { parser: tsxParser });
   let hasExpectedValue = false;
   traverse(confirmAst, {
@@ -2394,7 +2394,7 @@ export function updateJSXText(
 
   validateTypeScript(updatedSourceCode);
 
-  const newJSXCode = recastPrint(target).code;
+  const newJSXCode = printTsx(target).code;
   const confirmAst = recastParse(newJSXCode, { parser: tsxParser });
   let hasExpectedValue = false;
   traverse(confirmAst, {
@@ -2466,7 +2466,7 @@ export function updateJSXStyleProp(
 
   validateTypeScript(updatedSourceCode);
 
-  const newJSXCode = recastPrint(target).code;
+  const newJSXCode = printTsx(target).code;
   const confirmAst = recastParse(newJSXCode, { parser: tsxParser });
   let hasExpectedValue = false;
   traverse(confirmAst, {

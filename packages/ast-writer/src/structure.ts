@@ -12,6 +12,7 @@ import {
   textTags,
   type StructureStyleTarget,
 } from '@tenaoshi/core';
+import { cloneJsxElement } from './tsx-parser.js';
 
 function literalAttribute(attr: t.JSXAttribute) {
   const value = t.isJSXExpressionContainer(attr.value) ? attr.value.expression : attr.value;
@@ -1128,7 +1129,7 @@ export function mutateStructure(
         );
       }
     });
-    return t.cloneNode(node, true);
+    return cloneJsxElement(node);
   }
   if (change.type === 'svg-shape') {
     const draft = change.svg;

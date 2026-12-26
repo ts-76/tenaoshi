@@ -49,6 +49,21 @@ describe('append-module-class', () => {
 });
 
 describe('AST Write-back Engine', () => {
+  test('duplicates explicit JSX type arguments and preserves surrounding source', () => {
+    const widget = '<Widget<Array< string >> label="hello" />';
+    const code = [
+      'declare function Widget<T = never>(props: [T] extends [never] ? never : { label: string }): never;',
+      'const App = () => (',
+      '  <main>',
+      `    ${widget}`,
+      '    <aside  />',
+      '  </main>',
+      '); // keep',
+    ].join('\n');
+    const result = transformJSXBatch(code, [{ line: 4, column: 5, change: { type: 'duplicate' } }]);
+    expect(result.code).toBe(code.replace(widget, widget + widget));
+  });
+
   test('should find a JSX opening element by coordinates', () => {
     const code = `
       export function Button() {
