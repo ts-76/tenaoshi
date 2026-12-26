@@ -458,6 +458,7 @@ try {
       await selected.waitFor();
       const opened = context.waitForEvent('page');
       await page.getByRole('button', { name: 'Open Live Preview' }).click();
+      await page.getByRole('button', { name: 'Open in new tab' }).click();
       const live = await opened;
       try {
         await live.waitForURL(expected);

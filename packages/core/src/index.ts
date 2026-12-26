@@ -79,6 +79,7 @@ export type {
 export { getAnnotationPoint } from './annotation-anchor.js';
 export * from './canvas-gestures.js';
 export { buildBridgeScript } from './preview-bridge.js';
+export { livePreviewFrameName } from './live-preview-bridge.js';
 export { canContainImage, sectioningTags, textTags, forbiddenFrameAncestor } from './html-tags.js';
 export * from './style-sources.js';
 export * from './svg-geometry.js';

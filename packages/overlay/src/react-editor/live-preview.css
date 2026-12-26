@@ -1,0 +1,137 @@
+.live-preview-layout {
+  display: grid;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.live-preview-layout[data-placement='right'] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.live-preview-layout[data-placement='off'] {
+  display: contents;
+}
+
+.live-preview-layout[data-placement='right'] .canvas-dock {
+  max-inline-size: calc(100% - 12px);
+}
+
+.live-preview-layout[data-placement='right'] .canvas-tools {
+  flex-wrap: wrap;
+  min-inline-size: 0;
+  justify-content: center;
+}
+
+.live-preview-choices {
+  position: fixed;
+  inset: auto;
+  width: 176px;
+  max-width: calc(100vw - 8px);
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--editor-border);
+  border-radius: 6px;
+  color: var(--color-text-primary);
+  background: var(--editor-panel);
+}
+
+.live-preview-choices button {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  text-align: start;
+}
+
+.live-preview-choices button:is(:hover, [aria-pressed='true']) {
+  background: var(--editor-hover);
+}
+
+.live-preview-layout[data-placement='below'] {
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.live-preview-pane {
+  color-scheme: light dark;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-primary, CanvasText);
+  background: var(--color-background-surface, Canvas);
+  font:
+    13px/1.4 system-ui,
+    sans-serif;
+}
+
+.live-preview-layout[data-placement='right'] > .live-preview-pane {
+  border-inline-start: 1px solid var(--editor-border);
+}
+
+.live-preview-layout[data-placement='below'] > .live-preview-pane {
+  border-block-start: 1px solid var(--editor-border);
+}
+
+.live-preview-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border-block-end: 1px solid var(--editor-border, GrayText);
+  max-height: 50%;
+  overflow: auto;
+}
+
+.live-preview-bar label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.live-preview-bar :is(button, select) {
+  min-height: 28px;
+  max-width: 100%;
+  border: 1px solid var(--editor-border, GrayText);
+  border-radius: 4px;
+  padding: 2px 6px;
+  color: inherit;
+  background: var(--editor-panel, Canvas);
+  font: inherit;
+}
+
+.live-preview-bar :focus-visible {
+  outline: 2px solid Highlight;
+  outline-offset: -2px;
+}
+
+.live-preview-pane > [role='status'] {
+  margin: 0;
+  padding: 4px 8px;
+}
+
+.live-preview-screen {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--editor-canvas, Canvas);
+}
+
+.live-preview-screen iframe {
+  display: block;
+  height: 100%;
+  max-width: none;
+  margin-inline: auto;
+  border: 0;
+}
+
+.live-preview-window,
+.live-preview-window body,
+.live-preview-window #live-preview-root,
+.live-preview-window .live-preview-pane {
+  height: 100%;
+}
