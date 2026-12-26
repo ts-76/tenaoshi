@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer as createPortReservation } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -29,15 +30,24 @@ createRoot(document.getElementById('root')).render(<main>
 </main>);
 `;
 let app, editor, browser;
+async function reservePort() {
+  const reservation = createPortReservation();
+  await new Promise((resolve, reject) =>
+    reservation.once('error', reject).listen(0, '127.0.0.1', resolve),
+  );
+  const { port } = reservation.address();
+  await new Promise((resolve) => reservation.close(resolve));
+  return port;
+}
+
 async function startApp(port) {
   app = await createServer({
     root,
     configFile: false,
     plugins: [tenaoshiSourceStamping({ editor: false })],
-    server: { host: '127.0.0.1', port, strictPort: port !== 0 },
+    server: { host: '127.0.0.1', port, strictPort: true },
   });
   await app.listen();
-  return app.httpServer.address().port;
 }
 
 try {
@@ -47,7 +57,8 @@ try {
     '<div id="root"></div><script type="module" src="/App.tsx"></script>',
   );
   await writeFile(file, source);
-  const appPort = await startApp(0);
+  const appPort = await reservePort();
+  await startApp(appPort);
   editor = new TenaoshiServer(0, appPort, undefined, root);
   await editor.start();
   const editorPort = editor.servedPort();
@@ -231,6 +242,45 @@ try {
   await startApp(appPort);
   await selectionReady();
   assert.equal(await viewport(await previewFrame()), recoveredSuffix);
+
+  // A guide draft must survive another restart of the app.
+  const guide = page.locator('.first-edit-guide');
+  await page.getByRole('button', { name: /^What's New/ }).click();
+  await btn('Help').click();
+  await btn('Start first edit guide').click();
+  await title('Guided draft across restart');
+  await btn('Check save destination').waitFor();
+  await app.close();
+  await status.getByText('Preview server disconnected', { exact: true }).waitFor();
+  assert.equal(await btn('Check save destination').count(), 0);
+  assert.equal(await btn('Review guided diff').count(), 0);
+  assert.equal(await readFile(file, 'utf8'), source);
+  assert.equal(writes, 1);
+  await startApp(appPort);
+  await selectionReady();
+  assert.equal(await viewport(await previewFrame()), recoveredSuffix);
+  await btn('Review guided diff').click();
+  const guidedDiff = page.getByRole('dialog', { name: 'Source changes' });
+  await guidedDiff
+    .locator('[data-kind="add"]')
+    .getByText('Guided draft across restart', {
+      exact: false,
+    })
+    .waitFor();
+  assert.equal(await readFile(file, 'utf8'), source);
+  assert.equal(writes, 1);
+  await guidedDiff.getByRole('button', { name: 'Close', exact: true }).click();
+  await frame.getByRole('heading', { name: 'New target', exact: true }).click();
+  await guide.getByText('Change a value in Properties', { exact: false }).waitFor();
+  await frame.getByRole('heading', { name: 'Preview recovery', exact: true }).click();
+  await selectionReady();
+  await title('Discarded guided draft');
+  await btn('Skip and discard guide draft').click();
+  await frame.getByRole('heading', { name: 'Preview recovery', exact: true }).waitFor();
+  assert.equal(await readFile(file, 'utf8'), source);
+  assert.equal(writes, 1);
+  await heading.click();
+  await selectionReady();
 
   await page.evaluate(() => {
     window.recoveryTest.blockVerification = true;
