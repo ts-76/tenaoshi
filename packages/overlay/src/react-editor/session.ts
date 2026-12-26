@@ -1711,8 +1711,9 @@ export function createEditorSession(
           selected ?? candidates[0],
         );
       }
-    } else if (data.type === 'tenaoshi:element-hover-exit') update({ hovered: null });
-    else if (
+    } else if (data.type === 'tenaoshi:element-hover-exit') {
+      if (snapshot.hovered !== null) update({ hovered: null });
+    } else if (
       data.type === 'tenaoshi:preview-scrolling' &&
       snapshot.previewScrolling !== !!data.active
     ) {
