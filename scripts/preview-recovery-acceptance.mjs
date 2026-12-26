@@ -31,6 +31,7 @@ createRoot(document.getElementById('root')).render(<main>
 `;
 let app, editor, browser;
 let brokenRouteAvailable = false;
+let acknowledgeRepair;
 async function reservePort() {
   const reservation = createPortReservation();
   await new Promise((resolve, reject) =>
@@ -49,6 +50,12 @@ async function startApp(port) {
       tenaoshiSourceStamping({ editor: false }),
       {
         name: 'preview-recovery-fixture',
+        handleHotUpdate({ file: updated }) {
+          if (updated === file && acknowledgeRepair) {
+            acknowledgeRepair();
+            return [];
+          }
+        },
         configureServer(server) {
           server.middlewares.use((request, response, next) => {
             if (brokenRouteAvailable || request.url?.split('?')[0] !== '/broken') return next();
@@ -58,7 +65,7 @@ async function startApp(port) {
         },
       },
     ],
-    server: { host: '127.0.0.1', port, strictPort: true },
+    server: { host: '127.0.0.1', port, strictPort: true, watch: { usePolling: true } },
   });
   await app.listen();
 }
@@ -166,6 +173,58 @@ try {
     );
   };
 
+  async function retryAfterRepair() {
+    const failedUrl = new URL((await previewFrame()).url());
+    const matches = (url) =>
+      url.origin === failedUrl.origin &&
+      url.pathname === failedUrl.pathname &&
+      url.search === failedUrl.search;
+    const requested = page.waitForRequest(
+      (request) => request.isNavigationRequest() && matches(new URL(request.url())),
+    );
+    const repaired = Promise.withResolvers();
+    // Let the retry start against the failed page, but hold its document request
+    // until Vite can serve the repaired module instead of another broken frame.
+    await page.route(
+      matches,
+      async (route) => {
+        await repaired.promise;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    await Promise.all([
+      btn('Retry preview').click(),
+      (async () => {
+        try {
+          await requested;
+          let observed = false;
+          // Vite has invalidated the module by the time its update hook runs.
+          // Suppress the competing HMR reload so only the editor retry is measured.
+          acknowledgeRepair = () => {
+            observed = true;
+          };
+          await writeFile(file, source);
+          assert.equal(await pollPreview(() => observed, Boolean), true);
+        } finally {
+          acknowledgeRepair = undefined;
+          repaired.resolve();
+        }
+      })(),
+    ]);
+    await selectionReady().catch(async (error) => {
+      const diagnostics = {
+        status: await status.textContent(),
+        unmatched: await unmatched.count(),
+        headings: await heading.allTextContents(),
+        location: (await previewFrame()).url(),
+        selected: await frame.locator('[data-tenaoshi-selected]').allTextContents(),
+      };
+      throw new Error(JSON.stringify(diagnostics), { cause: error });
+    });
+    await selectedText('Preview recovery');
+  }
+
   await heading.waitFor();
   await page.getByRole('combobox', { name: 'Viewport', exact: true }).click();
   await page.getByRole('option', { name: 'Mobile', exact: true }).click();
@@ -242,9 +301,7 @@ try {
   // The longest scheduled delay has elapsed without a fifth editor-driven reload.
   await page.waitForTimeout(4500);
   assert.equal(await mounts(), beforeError + 4);
-  await btn('Retry preview').click();
-  await writeFile(file, source);
-  await selectionReady();
+  await retryAfterRepair();
 
   // A boot exception leaves the sized HTML mount point in place without rendering the app.
   const bootError = page.waitForEvent('pageerror', (error) =>
@@ -264,9 +321,8 @@ try {
   await status.getByText('Preview build or runtime error', { exact: true }).waitFor();
   await heading.waitFor({ state: 'detached' });
   assert.equal(await writeback.isDisabled(), true);
-  await btn('Retry preview').click();
-  await writeFile(file, source);
-  await selectionReady();
+  await retryAfterRepair();
+  console.log('PASS manual retry restores the selection after syntax and startup errors');
 
   // A dev-server restart is distinct from an editor socket closure.
   await app.close();
