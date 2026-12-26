@@ -40,7 +40,7 @@ describe('Bridge Script Syntax & Integrity', () => {
     );
   });
 
-  test('buildBridgeScript should execute serializeDOMNode and sendDOMTree without runtime ReferenceError', () => {
+  test('buildBridgeScript should execute serializeDOMNode and sendDOMTree without runtime ReferenceError', async () => {
     const scriptCode = buildBridgeScript(
       'data-source',
       'data-tenaoshi-hover',
@@ -48,6 +48,19 @@ describe('Bridge Script Syntax & Integrity', () => {
       5,
     );
     const messages: any[] = [];
+    const listeners = new Map<string, (event: unknown) => unknown>();
+    const editorUrl = 'https://editor.example/';
+    const boardUrl = 'https://preview.example/pricing';
+    const source = 'src/App.tsx:1:1';
+    const target = {
+      tagName: 'SPAN',
+      children: [],
+      childNodes: [],
+      textContent: 'Original',
+      isConnected: true,
+      getAttribute: (name: string) => (name === 'data-source' ? source : null),
+    };
+    const targets = [target];
     const sandbox = {
       window: {
         __tenaoshi_initialized__: false,
@@ -57,7 +70,10 @@ describe('Bridge Script Syntax & Integrity', () => {
         parent: {
           postMessage: (data: any) => messages.push(data),
         },
-        addEventListener: () => {},
+        location: { href: boardUrl, ancestorOrigins: [editorUrl] },
+        addEventListener: (name: string, listener: (event: unknown) => unknown) => {
+          listeners.set(name, listener);
+        },
         removeEventListener: () => {},
         getComputedStyle: () => ({}),
       },
@@ -90,7 +106,8 @@ describe('Bridge Script Syntax & Integrity', () => {
             },
           ],
         },
-        querySelectorAll: () => [],
+        querySelectorAll: (selector: string) =>
+          selector === '[data-source]' || selector === '[style]' ? targets : [],
         querySelector: () => null,
       },
       setTimeout: (fn: any) => fn(),
@@ -104,6 +121,7 @@ describe('Bridge Script Syntax & Integrity', () => {
       cancelAnimationFrame: () => {},
       Math,
       String,
+      URL,
       console,
     };
     (sandbox.window as any).window = sandbox.window;
@@ -117,6 +135,24 @@ describe('Bridge Script Syntax & Integrity', () => {
     expect(messages.some((m) => m.type === 'tenaoshi:dom-tree')).toBe(true);
     const domTreeMsg = messages.find((m) => m.type === 'tenaoshi:dom-tree');
     expect(domTreeMsg.tree[0].className).toBe('badge text-sm');
+
+    const deliver = (url: string, operation: object, origin = new URL(editorUrl).origin) =>
+      listeners.get('message')?.({
+        source: sandbox.window.parent,
+        origin,
+        data: { type: 'tenaoshi:comparison-preview', url, operation },
+      });
+    const text = { type: 'tenaoshi:optimistic-text', source, value: 'Preview' };
+    await deliver('https://preview.example/other', text);
+    await deliver(boardUrl, text, 'https://untrusted.example');
+    targets.push({ ...target });
+    await deliver(boardUrl, text);
+    expect(target.textContent).toBe('Original');
+    targets.pop();
+    await deliver(boardUrl, { ...text, instanceId: 'editing-frame', previousValue: 'Wrong' });
+    expect(target.textContent).toBe('Preview');
+    await deliver(boardUrl, { type: 'tenaoshi:clear-text-preview' });
+    expect(target.textContent).toBe('Original');
   });
 });
 

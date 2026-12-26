@@ -94,6 +94,92 @@ export function tenaoshiBridge(
   window.__tenaoshi_initialized__ = true;
   var elementInstances = createElementInstances();
   var previewOverrides = createPreviewOverrides();
+  var comparisonInstantText = createPreviewOverrides();
+  var comparisonStyles = new Set<{ style: CSSStyleDeclaration }>();
+  var comparisonPreviewUrl: string | undefined;
+  var comparisonStyleElement: HTMLStyleElement | undefined;
+  var comparisonStyleTarget: Element | undefined;
+  var comparisonRules: CSSStyleRule[] = [];
+  function previewStylexRule(
+    target: Element,
+    property: string,
+    value: string,
+    previous: string | number,
+    media: string | null,
+  ) {
+    const matches: CSSStyleRule[] = [];
+    const sample = document.createElement('span').style;
+    sample.setProperty(property, String(previous));
+    if (!sample.getPropertyValue(property) && typeof previous === 'number')
+      sample.setProperty(property, previous + 'px');
+    const expected = sample.getPropertyValue(property);
+    if (!expected) return false;
+    const normalize = (query: string | null) => query?.replace(/\s+/g, '') ?? null;
+    const condition = normalize(media);
+    function visit(rules: CSSRuleList, query: string | null) {
+      for (const rule of Array.from(rules)) {
+        if (rule.type === 1) {
+          const style = rule as CSSStyleRule;
+          const compiledCondition = normalize(query);
+          // StyleX can append an upper bound when another condition supersedes this one.
+          if (
+            (compiledCondition === condition ||
+              (condition && compiledCondition?.startsWith(condition + 'and('))) &&
+            /^(?:\.[\w-]+)+$/.test(style.selectorText) &&
+            target.matches(style.selectorText) &&
+            style.style.getPropertyValue(property) === expected
+          )
+            matches.push(style);
+        } else if ('cssRules' in rule) {
+          const group = rule as CSSGroupingRule;
+          if (rule.type === 4) {
+            if (!query) visit(group.cssRules, (rule as CSSMediaRule).conditionText);
+          } else visit(group.cssRules, query);
+        }
+      }
+    }
+    for (const sheet of [
+      ...Array.from(document.styleSheets),
+      ...(document.adoptedStyleSheets ?? []),
+    ]) {
+      try {
+        visit(sheet.cssRules, null);
+      } catch {
+        /* Inaccessible stylesheet. */
+      }
+    }
+    if (matches.length !== 1) return false;
+    const original = matches[0];
+    const parent = (original.parentRule as CSSGroupingRule | null) ?? original.parentStyleSheet;
+    if (!parent) return false;
+    const index = Array.from(parent.cssRules).indexOf(original) + 1;
+    const marker = 'data-tenaoshi-resize-preview';
+    const inserted = parent.insertRule(
+      original.selectorText + ':where([' + marker + ']) {}',
+      index,
+    );
+    const rule = parent.cssRules[inserted] as CSSStyleRule;
+    rule.style.setProperty(property, value, original.style.getPropertyPriority(property));
+    comparisonRules.push(rule);
+    comparisonStyleTarget = target;
+    target.setAttribute(marker, '');
+    return true;
+  }
+  function clearComparisonStyles() {
+    for (const element of comparisonStyles) previewOverrides.clearStyle(element, 'canvas');
+    comparisonStyles.clear();
+    for (const rule of comparisonRules) {
+      const parent = (rule.parentRule as CSSGroupingRule | null) ?? rule.parentStyleSheet;
+      if (!parent) continue;
+      const index = Array.from(parent.cssRules).indexOf(rule);
+      if (index >= 0) parent.deleteRule(index);
+    }
+    comparisonRules = [];
+    comparisonStyleElement?.remove();
+    comparisonStyleTarget?.removeAttribute('data-tenaoshi-resize-preview');
+    comparisonStyleElement = undefined;
+    comparisonStyleTarget = undefined;
+  }
   var previewDocumentId = Math.random().toString(36).slice(2);
   function postToEditor(message, origin) {
     window.parent.postMessage({ ...message, documentId: previewDocumentId }, origin);
@@ -464,6 +550,12 @@ export function tenaoshiBridge(
     };
   }
   function sendAnnotationViewport(force) {
+    if (comparisonPreviewUrl && comparisonPreviewUrl !== window.location.href) {
+      clearComparisonStyles();
+      previewOverrides.clearText();
+      comparisonInstantText.clearText();
+      comparisonPreviewUrl = undefined;
+    }
     var viewport = annotationViewport();
     if (!viewport) return;
     var position = { ...viewport, title: document.title };
@@ -1584,6 +1676,112 @@ export function tenaoshiBridge(
     // the page navigates; ancestorOrigins names the embedding page for the whole session.
     if (!trustedWindowMessage(e, window.parent, getEditorUrl())) return;
     if (!e.data || (e.data.documentId && e.data.documentId !== previewDocumentId)) return;
+    if (e.data.type === 'tenaoshi:comparison-preview') {
+      const operation = e.data.operation;
+      if (!operation) return;
+      const clearsStyles =
+        operation.type === 'tenaoshi:clear-preview' &&
+        operation.channel === 'canvas' &&
+        !operation.sourceId &&
+        !operation.source;
+      const clearsText = operation.type === 'tenaoshi:clear-text-preview';
+      if (
+        e.data.url !== window.location.href &&
+        !(e.data.url === null && (clearsStyles || clearsText))
+      )
+        return;
+      if (!clearsStyles && !clearsText) comparisonPreviewUrl = e.data.url;
+      if (clearsText) {
+        if (operation.channel !== 'instant') previewOverrides.clearText(operation.keep === true);
+        if (operation.channel !== 'staged')
+          comparisonInstantText.clearText(operation.keep === true);
+        return;
+      }
+      const source = operation.sourceId || operation.source;
+      if (!source) {
+        if (clearsStyles) {
+          clearComparisonStyles();
+        }
+        return;
+      }
+      // Instance IDs belong to the editing document. Require one exact source match here.
+      const matches = Array.from(document.querySelectorAll('[__TENAOSHI_SOURCE_ATTR__]')).filter(
+        function (el) {
+          return el.getAttribute('__TENAOSHI_SOURCE_ATTR__') === source;
+        },
+      );
+      if (matches.length !== 1) return;
+      const target = matches[0];
+      if (operation.type === 'tenaoshi:optimistic-text' && typeof operation.value === 'string') {
+        const overrides =
+          operation.channel === 'instant' ? comparisonInstantText : previewOverrides;
+        overrides.previewText(target, operation.value);
+      }
+      if (operation.type === 'tenaoshi:preview-style' && Array.isArray(operation.rules)) {
+        clearComparisonStyles();
+        const declarations = new Map<string, CSSStyleDeclaration[]>();
+        inspectorRules(window, target, undefined, Infinity, undefined, (rule, style) => {
+          const key = JSON.stringify([rule.file, rule.selector, rule.media]);
+          const matches = declarations.get(key) ?? [];
+          matches.push(style);
+          declarations.set(key, matches);
+        });
+        for (const rule of operation.rules) {
+          if (rule.targetOnly) {
+            if (rule.media && !window.matchMedia(rule.media).matches) continue;
+            if (
+              rule.blockedBy?.some(
+                ({ media, className }) =>
+                  (!className || target.classList.contains(className)) &&
+                  window.matchMedia(media).matches,
+              )
+            )
+              continue;
+            const inlineStyles = {};
+            const scopedStyles = {};
+            for (const [name, value] of Object.entries(rule.styles)) {
+              const property = name.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
+              const previous = rule.stylexValues?.[name];
+              if (
+                previous !== undefined &&
+                previewStylexRule(target, property, String(value), previous, rule.media)
+              )
+                continue;
+              if (target.style?.getPropertyValue(property)) inlineStyles[property] = value;
+              else scopedStyles[property] = value;
+            }
+            if (Object.keys(inlineStyles).length) {
+              previewOverrides.applyStyle(target, inlineStyles, 'canvas', true);
+              comparisonStyles.add(target);
+            }
+            if (Object.keys(scopedStyles).length) {
+              if (!comparisonStyleElement) {
+                comparisonStyleElement = document.createElement('style');
+                comparisonStyleTarget = target;
+                target.setAttribute('data-tenaoshi-resize-preview', '');
+                document.head.appendChild(comparisonStyleElement);
+              }
+              const sheet = comparisonStyleElement.sheet;
+              if (sheet) {
+                const index = sheet.insertRule(
+                  '[data-tenaoshi-resize-preview] {}',
+                  sheet.cssRules.length,
+                );
+                const declaration = { style: (sheet.cssRules[index] as CSSStyleRule).style };
+                previewOverrides.applyStyle(declaration, scopedStyles, 'canvas');
+              }
+            }
+            continue;
+          }
+          const matches = declarations.get(JSON.stringify([rule.file, rule.selector, rule.media]));
+          if (matches?.length !== 1) continue;
+          const declaration = { style: matches[0] };
+          previewOverrides.applyStyle(declaration, rule.styles, 'canvas', true);
+          comparisonStyles.add(declaration);
+        }
+      }
+      return;
+    }
     if (e.data.type === 'tenaoshi:reload-preview') {
       window.location.reload();
       return;

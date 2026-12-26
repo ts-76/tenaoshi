@@ -608,6 +608,92 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
       tailwindScope,
       chooseTailwindScope,
       target,
+      previewRules(styles: Partial<Record<StyleProperty, string>>, inlineStyle?: string) {
+        if (state) return [];
+        const previewContext: DestinationContext = {
+          ...context,
+          cssHas: editor.cssHas,
+        };
+        const groups = new Map<
+          string,
+          {
+            file: string;
+            selector: string;
+            media: string | null;
+            styles: Record<string, string>;
+            targetOnly?: true;
+            blockedBy?: { media: string; className?: string }[];
+            stylexValues?: Record<string, string | number>;
+          }
+        >();
+        for (const [property, value] of Object.entries(styles)) {
+          const route = resolveStyleDestination(previewContext, property);
+          if (!route || value === undefined || destinationReadOnly(route, property)) continue;
+          const inline = inlineOverrides(inlineDeclarations(inlineStyle), camelToKebab(property));
+          const rule = route.kind === 'css' ? route.destination.rule : undefined;
+          const address = rule?.compiled ?? rule;
+          const condition =
+            route.kind === 'css'
+              ? route.destination.rule.media
+              : route.kind === 'stylex'
+                ? route.condition.media
+                : route.kind === 'new-rule'
+                  ? route.media
+                  : route.breakpoint && breakpoint
+                    ? `(min-width: ${breakpoint.minWidth}px)`
+                    : undefined;
+          const media = address?.media ?? condition?.replace(/^@media\s+/, '') ?? null;
+          const targetOnly = inline || !address;
+          const file = targetOnly ? '' : address.file;
+          const selector = targetOnly ? '' : address.selector;
+          const blockedBy: { media: string; className?: string }[] = [];
+          let stylexValue: string | number | undefined;
+          if (route.kind === 'tailwind' && sources) {
+            const breakpoints = new Map(
+              sources.tailwind.breakpoints.map(({ name, minWidth }) => [name, minWidth]),
+            );
+            const activeWidth = route.breakpoint ? (breakpoints.get(route.breakpoint) ?? 0) : 0;
+            for (const item of sources.tailwind.classes) {
+              const minWidth =
+                item.variants.length === 1 ? breakpoints.get(item.variants[0]) : undefined;
+              if (
+                minWidth !== undefined &&
+                minWidth > activeWidth &&
+                camelToKebab(item.property) === camelToKebab(property)
+              )
+                blockedBy.push({ media: `(min-width: ${minWidth}px)`, className: item.className });
+            }
+          } else if (route.kind === 'stylex') {
+            const value = route.source.values.find(
+              (item) => camelToKebab(item.property) === camelToKebab(property),
+            );
+            const authoredValue = route.condition.media
+              ? value?.conditions[route.condition.media]
+              : value?.value;
+            if (!inline && (typeof authoredValue === 'string' || typeof authoredValue === 'number'))
+              stylexValue = authoredValue;
+            const conditions = Object.keys(value?.conditions ?? {});
+            const index = route.condition.media ? conditions.indexOf(route.condition.media) : -1;
+            for (const condition of conditions.slice(index + 1)) {
+              if (condition.startsWith('@media ') && !/ > (?=[:@])/.test(condition))
+                blockedBy.push({ media: condition.slice('@media '.length) });
+            }
+          }
+          const key = JSON.stringify([file, selector, media, blockedBy]);
+          const group = groups.get(key) ?? {
+            file,
+            selector,
+            media,
+            styles: {},
+            ...(targetOnly && { targetOnly: true as const }),
+            ...(blockedBy.length && { blockedBy }),
+          };
+          group.styles[property] = value;
+          if (stylexValue !== undefined) (group.stylexValues ??= {})[property] = stylexValue;
+          groups.set(key, group);
+        }
+        return [...groups.values()];
+      },
       chooseState,
       // Auto resolves each dimension on save. A Tailwind scope issue must not
       // prevent a gesture targeting authored CSS or StyleX.

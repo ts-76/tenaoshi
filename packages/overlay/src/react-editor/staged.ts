@@ -108,7 +108,7 @@ export interface StagedSnapshot {
 }
 
 export function createStagedChanges(options: {
-  postToPreview(message: object): void;
+  postToPreview(message: object, mirror?: boolean): void;
   capture(draftId: string, files: { filePath: string; expectedDigest: string }[]): void;
   release(draftId: string): void;
   requestPreview(
@@ -175,18 +175,21 @@ export function createStagedChanges(options: {
     for (const listener of listeners) listener();
   }
 
-  function show(draft: Draft) {
+  function show(draft: Draft, mirror = false) {
     const { change } = draft.edit;
     for (const target of draft.targets) {
       if (change.type === 'text') {
-        options.postToPreview({
-          type: 'tenaoshi:optimistic-text',
-          source: target.source,
-          instanceId: target.instanceId,
-          value: change.value,
-          channel: 'staged',
-          previousValue: target.originalText,
-        });
+        options.postToPreview(
+          {
+            type: 'tenaoshi:optimistic-text',
+            source: target.source,
+            instanceId: target.instanceId,
+            value: change.value,
+            channel: 'staged',
+            previousValue: target.originalText,
+          },
+          mirror,
+        );
         // previousValue describes an inline edit already in the DOM. A new frame has its own baseline.
         target.originalText = undefined;
       }
@@ -324,7 +327,7 @@ export function createStagedChanges(options: {
     drafts.clear();
     for (const [key, draft] of next) {
       drafts.set(key, draft);
-      if (affected.has(key)) show(draft);
+      if (affected.has(key)) show(draft, true);
     }
     applyingRevisions = undefined;
     persist();

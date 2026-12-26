@@ -2,6 +2,7 @@
 export interface InspectorRule {
   file: string;
   selector: string;
+  compiled?: { file: string; selector: string; media: string | null };
   media: string | null;
   matchesViewport?: true;
   /** Active non-width media still participates in the cascade. */
@@ -23,6 +24,7 @@ export function inspectorRules(
   stylesheets?: string[],
   limit = 60,
   mediaMatches = (query: string) => win.matchMedia(query).matches,
+  onDeclaration?: (rule: InspectorRule, style: CSSStyleDeclaration) => void,
 ): InspectorRule[] {
   let result: InspectorRule[] = [];
   const seen = new Set<string>();
@@ -300,6 +302,7 @@ export function inspectorRules(
             const style = block.style;
             if (container) pending.push({ rule: match, style, uncertain });
             if (style && !match.generated) {
+              onDeclaration?.(match, style);
               const properties = Array.from(style);
               match.cascade = {
                 properties,

@@ -491,6 +491,8 @@ export function WatchAst({
   const [version, setVersion] = useState<Version>('Saved');
   const [requested, setRequested] = useState<{
     owner?: string;
+    uniqueSource?: string;
+    path: string;
     target: WatchTarget;
     graph?: number;
   }>();
@@ -521,7 +523,14 @@ export function WatchAst({
             ]),
         )
       : undefined;
-  const request = requested?.owner === selection?.instanceId ? requested : undefined;
+  const request =
+    requested?.owner === selection?.instanceId ||
+    (requested?.uniqueSource &&
+      selection?.sharedInstances === 1 &&
+      requested.uniqueSource === selection.source &&
+      requested.path === snapshot.previewPath)
+      ? requested
+      : undefined;
   const selectedSource = snapshot.selectedIds.length === 1 ? selection?.source : undefined;
   const jsxTarget = useMemo(
     () => (selectedSource ? editor.watchJsx(selectedSource) : undefined),
@@ -543,9 +552,15 @@ export function WatchAst({
     () =>
       editor.onWatchSource((target, dependencies) => {
         if (target) {
-          const owner = editor.getSnapshot().selection?.instanceId;
+          const { selection, previewPath } = editor.getSnapshot();
           setRequested((old) => ({
-            owner,
+            owner: selection?.instanceId,
+            path: previewPath,
+            // A CSS watch refers to an authored rule and can follow this unique layer across HMR.
+            uniqueSource:
+              target.kind === 'css' && selection?.sharedInstances === 1
+                ? selection.source
+                : undefined,
             target,
             graph: dependencies ? (old?.graph ?? 0) + 1 : undefined,
           }));
