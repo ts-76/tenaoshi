@@ -1925,6 +1925,7 @@ export function tenaoshiBridge(
         return elementInstances.find(id);
       });
       var boxes = [];
+      var visibleOnly = e.data.visibleOnly === true;
       var common = nodes[0] && nodes[0].parentElement;
       var supported = !!common;
       for (var ancestor = common; ancestor; ancestor = ancestor.parentElement) {
@@ -1949,6 +1950,17 @@ export function tenaoshiBridge(
         )
           return;
         var rect = node.getBoundingClientRect();
+        if (
+          visibleOnly &&
+          (rect.width <= 0 ||
+            rect.height <= 0 ||
+            rect.right <= 0 ||
+            rect.bottom <= 0 ||
+            rect.left >= window.innerWidth ||
+            rect.top >= window.innerHeight ||
+            node.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) === false)
+        )
+          return;
         boxes.push({
           id: e.data.ids[index],
           x: rect.left,
