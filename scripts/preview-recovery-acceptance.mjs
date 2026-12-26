@@ -167,6 +167,7 @@ try {
   await writeback.selectOption('staged');
   await title('Staged across restart');
   await btn('Review changes').waitFor();
+  await text.fill('Unsubmitted text across restart');
   const recoveredSuffix = '?view=compact&extra=1#heading';
   assert.equal(await frame.getByRole('heading', { name: 'New target' }).count(), 0);
   await (
@@ -182,6 +183,7 @@ try {
   assert.equal(await (await previewFrame()).evaluate(() => innerWidth), boardWidth);
   assert.equal(await page.evaluate(() => location.href), shell + '/');
   await frame.getByRole('heading', { name: 'Staged across restart', exact: true }).waitFor();
+  await selectedText('Unsubmitted text across restart');
   assert.equal(await readFile(file, 'utf8'), source);
   assert.equal(writes, 0);
   await title('Updated recovered draft');

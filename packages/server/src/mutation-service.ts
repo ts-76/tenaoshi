@@ -327,10 +327,26 @@ export class MutationService {
   reviewStaged(
     draft: StagedSource,
     operations: MutationOperation[],
-  ): { result: SourcePreviewResult; reviewed?: ReviewedStagedSource } {
+    { inspectFile, strict = false }: { inspectFile?: string; strict?: boolean } = {},
+  ): {
+    result: SourcePreviewResult;
+    reviewed?: ReviewedStagedSource;
+    inspected?: BufferState & { remaps: MutationResult['selectionRemaps'] };
+  } {
     try {
       validatePreviewOperations(operations);
-      const baseline = this.prepare(operations, undefined, true, undefined, draft.sources).buffers;
+      const baseline = this.prepare(
+        operations,
+        undefined,
+        true,
+        undefined,
+        draft.sources,
+        inspectFile,
+      );
+      function inspected(prepared: typeof baseline) {
+        const buffer = inspectFile && prepared.buffers.get(inspectFile);
+        return buffer ? { ...buffer, remaps: prepared.selectionRemaps } : undefined;
+      }
       const checkout = gitCheckout(this.projectRoot);
       const latestByFile = new Map<string, { before: string; digest: string }>();
       const missing = new Set<string>();
@@ -384,6 +400,7 @@ export class MutationService {
           continue;
         }
         if (latest.digest === op.expectedDigest) proposed.push(op);
+        else if (strict) block('overlap', source.file);
         else if (!reason) {
           const match = matchStagedTarget(source.file, source.before, latest.before, op);
           if (typeof match === 'string') block(match, source.file);
@@ -397,7 +414,7 @@ export class MutationService {
         );
       let conflict: StagedConflict | undefined;
       if (reason || external.length) {
-        conflict = { reason, file: conflictFile, draft: diff(baseline), external: [] };
+        conflict = { reason, file: conflictFile, draft: diff(baseline.buffers), external: [] };
         try {
           conflict.external = sourcePreview(external);
         } catch (error) {
@@ -406,14 +423,31 @@ export class MutationService {
           conflict.externalOmitted = true;
         }
       }
-      if (reason) return { result: { success: true, files: [], conflict } };
-      const { buffers } = this.prepare(proposed, undefined, true);
+      if (reason)
+        return {
+          result: { success: true, files: [], conflict },
+          inspected: inspected(baseline),
+        };
+      const prepared = this.prepare(proposed, undefined, true, undefined, undefined, inspectFile);
+      const { buffers } = prepared;
       const reviewed = {
         checkout,
         operations: proposed,
         output: new Map([...buffers].map(([file, { after }]) => [file, after])),
       };
-      return { result: { success: true, files: diff(buffers), conflict }, reviewed };
+      return {
+        result: {
+          success: true,
+          files: diff(buffers),
+          conflict,
+          revisions: [...new Set(operations.map(({ filePath }) => filePath))].map((file) => ({
+            file,
+            digest: contentDigest(buffers.get(this.resolveFile(file))!.after),
+          })),
+        },
+        reviewed,
+        inspected: inspected(prepared),
+      };
     } catch (error) {
       return {
         result: { success: false, ...errorReply(error) },
@@ -559,7 +593,9 @@ export class MutationService {
         }
         candidate.file = path.relative(this.projectRoot, canonical).split(path.sep).join('/');
         this.assertAuthoredStylesheet(canonical);
-        const root = parseStylesheet(fs.readFileSync(canonical, 'utf8'), canonical);
+        const contents = fs.readFileSync(canonical, 'utf8');
+        const root = parseStylesheet(contents, canonical);
+        candidate.digest = contentDigest(contents);
         for (const name of stylesheetClassNames(root, canonical)) used.add(name);
         if (isTailwindEntry(root)) {
           candidate.tailwindEntry = true;
@@ -1182,6 +1218,17 @@ export class MutationService {
     return new SourceError('STALE_DIGEST', `${relative} changed outside Tenaoshi.`);
   }
 
+  draftRevisions(files: string[]) {
+    return files.map((file) => {
+      try {
+        const resolved = this.resolveFile(file);
+        if (fs.statSync(resolved).size <= PREVIEW_SOURCE_BYTES)
+          return contentDigest(fs.readFileSync(resolved, 'utf8'));
+      } catch {}
+      return null;
+    });
+  }
+
   private resolveFile(file: string): string {
     if (/\.sass$/i.test(file)) parseStylesheet('', file);
     const resolved = this.paths.sourceFile(file);
@@ -1199,6 +1246,7 @@ export class MutationService {
     preview = false,
     imported?: ReturnType<typeof importImage>,
     originals?: StagedSource['sources'],
+    inspectFile?: string,
   ) {
     const buffers = new Map<string, BufferState>();
     let sourceBytes = 0;
@@ -1468,7 +1516,7 @@ export class MutationService {
             refuseInline: inlineStyleDisabled,
           });
       buffer.after = transformed.code;
-      if (preview) continue;
+      if (preview && buffer.file !== inspectFile) continue;
       const newDigest = contentDigest(buffer.after);
       const aliases = new Set(
         [buffer.file, ...edits.map((edit) => edit.filePath)].map((file) =>

@@ -119,7 +119,12 @@ export interface Selection {
   tag: string;
   text?: string;
   textEditable: boolean;
+  applicationText?: boolean;
   sharedInstances: number;
+}
+
+export function canRecoverText(selection: Selection) {
+  return !selection.applicationText && !/^(input|textarea|select)$/i.test(selection.tag);
 }
 
 export interface EditorSnapshot {
@@ -148,6 +153,7 @@ export interface EditorSnapshot {
   /** The page is scrolling; it outlines the selection itself until it settles. */
   previewScrolling: boolean;
   styleRulesRevision: number;
+  externalSourceRevision: number;
   componentScopeChoice?: { instanceId: string; previewPath: string; value: string };
   previewStylesRevision: number;
   title: string;

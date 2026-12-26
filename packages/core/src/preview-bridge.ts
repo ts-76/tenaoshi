@@ -1006,6 +1006,9 @@ export function tenaoshiBridge(
           Array.prototype.some.call(el.childNodes, function (node) {
             return node.nodeType === 3;
           }),
+        applicationText:
+          (el instanceof HTMLElement && el.isContentEditable) ||
+          !!el.closest('input, textarea, select, [role~="textbox"]'),
         textContent: getElementTextContent(el),
       },
       '*',
@@ -1363,7 +1366,7 @@ export function tenaoshiBridge(
       e.preventDefault();
       return;
     }
-    var action = editorShortcuts && !interactionMode && editorShortcut(e);
+    var action = editorShortcuts && !interactionMode && editorShortcut(e, true);
     if (action && action !== 'paste') {
       if (action === 'command-palette') commandPaletteFocus = document.activeElement;
       if (action === 'copy') markLayerCopy();

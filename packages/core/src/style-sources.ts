@@ -88,6 +88,7 @@ export interface ComponentEditScopes {
 export interface StylesheetCandidate {
   /** Project-relative path. */
   file: string;
+  digest?: string;
   /** A CSS Module (.module.css or .module.scss) bound to `binding`, e.g. `styles`. */
   module: boolean;
   /** An authored entry can be inspected even when insertion is disabled. */

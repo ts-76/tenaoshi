@@ -41,7 +41,11 @@ export function stampHTMLTemplate(
   code: string,
   filepath: string,
   sourceAttribute: string = 'data-source',
+  withRevision = false,
 ): string {
+  const revision = withRevision
+    ? crypto.createHash('sha256').update(code).digest('hex')
+    : undefined;
   let cleanCode = code
     .replace(/^\s*---[\s\S]*?\n---/m, (match) => ' '.repeat(match.length))
     .replace(/<!--[\s\S]*?-->/g, (match) => ' '.repeat(match.length))
@@ -95,7 +99,11 @@ export function stampHTMLTemplate(
     const line = lines.length;
     const col = lines[lines.length - 1].length + 1;
 
-    const sourceAttrVal = ` ${sourceAttribute}="${filepath}:${line}:${col}"`;
+    const sourceAttrVal =
+      ` ${sourceAttribute}="${filepath}:${line}:${col}"` +
+      (revision && !hasTagAttribute(tagContent, sourceAttribute + '-revision')
+        ? ` ${sourceAttribute}-revision="${revision}"`
+        : '');
     const insertPos = index + 1 + tagName.length;
     const adjustedPos = insertPos + offset;
 

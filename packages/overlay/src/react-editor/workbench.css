@@ -902,6 +902,11 @@ body {
   order: 4;
 }
 
+.workbench[data-compact='true'] .draft-recovery-wide,
+.workbench:not([data-compact='true']) .draft-recovery-compact {
+  display: none;
+}
+
 .workbench[data-compact='true'] {
   --editor-header-height: 80px;
   .workbench-header {

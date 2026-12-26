@@ -1,3 +1,5 @@
+import type { SavedStaged } from './staged.js';
+import type { DraftProperty, DraftSelection, DraftStorage } from './draft-storage.js';
 import { mixedStyleRoutes } from './mixed-styles.js';
 import { translate } from './language.js';
 import { confirmAction } from './confirm-dialog.js';
@@ -25,6 +27,9 @@ import {
   type HistoryReceipt,
   type SourceErrorCode,
   type SourcePreviewResult,
+  type WatchAnchor,
+  type WatchSource,
+  type WatchTarget,
   type WorkbenchDrag,
   type CanvasPlacement,
   type StyleSources,
@@ -44,6 +49,7 @@ import {
   newRuleKey,
   resolveNewRule,
   resolveStyleDestination,
+  ruleKey,
   unresolvedDestination,
   mixedStyleReason,
   type StyleDestination,
@@ -71,6 +77,7 @@ import {
   overlappingInlineDeclarations,
 } from './style-cascade.js';
 import {
+  canRecoverText,
   canEditCanvasSelection,
   canInsert,
   insertTools,
@@ -89,6 +96,10 @@ import {
   type StructureAction,
   type StyleProperty,
 } from './editor-model.js';
+
+type SavedRemap = SelectionRemap & { newDigest: string };
+
+type PreviewReply = SourcePreviewResult & { watch?: WatchSource };
 
 type Point = { x: number; y: number };
 type ContainerHit = Point & { parentId: string; display?: string; own?: Point };
@@ -159,6 +170,7 @@ export type ComparisonSample = {
   trace: DeclarationTrace;
 };
 type InspectorResponse = {
+  revisions?: (string | null)[];
   comparison?: { width: number; samples: (ComparisonSample | null)[] };
   paths?: string[];
   impact?: { count: number; examples: string[]; width: number; path: string; active: boolean };
@@ -184,7 +196,11 @@ type InspectorResponse = {
 type ChangedFile = { path: string; newDigest: string };
 type Applied = (remaps: SelectionRemap[], files: ChangedFile[], receipt?: HistoryReceipt) => void;
 
-export function createEditorSession(config: EditorConfig, location: Location) {
+export function createEditorSession(
+  config: EditorConfig,
+  location: Location,
+  drafts?: DraftStorage,
+) {
   const preview = new URL(config.previewUrl, location.origin);
   if (config.hosted && ['127.0.0.1', '[::1]'].includes(preview.hostname))
     preview.hostname = 'localhost';
@@ -200,6 +216,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   const scopeRevisions = new WeakMap<StyleSources, number>();
   const restoredFiles = new Set<string>();
   const listeners = new Set<() => void>();
+  const watchSaveListeners = new Set<(remaps: SavedRemap[], files: ChangedFile[]) => void>();
+  const watchSourceListeners = new Set<(target?: WatchTarget) => void>();
   const commandPaletteListeners = new Set<() => void>();
   const canvasDragListeners = new Set<(event: WorkbenchDrag) => void>();
   const inspectorReads = new Map<
@@ -241,7 +259,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   let held: { event: MessageEvent; rendered: boolean }[] = [];
   let replayStaged = false;
   let inlineEditEpoch = 0;
-  const sourcePreviews = new Map<string, { finish(result?: SourcePreviewResult): void }>();
+  const sourcePreviews = new Map<string, { finish(result?: PreviewReply): void }>();
   let treeSignature = '';
   let selectionRevision: { instanceId: string; source: string; digest: string } | undefined;
   let selectionToRestore:
@@ -286,6 +304,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     previewScroll: { x: 0, y: 0 },
     previewScrolling: false,
     styleRulesRevision: 0,
+    externalSourceRevision: 0,
     previewStylesRevision: 0,
     title: 'Live preview',
     interacting: false,
@@ -558,7 +577,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   function previewBatch(edits: StagedEdit[]) {
     return requestDiff({ type: 'preview-batch', edits });
   }
-  function requestDiff(message: object): Promise<SourcePreviewResult> {
+  function requestDiff(message: object, signal?: AbortSignal): Promise<PreviewReply> {
     return new Promise((resolve, reject) => {
       if (snapshot.connection !== 'ready') {
         reject(new Error('Reconnect to Tenaoshi to review changes.'));
@@ -566,8 +585,10 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       }
       const requestId = crypto.randomUUID();
       const timer = setTimeout(() => finish(), 12000);
-      function finish(result?: SourcePreviewResult) {
+      const abort = () => finish();
+      function finish(result?: PreviewReply) {
         clearTimeout(timer);
+        signal?.removeEventListener('abort', abort);
         sourcePreviews.delete(requestId);
         if (result) resolve(result);
         else
@@ -577,6 +598,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
             ),
           );
       }
+      if (signal?.aborted) return finish();
+      signal?.addEventListener('abort', abort, { once: true });
       sourcePreviews.set(requestId, { finish });
       send({ ...message, requestId });
     });
@@ -621,7 +644,9 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     postToPreview: sendToPreview,
     capture: (draftId, files) => send({ type: 'capture-staged-source', draftId, files }),
     release: (draftId) => send({ type: 'release-staged-source', draftId }),
-    requestPreview: (edits, draftId) => requestDiff({ type: 'preview-batch', edits, draftId }),
+    requestPreview: (edits, draftId, strict) =>
+      requestDiff({ type: 'preview-batch', edits, draftId, strict }),
+    onDraft: drafts?.setStaged,
     async apply(edits, reviewId, guided) {
       if (draftNeedsReview && staged.previewTargets().some((target) => !draftInstance(target)))
         throw new Error(
@@ -714,6 +739,26 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       ...(matches(node) ? [node] : []),
       ...findLayers(node.children, source, priorRender),
     ]);
+  }
+
+  function matchDraftTarget(target: DraftSelection): { layer?: Layer; target: DraftSelection } {
+    if (!snapshot.previewReady || snapshot.previewPath !== target.path) return { target };
+    const candidates = findLayers(snapshot.layers, target.source);
+    const shared = target.shared || candidates.length > 1;
+    const layer =
+      candidates.find((candidate) => candidate.instanceId === target.instanceId) ??
+      (!shared && candidates.length === 1 ? candidates[0] : undefined);
+    const visible =
+      layer && !snapshot.protection.invisible.has(layer.instanceId) ? layer : undefined;
+    const instanceId = visible?.instanceId ?? target.instanceId;
+    const nextShared = shared ? true : undefined;
+    return {
+      layer: visible,
+      target:
+        instanceId === target.instanceId && nextShared === target.shared
+          ? target
+          : { ...target, instanceId, shared: nextShared },
+    };
   }
 
   // The save remaps source while previewSource still names the old DOM node.
@@ -877,6 +922,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     if (message.type === 'external-source-change' && typeof message.file === 'string') {
       staged.invalidateReview();
       update({
+        externalSourceRevision: snapshot.externalSourceRevision + 1,
         historyNotice:
           'Changed outside Tenaoshi · ' + message.file + '. Saved diffs describe earlier writes.',
       });
@@ -951,7 +997,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     } else if (
       message.type === 'inspector-style-source' ||
       message.type === 'style-sources' ||
-      message.type === 'inspector-source-excerpt'
+      message.type === 'inspector-source-excerpt' ||
+      message.type === 'draft-revisions'
     ) {
       receiveInspector('server', message);
     } else if (message.type === 'source-preview' && typeof message.requestId === 'string') {
@@ -960,8 +1007,9 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       if (message.success) {
         const files: ChangedFile[] = message.changedFiles || [];
         for (const file of files) digests.set(canonical(file.path), file.newDigest);
-        const remaps = message.selectionRemaps || [];
+        const remaps: SavedRemap[] = message.selectionRemaps || [];
         if (remaps.length) remapsWaitingForRender.push(remaps);
+        if (files.length) watchSaveListeners.forEach((advance) => advance(remaps, files));
         const selection = snapshot.selection;
         if (selection)
           update({
@@ -1491,6 +1539,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
               : 'Element',
           text: typeof data.textContent === 'string' ? data.textContent : undefined,
           textEditable: data.textEditable === true,
+          applicationText: data.applicationText === true,
           sharedInstances: findLayers(snapshot.layers, source, true).length,
         },
         selectedIds,
@@ -1694,6 +1743,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         originalText,
         documentId: snapshot.previewDocumentId,
         unique: findLayers(snapshot.layers, target.source, true).length === 1,
+        omitFromRecovery: change.type === 'text' && !canRecoverText(target),
       });
       return;
     }
@@ -3885,6 +3935,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   }
 
   function canRunShortcut(action: string): action is EditorShortcut {
+    if (action === 'watch-source')
+      return snapshot.previewReady && !snapshot.interacting && !snapshot.insertTool;
     if (action === 'cancel-tool') return !!snapshot.insertTool || !!snapshot.contextMenu;
     if (action === 'undo' || action === 'redo') return !historyCommandBlock(snapshot, action);
     if (!canInsert(snapshot)) return false;
@@ -3896,7 +3948,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   }
 
   function runShortcut(action: EditorShortcut) {
-    if (action === 'auto-layout') void addAutoLayout();
+    if (action === 'watch-source') watchSourceListeners.forEach((open) => open());
+    else if (action === 'auto-layout') void addAutoLayout();
     else if (action === 'undo' || action === 'redo') void changeHistory(action);
     else if (action === 'cancel-tool') setInsertTool(null);
     else if (insertTools.includes(action as InsertTool)) setInsertTool(action as InsertTool);
@@ -3916,7 +3969,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   function onKeyDown(event: KeyboardEvent) {
     // A modal (annotation or staged review) owns the keyboard: Backspace must not delete the layer behind it.
     if (document.querySelector('dialog:modal')) return;
-    const action = editorShortcut(event);
+    const canvas = event.target instanceof Element && !!event.target.closest('.canvas-stage');
+    const action = editorShortcut(event, canvas);
     if (!action || action === 'paste' || !canRunShortcut(action)) return;
     if (action === 'copy') markLayerCopy();
     else event.preventDefault();
@@ -4050,6 +4104,40 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   }
 
   return {
+    onWatchSave(advance: (remaps: SavedRemap[], files: ChangedFile[]) => void) {
+      watchSaveListeners.add(advance);
+      return () => {
+        watchSaveListeners.delete(advance);
+      };
+    },
+    onWatchSource(open: (target?: WatchTarget) => void) {
+      watchSourceListeners.add(open);
+      return () => {
+        watchSourceListeners.delete(open);
+      };
+    },
+    watchCss(target: Extract<WatchTarget, { kind: 'css' }>) {
+      watchSourceListeners.forEach((open) => open(target));
+    },
+    watchJsx(source: string) {
+      const reference = sourceRef(source);
+      if (reference && /\.[jt]sx?$/i.test(reference.file))
+        return { kind: 'jsx' as const, ...reference };
+    },
+    async readWatch(
+      target: WatchTarget,
+      anchor: WatchAnchor | undefined,
+      batch: string | undefined,
+      signal: AbortSignal,
+    ) {
+      const result = await requestDiff(
+        { type: 'watch-source', target, anchor, batch, ...staged.draftForReview() },
+        signal,
+      );
+      if (!result.success) throw new Error(result.error);
+      if (!result.watch) throw new Error('Watch AST is unavailable.');
+      return result.watch;
+    },
     onCommandPalette(open: () => void) {
       commandPaletteListeners.add(open);
       return () => {
@@ -4414,6 +4502,135 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     batchReason,
     arrangeSelected,
     batchStyle,
+    drafts,
+    checkRecoveredStage(saved: SavedStaged) {
+      return previewBatch(saved.entries.map(({ edit }) => edit));
+    },
+    replayRecoveredStage() {
+      const documentId = snapshot.previewDocumentId;
+      if (snapshot.previewReady && documentId) {
+        // Stored targets omit document-local identities. Rebind only a source
+        // that is unique in the verified preview before replaying the draft.
+        for (const target of staged.previewTargets()) {
+          const instanceId = draftInstance({ ...target, unique: true });
+          if (instanceId) Object.assign(target, { instanceId, documentId, unique: true });
+        }
+        staged.replay((target) => {
+          if (snapshot.previewReady && snapshot.previewDocumentId === documentId)
+            return draftInstance(target);
+        });
+      }
+      void staged.review();
+    },
+    recoverySelection(selection: Selection): DraftSelection | undefined {
+      const ref = sourceRef(selection.source);
+      const digest = ref && digests.get(ref.file);
+      if (ref && digest && snapshot.sourceReady)
+        return {
+          file: ref.file,
+          source: selection.source,
+          digest,
+          instanceId: selection.instanceId,
+          path: snapshot.previewPath,
+          shared: selection.sharedInstances > 1 ? true : undefined,
+        };
+    },
+    matchDraftTarget,
+    draftLayerCandidates(target: DraftSelection) {
+      if (!snapshot.previewReady || snapshot.previewPath !== target.path) return [];
+      return findLayers(snapshot.layers, target.source).filter(
+        (layer) => !snapshot.protection.invisible.has(layer.instanceId),
+      );
+    },
+    async verifyManualDraftDestination(field: DraftProperty) {
+      const { target, scope, property } = field;
+      const before = snapshot;
+      const width = frame?.clientWidth;
+      const ref = sourceRef(target.source);
+      if (!width || !ref || ref.file !== target.file || property === 'text') return false;
+      try {
+        const saved = JSON.parse(scope) as unknown;
+        if (
+          !Array.isArray(saved) ||
+          saved[0] !== JSON.stringify(['auto', null, null, width]) ||
+          saved[1] !== 'css'
+        )
+          return false;
+        const context = await readAutoStyleContext(
+          { ...ref, expectedDigest: target.digest },
+          target.instanceId,
+          width,
+        );
+        let mixedRoutes: Awaited<ReturnType<typeof mixedStyleRoutes>> | undefined;
+        if (context.sources.cssModules.length) {
+          const { instanceId } = target;
+          const { measurement } = await readInspector('preview', {
+            type: 'tenaoshi:inspector-rules',
+            instanceId,
+            measureNames: ['direction', 'writing-mode'],
+          });
+          if (!measurement) return false;
+          mixedRoutes = await mixedStyleRoutes(
+            context,
+            {
+              direction: measurement.values.direction,
+              writingMode: measurement.values['writing-mode'],
+            },
+            async (traceNames) =>
+              (
+                await readInspector('preview', {
+                  type: 'tenaoshi:inspector-rules',
+                  instanceId,
+                  traceNames,
+                })
+              ).trace,
+            [property],
+          );
+        }
+        if (
+          context.cascadeIncomplete ||
+          context.sources.tailwind.available ||
+          context.sources.editScopes ||
+          context.sources.stylex.length ||
+          before.previewDocumentId !== snapshot.previewDocumentId ||
+          before.styleRulesRevision !== snapshot.styleRulesRevision ||
+          before.previewStylesRevision !== snapshot.previewStylesRevision ||
+          frame?.clientWidth !== width ||
+          !matchDraftTarget(target).layer
+        )
+          return false;
+        const destination = resolveStyleDestination({ ...context, mixedRoutes }, property);
+        return (
+          destination?.kind === 'css' &&
+          !!destination.destination.rule.cascade &&
+          ruleKey(destination.destination.rule) === saved[2] &&
+          !destinationReadOnly(destination, property) &&
+          field.revisions.some(
+            ({ file, digest }) =>
+              file === destination.destination.source.file &&
+              digest === destination.destination.source.digest,
+          )
+        );
+      } catch {
+        return false;
+      }
+    },
+    recoveryFile(source?: string) {
+      return source ? sourceRef(source)?.file : undefined;
+    },
+    async recoveryRevisions(files: string[]) {
+      const result = new Map<string, string | null>();
+      for (let offset = 0; offset < files.length; offset += MAX_STAGED_OPERATIONS) {
+        const batch = files.slice(offset, offset + MAX_STAGED_OPERATIONS);
+        const { revisions } = await readInspector('server', {
+          type: 'draft-revisions',
+          files: batch,
+        });
+        if (revisions?.length !== batch.length) throw Error('Could not check draft sources.');
+        batch.forEach((file, index) => result.set(file, revisions[index]));
+      }
+      return result;
+    },
     sourceDigest(file: string) {
       return digests.get(canonical(file));
     },

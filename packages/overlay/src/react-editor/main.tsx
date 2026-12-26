@@ -1,3 +1,5 @@
+import { DraftRecovery } from './draft-recovery.js';
+import { openDraftStorage } from './draft-storage.js';
 import { useMessages, detailError, notice, useLanguage, setLanguage } from './language.js';
 import { MotionEditor } from './motion-editor.js';
 import { SvgEditor } from './svg-editor.js';
@@ -5,6 +7,7 @@ import { GitReview } from './git-review.js';
 import { ImageAssets } from './image-assets.js';
 import { DesignTokens } from './design-tokens.js';
 import { PreviewAccess } from './preview-access.js';
+import { WatchAst } from './watch-ast.js';
 import { BoardMove } from './board-move.js';
 import { ViewportSizes } from './viewport-sizes.js';
 import { PageBoards } from './page-boards.js';
@@ -537,6 +540,7 @@ function Canvas({
       )
     : 1;
   const navigation = useCanvasNavigation({
+    drafts: editor.drafts,
     scene,
     artboard,
     frame,
@@ -1385,7 +1389,8 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
   const styleScope = useStyleScope(editor, snapshot, previewViewport.width);
   const capturing = useRef(false);
   const pendingAnnotationJump = useRef<string | undefined>(undefined);
-  const annotations = useAnnotations(config, rightTab === 'annotations');
+  const [watchingSource, setWatchingSource] = useState(false);
+  const annotations = useAnnotations(config, rightTab === 'annotations' || watchingSource, editor);
   const properties = useResizable({
     ...layoutWidths.properties,
     defaultSize: initialArrangement.properties.width,
@@ -1623,6 +1628,11 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                   else setTheme(setting);
                 }}
               />
+              <DraftRecovery
+                editor={editor}
+                notes={annotations}
+                showAnnotations={showAnnotationPanel}
+              />
               <span className="document-tab" title={snapshot.title}>
                 <Icon icon={File} size="sm" />
                 <span>{snapshot.title}</span>
@@ -1724,6 +1734,12 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                 (previewProblem && !snapshot.previewRetrying)) && (
                 <span role="status">{t('Check Project Health for recovery details.')}</span>
               )}
+              <WatchAst
+                editor={editor}
+                snapshot={snapshot}
+                annotations={annotations.annotations}
+                onVisibility={setWatchingSource}
+              />
               <ProjectHealth editor={editor} snapshot={snapshot} sharing={sharingPreview} />
               <WorkspaceLayoutPicker arrangement={arrangement} apply={applyArrangement} />
               <WhatsNew
@@ -1965,11 +1981,13 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
 
 const config = JSON.parse(document.getElementById('editor-config')!.textContent!) as EditorConfig;
 loadWorkspace(config.workspaceId);
-const editor = createEditorSession(config, location);
-const stop = editor.start();
-window.addEventListener('pagehide', (event) => {
-  if (!event.persisted) stop();
+void openDraftStorage(config.workspaceId, config.token).then((drafts) => {
+  const editor = createEditorSession(config, location, drafts);
+  const stop = editor.start();
+  window.addEventListener('pagehide', (event) => {
+    if (!event.persisted) stop();
+  });
+  createRoot(document.getElementById('editor-root')!).render(
+    <Editor editor={editor} config={config} />,
+  );
 });
-createRoot(document.getElementById('editor-root')!).render(
-  <Editor editor={editor} config={config} />,
-);

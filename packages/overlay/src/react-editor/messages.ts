@@ -1,6 +1,69 @@
 import { projectHealthJapanese } from './project-health-messages.js';
 
 export const japanese: Readonly<Record<string, string>> = {
+  'Skip the first edit guide before restoring Staged inputs. Your draft is still saved.':
+    'Staged の入力を復元するには、先に初回編集ガイドをスキップしてください。下書きは退避したままです。',
+  'Inputs for another page or writeback mode are still waiting to be restored.':
+    '別のページや書き込みモードの入力は、復元待ちのままです。',
+  'Some inputs are still saved. Their source renders multiple layers and the original layer could not be identified.':
+    '元のレイヤーを特定できない入力があります。同じソースから複数のレイヤーが描画されるため、その入力は退避したままです。',
+  'Layer for {0} {1}': '{0} {1} の復元先レイヤー',
+  'Choose a layer': 'レイヤーを選択',
+  'The saved write destination could not be verified for this layer. The input is still saved.':
+    'このレイヤーで元の保存先を確認できませんでした。入力は退避したままです。',
+  'To use the saved values, first apply or discard the following items to switch writeback modes.':
+    '退避した値で置き換えるには、先に次の項目を確定または破棄して、保存方法を切り替えてください。',
+  'Some properties have both a current and a saved input.':
+    '同じプロパティに現在の入力と退避した入力があります。',
+  'Current input {0}': '現在の入力 {0}',
+  'Saved input {0}': '退避した入力 {0}',
+  'Keep current inputs and restore matching items': '現在の入力を残し、一致する項目を復元',
+  'Replace current inputs with saved values': '現在の入力を退避した値で置き換える',
+  'This annotation was already saved with different text.': 'この注釈は別の本文で保存済みです。',
+  'Review recovered draft': '退避した下書きを確認',
+  'Drafts are kept in this browser tab for 7 days. Choose Discard to delete this draft now.':
+    '下書きはこのブラウザータブで7日間保持されます。すぐに削除するには「破棄」を選んでください。',
+  'Unfinished property inputs': '入力途中のプロパティ',
+  'Restore draft': '下書きを復元',
+  'Discard conflicts and restore matching items': '競合を破棄し、一致する項目を復元',
+  'These draft items conflict with the current source or editing target.':
+    '現在のソースまたは編集対象と一致しない項目があります。',
+  'Could not check draft sources. Try again when the editor is ready.':
+    '下書きのソースを確認できませんでした。エディターが接続されたら再試行してください。',
+  'Could not store drafts in this tab. Browser storage may be full or unavailable.':
+    '下書きを退避できませんでした。ブラウザーの保存容量が不足しているか、保存機能を利用できません。',
+
+  'The watched CSS declaration is missing.': '監視中のCSS宣言が見つかりません。',
+  'Watch CSS declaration': 'CSS宣言を監視',
+  'Watch selected JSX': '選択中のJSXを監視',
+  Changes: '変更差分',
+  Saved: '保存済み',
+  'AI proposal': 'AI提案',
+  'Watch view': '監視の表示',
+  'Source version': 'ソースの版',
+  'Proposal batch': '提案バッチ',
+  'Proposal group': '提案グループ',
+  'Group {0}': 'グループ {0}',
+  'Pin target': '対象を固定',
+  'Unpin target': '固定を解除',
+  'Copy position': '位置をコピー',
+  Copied: 'コピーしました',
+  'Open in VS Code': 'VS Codeで開く',
+  'Could not copy the position.': '位置をコピーできませんでした。',
+  'Updating previous result…': '前回の結果を更新中…',
+  'Stale result. {0}': '古い結果です。{0}',
+  'Source excerpt truncated.': 'ソースの抜粋を省略しました。',
+  'No changes to this target in this version.': 'この版では対象に変更がありません。',
+  'No staged changes for this file.': 'このファイルにはステージ済みの変更がありません。',
+  'No pending proposals for this file.': 'このファイルには未適用の提案がありません。',
+  'Select one JSX element or watch a CSS declaration from Property details.':
+    'JSXを1つ選ぶか、プロパティ詳細からCSS宣言を監視してください。',
+  'External changes conflict with this draft. Showing the draft against its original source.':
+    '外部変更と下書きが競合しています。編集開始時のソースを基準に下書きを表示しています。',
+  'The source changed after this proposal was prepared.': '提案の作成後にソースが変更されました。',
+  'The JSX element could not be matched in this source version.':
+    'このソース版でJSX要素を特定できませんでした。',
+
   'The Git checkout changed after editing began.':
     '編集開始後にGitのチェックアウト先が変わりました。',
   'The file or its source path no longer exists.': 'ファイルまたは元のパスが見つかりません。',

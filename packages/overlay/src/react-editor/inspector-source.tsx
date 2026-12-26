@@ -299,6 +299,23 @@ function PropertyDetails({
             selection={selection}
           />
         ))}
+        {!pending && css && (
+          <button
+            type="button"
+            className="property-scope"
+            onClick={() =>
+              editor.watchCss({
+                kind: 'css',
+                file: css.source.file,
+                selector: css.rule.selector,
+                media: css.rule.media,
+                property: key,
+              })
+            }
+          >
+            {t('Watch CSS declaration')}
+          </button>
+        )}
         {!pending && impactRule && (
           <SharedImpact
             editor={editor}
@@ -768,6 +785,35 @@ export function useInspectorSource(
   const styleAccess: FieldContext['styleAccess'] = selection
     ? {
         scoped,
+        recovery(property) {
+          const destination = resolve(property);
+          if (!scope.ready || !destination) return;
+          const files = new Map<string, string>();
+          if (destination.kind === 'css') {
+            files.set(destination.destination.source.file, destination.destination.source.digest);
+          } else if (destination.kind === 'new-rule') {
+            const digest =
+              scope.sources?.stylesheets.find(({ file }) => file === destination.file)?.digest ??
+              editor.sourceDigest(destination.file);
+            if (!digest) return;
+            files.set(destination.file, digest);
+          } else if (destination.kind === 'tailwind') {
+            for (const usage of scope.sources?.editScopes?.usages ?? [])
+              if (usage.expectedDigest) files.set(usage.file, usage.expectedDigest);
+          }
+          const identity =
+            destination.kind === 'css'
+              ? ruleKey(destination.destination.rule)
+              : destination.kind === 'stylex'
+                ? [destination.source.variable, destination.source.key]
+                : destination.kind === 'new-rule'
+                  ? [destination.file, destination.selector, destination.media]
+                  : [destination.breakpoint, destination.state];
+          return {
+            scope: JSON.stringify([sourceKey, destination.kind, identity]),
+            revisions: [...files].map(([file, digest]) => ({ file, digest })),
+          };
+        },
         inspect: inspectProperty,
         block: editBlock,
         reason(property) {

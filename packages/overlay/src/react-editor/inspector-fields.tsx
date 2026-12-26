@@ -1,5 +1,12 @@
 import { notice, useMessages } from './language.js';
-import { startTransition, useActionState, useId, useOptimistic, useState } from 'react';
+import {
+  startTransition,
+  useActionState,
+  useId,
+  useOptimistic,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
 import { IconButton } from '@astryxdesign/core/IconButton';
@@ -8,8 +15,9 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { hasErrorCode, parseColor } from '@tenaoshi/core';
 import { RotateCcw } from 'lucide-react';
 import type { EditorSession } from './session.js';
-import type { Selection, StyleProperty } from './editor-model.js';
+import { canRecoverText, type Selection, type StyleProperty } from './editor-model.js';
 import { EditRecovery, type EditBlock } from './edit-recovery.js';
+import type { SourceRevision } from './draft-storage.js';
 
 export interface FieldContext {
   editor: EditorSession;
@@ -25,6 +33,7 @@ export interface FieldContext {
     warning?(property: StyleProperty): string | undefined;
     inspect?(property: StyleProperty): void;
     scoped?: boolean;
+    recovery?(property: StyleProperty): { scope: string; revisions: SourceRevision[] } | undefined;
     canReset?(property: StyleProperty): boolean;
     reset?(property: StyleProperty): Promise<void>;
   };
@@ -40,6 +49,8 @@ export function inspectOnActivation({ styleAccess }: FieldContext, property: Sty
     onClickCapture: () => styleAccess?.inspect?.(property),
   };
 }
+
+const noSubscription = () => () => {};
 
 type FieldProps = FieldContext & { property: StyleProperty; label: string };
 type FieldFormat = 'length' | 'css' | 'grid' | 'percent' | 'color';
@@ -187,6 +198,45 @@ export function StyleWarning({
   return warning ? <p className="field-warning">{t(warning)}</p> : null;
 }
 
+export function usePropertyDraft(
+  { editor, selection, styleAccess }: FieldContext,
+  property: StyleProperty | 'text',
+) {
+  const [input, setInput] = useState<{ key: string; value: string } | null>(null);
+  const target = editor.recoverySelection(selection);
+  const source =
+    property === 'text' ? { scope: 'text', revisions: [] } : styleAccess?.recovery?.(property);
+  const mode = editor.staged.getSnapshot().mode;
+  const field = target &&
+    source &&
+    (property !== 'text' || canRecoverText(selection)) && {
+      ...source,
+      target,
+      property,
+      mode,
+      value: '',
+    };
+  const recovered = useSyncExternalStore(editor.drafts?.subscribe ?? noSubscription, () =>
+    editor.drafts?.getProperty(field || undefined),
+  );
+  const key = JSON.stringify([
+    editor.getSnapshot().previewPath,
+    selection.instanceId,
+    selection.source,
+    property,
+    source?.scope,
+  ]);
+  // A stored draft owns the field. Do not keep a second value that can reappear in another mode.
+  if (recovered !== undefined && input?.key === key) setInput(null);
+  function setDraft(value: string | null) {
+    setInput((current) =>
+      value !== null ? { key, value } : current?.key === key ? null : current,
+    );
+    if (field) editor.drafts?.setProperty(field, value);
+  }
+  return [recovered ?? (input?.key === key ? input.value : null), setDraft] as const;
+}
+
 export function StyleInput({
   axis,
   format = 'length',
@@ -208,7 +258,7 @@ export function StyleInput({
   const { value, pending, error, reason, block, conflict, saveStyles, reset } =
     useStyleAction(props);
   const reasonId = useId();
-  const [draft, setDraft] = useState<string | null>(null);
+  const [draft, setDraft] = usePropertyDraft(props, props.property);
   const observed = inputValue(value, format);
   const visual = draft ?? observed;
   const disabled = props.disabled || pending || !!reason;
