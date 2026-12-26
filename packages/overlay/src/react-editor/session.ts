@@ -1955,11 +1955,16 @@ export function createEditorSession(
     signal?: AbortSignal,
     viewport?: { width: number; height?: number },
   ) {
-    const { rules, stylesheets, cascadeIncomplete } = await readInspector(
-      'preview',
-      { type: 'tenaoshi:inspector-rules', instanceId, viewport },
-      signal,
+    return normalizeStyleRules(
+      await readInspector(
+        'preview',
+        { type: 'tenaoshi:inspector-rules', instanceId, viewport },
+        signal,
+      ),
     );
+  }
+
+  function normalizeStyleRules({ rules, stylesheets, cascadeIncomplete }: InspectorResponse) {
     return {
       rules: Array.isArray(rules) ? rules.slice(0, 60) : [],
       cascadeIncomplete: cascadeIncomplete === true || (Array.isArray(rules) && rules.length > 60),
@@ -2144,10 +2149,11 @@ export function createEditorSession(
     width: number,
     readSources = inspectStyleSources(ref),
     viewport?: { width: number; height?: number },
+    rulesSnapshot?: ReturnType<typeof normalizeStyleRules>,
   ) {
     const [sources, preview] = await Promise.all([
       readSources,
-      styleRules(instanceId, undefined, viewport),
+      rulesSnapshot ?? styleRules(instanceId, undefined, viewport),
     ]);
     const entries = await readAuthoredCssRules(preview.rules, sources, width);
     const rules = entries.flatMap((entry) => (entry.destination ? [entry.destination] : []));
@@ -2215,14 +2221,16 @@ export function createEditorSession(
           const viewport = { width, height };
           const needsFlow =
             preferred === 'auto' && group.some(({ property }) => hasLogicalAlias(property));
-          const { measurement, owners, flowTrace } = await readInspector('preview', {
+          const preview = await readInspector('preview', {
             type: 'tenaoshi:inspector-rules',
             instanceId,
             measureNames: ['direction', 'writing-mode'],
             includeOwners: true,
+            includeRules: true,
             traceFlow: needsFlow,
             viewport,
           });
+          const { measurement, owners, flowTrace } = preview;
           if (!measurement) return group.map((check) => ({ check, current: undefined }));
           const componentOwners = owners?.map((owner) => ({
             ...owner,
@@ -2235,6 +2243,7 @@ export function createEditorSession(
             width,
             inspectStyleSources(editRef, componentOwners),
             viewport,
+            preview.rules && normalizeStyleRules(preview),
           );
           const { selected: scope } = componentScope(
             tailwindScopeOptions(auto.sources),

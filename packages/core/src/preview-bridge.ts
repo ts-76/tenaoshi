@@ -2105,11 +2105,21 @@ export function tenaoshiBridge(
             flowTrace = { ancestors, complete: !node && inspected.getRootNode() === document };
           }
         }
+        const stylesheets: string[] = [];
+        const rules =
+          inspected && e.data.includeRules
+            ? inspectorRules(window, inspected, stylesheets, 61, mediaMatches)
+            : undefined;
         postToEditor(
           {
             type: 'tenaoshi:inspector-rules-result',
             requestId: e.data.requestId,
             measurement,
+            ...(rules && {
+              rules: rules.slice(0, 60),
+              cascadeIncomplete: rules.length > 60,
+              stylesheets,
+            }),
             flowTrace,
             owners: inspected && e.data.includeOwners ? tenaoshiOwners(inspected) : undefined,
           },
