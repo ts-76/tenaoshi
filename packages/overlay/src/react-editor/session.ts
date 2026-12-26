@@ -698,7 +698,7 @@ export function createEditorSession(
       if (mirror && 'type' in message && message.type === 'tenaoshi:optimistic-text')
         sendToComparisonBoards(message);
       if ('type' in message && message.type === 'tenaoshi:clear-text-preview')
-        sendToComparisonBoards({ type: message.type }, true);
+        sendToComparisonBoards({ ...message, channel: 'staged' }, true);
     },
     capture: (draftId, files) => send({ type: 'capture-staged-source', draftId, files }),
     release: (draftId) => send({ type: 'release-staged-source', draftId }),
@@ -3431,22 +3431,40 @@ export function createEditorSession(
     else if (target.sharedInstances === 1) sendToComparisonBoards(message);
   }
 
-  function writeText(
+  async function writeText(
     target: Selection,
     value: string,
     originalText?: string,
     wholeLiteral = false,
   ) {
-    return editProperties(
-      target,
-      { type: 'text', value, wholeLiteral },
-      () => {
-        const selection = snapshot.selection;
-        if (selection?.instanceId === target.instanceId)
-          update({ selection: { ...selection, text: value } });
-      },
-      originalText,
-    );
+    const mirror = !snapshot.stagedMode && canEditCanvasSelection(snapshot, target);
+    if (mirror)
+      sendToComparisonBoards({
+        type: 'tenaoshi:optimistic-text',
+        channel: 'instant',
+        source: target.previewSource,
+        value,
+      });
+    let saved = false;
+    try {
+      await editProperties(
+        target,
+        { type: 'text', value, wholeLiteral },
+        () => {
+          const selection = snapshot.selection;
+          if (selection?.instanceId === target.instanceId)
+            update({ selection: { ...selection, text: value } });
+        },
+        originalText,
+      );
+      saved = true;
+    } finally {
+      if (mirror)
+        sendToComparisonBoards(
+          { type: 'tenaoshi:clear-text-preview', channel: 'instant', keep: saved },
+          true,
+        );
+    }
   }
 
   async function saveCanvasText(edit: {

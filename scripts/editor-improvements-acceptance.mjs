@@ -465,6 +465,50 @@ async function runAcceptance() {
     assert.equal(await read(), source);
     assert.equal(await read('app.css'), css);
   }
+  const stageBoardText = async () => {
+    await select('Static child');
+    await page.getByLabel('Writeback mode').selectOption('staged');
+    await page.getByRole('textbox', { name: 'Text content', exact: true }).fill('Board draft');
+    const started = await page.evaluate(() => performance.timeOrigin + performance.now());
+    await btn('Apply text').click();
+    assert.equal(
+      await pollPreview(() => child.textContent(), (value) => value === 'Board draft'),
+      'Board draft',
+    );
+    return started;
+  };
+  const discardBoardText = async () => {
+    await btn('Review changes').click();
+    await btn('Discard changes').click();
+    assert.equal(
+      await pollPreview(() => child.textContent(), (value) => value === 'Static child'),
+      'Static child',
+    );
+    await page.getByLabel('Writeback mode').selectOption('instant');
+  };
+  await mirror.evaluate((el) => {
+    const observer = new MutationObserver(() => {
+      if (el.textContent !== 'Board draft') return;
+      el.dataset.previewArrival = String(performance.timeOrigin + performance.now());
+      observer.disconnect();
+    });
+    observer.observe(el, { childList: true, characterData: true, subtree: true });
+  });
+  const boardEditStarted = await stageBoardText();
+  assert.equal(
+    await pollPreview(() => mirror.textContent(), (value) => value === 'Board draft'),
+    'Board draft',
+  );
+  const elapsed = Number(await mirror.getAttribute('data-preview-arrival')) - boardEditStarted;
+  assert.ok(Number.isFinite(elapsed) && elapsed >= 0);
+  await discardBoardText();
+  assert.equal(
+    await pollPreview(() => mirror.textContent(), (value) => value === 'Static child'),
+    'Static child',
+  );
+  assert.equal(await read(), source);
+  console.log('PASS same-page staged text and discard; editor to comparison board: %d ms', elapsed);
+
   await compare.click();
   console.log('PASS live and comparison previews follow the OS color scheme');
   diagnostics.step('multiple boards and appearance');
@@ -499,6 +543,11 @@ async function runAcceptance() {
   const pricingBoard = '/pricing|390|640|rgb(17, 17, 17)';
   await checkBoard(child, homeBoard);
   await checkBoard(mirror, pricingBoard);
+  await stageBoardText();
+  assert.equal(await mirror.textContent(), 'Static child');
+  await discardBoardText();
+  console.log('PASS staged text skips a different page with the same source');
+
   await page.getByLabel('Editor appearance').selectOption('dark');
   await checkBoard(child, homeBoard);
   await checkBoard(mirror, pricingBoard);

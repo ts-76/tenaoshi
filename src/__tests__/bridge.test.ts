@@ -156,7 +156,7 @@ describe('Bridge Script Syntax & Integrity', () => {
     targets.pop();
     await deliver(boardUrl, { ...text, instanceId: 'editing-frame', previousValue: 'Wrong' });
     expect(target.textContent).toBe('Preview');
-    await deliver(boardUrl, { type: 'tenaoshi:clear-text-preview', keep: true });
+    await deliver(boardUrl, { type: 'tenaoshi:clear-text-preview' });
     expect(target.textContent).toBe('Original');
     await deliver(boardUrl, {
       type: 'tenaoshi:preview-style',

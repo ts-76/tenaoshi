@@ -92,6 +92,13 @@ export function tenaoshiBridge(
   window.__tenaoshi_initialized__ = true;
   var elementInstances = createElementInstances();
   var previewOverrides = createPreviewOverrides();
+  var comparisonInstantText = createPreviewOverrides();
+  var comparisonStyles = new Set<Element>();
+  var comparisonPreviewUrl: string | undefined;
+  function clearComparisonStyles() {
+    for (const element of comparisonStyles) previewOverrides.clearStyle(element, 'canvas');
+    comparisonStyles.clear();
+  }
   var previewDocumentId = Math.random().toString(36).slice(2);
   function postToEditor(message, origin) {
     window.parent.postMessage({ ...message, documentId: previewDocumentId }, origin);
@@ -462,6 +469,12 @@ export function tenaoshiBridge(
     };
   }
   function sendAnnotationViewport(force) {
+    if (comparisonPreviewUrl && comparisonPreviewUrl !== window.location.href) {
+      clearComparisonStyles();
+      previewOverrides.clearText();
+      comparisonInstantText.clearText();
+      comparisonPreviewUrl = undefined;
+    }
     var viewport = annotationViewport();
     if (!viewport) return;
     var position = { ...viewport, title: document.title };
@@ -1585,16 +1598,16 @@ export function tenaoshiBridge(
       if (e.data.url !== window.location.href) return;
       const operation = e.data.operation;
       if (!operation) return;
+      comparisonPreviewUrl = e.data.url;
       if (operation.type === 'tenaoshi:clear-text-preview') {
-        previewOverrides.clearText();
+        if (operation.channel !== 'instant') previewOverrides.clearText(operation.keep === true);
+        if (operation.channel !== 'staged') comparisonInstantText.clearText(operation.keep === true);
         return;
       }
       const source = operation.sourceId || operation.source;
       if (!source) {
         if (operation.type === 'tenaoshi:clear-preview' && operation.channel === 'canvas') {
-          document.querySelectorAll('[style]').forEach(function (el) {
-            previewOverrides.clearStyle(el, 'canvas');
-          });
+          clearComparisonStyles();
         }
         return;
       }
@@ -1606,14 +1619,18 @@ export function tenaoshiBridge(
       );
       if (matches.length !== 1) return;
       const target = matches[0];
-      if (operation.type === 'tenaoshi:optimistic-text' && typeof operation.value === 'string')
-        previewOverrides.previewText(target, operation.value);
+      if (operation.type === 'tenaoshi:optimistic-text' && typeof operation.value === 'string') {
+        const overrides = operation.channel === 'instant' ? comparisonInstantText : previewOverrides;
+        overrides.previewText(target, operation.value);
+      }
       if (
         operation.type === 'tenaoshi:preview-style' &&
         operation.channel === 'canvas' &&
         operation.styles
-      )
+      ) {
         previewOverrides.applyStyle(target, operation.styles, 'canvas');
+        comparisonStyles.add(target);
+      }
       return;
     }
     if (e.data.type === 'tenaoshi:reload-preview') {
