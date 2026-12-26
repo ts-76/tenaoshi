@@ -26,7 +26,6 @@ import {
 } from './responsive-boards.js';
 import {
   useCallback,
-  useDeferredValue,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
@@ -174,7 +173,7 @@ function Layers({
   const [search, setSearch] = useState('');
   const [showTools, setShowTools] = useState(false);
   const [focusLayer, setFocusLayer] = useState<string>();
-  const query = useDeferredValue(search.trim().toLowerCase());
+  const query = search.trim().toLowerCase();
   // Runtime instance IDs are random per document. Persist only authored locations
   // plus their occurrence, never the page text, route, or protection state.
   const layerKeys = useMemo(() => {
@@ -196,7 +195,6 @@ function Layers({
   const scroll = useRef<HTMLDivElement>(null);
   const targets = useMemo(() => layerMoveTargets(snapshot.layers), [snapshot.layers]);
   const canReorder =
-    !search.trim() &&
     !query &&
     revealed &&
     snapshot.connection === 'ready' &&
