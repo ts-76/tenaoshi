@@ -44,6 +44,9 @@ Add the release version, UTC publication date, and English and Japanese notes to
 [`release-notes.json`](packages/overlay/src/react-editor/release-notes.json). Keep releases newest
 first, and use related pull request numbers in `prs`. The editor bundles this file. A note may use
 the `annotations` feature ID to offer a shortcut to that panel when it is available.
+Use `targets` (`vite`, `astro`, `next`, `tailwind`, or `mcp`) for notes about specific setups.
+Set `migration: true` on any note that calls for action when upgrading. The editor always shows
+these notes and the breaking changes for the update range.
 
 ```sh
 node scripts/release-notes.mjs --write

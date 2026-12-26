@@ -26,6 +26,8 @@ export interface CheckResult<T> {
   previous?: boolean;
 }
 
+export type ProjectTechnology = 'vite' | 'astro' | 'next' | 'tailwind' | 'mcp';
+
 export interface UpdateReport {
   running?: BuildIdentity;
   installed?: InstalledBuild;
@@ -34,4 +36,6 @@ export interface UpdateReport {
   latest: CheckResult<PublishedVersion>;
   next?: CheckResult<PublishedVersion | null>;
   main: CheckResult<MainVersion>;
+  history?: CheckResult<string[]>;
+  projectTechnologies?: ProjectTechnology[];
 }

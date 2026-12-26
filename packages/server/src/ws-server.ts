@@ -48,6 +48,7 @@ import { getEditorAsset } from './editor-assets.js';
 import { maintainRegistryFile } from './registry-file.js';
 import { previewListening, projectHealth } from './project-health.js';
 import { UpdateChecks } from './update-check.js';
+import { migrationProject } from './migration-project.js';
 import type { EditCallback, EditChange } from '@tenaoshi/core';
 
 interface SocketDraft {
@@ -573,20 +574,28 @@ export class TenaoshiServer {
               res.writeHead(400).end();
               return;
             }
-            void updates
-              .report(this.projectPaths.root, mode, requestUrl.searchParams.get('preview') === '1')
-              .then(
-                (report) => {
-                  res
-                    .writeHead(200, {
-                      'Content-Type': 'application/json; charset=utf-8',
-                      'Cache-Control': 'no-store',
-                      'X-Content-Type-Options': 'nosniff',
-                    })
-                    .end(JSON.stringify(report));
-                },
-                () => res.writeHead(500).end(),
-              );
+            const root = this.projectPaths.root;
+            void Promise.all([
+              updates.report(root, mode, requestUrl.searchParams.get('preview') === '1'),
+              updates.publishedVersions(mode),
+            ]).then(
+              ([report, history]) => {
+                res
+                  .writeHead(200, {
+                    'Content-Type': 'application/json; charset=utf-8',
+                    'Cache-Control': 'no-store',
+                    'X-Content-Type-Options': 'nosniff',
+                  })
+                  .end(
+                    JSON.stringify({
+                      ...report,
+                      history,
+                      projectTechnologies: migrationProject(root),
+                    }),
+                  );
+              },
+              () => res.writeHead(500).end(),
+            );
             return;
           }
           if (pathname === '/__tenaoshi/api/annotations' || pathname === '/__tenaoshi/mcp') {

@@ -22,15 +22,20 @@ const mainVersion = z.object({
   source: sha.optional(),
   relation: z.enum(['ahead', 'same', 'unknown']),
 });
+const versions = z.array(z.string().refine((version) => valid(version) === version));
+const packageHistory = z.object({
+  name: z.literal('tenaoshi'),
+  versions: z.record(z.string(), z.unknown()),
+});
 type Publication = z.infer<typeof published>;
 type CheckMode = 'local' | 'auto' | 'manual';
 
-async function getJson(url: string, absent = false) {
+async function getJson(url: string, absent = false, accept = 'application/json') {
   // Keep lookup URLs, headers and identifiers independent of the edited app.
   const response = await fetch(url, {
     redirect: 'error',
     signal: AbortSignal.timeout(4000),
-    headers: { Accept: 'application/json' },
+    headers: { Accept: accept },
   });
   if (response.status === 404 && absent) return null;
   if (!response.ok) throw new Error('Public version lookup failed.');
@@ -205,6 +210,7 @@ export class UpdateChecks {
   private readonly latest: PublicCheck<Publication>;
   private readonly next: PublicCheck<Publication | null>;
   private readonly main: PublicCheck<z.infer<typeof mainVersion>>;
+  private readonly history: PublicCheck<string[]>;
 
   constructor(
     directory = join(
@@ -216,6 +222,16 @@ export class UpdateChecks {
     this.latest = new PublicCheck(join(directory, 'latest.json'), published);
     this.next = new PublicCheck(join(directory, 'next.json'), published.nullable());
     this.main = new PublicCheck(join(directory, 'main.json'), mainVersion);
+    this.history = new PublicCheck(join(directory, 'history.json'), versions);
+  }
+
+  publishedVersions(mode: CheckMode) {
+    return this.history.read(mode, '', async () => {
+      const data = packageHistory.parse(
+        await getJson(registry + '/tenaoshi', false, 'application/vnd.npm.install-v1+json'),
+      );
+      return versions.parse(Object.keys(data.versions));
+    });
   }
 
   async report(root: string, mode: CheckMode, preview: boolean): Promise<UpdateReport> {

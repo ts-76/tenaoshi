@@ -14,6 +14,11 @@ const translation = z.strictObject({ en: text, ja: text });
 const note = translation.extend({
   prs: z.array(z.number().int().positive()),
   feature: z.string().min(1).optional(),
+  targets: z
+    .array(z.enum(['vite', 'astro', 'next', 'tailwind', 'mcp']))
+    .min(1)
+    .optional(),
+  migration: z.literal(true).optional(),
 });
 const releaseData = z.strictObject({
   headings: z.record(category, translation),
