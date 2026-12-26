@@ -68,7 +68,7 @@ export interface StagedConflict {
   draft: SourcePreviewFile[];
   external: SourcePreviewFile[];
   externalOmitted?: boolean;
-  reason?: 'branch' | 'missing' | 'overlap' | 'unmatched';
+  reason?: 'branch' | 'missing' | 'overlap' | 'unmatched' | 'dependency';
   file?: string;
 }
 

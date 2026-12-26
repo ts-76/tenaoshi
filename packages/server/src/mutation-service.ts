@@ -404,7 +404,8 @@ export class MutationService {
           continue;
         }
         if (latest.digest === op.expectedDigest) proposed.push(op);
-        else if (strict || op.change.cvaTarget) block('overlap', source.file);
+        else if (op.change.cvaTarget) block('dependency', source.file);
+        else if (strict) block('overlap', source.file);
         else if (!reason) {
           const match = matchStagedTarget(source.file, source.before, latest.before, op);
           if (typeof match === 'string') block(match, source.file);
@@ -423,7 +424,7 @@ export class MutationService {
               throw new Error('The cva source exceeds the review limit.');
             const before = fs.readFileSync(original.file, 'utf8');
             if (contentDigest(before) !== dependency.expectedDigest) {
-              block('overlap', original.file);
+              block('dependency', original.file);
               if (!external.some(({ file }) => file === relative(original.file)))
                 external.push({
                   file: relative(original.file),

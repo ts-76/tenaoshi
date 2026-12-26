@@ -17,6 +17,7 @@ import './staged-controls.css';
 
 const conflictReasons = {
   branch: 'The Git checkout changed after editing began.',
+  dependency: 'A source file used by this cva edit changed after editing began.',
   missing: 'The file or its source path no longer exists.',
   overlap: 'The draft and current source change the same property or text.',
   unmatched: 'The original target could not be matched safely in the current source.',

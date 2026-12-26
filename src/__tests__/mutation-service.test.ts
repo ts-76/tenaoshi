@@ -993,7 +993,7 @@ test.each(['Button.tsx', 'barrel.ts', 'styles.ts'] as const)(
     const second = f.service.reviewStaged(f.draft, [f.operation]);
     expect(second.reviewed).toBeUndefined();
     if (!second.result.success) throw new Error(second.result.error);
-    expect(second.result.conflict?.reason).toBe('overlap');
+    expect(second.result.conflict?.reason).toBe('dependency');
     const result = await f.service.execute('stale-cva', [f.operation], first.reviewed);
     expect(result.code).toBe('STALE_DIGEST');
     expect(f.read('styles.ts')).not.toContain('"p-4"');
