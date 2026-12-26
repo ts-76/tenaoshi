@@ -230,6 +230,11 @@ body {
   overflow: auto;
   overscroll-behavior: contain;
 }
+.inspector-destination {
+  max-block-size: 45%;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
 .layer-scroll {
   --layer-step: min(12px, 4.5cqi);
   --layer-toggle: 22px;

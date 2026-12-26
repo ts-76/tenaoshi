@@ -778,6 +778,13 @@ function InspectorView({ editor, snapshot, styleScope, hasHeader = true }: Inspe
           <SaveHint snapshot={snapshot} />
         </div>
       )}
+      {sourceControl &&
+        context &&
+        !snapshot.selectionLocked &&
+        !snapshot.insertTool &&
+        snapshot.selectedIds.length === 1 && (
+          <div className="inspector-destination">{sourceControl}</div>
+        )}
       {snapshot.selectionLocked && !snapshot.insertTool ? (
         <p className="panel-message" role="status">
           {lockReason}
@@ -872,7 +879,6 @@ function InspectorView({ editor, snapshot, styleScope, hasHeader = true }: Inspe
               />
             )}
           </section>
-          {sourceControl}
           <Fragment key={sourceKey}>
             <section className="inspector-section">
               <div className="inspector-section-heading">

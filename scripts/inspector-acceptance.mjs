@@ -83,7 +83,27 @@ try {
     .waitFor();
   assert.equal(await readFile(filename, 'utf8'), original);
   assert.equal(await readFile(stylesheet, 'utf8'), originalCss);
-  await page.getByLabel('表示言語', { exact: true }).selectOption('en');
+  const destination = page.locator('.inspector-destination');
+  const scroll = page.locator('.inspector-scroll');
+  for (const locale of ['ja', 'en']) {
+    if (locale === 'en') {
+      await page.getByLabel('表示言語', { exact: true }).selectOption('en');
+    }
+    const editIn = destination.getByLabel(
+      locale === 'ja' ? 'スタイルの編集先' : 'Edit styles in',
+      { exact: true },
+    );
+    await editIn.waitFor();
+    const before = await destination.boundingBox();
+    assert.ok(before);
+    await scroll.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    assert.ok(await scroll.evaluate((element) => element.scrollTop > 0));
+    assert.deepEqual(await destination.boundingBox(), before);
+    await editIn.focus();
+    assert.ok(await page.locator('.inspector-destination :focus').count());
+  }
   await width.fill('240');
   await width.press('Enter');
   await heading
