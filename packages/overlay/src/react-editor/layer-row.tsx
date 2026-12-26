@@ -23,6 +23,9 @@ import { message, type Language } from './language.js';
 import type { useLayerReorder } from './layer-reorder.js';
 import type { EditorSession } from './session.js';
 
+// Saving and reordering change controls on every row, but their glyphs usually stay the same.
+const LayerIcon = memo(Icon);
+
 const sectionTag = /^(article|aside|footer|header|main|nav|section)$/;
 const graphicTag = /^(circle|defs|ellipse|g|line|path|polygon|polyline|rect|use)$/;
 
@@ -123,7 +126,7 @@ export const LayerRow = memo(function LayerRow({
           disabled={filtering}
           onClick={() => toggle(layerKey)}
         >
-          <Icon icon={ChevronRight} size="xsm" aria-hidden="true" />
+          <LayerIcon icon={ChevronRight} size="xsm" aria-hidden="true" />
         </button>
       ) : (
         <span className="layer-spacer" aria-hidden="true" />
@@ -139,7 +142,7 @@ export const LayerRow = memo(function LayerRow({
         onClick={(event) => editor.select(layer, event.shiftKey)}
         title={label}
       >
-        <Icon
+        <LayerIcon
           icon={layer.autoLayout ? LayoutList : layerIcon(layer.name)}
           size="sm"
           className="layer-type"
@@ -165,7 +168,7 @@ export const LayerRow = memo(function LayerRow({
             disabled={saving}
             onClick={() => editor.toggleLayer(id, key)}
           >
-            <Icon
+            <LayerIcon
               icon={lock ? (active ? Lock : LockOpen) : active ? EyeOff : Eye}
               size="xsm"
               aria-hidden="true"
@@ -184,7 +187,7 @@ export const LayerRow = memo(function LayerRow({
           onPointerCancel={reorder.cancel}
           onLostPointerCapture={reorder.cancel}
         >
-          <Icon icon={GripVertical} size="xsm" />
+          <LayerIcon icon={GripVertical} size="xsm" />
         </span>
       )}
     </div>
