@@ -225,19 +225,20 @@ export class DependencyIndex {
     return files;
   }
 
-  private resolved(file: string, specifier: string) {
+  private resolved(file: string, specifier: string, stylesheet: boolean) {
     if (/[:?#\\]/.test(specifier)) return;
+    const scripts = ['.tsx', '.jsx', '.ts', '.js'];
     for (const base of bases(file, specifier, this.config.aliases, this.config.base)) {
       const exact = path.posix.normalize(base);
       const ext = path.posix.extname(exact);
       const candidates = this.entries.has(exact)
         ? [exact]
         : [
-            ...['.tsx', '.jsx', '.ts', '.js', '.css', '.scss', '.astro'].map(
+            ...(stylesheet ? ['.css', '.scss'] : [...scripts, '.astro']).map(
               (suffix) => exact + suffix,
             ),
-            ...['.tsx', '.jsx', '.ts', '.js'].map((suffix) => exact + '/index' + suffix),
-            ...(/\.[cm]?js$/.test(ext)
+            ...(stylesheet ? [] : scripts.map((suffix) => exact + '/index' + suffix)),
+            ...(!stylesheet && /\.[cm]?js$/.test(ext)
               ? [exact.slice(0, -ext.length) + '.ts', exact.slice(0, -ext.length) + '.tsx']
               : []),
           ].filter((candidate) => this.entries.has(candidate));
@@ -249,7 +250,11 @@ export class DependencyIndex {
     const links = parsed.references.map((reference, index): Link => {
       const to = reference.to;
       if (!('specifier' in to)) return { reference, target: to, index };
-      const resolved = this.resolved(file, to.specifier);
+      const resolved = this.resolved(
+        file,
+        to.specifier,
+        reference.kind === 'stylesheet' || to.className !== undefined,
+      );
       const root = resolved && this.entries.get(resolved)?.parsed?.root;
       const target =
         root && resolved

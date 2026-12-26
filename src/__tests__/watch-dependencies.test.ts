@@ -155,3 +155,28 @@ test('paginates neighbors without changing the total or selecting ambiguous file
     'unverified',
   );
 });
+
+test('keeps extensionless component edges when a same-name stylesheet is added', () => {
+  const { index, write, button } = fixture();
+  const page = write(
+    'src/pages/three.tsx',
+    "import { Button } from '../Button'; import '../Button.css'; export default () => <Button/>;",
+  );
+  const start = () => index.start(loc('src/pages/three.tsx'), page, 'dependencies');
+  const before = start();
+  expect(before.neighbors.find(({ edge }) => edge.kind === 'stylesheet')?.edge.status).toBe(
+    'unverified',
+  );
+  write('src/Button.css', '.button { color: red; }');
+  const after = start();
+  expect(after.revision).toBeGreaterThan(before.revision);
+  expect(after.neighbors.map(({ node, edge }) => [edge.kind, node.location.file])).toEqual([
+    ['import', 'src/Button.tsx'],
+    ['stylesheet', 'src/Button.css'],
+    ['jsx', 'src/Button.tsx'],
+  ]);
+  const reverse = index.start(loc('src/Button.tsx', 3), button, 'dependents');
+  expect(
+    reverse.neighbors.filter(({ node }) => node.id === after.node.id).map(({ edge }) => edge.kind),
+  ).toEqual(['import', 'jsx']);
+});
