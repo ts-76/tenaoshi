@@ -19,6 +19,6 @@
     "@vue/compiler-sfc": "^3.5.46"
   },
   "devDependencies": {
-    "typescript": "^5.4.2"
+    "typescript": "^7.1.2"
   }
 }
