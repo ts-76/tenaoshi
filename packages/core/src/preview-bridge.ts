@@ -101,6 +101,9 @@ export function tenaoshiBridge(
         'body [__TENAOSHI_SOURCE_ATTR__]:not(script, style, noscript, template, meta, link, title)',
       );
       renderedSource = Array.prototype.some.call(candidates, function (element) {
+        const source = element.getAttribute('__TENAOSHI_SOURCE_ATTR__');
+        // A sized element from Vite's entry HTML can still be an empty mount point.
+        if (/\.html?:\d+:\d+(?::[a-f0-9]+)?$/i.test(source)) return false;
         const { width, height } = element.getBoundingClientRect();
         return width > 0 && height > 0 && window.getComputedStyle(element).visibility === 'visible';
       });

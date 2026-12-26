@@ -54,7 +54,7 @@ try {
   await writeFile(join(root, 'package.json'), '{"type":"module"}');
   await writeFile(
     join(root, 'index.html'),
-    '<div id="root"></div><script type="module" src="/App.tsx"></script>',
+    '<div id="root" style="min-height: 100vh"></div><script type="module" src="/App.tsx"></script>',
   );
   await writeFile(file, source);
   const appPort = await reservePort();
@@ -231,7 +231,7 @@ try {
   await writeFile(file, source);
   await selectionReady();
 
-  // A boot exception leaves the HTML root in place without a Vite error overlay.
+  // A boot exception leaves the sized HTML mount point in place without rendering the app.
   const bootError = page.waitForEvent('pageerror', (error) =>
     error.message.includes('Fixture startup failed'),
   );
@@ -243,6 +243,9 @@ try {
     ),
   );
   await bootError;
+  const emptyRoot = frame.locator('#root:not(:has(> *))');
+  await emptyRoot.waitFor();
+  assert.ok((await emptyRoot.boundingBox()).height > 0);
   await status.getByText('Preview build or runtime error', { exact: true }).waitFor();
   await heading.waitFor({ state: 'detached' });
   assert.equal(await writeback.isDisabled(), true);
