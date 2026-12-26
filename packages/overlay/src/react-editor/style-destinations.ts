@@ -237,7 +237,7 @@ function activeCssRules(context: DestinationContext) {
 export function importantCssRule(context: DestinationContext, property: string) {
   const key = camelToKebab(property);
   return activeCssRules(context)
-    .filter(({ source }) => source.important?.includes(key))
+    .filter(({ rule, source }) => (rule.cascade?.important ?? source.important)?.includes(key))
     .at(-1);
 }
 

@@ -9,6 +9,7 @@ import {
   type SourcePreviewResult,
   type StagedConflict,
 } from '@tenaoshi/core';
+import type { DestinationDescription } from './destination-summary.js';
 
 type Variant = { group: string; option: string };
 
@@ -59,9 +60,21 @@ export interface PreviewTarget {
   omitFromRecovery?: boolean;
 }
 
+export interface StagedDestinationCheck {
+  target: Pick<PreviewTarget, 'source' | 'instanceId' | 'documentId' | 'unique'>;
+  preferred: string;
+  state?: StyleState;
+  tailwindScope?: string;
+  property: string;
+  inline: boolean;
+  key: string;
+  description: DestinationDescription;
+}
+
 interface Draft {
   edit: StagedEdit;
   targets: PreviewTarget[];
+  destinations?: StagedDestinationCheck[];
 }
 
 export type SavedStaged = {
@@ -99,6 +112,7 @@ export function createStagedChanges(options: {
     strict?: boolean,
   ): Promise<SourcePreviewResult>;
   onDraft?(draft?: SavedStaged): void;
+  confirmApply?(destinations: StagedDestinationCheck[]): Promise<boolean>;
   apply(edits: StagedEdit[], reviewId: string, guided: boolean): Promise<HistoryReceipt | void>;
   guideSelection?(): string | null | undefined;
   onChange?(snapshot: StagedSnapshot): void;
@@ -117,7 +131,7 @@ export function createStagedChanges(options: {
           draft.targets.some((target) => target.omitFromRecovery),
         )
         ? {
-            entries: [...drafts.values()].map(({ edit, targets }) => ({
+            entries: [...drafts.values()].map(({ edit, targets, destinations }) => ({
               edit: {
                 file: edit.file,
                 line: edit.line,
@@ -128,6 +142,7 @@ export function createStagedChanges(options: {
                 change: edit.change,
               },
               targets: targets.map(({ source, instanceId }) => ({ source, instanceId })),
+              destinations,
             })),
             applied: applyingRevisions,
           }
@@ -196,14 +211,20 @@ export function createStagedChanges(options: {
     return JSON.stringify([edit.file, edit.line, edit.column, kind, ...scope]);
   }
 
-  function stageMany(entries: { edit: StagedEdit; target?: PreviewTarget }[]) {
+  function stageMany(
+    entries: {
+      edit: StagedEdit;
+      target?: PreviewTarget;
+      destinations?: StagedDestinationCheck[];
+    }[],
+  ) {
     if (state.mode !== 'staged' || state.applying)
       throw new Error('Wait for the staged save to finish.');
     if (state.guide && (state.guide !== 'editing' || !guideTarget))
       throw new Error('Select one editable layer for the first edit guide.');
     const next = new Map(drafts);
     const affected = new Set<string>();
-    for (const { edit, target } of entries) {
+    for (const { edit, target, destinations } of entries) {
       for (const draft of next.values()) {
         if (draft.edit.file === edit.file && draft.edit.expectedDigest !== edit.expectedDigest) {
           throw new Error(
@@ -263,9 +284,16 @@ export function createStagedChanges(options: {
       }
       const targets =
         existing?.targets.filter((item) => item.instanceId !== target?.instanceId) ?? [];
+      const previousChecks = existing?.destinations?.filter(({ property }) => {
+        if (change.type === 'style') return !(property in change.value);
+        if (change.type === 'stylex') return !(property in change.styles);
+        return false;
+      });
+      const checks = [...(previousChecks ?? []), ...(destinations ?? [])];
       next.set(key, {
         edit: { ...edit, change: nextChange },
         targets: target ? [...targets, { ...target }] : targets,
+        destinations: checks.length ? checks : undefined,
       });
       affected.add(key);
     }
@@ -498,10 +526,19 @@ export function createStagedChanges(options: {
     if (state.applying || review.status !== 'ready' || !review.reviewId || !review.files.length)
       return;
     const edits = [...drafts.values()].map(({ edit: { newRuleFile: _, ...edit } }) => edit);
-    applyingRevisions = review.revisions;
-    persist();
     update({ applying: true });
     try {
+      const destinations = [...drafts.values()].flatMap((draft) => draft.destinations ?? []);
+      if (
+        destinations.length &&
+        options.confirmApply &&
+        !(await options.confirmApply(destinations))
+      ) {
+        update({ applying: false });
+        return;
+      }
+      applyingRevisions = review.revisions;
+      persist();
       const receipt = await options.apply(edits, review.reviewId, guided);
       if (guided && receipt) update({ guide: 'saved' });
       clear(true);

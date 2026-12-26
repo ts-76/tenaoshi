@@ -21,10 +21,11 @@ createRoot(document.querySelector('#app')).render(<main>
   <div className="card w-12 hover:w-16">Utility</div>
   <div className="responsive w-12 hover:w-16">Responsive</div>
   <div className="early w-12">Earlier</div>
+  <div className="staged-low staged-high">Staged destination</div>
   <div {...stylex.props(styles.card)} className={moduleStyles.card}>Module</div>
 </main>)`;
 const css =
-  '.responsive { width: 120px; }\n@media (max-width: 480px) { .responsive { height: 25px; } }\n@media (max-width: 480px) { .early { height: 30px; } }\n.early { width: 120px; }\n.card { width: 120px; }\n@media (max-width: 480px) { .card { width: 96px; } }\n.layout { width: 180px; }\n';
+  '.responsive { width: 120px; }\n@media (max-width: 480px) { .responsive { height: 25px; } }\n@media (max-width: 480px) { .early { height: 30px; } }\n.early { width: 120px; }\n.card { width: 120px; }\n@media (max-width: 480px) { .card { width: 96px; } }\n.layout { width: 180px; }\n.staged-low { width: 82px; }\n.staged-high { width: 93px; height: 39px; }\n';
 const moduleCss = '.card { width: 140px; }\n';
 // Use fixed compiler output so the order can be reversed without installing a toolchain.
 const generated =
@@ -366,8 +367,64 @@ try {
     await choose('Edit styles in', 'StyleX · styles.card');
     await saveTo('StyleX');
     await files();
+
+    await select('Staged destination');
+    await page.getByLabel('Writeback mode').selectOption('staged');
+    await saveTo('.staged-high');
+    await width.fill('104');
+    await width.press('Enter');
+    const height = page.getByRole('textbox', { name: 'Height', exact: true });
+    await height.fill('49');
+    await height.press('Enter');
+    await button('Review changes').click();
+    const review = page.getByRole('dialog', { name: 'Source changes' });
+    const apply = review.getByRole('button', { name: 'Apply changes', exact: true });
+    await apply.waitFor();
+    await review.getByText('2 staged edits').waitFor();
+    const priority = (value) =>
+      frame.locator('.staged-low').evaluate((el, priority) => {
+        const rule = [...el.ownerDocument.styleSheets]
+          .flatMap((sheet) => [...sheet.cssRules])
+          .find((rule) => rule.selectorText === '.staged-low');
+        rule.style.setProperty('width', '82px', priority);
+        return el.offsetWidth;
+      }, value);
+    assert.equal(await priority('important'), 82);
+    await apply.click();
+    await confirm.getByText(/Reviewed: .*\.staged-high/).waitFor();
+    await confirm.getByText(/Current: .*\.staged-low/).waitFor();
+    assert.match(await confirm.locator('code').innerText(), /^width\n/);
+    assert.doesNotMatch(await confirm.locator('code').innerText(), /\bheight\b/);
+    await files();
+    await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await review.getByText('2 staged edits').waitFor();
+    assert.match(await review.innerText(), /104px/);
+    assert.match(await review.innerText(), /49px/);
+    await files();
+
+    await apply.click();
+    await confirm.getByText(/Current: .*\.staged-low/).waitFor();
+    assert.equal(await priority(''), 93);
+    await confirm.getByRole('button', { name: 'Apply reviewed diff' }).click();
+    await review
+      .getByRole('alert')
+      .filter({ hasText: /destination changed during review/ })
+      .waitFor();
+    await review.getByText('2 staged edits').waitFor();
+    await files();
+
+    await review.getByRole('button', { name: 'Review diff' }).click();
+    await apply.waitFor();
+    await priority('important');
+    await apply.click();
+    await confirm.getByText(/Current: .*\.staged-low/).waitFor();
+    await confirm.getByRole('button', { name: 'Apply reviewed diff' }).click();
+    await review.waitFor({ state: 'hidden' });
+    await files(css.replace('93px; height: 39px;', '104px; height: 49px;'));
+    await button('Undo').click();
+    await files();
     console.log(
-      'PASS mixed Auto routing, viewport, state, numeric input, resize, Undo and rejection',
+      'PASS mixed Auto routing, viewport, state, numeric input, resize, Undo, rejection and staged destination review',
     );
   } catch (e) {
     console.error(await details.allInnerTexts(), await read('app.css'), await read('App.tsx'));

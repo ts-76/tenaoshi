@@ -1992,7 +1992,12 @@ export function tenaoshiBridge(
           };
         }
         postToEditor(
-          { type: 'tenaoshi:inspector-rules-result', requestId: e.data.requestId, measurement },
+          {
+            type: 'tenaoshi:inspector-rules-result',
+            requestId: e.data.requestId,
+            measurement,
+            owners: inspected && e.data.includeOwners ? tenaoshiOwners(inspected) : undefined,
+          },
           e.origin,
         );
         return;

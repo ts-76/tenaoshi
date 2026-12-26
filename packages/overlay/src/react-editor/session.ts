@@ -64,7 +64,12 @@ import {
 } from './destination-summary.js';
 import type { EditorConfig } from '../editor-html.js';
 import { canReparentLayer } from './layer-reorder.js';
-import { createStagedChanges, type PreviewTarget, type StagedEdit } from './staged.js';
+import {
+  createStagedChanges,
+  type PreviewTarget,
+  type StagedDestinationCheck,
+  type StagedEdit,
+} from './staged.js';
 import {
   assertMigrationCascade,
   authoredInlineDeclarations,
@@ -181,6 +186,7 @@ type InspectorResponse = {
   plainImage?: boolean;
   rules?: InspectorRule[];
   measurement?: import('./selection-verification.js').Measurement;
+  owners?: ComponentOwner[];
   computed?: string;
   trace?: DeclarationTrace;
   cascadeIncomplete?: boolean;
@@ -667,6 +673,7 @@ export function createEditorSession(
     requestPreview: (edits, draftId, strict) =>
       requestDiff({ type: 'preview-batch', edits, draftId, strict }),
     onDraft: drafts?.setStaged,
+    confirmApply: confirmStagedDestinations,
     async apply(edits, reviewId, guided) {
       if (draftNeedsReview && staged.previewTargets().some((target) => !draftInstance(target)))
         throw new Error(
@@ -2142,6 +2149,148 @@ export function createEditorSession(
     } satisfies DestinationContext;
   }
 
+  async function confirmStagedDestinations(checks: StagedDestinationCheck[]) {
+    const groups = new Map<string, StagedDestinationCheck[]>();
+    for (const check of checks) {
+      const key = JSON.stringify([check.target, check.preferred, check.state, check.tailwindScope]);
+      const group = groups.get(key);
+      if (group) group.push(check);
+      else groups.set(key, [check]);
+    }
+    const currentView = () => [
+      snapshot.previewPath,
+      snapshot.previewDocumentId,
+      snapshot.styleRulesRevision,
+      snapshot.previewStylesRevision,
+      frame?.clientWidth,
+    ];
+    const reviewView = JSON.stringify(currentView());
+    const changedDuringReview = () =>
+      new Error(
+        translate(
+          'The writeback destination changed during review. Review it again before saving.',
+        ),
+      );
+    async function readDestinations() {
+      const results = await Promise.all(
+        [...groups.values()].map(async (group) => {
+          const { target, preferred, state, tailwindScope } = group[0];
+          const width = frame?.clientWidth;
+          const instanceId = draftInstance(target);
+          const layer =
+            instanceId &&
+            findLayers(snapshot.layers, target.source).find(
+              (candidate) => candidate.instanceId === instanceId,
+            );
+          const source = layer && liveSource(layer.id);
+          const ref = source && sourceRef(source);
+          const expectedDigest = ref && digests.get(ref.file);
+          if (!snapshot.previewReady || !instanceId || !source || !ref || !expectedDigest || !width)
+            return group.map((check) => ({ check, current: undefined }));
+
+          const { measurement, owners } = await readInspector('preview', {
+            type: 'tenaoshi:inspector-rules',
+            instanceId,
+            measureNames: ['direction', 'writing-mode'],
+            includeOwners: true,
+          });
+          if (!measurement) return group.map((check) => ({ check, current: undefined }));
+          const componentOwners = owners?.map((owner) => ({
+            ...owner,
+            source: liveSource(owner.source),
+          }));
+          const editRef = { ...ref, expectedDigest };
+          const auto = await readAutoStyleContext(
+            editRef,
+            instanceId,
+            width,
+            inspectStyleSources(editRef, componentOwners),
+          );
+          const { selected: scope } = componentScope(
+            tailwindScopeOptions(auto.sources),
+            tailwindScope,
+          );
+          const variant = scope?.variant && {
+            group: scope.variant.group,
+            option: scope.variant.option,
+          };
+          const context: DestinationContext = {
+            ...auto,
+            preferred,
+            state,
+            tailwindScope,
+            inlineHas: (property) =>
+              group.some((check) => check.property === property && check.inline),
+            tailwindValues: (breakpoint, pseudo) =>
+              staged.tailwindValues(scope?.usage ?? ref, breakpoint, pseudo, variant),
+            stylexValues: (destination) =>
+              staged.stylexValues(ref, destination.source, destination.condition),
+          };
+          context.mixedRoutes = await mixedStyleRoutes(
+            context,
+            {
+              direction: measurement.values.direction,
+              writingMode: measurement.values['writing-mode'],
+            },
+            async (traceNames) =>
+              (
+                await readInspector('preview', {
+                  type: 'tenaoshi:inspector-rules',
+                  instanceId,
+                  traceNames,
+                  traceState: state,
+                })
+              ).trace,
+            group.map(({ property }) => property),
+          );
+          const selection = {
+            source,
+            owners: componentOwners,
+            sharedInstances: findLayers(snapshot.layers, source, true).length,
+          };
+          return group.map((check) => ({
+            check,
+            current: summarizeDestination(selection, context, check.property),
+          }));
+        }),
+      );
+      if (JSON.stringify(currentView()) !== reviewView) throw changedDuringReview();
+      return results.flat();
+    }
+
+    const current = await readDestinations();
+    const changed = current.filter(({ check, current }) => check.key !== destinationKey(current));
+    if (!changed.length) return true;
+    if (
+      !(await confirmAction({
+        question: translate(
+          'The current writeback destination differs from the reviewed diff. Apply the diff to its reviewed destination?',
+        ),
+        action: translate('Apply reviewed diff'),
+        detail: changed
+          .map(({ check, current }) =>
+            translate(
+              '{0}\nReviewed: {1}\nCurrent: {2}',
+              camelToKebab(check.property),
+              formatDestinationSummary(check.description, translate),
+              formatDestinationSummary(current, translate),
+            ),
+          )
+          .join('\n\n'),
+      }))
+    )
+      return false;
+
+    const latest = await readDestinations();
+    if (
+      latest.some(
+        ({ current: next }, i) => destinationKey(next) !== destinationKey(current[i].current),
+      )
+    )
+      throw changedDuringReview();
+    return true;
+  }
+
   async function structureStyleTarget(ref: ElementEditRef, instanceId: string) {
     const [sources, preview] = await Promise.all([
       inspectStyleSources(ref),
@@ -2725,7 +2874,44 @@ export function createEditorSession(
         ),
       );
     staged.checkGuideRevision(guideRevision);
-    await saveStyleEdits(edits);
+    if (!snapshot.stagedMode) {
+      await saveStyleEdits(edits);
+      return;
+    }
+    const checks = properties.flatMap((property): StagedDestinationCheck[] => {
+      const summary = summarizeDestination(target, context, property);
+      if (!summary) return [];
+      const { target: _, ...description } = summary;
+      return [
+        {
+          target: {
+            source: target.previewSource,
+            instanceId: target.instanceId,
+            documentId: snapshot.previewDocumentId,
+            unique: target.sharedInstances === 1,
+          },
+          preferred: context.preferred,
+          state: context.state,
+          tailwindScope: context.tailwindScope,
+          property,
+          inline: context.inlineHas(property),
+          key: destinationKey(summary),
+          description,
+        },
+      ];
+    });
+    staged.stageMany(
+      edits.map((edit) => ({
+        edit,
+        destinations: checks.filter(({ property }) => {
+          const { change } = edit;
+          if (change.type === 'css-rule') return change.value.property === camelToKebab(property);
+          if (change.type === 'style') return Object.hasOwn(change.value, property);
+          if (change.type === 'stylex') return Object.hasOwn(change.styles, property);
+          return false;
+        }),
+      })),
+    );
   }
 
   async function writeAutoStyles(target: Selection, styles: Styles) {
