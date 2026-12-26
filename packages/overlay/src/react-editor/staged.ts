@@ -82,7 +82,7 @@ export function createStagedChanges(options: {
   release(draftId: string): void;
   requestPreview(edits: StagedEdit[], draftId: string): Promise<SourcePreviewResult>;
   apply(edits: StagedEdit[], reviewId: string, guided: boolean): Promise<HistoryReceipt | void>;
-  guideSelection?(): string | undefined;
+  guideSelection?(): string | null | undefined;
   onChange?(snapshot: StagedSnapshot): void;
 }) {
   const drafts = new Map<string, Draft>();
@@ -390,13 +390,14 @@ export function createStagedChanges(options: {
     update({ review: { status: 'idle' }, applying: false });
   }
 
-  function syncGuideTarget() {
+  function syncGuideTarget(recovered = false) {
     if (state.guide !== 'editing' || state.applying) return;
     const target = options.guideSelection?.();
-    if (target === guideTarget) return;
+    // Null means the previous selection is still being verified in the new preview.
+    if (target === null || target === guideTarget) return;
     guideTarget = target;
     guideRevision++;
-    if (drafts.size) clear(false);
+    if (drafts.size && !(recovered && target)) clear(false);
   }
 
   async function review() {
@@ -431,7 +432,8 @@ export function createStagedChanges(options: {
   }
 
   async function apply(guided = false) {
-    if (guided ? state.guide !== 'editing' : Boolean(state.guide)) return;
+    if (guided ? state.guide !== 'editing' || !options.guideSelection?.() : Boolean(state.guide))
+      return;
     syncGuideTarget();
     const { review } = state;
     if (state.applying || review.status !== 'ready' || !review.reviewId || !review.files.length)
@@ -462,7 +464,7 @@ export function createStagedChanges(options: {
     startGuide(saved: boolean) {
       if (state.guide || drafts.size || state.applying) return false;
       previousMode = state.mode;
-      guideTarget = options.guideSelection?.();
+      guideTarget = options.guideSelection?.() ?? undefined;
       guideRevision++;
       update({ mode: 'staged', guide: saved ? 'saved' : 'editing' });
       return true;
@@ -478,7 +480,7 @@ export function createStagedChanges(options: {
     syncGuideTarget,
     guideRevision: () => guideRevision,
     checkGuideRevision(revision: number) {
-      if (revision !== guideRevision)
+      if (revision !== guideRevision || (state.guide && options.guideSelection?.() === null))
         throw new Error('The first edit guide or its selection changed. Try editing again.');
     },
     stage,

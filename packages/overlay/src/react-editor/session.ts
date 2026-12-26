@@ -244,7 +244,16 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   const sourcePreviews = new Map<string, { finish(result?: SourcePreviewResult): void }>();
   let treeSignature = '';
   let selectionRevision: { instanceId: string; source: string; digest: string } | undefined;
-  let selectionToRestore: { source: string; digest?: string; unique: boolean } | undefined;
+  let selectionToRestore:
+    | {
+        source: string;
+        digest?: string;
+        unique: boolean;
+        path: string;
+        suffix?: string;
+        instanceId?: string;
+      }
+    | undefined;
   let draftNeedsReview = false;
   let recheckingDocument: string | undefined;
   let selectionDeadline: Timer | undefined;
@@ -291,7 +300,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     actionError: null,
   };
 
-  function update(change: Partial<EditorSnapshot>) {
+  function update(change: Partial<EditorSnapshot>, recoveredGuideTarget = false) {
     if (
       change.previewReady === false ||
       change.previewPath !== undefined ||
@@ -351,7 +360,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       };
     }
     if (wasMultiple !== snapshot.selectedIds.length > 1) syncOverlayMode();
-    staged.syncGuideTarget();
+    staged.syncGuideTarget(recoveredGuideTarget);
     listeners.forEach((listener) => listener());
   }
 
@@ -472,8 +481,11 @@ export function createEditorSession(config: EditorConfig, location: Location) {
               ? selectionRevision.digest
               : undefined,
           unique: selected.sharedInstances === 1 && snapshot.selectedIds.length === 1,
+          path: snapshot.previewPath,
+          suffix: snapshot.previewSuffix,
         };
       }
+      if (selectionToRestore) selectionToRestore.instanceId = undefined;
       if (snapshot.hasDraft) draftNeedsReview = true;
       staged.invalidateReview();
       setInsertTool(null);
@@ -629,6 +641,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       return receipt;
     },
     guideSelection() {
+      if (selectionToRestore) return null;
       const {
         selection,
         selectedIds,
@@ -1082,21 +1095,24 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     const matches = findLayers(snapshot.layers, previous.source);
     const match = matches.length === 1 ? matches[0] : undefined;
     const stamp = match && sourceRef(match.id);
-    selectionToRestore = undefined;
-    recheckingDocument = undefined;
     if (
       match &&
       digest === previous.digest &&
       !!digest &&
       (!stamp?.hash || stamp.hash === ref?.hash)
     ) {
-      update({ reconcilingPreview: false });
+      previous.instanceId = match.instanceId;
+      selectionDeadline = setTimeout(() => {
+        if (selectionToRestore === previous && snapshot.previewDocumentId === documentId)
+          cancelSelectionRecovery();
+      }, 2500);
       sendToPreview({
         type: 'tenaoshi:select-element-by-id',
         id: match.id,
         instanceId: match.instanceId,
       });
     } else {
+      clearSelectionRecovery();
       update({
         reconcilingPreview: false,
         ...(ref && {
@@ -1107,10 +1123,14 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     }
   }
 
-  function cancelSelectionRecovery() {
+  function clearSelectionRecovery() {
     selectionToRestore = undefined;
     recheckingDocument = undefined;
     clearTimeout(selectionDeadline);
+  }
+
+  function cancelSelectionRecovery() {
+    clearSelectionRecovery();
     update({ reconcilingPreview: false });
   }
 
@@ -1358,10 +1378,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         return;
       }
       if (typeof data.source !== 'string' || !data.computedStyles) return;
-      if (snapshot.reconcilingPreview) {
-        if (data.refresh) return;
-        cancelSelectionRecovery();
-      }
+      if (snapshot.reconcilingPreview && data.refresh) return;
       if (selectAfterRender && data.refresh) return;
       if (!data.refresh) {
         // A newly chosen element supersedes our queued automatic selection.
@@ -1399,6 +1416,15 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       }
       const file = sourceRef(source)?.file;
       if (file && restoredFiles.has(file)) return;
+      const previous = snapshot.reconcilingPreview ? selectionToRestore : undefined;
+      const recoveredGuideTarget =
+        !!previous &&
+        previous.instanceId === data.instanceId &&
+        previous.source === source &&
+        previous.path === snapshot.previewPath &&
+        previous.suffix === snapshot.previewSuffix &&
+        !data.isShift;
+      if (previous) clearSelectionRecovery();
       if (!data.refresh) {
         layerSelection = undefined;
         selectionRevision = undefined;
@@ -1419,7 +1445,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
             selectedStyles[id] = { ...selectedStyles[id], display };
         }
       }
-      update({
+      const selectionChange: Partial<EditorSnapshot> = {
+        ...(previous && { reconcilingPreview: false }),
         selection: {
           instanceId: data.instanceId,
           source,
@@ -1475,7 +1502,8 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           : {}),
         error: null,
         ...(data.refresh ? {} : { actionError: null }),
-      });
+      };
+      update(selectionChange, recoveredGuideTarget);
       refreshMapping();
       const pendingMenu = !data.refresh && !data.isShift ? menuAfterSelect : undefined;
       if (pendingMenu) {
