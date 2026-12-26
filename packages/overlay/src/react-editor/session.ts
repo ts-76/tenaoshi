@@ -66,17 +66,24 @@ import {
 } from './destination-summary.js';
 import type { EditorConfig } from '../editor-html.js';
 import { canReparentLayer } from './layer-reorder.js';
-import { createStagedChanges, type PreviewTarget, type StagedEdit } from './staged.js';
+import {
+  createStagedChanges,
+  type PreviewTarget,
+  type StagedDestinationCheck,
+  type StagedEdit,
+} from './staged.js';
 import {
   assertMigrationCascade,
   authoredInlineDeclarations,
   declarationProperties,
   equivalentProperties,
   expandedInlineValues,
+  hasLogicalAlias,
   inlineDeclarations,
   inlineOverrides,
   kebabToCamel,
   overlappingInlineDeclarations,
+  viewportStyleFlow,
 } from './style-cascade.js';
 import {
   canRecoverText,
@@ -184,6 +191,8 @@ type InspectorResponse = {
   plainImage?: boolean;
   rules?: InspectorRule[];
   measurement?: import('./selection-verification.js').Measurement;
+  flowTrace?: Parameters<typeof viewportStyleFlow>[0];
+  owners?: ComponentOwner[];
   computed?: string;
   trace?: DeclarationTrace;
   cascadeIncomplete?: boolean;
@@ -220,7 +229,7 @@ export function createEditorSession(
   const restoredFiles = new Set<string>();
   const listeners = new Set<() => void>();
   const watchSaveListeners = new Set<(remaps: SavedRemap[], files: ChangedFile[]) => void>();
-  const watchSourceListeners = new Set<(target?: WatchTarget) => void>();
+  const watchSourceListeners = new Set<(target?: WatchTarget, dependencies?: boolean) => void>();
   const commandPaletteListeners = new Set<() => void>();
   const canvasDragListeners = new Set<(event: WorkbenchDrag) => void>();
   const inspectorReads = new Map<
@@ -670,6 +679,7 @@ export function createEditorSession(
     requestPreview: (edits, draftId, strict) =>
       requestDiff({ type: 'preview-batch', edits, draftId, strict }),
     onDraft: drafts?.setStaged,
+    confirmApply: confirmStagedDestinations,
     async apply(edits, reviewId, guided) {
       if (draftNeedsReview && staged.previewTargets().some((target) => !draftInstance(target)))
         throw new Error(
@@ -1940,10 +1950,14 @@ export function createEditorSession(
     );
   }
 
-  async function styleRules(instanceId: string, signal?: AbortSignal) {
+  async function styleRules(
+    instanceId: string,
+    signal?: AbortSignal,
+    viewport?: { width: number; height?: number },
+  ) {
     const { rules, stylesheets, cascadeIncomplete } = await readInspector(
       'preview',
-      { type: 'tenaoshi:inspector-rules', instanceId },
+      { type: 'tenaoshi:inspector-rules', instanceId, viewport },
       signal,
     );
     return {
@@ -2129,8 +2143,12 @@ export function createEditorSession(
     instanceId: string,
     width: number,
     readSources = inspectStyleSources(ref),
+    viewport?: { width: number; height?: number },
   ) {
-    const [sources, preview] = await Promise.all([readSources, styleRules(instanceId)]);
+    const [sources, preview] = await Promise.all([
+      readSources,
+      styleRules(instanceId, undefined, viewport),
+    ]);
     const entries = await readAuthoredCssRules(preview.rules, sources, width);
     const rules = entries.flatMap((entry) => (entry.destination ? [entry.destination] : []));
     return {
@@ -2144,6 +2162,187 @@ export function createEditorSession(
       inlineHas: () => false,
       cssHas,
     } satisfies DestinationContext;
+  }
+
+  async function confirmStagedDestinations(checks: StagedDestinationCheck[]) {
+    const groups = new Map<string, StagedDestinationCheck[]>();
+    for (const check of checks) {
+      const key = JSON.stringify([
+        check.target,
+        check.preferred,
+        check.width,
+        check.height,
+        check.state,
+        check.tailwindScope,
+      ]);
+      const group = groups.get(key);
+      if (group) group.push(check);
+      else groups.set(key, [check]);
+    }
+    const currentView = () => [
+      snapshot.previewPath,
+      snapshot.previewDocumentId,
+      snapshot.styleRulesRevision,
+      snapshot.previewStylesRevision,
+      frame?.clientWidth,
+      frame?.clientHeight,
+    ];
+    const reviewView = JSON.stringify(currentView());
+    const changedDuringReview = () =>
+      new Error(
+        translate(
+          'The writeback destination changed during review. Review it again before saving.',
+        ),
+      );
+    async function readDestinations() {
+      const results = await Promise.all(
+        [...groups.values()].map(async (group) => {
+          const { target, preferred, state, tailwindScope } = group[0];
+          const width = group[0].width ?? frame?.clientWidth;
+          const height = group[0].height;
+          const instanceId = draftInstance(target);
+          const layer =
+            instanceId &&
+            findLayers(snapshot.layers, target.source).find(
+              (candidate) => candidate.instanceId === instanceId,
+            );
+          const source = layer && liveSource(layer.id);
+          const ref = source && sourceRef(source);
+          const expectedDigest = ref && digests.get(ref.file);
+          if (!snapshot.previewReady || !instanceId || !source || !ref || !expectedDigest || !width)
+            return group.map((check) => ({ check, current: undefined }));
+
+          const viewport = { width, height };
+          const needsFlow =
+            preferred === 'auto' && group.some(({ property }) => hasLogicalAlias(property));
+          const { measurement, owners, flowTrace } = await readInspector('preview', {
+            type: 'tenaoshi:inspector-rules',
+            instanceId,
+            measureNames: ['direction', 'writing-mode'],
+            includeOwners: true,
+            traceFlow: needsFlow,
+            viewport,
+          });
+          if (!measurement) return group.map((check) => ({ check, current: undefined }));
+          const componentOwners = owners?.map((owner) => ({
+            ...owner,
+            source: liveSource(owner.source),
+          }));
+          const editRef = { ...ref, expectedDigest };
+          const auto = await readAutoStyleContext(
+            editRef,
+            instanceId,
+            width,
+            inspectStyleSources(editRef, componentOwners),
+            viewport,
+          );
+          const { selected: scope } = componentScope(
+            tailwindScopeOptions(auto.sources),
+            tailwindScope,
+          );
+          const variant = scope?.variant && {
+            group: scope.variant.group,
+            option: scope.variant.option,
+          };
+          const context: DestinationContext = {
+            ...auto,
+            preferred,
+            state,
+            tailwindScope,
+            inlineHas: (property) =>
+              group.some((check) => check.property === property && check.inline),
+            tailwindValues: (breakpoint, pseudo) =>
+              staged.tailwindValues(scope?.usage ?? ref, breakpoint, pseudo, variant),
+            stylexValues: (destination) =>
+              staged.stylexValues(ref, destination.source, destination.condition),
+          };
+          const cssProperties = new Set(
+            group
+              .filter(({ liveRoute }) => liveRoute !== undefined)
+              .map(({ property }) => property),
+          );
+          const flow = flowTrace
+            ? viewportStyleFlow(flowTrace)
+            : measurement.width === width && (height === undefined || measurement.height === height)
+              ? {
+                  direction: measurement.values.direction,
+                  writingMode: measurement.values['writing-mode'],
+                }
+              : undefined;
+          const routes = await mixedStyleRoutes(
+            context,
+            flow,
+            async (traceNames) =>
+              (
+                await readInspector('preview', {
+                  type: 'tenaoshi:inspector-rules',
+                  instanceId,
+                  traceNames,
+                  traceState: state,
+                  viewport,
+                })
+              ).trace,
+            group.map(({ property }) => property),
+            cssProperties,
+          );
+          // An unchanged winner can still be inherited by the staged rule.
+          // Keep the normal writeback routing unless the live CSS winner moved.
+          for (const { property, liveRoute } of group) {
+            const route = routes.get(property);
+            if (
+              liveRoute !== undefined &&
+              route === liveRoute &&
+              (route !== null || flow || !hasLogicalAlias(property))
+            )
+              routes.delete(property);
+          }
+          context.mixedRoutes = routes;
+          const selection = {
+            source,
+            owners: componentOwners,
+            sharedInstances: findLayers(snapshot.layers, source, true).length,
+          };
+          return group.map((check) => ({
+            check,
+            current: summarizeDestination(selection, context, check.property),
+          }));
+        }),
+      );
+      if (JSON.stringify(currentView()) !== reviewView) throw changedDuringReview();
+      return results.flat();
+    }
+
+    const current = await readDestinations();
+    const changed = current.filter(({ check, current }) => check.key !== destinationKey(current));
+    if (!changed.length) return true;
+    if (
+      !(await confirmAction({
+        question: translate(
+          'The current writeback destination differs from the reviewed diff. Apply the diff to its reviewed destination?',
+        ),
+        action: translate('Apply reviewed diff'),
+        detail: changed
+          .map(({ check, current }) =>
+            translate(
+              '{0}\nReviewed: {1}\nCurrent: {2}',
+              camelToKebab(check.property),
+              formatDestinationSummary(check.description, translate),
+              formatDestinationSummary(current, translate),
+            ),
+          )
+          .join('\n\n'),
+      }))
+    )
+      return false;
+
+    const latest = await readDestinations();
+    if (
+      latest.some(
+        ({ current: next }, i) => destinationKey(next) !== destinationKey(current[i].current),
+      )
+    )
+      throw changedDuringReview();
+    return true;
   }
 
   async function structureStyleTarget(ref: ElementEditRef, instanceId: string) {
@@ -2577,6 +2776,7 @@ export function createEditorSession(
     const shown = context;
     const properties = Object.keys(styles);
     const widthAtReview = frame?.clientWidth || context.width;
+    const heightAtReview = frame?.clientHeight;
     const styleRulesAtReview = snapshot.styleRulesRevision;
     const previewStylesAtReview = snapshot.previewStylesRevision;
     async function readCurrentDestination(): Promise<DestinationContext> {
@@ -2597,7 +2797,7 @@ export function createEditorSession(
         stylexValues: shown.stylexValues,
       };
     }
-    const readRoutes = (current: DestinationContext) =>
+    const readRoutes = (current: DestinationContext, traceCssProperties?: ReadonlySet<string>) =>
       mixedStyleRoutes(
         current,
         target.styles,
@@ -2610,7 +2810,8 @@ export function createEditorSession(
               traceState: current.state,
             })
           ).trace,
-        properties,
+        traceCssProperties ? [...traceCssProperties] : properties,
+        traceCssProperties,
       );
     if (visibleScopeStillCurrent) context = await readCurrentDestination();
     const inline =
@@ -2712,6 +2913,17 @@ export function createEditorSession(
     } else {
       edits.push(...(await destinationEdits(ref, context, styles, inline, target)));
     }
+    const cssProperties = new Set(
+      snapshot.stagedMode && context.preferred === 'auto'
+        ? properties.filter(
+            (property) =>
+              !context.mixedRoutes?.has(property) &&
+              !context.inlineHas(property) &&
+              resolveStyleDestination(context, property)?.kind === 'css',
+          )
+        : [],
+    );
+    const liveRoutes = cssProperties.size ? await readRoutes(context, cssProperties) : undefined;
     if (JSON.stringify(selectedEdit(target)) !== JSON.stringify(ref))
       throw new Error('The selected source changed before saving. Try again.');
     if (choice !== snapshot.componentScopeChoice)
@@ -2720,6 +2932,7 @@ export function createEditorSession(
       visibleScopeStillCurrent &&
       (!visibleScopeStillCurrent() ||
         widthAtReview !== (frame?.clientWidth || context.width) ||
+        heightAtReview !== frame?.clientHeight ||
         styleRulesAtReview !== snapshot.styleRulesRevision ||
         previewStylesAtReview !== snapshot.previewStylesRevision)
     )
@@ -2729,7 +2942,47 @@ export function createEditorSession(
         ),
       );
     staged.checkGuideRevision(guideRevision);
-    await saveStyleEdits(edits);
+    if (!snapshot.stagedMode) {
+      await saveStyleEdits(edits);
+      return;
+    }
+    const checks = properties.flatMap((property): StagedDestinationCheck[] => {
+      const summary = summarizeDestination(target, context, property);
+      if (!summary) return [];
+      const { target: _, ...description } = summary;
+      return [
+        {
+          target: {
+            source: target.previewSource,
+            instanceId: target.instanceId,
+            documentId: snapshot.previewDocumentId,
+            unique: target.sharedInstances === 1,
+          },
+          preferred: context.preferred,
+          width: context.width,
+          height: heightAtReview,
+          state: context.state,
+          tailwindScope: context.tailwindScope,
+          property,
+          inline: context.inlineHas(property),
+          liveRoute: liveRoutes?.get(property),
+          key: destinationKey(summary),
+          description,
+        },
+      ];
+    });
+    staged.stageMany(
+      edits.map((edit) => ({
+        edit,
+        destinations: checks.filter(({ property }) => {
+          const { change } = edit;
+          if (change.type === 'css-rule') return change.value.property === camelToKebab(property);
+          if (change.type === 'style') return Object.hasOwn(change.value, property);
+          if (change.type === 'stylex') return Object.hasOwn(change.styles, property);
+          return false;
+        }),
+      })),
+    );
   }
 
   async function writeAutoStyles(target: Selection, styles: Styles) {
@@ -4130,7 +4383,7 @@ export function createEditorSession(
         watchSaveListeners.delete(advance);
       };
     },
-    onWatchSource(open: (target?: WatchTarget) => void) {
+    onWatchSource(open: (target?: WatchTarget, dependencies?: boolean) => void) {
       watchSourceListeners.add(open);
       return () => {
         watchSourceListeners.delete(open);
@@ -4138,6 +4391,9 @@ export function createEditorSession(
     },
     watchCss(target: Extract<WatchTarget, { kind: 'css' }>) {
       watchSourceListeners.forEach((open) => open(target));
+    },
+    watchDependencies(target: WatchTarget) {
+      watchSourceListeners.forEach((open) => open(target, true));
     },
     watchJsx(source: string) {
       const reference = sourceRef(source);

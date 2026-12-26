@@ -204,6 +204,48 @@ function ruleSpecificity(rule: { selector: string; matchedSelectors?: string[] }
 
 type Flow = { writingMode?: string; direction?: string };
 
+export function viewportStyleFlow(flowTrace: {
+  ancestors: { trace: import('@tenaoshi/core').DeclarationTrace; direction?: string }[];
+  complete: boolean;
+}): Flow | undefined {
+  function inheritedValue(
+    property: 'writing-mode' | 'direction',
+    initial: string,
+    keywords: RegExp,
+  ) {
+    for (const { trace, direction } of flowTrace.ancestors) {
+      if (trace.incomplete) return;
+      // The `all` shorthand does not reset direction.
+      const rows = trace.rows.filter(
+        (row) =>
+          row.property === property || (property === 'writing-mode' && row.property === 'all'),
+      );
+      const ranked = rankDeclarations({ ...trace, rows });
+      const winner = ranked.find(({ status }) => status === 'Applied');
+      if (winner) {
+        const value = winner.row.value.trim().toLowerCase();
+        if (value === 'inherit' || value === 'unset') continue;
+        if (value === 'initial') return initial;
+        return keywords.test(value) ? value : undefined;
+      }
+      if (ranked.some(({ status }) => status === 'Unknown')) return;
+      if (property === 'direction' && direction) {
+        const value = direction.toLowerCase();
+        return keywords.test(value) ? value : undefined;
+      }
+    }
+    if (flowTrace.complete) return initial;
+  }
+
+  const writingMode = inheritedValue(
+    'writing-mode',
+    'horizontal-tb',
+    /^(horizontal-tb|vertical-(rl|lr)|sideways-(rl|lr))$/,
+  );
+  const direction = inheritedValue('direction', 'ltr', /^(ltr|rtl)$/);
+  if (writingMode && direction) return { writingMode, direction };
+}
+
 export function previewNames(name: string, { writingMode = 'horizontal-tb', direction }: Flow) {
   const vertical = /^(vertical|sideways)-/.test(writingMode);
   const rtl = direction === 'rtl';
@@ -253,6 +295,25 @@ export function previewLonghands(name: string) {
   if (/^border-(width|style|color)$/.test(name))
     return ['top', 'right', 'bottom', 'left'].map((side) => 'border-' + side + name.slice(6));
   return [name];
+}
+
+export function hasLogicalAlias(property: string) {
+  return previewLonghands(camelToKebab(property)).some((name) => {
+    const [, alias] = previewNames(name, {});
+    return alias !== name && alias !== 'all';
+  });
+}
+
+export function possiblePreviewNames(name: string) {
+  // Sideways modes use the same aliases as vertical modes, swapping inline
+  // start and end when necessary. Both directions are already included.
+  return [
+    ...new Set(
+      ['horizontal-tb', 'vertical-rl', 'vertical-lr'].flatMap((writingMode) =>
+        ['ltr', 'rtl'].flatMap((direction) => previewNames(name, { writingMode, direction })),
+      ),
+    ),
+  ];
 }
 
 /** Only rank declarations the preview actually matched, independently of the edit target. */

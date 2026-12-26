@@ -22,6 +22,7 @@ export function inspectorRules(
   element: Element,
   stylesheets?: string[],
   limit = 60,
+  mediaMatches = (query: string) => win.matchMedia(query).matches,
 ): InspectorRule[] {
   let result: InspectorRule[] = [];
   const seen = new Set<string>();
@@ -218,13 +219,11 @@ export function inspectorRules(
         if (CSS.supports(feature.conditionText)) descend(feature.cssRules);
       } else if (media && rule.type === 4) {
         const nested = rule as CSSMediaRule;
-        if (win.matchMedia(nested.conditionText).matches) descend(nested.cssRules);
+        if (mediaMatches(nested.conditionText)) descend(nested.cssRules);
       } else if (rule.type === 4) {
         const mediaRule = rule as CSSMediaRule;
         const matchesWidth = Array.from(mediaRule.media).some(
-          (query) =>
-            /[\s(](?:(?:min|max)-)?width(?=[\s:)=<>])/i.test(query) &&
-            win.matchMedia(query).matches,
+          (query) => /[\s(](?:(?:min|max)-)?width(?=[\s:)=<>])/i.test(query) && mediaMatches(query),
         );
         add(
           mediaRule.cssRules,
@@ -232,7 +231,7 @@ export function inspectorRules(
           mediaRule.conditionText,
           authored,
           matchesWidth,
-          win.matchMedia(mediaRule.conditionText).matches,
+          mediaMatches(mediaRule.conditionText),
           cascadeOnly,
           container,
           scoped,

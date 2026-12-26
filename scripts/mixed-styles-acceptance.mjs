@@ -21,10 +21,17 @@ createRoot(document.querySelector('#app')).render(<main>
   <div className="card w-12 hover:w-16">Utility</div>
   <div className="responsive w-12 hover:w-16">Responsive</div>
   <div className="early w-12">Earlier</div>
+  <div className="staged-low staged-high">Staged destination</div>
+  <div className="staged-portrait">Staged portrait</div>
+  <section className="flow-host"><div className="flow-width flow-alias">Staged writing mode</div></section>
+  <section className="direction-host"><div className="direction-left direction-alias">Staged direction</div></section>
+  <section className="variable-host"><div className="variable-width variable-fallback">Staged variable flow</div></section>
   <div {...stylex.props(styles.card)} className={moduleStyles.card}>Module</div>
 </main>)`;
 const css =
-  '.responsive { width: 120px; }\n@media (max-width: 480px) { .responsive { height: 25px; } }\n@media (max-width: 480px) { .early { height: 30px; } }\n.early { width: 120px; }\n.card { width: 120px; }\n@media (max-width: 480px) { .card { width: 96px; } }\n.layout { width: 180px; }\n';
+  '.responsive { width: 120px; }\n@media (max-width: 480px) { .responsive { height: 25px; } }\n@media (max-width: 480px) { .early { height: 30px; } }\n.early { width: 120px; }\n.card { width: 120px; }\n@media (max-width: 480px) { .card { width: 96px; } }\n.layout { width: 180px; }\n.staged-high { width: 87px; height: 39px; }\n@media (min-width: calc(1em + 600px)) { main .staged-low { width: 82px; } .staged-high { width: 93px !important; height: 39px; } }\n.staged-portrait { width: 190px; }\n@media (max-width: 600px) and (orientation: portrait) and (max-height: 875px) { .staged-portrait { width: 90px; } }\n' +
+  '.flow-width { width: 70px; }\n.flow-alias { block-size: 90px; }\n.direction-left { padding-left: 12px; }\n.direction-alias { padding-inline-end: 16px; }\n@media (min-width: 800px) { .flow-host { writing-mode: vertical-rl; } .direction-host { direction: rtl; } }\n' +
+  '.variable-host { writing-mode: var(--review-mode, horizontal-tb); }\n.variable-width { width: 80px !important; }\n.variable-fallback { color: teal; }\n@media (min-width: 800px) { .variable-fallback { block-size: 78px; } }\n';
 const moduleCss = '.card { width: 140px; }\n';
 // Use fixed compiler output so the order can be reversed without installing a toolchain.
 const generated =
@@ -365,9 +372,240 @@ try {
     if (await details.evaluate((el) => el.open)) await details.locator('> summary').click();
     await choose('Edit styles in', 'StyleX · styles.card');
     await saveTo('StyleX');
+    await button('View dependencies').click();
+    const watch = page.getByRole('complementary', { name: 'Watch AST' });
+    const graph = watch.getByRole('region', { name: 'Dependencies' });
+    await graph.getByRole('link', { name: 'App.tsx', exact: true }).waitFor();
+    assert.equal(await graph.getByLabel('Direction').inputValue(), 'dependents');
+    await watch.getByRole('button', { name: 'Close', exact: true }).click();
+    await files();
+
+    await select('Staged destination');
+    await choose('Viewport', 'Desktop');
+    await page.getByLabel('Writeback mode').selectOption('staged');
+    await saveTo('min-width');
+    await width.fill('104');
+    await width.press('Enter');
+    const height = page.getByRole('textbox', { name: 'Height', exact: true });
+    await height.fill('49');
+    await height.press('Enter');
+    await choose('Viewport', 'iPhone 14');
+    await button('Review changes').click();
+    const review = page.getByRole('dialog', { name: 'Source changes' });
+    const apply = review.getByRole('button', { name: 'Apply changes', exact: true });
+    await apply.waitFor();
+    await review.getByText('2 staged edits').waitFor();
+    const stagedSample = frame.locator('.staged-low');
+    const cssomWidth = (selector, value, priority = '') =>
+      stagedSample.evaluate(
+        (el, { selector, value, priority }) => {
+          const rule = [...el.ownerDocument.styleSheets]
+            .flatMap((sheet) => [...sheet.cssRules])
+            .filter((rule) => rule instanceof CSSMediaRule)
+            .flatMap((rule) => [...rule.cssRules])
+            .find((rule) => rule.selectorText === selector);
+          if (value) rule.style.setProperty('width', value, priority);
+          else rule.style.removeProperty('width');
+          return el.offsetWidth;
+        },
+        { selector, value, priority },
+      );
+    const priority = (value) => cssomWidth('main .staged-low', '82px', value);
+    assert.equal(await priority('important'), 87);
+    await apply.click();
+    await confirm.getByText(/Reviewed: .*\.staged-high/).waitFor();
+    await confirm.getByText(/Current: .*\.staged-low/).waitFor();
+    assert.match(await confirm.locator('code').innerText(), /^width\n/);
+    assert.doesNotMatch(await confirm.locator('code').innerText(), /\bheight\b/);
+    await files();
+    await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await review.getByText('2 staged edits').waitFor();
+    assert.match(await review.innerText(), /104px/);
+    assert.match(await review.innerText(), /49px/);
+    await files();
+
+    await apply.click();
+    await confirm.getByText(/Current: .*\.staged-low/).waitFor();
+    assert.equal(await priority(''), 87);
+    await confirm.getByRole('button', { name: 'Apply reviewed diff' }).click();
+    await review
+      .getByRole('alert')
+      .filter({ hasText: /destination changed during review/ })
+      .waitFor();
+    await review.getByText('2 staged edits').waitFor();
+    await files();
+
+    await review.getByRole('button', { name: 'Review diff' }).click();
+    await apply.waitFor();
+    await cssomWidth('.staged-high', null);
+    await apply.click();
+    await confirm.getByText(/Current: .*\.staged-low/).waitFor();
+    await files();
+    await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await review.getByText('2 staged edits').waitFor();
+    assert.match(await review.innerText(), /104px/);
+    assert.match(await review.innerText(), /49px/);
+    await files();
+
+    await cssomWidth('.staged-high', '93px', 'important');
+    await priority('important');
+    await apply.click();
+    await confirm.getByText(/Current: .*\.staged-low/).waitFor();
+    await confirm.getByRole('button', { name: 'Apply reviewed diff' }).click();
+    await review.waitFor({ state: 'hidden' });
+    await files(css.replace('93px !important; height: 39px;', '104px !important; height: 49px;'));
+    await button('Undo').click();
+    await files();
+
+    await select('Staged portrait');
+    await saveTo('orientation: portrait');
+    const portrait = frame.locator('.staged-portrait');
+    const portraitWidth = async (expected) => {
+      const readWidth = () => portrait.evaluate((el) => el.offsetWidth);
+      assert.equal(await pollPreview(readWidth, (value) => value === expected), expected);
+    };
+    await portraitWidth(90);
+    await width.fill('109');
+    await width.press('Enter');
+    await choose('Viewport', 'Laptop');
+    await portraitWidth(190);
+    await button('Review changes').click();
+    await review.getByText('1 staged edit', { exact: true }).waitFor();
+    await apply.click();
+    await review.waitFor({ state: 'hidden' });
+    assert.equal(await confirm.isVisible(), false);
+    await files(css.replace('.staged-portrait { width: 90px;', '.staged-portrait { width: 109px;'));
+    await portraitWidth(190);
+    await choose('Viewport', 'iPhone 14');
+    await portraitWidth(109);
+    await button('Undo').click();
+    await files();
+    await portraitWidth(90);
+
+    const flow = frame.locator('.flow-width');
+    const direction = frame.locator('.direction-left');
+    await select('Staged writing mode');
+    await saveTo('.flow-width');
+    assert.equal(await flow.evaluate((el) => getComputedStyle(el).writingMode), 'horizontal-tb');
+    await width.fill('73');
+    await width.press('Enter');
+    await select('Staged direction');
+    const padding = page.getByRole('textbox', { name: 'Left padding', exact: true });
+    await padding.focus();
+    await saveTo('.direction-left');
+    assert.equal(await direction.evaluate((el) => getComputedStyle(el).direction), 'ltr');
+    await padding.fill('19');
+    await padding.press('Enter');
+    await choose('Viewport', 'Laptop');
+    assert.equal(await flow.evaluate((el) => getComputedStyle(el).writingMode), 'vertical-rl');
+    assert.equal(await direction.evaluate((el) => getComputedStyle(el).direction), 'rtl');
+    await button('Review changes').click();
+    await review.getByText('2 staged edits', { exact: true }).waitFor();
+    await apply.click();
+    await review.waitFor({ state: 'hidden' });
+    await files(
+      css
+        .replace('width: 70px;', 'width: 73px;')
+        .replace('padding-left: 12px;', 'padding-left: 19px;'),
+    );
+    await button('Undo').click();
+    await files();
+
+    await choose('Viewport', 'iPhone 14');
+    await select('Staged writing mode');
+    await saveTo('.flow-width');
+    await width.fill('75');
+    await width.press('Enter');
+    await choose('Viewport', 'Laptop');
+    const changePhoneFlow = (active) =>
+      flow.evaluate((el, active) => {
+        const sheet = [...el.ownerDocument.styleSheets].find((entry) =>
+          entry.ownerNode?.getAttribute('data-vite-dev-id')?.endsWith('/app.css'),
+        );
+        if (active)
+          sheet.insertRule(
+            '@media (max-width: 600px) { .flow-host { writing-mode: vertical-rl; } }',
+            sheet.cssRules.length,
+          );
+        else sheet.deleteRule(sheet.cssRules.length - 1);
+      }, active);
+    await changePhoneFlow(true);
+    await button('Review changes').click();
+    await apply.click();
+    await confirm.getByText(/Current: .*\.flow-alias/).waitFor();
+    await files();
+    await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await review.getByText('1 staged edit', { exact: true }).waitFor();
+    await files();
+    await changePhoneFlow(false);
+    await apply.click();
+    await review.waitFor({ state: 'hidden' });
+    await files(css.replace('width: 70px;', 'width: 75px;'));
+    await button('Undo').click();
+    await files();
+
+    const variable = frame.locator('.variable-width');
+    await choose('Viewport', 'iPhone 14');
+    await select('Staged variable flow');
+    await saveTo('.variable-width');
+    assert.equal(
+      await variable.evaluate((el) => getComputedStyle(el).writingMode),
+      'horizontal-tb',
+    );
+    await width.fill('85');
+    await width.press('Enter');
+    await choose('Viewport', 'Laptop');
+    assert.equal(
+      await variable.evaluate((el) => getComputedStyle(el).writingMode),
+      'horizontal-tb',
+    );
+    await button('Review changes').click();
+    await apply.click();
+    await review.waitFor({ state: 'hidden' });
+    await files(css.replace('width: 80px !important;', 'width: 85px !important;'));
+    await button('Undo').click();
+    await files();
+
+    await choose('Viewport', 'iPhone 14');
+    await select('Staged variable flow');
+    await saveTo('.variable-width');
+    await width.fill('89');
+    await width.press('Enter');
+    await choose('Viewport', 'Laptop');
+    await button('Review changes').click();
+    const changeVariableRule = (property, value, priority = 'important') =>
+      variable.evaluate(
+        (el, { property, value, priority }) => {
+          const rule = [...el.ownerDocument.styleSheets]
+            .flatMap((sheet) => [...sheet.cssRules])
+            .find((rule) => rule.selectorText === '.variable-fallback');
+          if (value) rule.style.setProperty(property, value, priority);
+          else rule.style.removeProperty(property);
+        },
+        { property, value, priority },
+      );
+    async function cancelVariableChange(current) {
+      await apply.click();
+      await confirm.getByText(current).waitFor();
+      await files();
+      await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await review.getByText('1 staged edit', { exact: true }).waitFor();
+      assert.match(await review.innerText(), /89px/);
+      await files();
+    }
+    await changeVariableRule('width', '83px');
+    await cancelVariableChange(/Current: .*\.variable-fallback/);
+    await changeVariableRule('width', null);
+    await changeVariableRule('block-size', '83px');
+    await cancelVariableChange(/Current: Unavailable/);
+    await changeVariableRule('block-size', '83px', '');
+    await apply.click();
+    await review.waitFor({ state: 'hidden' });
+    await files(css.replace('width: 80px !important;', 'width: 89px !important;'));
+    await button('Undo').click();
     await files();
     console.log(
-      'PASS mixed Auto routing, viewport, state, numeric input, resize, Undo and rejection',
+      'PASS mixed Auto routing, viewport, state, numeric input, resize, Undo, rejection and staged destination review',
     );
   } catch (e) {
     console.error(await details.allInnerTexts(), await read('app.css'), await read('App.tsx'));

@@ -7,6 +7,7 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { TenaoshiServer } from '../dist/index.js';
 import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
+import { pollPreview } from './acceptance-poll.mjs';
 
 const root = await mkdtemp(fileURLToPath(new URL('../.watch-ast-fixture-', import.meta.url)));
 const read = (file) => readFile(join(root, file), 'utf8');
@@ -102,7 +103,10 @@ createRoot(document.querySelector('#app')).render(<><Button /><Button /><button 
   const view = (name) => button(name, drawer).click();
   const version = drawer.getByLabel('Source version');
   const position = (file, line, column) =>
-    drawer.getByText(file + ':' + line + ':' + column, { exact: true }).waitFor();
+    drawer
+      .locator('.watch-location')
+      .getByText(`${file}:${line}:${column}`, { exact: true })
+      .waitFor();
   const line = (number, text) =>
     drawer
       .locator('.watch-source-lines > [data-target=true]')
@@ -220,7 +224,32 @@ createRoot(document.querySelector('#app')).render(<><Button /><Button /><button 
   await button('Unpin target', drawer).click();
 
   await select('Alpha');
-  await page.locator('.property-details > summary').click();
+  const overview = page.locator('.property-overview');
+  await overview.getByText('Shared', { exact: true }).waitFor();
+  await button('View uses', overview).click();
+  const impact = page.locator('.property-details .shared-impact');
+  await impact.getByText(/2 literal JSX uses/).waitFor();
+  const sites = await pollPreview(
+    () => impact.locator('li').allTextContents(),
+    (locations) => locations.length === 2,
+  );
+  assert.equal(sites.length, 2);
+  await button('View dependencies', overview).click();
+  await position('app.css', 2, 3);
+  await dependencies
+    .getByRole('link', { name: '.sample · width', exact: true })
+    .and(dependencies.getByTitle('app.css:2:3', { exact: true }))
+    .waitFor();
+  assert.equal(await direction.inputValue(), 'dependents');
+  await dependencies.getByText(/2 direct JSX references/).waitFor();
+  await dependencies.getByText(/1 class match/).waitFor();
+  for (const site of sites) {
+    await dependencies
+      .getByRole('link', { name: new RegExp('^' + site.replace('.', '\\.') + ':\\d+$') })
+      .waitFor();
+  }
+  assert.equal(await read('app.css'), css);
+  await view('AST');
   await button('Watch CSS declaration').click();
   await position('app.css', 2, 3);
   await drawer.getByText('Declaration · width: 120px', { exact: true }).waitFor();

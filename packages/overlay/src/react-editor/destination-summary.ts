@@ -17,7 +17,7 @@ export function selectionSourceLocation(selection: Pick<Selection, 'source'>) {
 }
 
 export function summarizeDestination(
-  selection: Selection,
+  selection: Pick<Selection, 'source' | 'owners' | 'sharedInstances'>,
   context: DestinationContext,
   property: string,
 ) {
@@ -86,6 +86,11 @@ export const impactMessage = {
   unverified: 'Impact unverified',
 };
 
+export type DestinationDescription = Omit<
+  NonNullable<ReturnType<typeof summarizeDestination>>,
+  'target'
+>;
+
 export function destinationKey(summary: ReturnType<typeof summarizeDestination>) {
   if (!summary) return '';
   const { file, selector, media, state, scope, target, line } = summary;
@@ -93,7 +98,7 @@ export function destinationKey(summary: ReturnType<typeof summarizeDestination>)
 }
 
 export function formatDestinationSummary(
-  summary: ReturnType<typeof summarizeDestination>,
+  summary: DestinationDescription | undefined,
   t: (text: string) => string,
 ) {
   if (!summary) return t('Unavailable');

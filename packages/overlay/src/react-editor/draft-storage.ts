@@ -195,12 +195,13 @@ export async function openDraftStorage(project?: string, credential?: string) {
     );
   }
   function safeStaged(draft: SavedStaged) {
-    return draft.entries.every(({ edit, targets }) => {
+    return draft.entries.every(({ edit, targets, destinations }) => {
       const texts = [
         edit.file,
         edit.newRuleFile ?? '',
         JSON.stringify(edit.change),
         ...targets.map(({ source }) => source),
+        ...(destinations ?? []).map((destination) => JSON.stringify(destination)),
       ];
       if (edit.change.type === 'text') texts.push(edit.change.value);
       return texts.every(safe);

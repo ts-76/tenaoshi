@@ -15,6 +15,7 @@ import { detailError, useMessages } from './language.js';
 import type { EditorSession } from './session.js';
 import { SourceDiff } from './staged-controls.js';
 import { WatchDependencies } from './watch-dependencies.js';
+import { useClassImpact } from './shared-impact.js';
 import { PageImpact, type ImpactContext } from './page-impact.js';
 import './watch-ast.css';
 
@@ -268,6 +269,7 @@ function WatchDetails({
   onPin,
   open,
   impactContext,
+  showDependents,
 }: {
   editor: EditorSession;
   snapshot: EditorSnapshot;
@@ -275,6 +277,7 @@ function WatchDetails({
   pinned: boolean;
   open: boolean;
   impactContext: ImpactContext;
+  showDependents: boolean;
   view: View;
   mode: Version;
   batch?: string;
@@ -336,6 +339,18 @@ function WatchDetails({
       : undefined,
     snapshot,
     impactContext.width,
+  );
+  const { result: cssImpact } = useClassImpact(
+    editor,
+    target.kind === 'css' ? target : undefined,
+    open && view === 'Dependencies' && !!source?.saved.node,
+    revision +
+      ':' +
+      impactContext.path +
+      ':' +
+      impactContext.width +
+      ':' +
+      snapshot.previewStylesRevision,
   );
   async function copyPosition() {
     try {
@@ -399,12 +414,21 @@ function WatchDetails({
           editor={editor}
           source={open && source?.saved.node ? source : undefined}
           sourceUrl={vscodeLocation}
+          initialDirection={showDependents ? 'dependents' : 'dependencies'}
           renderImpact={(paths) => (
             <>
               <p>
                 {t('Live preview')} · {impactContext.path} · {impactContext.width}px
                 {' · '}
-                {rendered === undefined ? t('Unverified') : t('{0} rendered instances', rendered)}
+                {cssImpact?.live
+                  ? t(
+                      cssImpact.live.count === 1 ? '{0} class match' : '{0} class matches',
+                      cssImpact.live.count,
+                    )
+                  : rendered === undefined
+                    ? t('Unverified')
+                    : t('{0} rendered instances', rendered)}
+                {cssImpact?.live && !cssImpact.live.active && ' · ' + t('Media inactive')}
               </p>
               {mode === 'Staged' && active?.changeError && (
                 <p role="status">{detailError(active.changeError)}</p>
@@ -465,7 +489,11 @@ export function WatchAst({
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<View>('Source');
   const [version, setVersion] = useState<Version>('Saved');
-  const [css, setCss] = useState<{ owner?: string; target: WatchTarget }>();
+  const [requested, setRequested] = useState<{
+    owner?: string;
+    target: WatchTarget;
+    graph?: number;
+  }>();
   const selection = snapshot.selection;
   const [pinned, pin] = useState<{ identity: string; target: WatchTarget }>();
   const [batchId, setBatchId] = useState<string>();
@@ -493,14 +521,14 @@ export function WatchAst({
             ]),
         )
       : undefined;
-  const cssTarget = css?.owner === selection?.instanceId ? css?.target : undefined;
+  const request = requested?.owner === selection?.instanceId ? requested : undefined;
   const selectedSource = snapshot.selectedIds.length === 1 ? selection?.source : undefined;
   const jsxTarget = useMemo(
     () => (selectedSource ? editor.watchJsx(selectedSource) : undefined),
     [editor, selectedSource],
   );
-  const live = cssTarget ?? jsxTarget;
-  const liveIdentity = JSON.stringify([selection?.instanceId, live?.file, cssTarget]);
+  const live = request?.target ?? jsxTarget;
+  const liveIdentity = JSON.stringify([selection?.instanceId, live?.file, request]);
   const path = snapshot.previewPath;
   const [last, setLast] = useState<{ target: WatchTarget; identity: string; path: string }>();
   useEffect(() => {
@@ -513,9 +541,19 @@ export function WatchAst({
   const toggle = useRef<HTMLSpanElement>(null);
   useEffect(
     () =>
-      editor.onWatchSource((target) => {
+      editor.onWatchSource((target, dependencies) => {
         if (target) {
-          setCss({ owner: editor.getSnapshot().selection?.instanceId, target });
+          const owner = editor.getSnapshot().selection?.instanceId;
+          setRequested((old) => ({
+            owner,
+            target,
+            graph: dependencies ? (old?.graph ?? 0) + 1 : undefined,
+          }));
+          if (dependencies) {
+            pin(undefined);
+            setView('Dependencies');
+            setVersion('Saved');
+          }
           setOpen(true);
         } else {
           setOpen((old) => !old);
@@ -603,8 +641,8 @@ export function WatchAst({
           </label>
         )}
         <div className="watch-body">
-          {cssTarget && !pinned && (
-            <button type="button" onClick={() => setCss(undefined)}>
+          {request && !pinned && (
+            <button type="button" onClick={() => setRequested(undefined)}>
               {t('Watch selected JSX')}
             </button>
           )}
@@ -618,6 +656,7 @@ export function WatchAst({
               pinned={!!pinned}
               open={open}
               view={view}
+              showDependents={!!request?.graph}
               mode={mode}
               batch={mode === 'AI proposal' ? batch : undefined}
               proposalRevision={proposalRevision}

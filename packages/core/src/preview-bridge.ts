@@ -2024,8 +2024,56 @@ export function tenaoshiBridge(
     }
     if (e.data.type === 'tenaoshi:inspector-rules') {
       var inspected = elementInstances.find(e.data.instanceId);
+      // Keep using the browser's media parser for Boolean combinations and
+      // device conditions while evaluating geometry at the draft's viewport.
+      const viewport = e.data.viewport;
+      const width =
+        Number.isFinite(viewport?.width) && viewport.width > 0 ? viewport.width : innerWidth;
+      const height =
+        Number.isFinite(viewport?.height) && viewport.height > 0 ? viewport.height : innerHeight;
+      const deltas = { width: innerWidth - width, height: innerHeight - height };
+      function matchAtDraftViewport(query: string) {
+        const shift = (value: string, dimension: 'width' | 'height') => {
+          const delta = deltas[dimension];
+          return delta ? `calc(${value} ${delta < 0 ? '-' : '+'} ${Math.abs(delta)}px)` : value;
+        };
+        const groups: number[] = [];
+        let offset = 0;
+        let adjusted = '';
+        for (const { 0: paren, index } of query.matchAll(/[()]/g)) {
+          if (paren === '(') {
+            groups.push(index);
+            continue;
+          }
+          const start = groups.pop();
+          if (start === undefined || start < offset) continue;
+          const feature = query.slice(start + 1, index);
+          const orientation = /^\s*orientation\s*:\s*(portrait|landscape)\s*$/i.exec(feature);
+          const legacy = /^\s*((?:(?:min|max)-)?(width|height))\s*:\s*(.+?)\s*$/i.exec(feature);
+          const terms = feature.split(/([<>]=?|=)/).map((term) => term.trim());
+          const name = terms.findIndex((term) => /^(width|height)$/i.test(term));
+          let replacement: string;
+          if (orientation) {
+            const matches = width <= height === (orientation[1].toLowerCase() === 'portrait');
+            replacement = matches ? 'width >= 0px' : 'width < 0px';
+          } else if (legacy) {
+            const dimension = legacy[2].toLowerCase() === 'width' ? 'width' : 'height';
+            replacement = `${legacy[1]}: ${shift(legacy[3], dimension)}`;
+          } else if (name !== -1 && (terms.length === 3 || terms.length === 5)) {
+            const dimension = terms[name].toLowerCase() === 'width' ? 'width' : 'height';
+            replacement = terms
+              .map((term, i) => (i === name || i % 2 ? term : shift(term, dimension)))
+              .join(' ');
+          } else continue;
+          adjusted += query.slice(offset, start) + '(' + replacement + ')';
+          offset = index + 1;
+        }
+        return matchMedia(adjusted + query.slice(offset)).matches;
+      }
+      const mediaMatches = deltas.width || deltas.height ? matchAtDraftViewport : undefined;
       if (Array.isArray(e.data.measureNames)) {
         let measurement;
+        let flowTrace;
         if (inspected) {
           const computed = window.getComputedStyle(inspected);
           const rect = inspected.getBoundingClientRect();
@@ -2038,9 +2086,33 @@ export function tenaoshiBridge(
             height: window.innerHeight,
             values,
           };
+          if (e.data.traceFlow && mediaMatches) {
+            const ancestors = [];
+            let node: Element | null = inspected;
+            while (node && ancestors.length < 32) {
+              ancestors.push({
+                trace: inspectDeclarations(
+                  node,
+                  ['writing-mode', 'direction', 'all'],
+                  undefined,
+                  true,
+                  mediaMatches,
+                ),
+                direction: node instanceof HTMLElement ? node.dir : undefined,
+              });
+              node = node.parentElement;
+            }
+            flowTrace = { ancestors, complete: !node && inspected.getRootNode() === document };
+          }
         }
         postToEditor(
-          { type: 'tenaoshi:inspector-rules-result', requestId: e.data.requestId, measurement },
+          {
+            type: 'tenaoshi:inspector-rules-result',
+            requestId: e.data.requestId,
+            measurement,
+            flowTrace,
+            owners: inspected && e.data.includeOwners ? tenaoshiOwners(inspected) : undefined,
+          },
           e.origin,
         );
         return;
@@ -2048,7 +2120,7 @@ export function tenaoshiBridge(
       if (Array.isArray(e.data.traceNames)) {
         const names = e.data.traceNames.slice(0, 24);
         const trace = inspected
-          ? inspectDeclarations(inspected, names, e.data.traceState)
+          ? inspectDeclarations(inspected, names, e.data.traceState, false, mediaMatches)
           : undefined;
         // The declaration ranking does not model animation or transition origins.
         // Include paused and filling effects, but ignore unrelated properties.
@@ -2085,7 +2157,7 @@ export function tenaoshiBridge(
       }
       var stylesheets = [];
       // Look one match ahead so exactly 60 matches remain editable.
-      var rules = inspected ? inspectorRules(window, inspected, stylesheets, 61) : [];
+      var rules = inspected ? inspectorRules(window, inspected, stylesheets, 61, mediaMatches) : [];
       var motion;
       if (inspected && e.data.motion) {
         // Design mode suppresses computed animation-name. Read authored rules

@@ -26,6 +26,7 @@ export function inspectDeclarations(
   names: string[],
   state?: string,
   independentProperties = false,
+  mediaMatches = (query: string) => matchMedia(query).matches,
 ): DeclarationTrace {
   const rows: TraceDeclaration[] = [];
   const layers = new Map<string, number>();
@@ -167,7 +168,7 @@ export function inspectDeclarations(
             ...scope,
             media,
             conditions: [...scope.conditions, '@media ' + media],
-            inactive: scope.inactive || !matchMedia(media).matches,
+            inactive: scope.inactive || !mediaMatches(media),
             readOnly: scope.readOnly || !!scope.media,
           },
           parent,
@@ -210,7 +211,7 @@ export function inspectDeclarations(
           rule.layerName === null ? undefined : rule.layerName || '<anonymous ' + layers.size + '>';
         const inactive =
           scope.inactive ||
-          (!!rule.media.mediaText && !matchMedia(rule.media.mediaText).matches) ||
+          (!!rule.media.mediaText && !mediaMatches(rule.media.mediaText)) ||
           (!!rule.supportsText && !CSS.supports(rule.supportsText));
         if (layer && !inactive && !scope.layer) layerIndex(layer.split('.')[0]);
         if (rule.styleSheet)
@@ -288,7 +289,7 @@ export function inspectDeclarations(
         media: null,
         layer: imported?.layer,
         conditions: [...(imported?.conditions ?? []), ...(query ? ['@media ' + query] : [])],
-        inactive: imported?.inactive || (!!query && !matchMedia(query).matches),
+        inactive: imported?.inactive || (!!query && !mediaMatches(query)),
         uncertain: !!imported,
         readOnly: !!imported || !file || !!query,
       });

@@ -35,6 +35,7 @@ export const japanese: Readonly<Record<string, string>> = {
 
   'The watched CSS declaration is missing.': '監視中のCSS宣言が見つかりません。',
   'Watch CSS declaration': 'CSS宣言を監視',
+  'View dependencies': '依存関係を確認',
   'Watch selected JSX': '選択中のJSXを監視',
   Changes: '変更差分',
   Saved: '保存済み',
@@ -161,6 +162,10 @@ export const japanese: Readonly<Record<string, string>> = {
   'View uses': '利用箇所を確認',
   'The current writeback destination is unavailable. Your input is still available.':
     '現在の保存先を確認できません。入力した値は保持されています。',
+  '{0}\nReviewed: {1}\nCurrent: {2}': '{0}\n差分で確認した保存先　{1}\n現在の保存先　{2}',
+  'The current writeback destination differs from the reviewed diff. Apply the diff to its reviewed destination?':
+    '現在の保存先は差分で確認した保存先と異なります。確認した保存先に差分を適用しますか？',
+  'Apply reviewed diff': '確認した差分を適用',
   '{0}\nShown: {1}\nCurrent: {2}': '{0}\n表示していた保存先　{1}\n現在の保存先　{2}',
   'The writeback destination changed. Save to the current destination?':
     '保存先が変わりました。現在の保存先に保存しますか？',
