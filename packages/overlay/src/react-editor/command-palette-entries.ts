@@ -81,13 +81,21 @@ export function isCatalogEntryId(id: string | undefined) {
 
 function layerEntries(layers: Layer[], path: string, files: ReadonlySet<string>): PaletteEntry[] {
   const entries: PaletteEntry[] = [];
+  const projectFiles = new Map<string, string>();
   function projectFile(file: string) {
+    if (!files.size) return file;
+    const cached = projectFiles.get(file);
+    if (cached !== undefined) return cached;
     const parts = file.split('/');
     while (parts.length) {
       const candidate = parts.join('/');
-      if (files.has(candidate)) return candidate;
+      if (files.has(candidate)) {
+        projectFiles.set(file, candidate);
+        return candidate;
+      }
       parts.shift();
     }
+    projectFiles.set(file, file);
     return file;
   }
   function visit(nodes: Layer[], parents: string[], ancestry: string[]) {
@@ -115,7 +123,7 @@ function layerEntries(layers: Layer[], path: string, files: ReadonlySet<string>)
         ],
         target: { kind: 'layer', layer },
       });
-      visit(layer.children, [...parents, title], branch);
+      if (layer.children.length) visit(layer.children, [...parents, title], branch);
     }
   }
   visit(layers, [], []);
@@ -206,6 +214,34 @@ function normalize(text: string) {
   return text.normalize('NFKC').toLowerCase();
 }
 
+const searchableCategories = new Map(
+  Object.entries(categoryAliases).map(([category, aliases]) => [
+    category,
+    normalize([category, paletteText('ja', category), ...aliases].join(' ')),
+  ]),
+);
+
+// Reuse normalized text across keystrokes without retaining closed palettes.
+const searchableEntries = new WeakMap<
+  PaletteEntry,
+  { titles: string[]; aliases: string; category: string }
+>();
+
+function searchableEntry(entry: PaletteEntry) {
+  let fields = searchableEntries.get(entry);
+  if (!fields) {
+    const title = normalize(paletteTitle(entry, 'en'));
+    const japanese = entry.translateTitle ? normalize(paletteTitle(entry, 'ja')) : title;
+    fields = {
+      titles: japanese === title ? [title] : [title, japanese],
+      aliases: normalize([entry.detail, ...(entry.aliases ?? [])].join(' ')),
+      category: searchableCategories.get(entry.category)!,
+    };
+    searchableEntries.set(entry, fields);
+  }
+  return fields;
+}
+
 function recentEntryId(id: string, entries: PaletteEntry[]) {
   if (id.startsWith('page:')) return 'page:' + (normalizePagePath(id.slice(5)) ?? '');
   if (id.startsWith('["token",')) {
@@ -233,31 +269,25 @@ export function searchPalette(entries: PaletteEntry[], query: string, recent: st
     return used.length ? used : entries.filter(({ target }) => target.kind === 'command');
   }
   const words = term.split(/\s+/);
-  return entries
-    .flatMap((entry, index) => {
-      const titles = [paletteTitle(entry, 'en'), paletteTitle(entry, 'ja')].map(normalize);
-      const aliases = normalize([entry.detail, ...(entry.aliases ?? [])].join(' '));
-      const category = normalize(
-        [
-          entry.category,
-          paletteText('ja', entry.category),
-          ...categoryAliases[entry.category],
-        ].join(' '),
-      );
-      const ranks = words.map((word) => {
-        if (titles.some((title) => title === word)) return 0;
-        if (titles.some((title) => title.startsWith(word))) return 1;
-        if (titles.some((title) => title.includes(word))) return 2;
-        if (aliases.includes(word)) return 3;
-        return category.includes(word) ? 4 : -1;
-      });
-      if (ranks.includes(-1)) return [];
-      const rank = titles.includes(term)
-        ? -1
-        : ranks.reduce<number>((total, value) => total + value, 0);
-      return [{ entry, rank, index }];
-    })
-    .sort((left, right) => left.rank - right.rank || left.index - right.index)
+  const matches: { entry: PaletteEntry; rank: number }[] = [];
+  for (const entry of entries) {
+    const { titles, aliases, category } = searchableEntry(entry);
+    let rank = 0;
+    for (const word of words) {
+      if (titles.includes(word)) continue;
+      if (titles.some((title) => title.startsWith(word))) rank += 1;
+      else if (titles.some((title) => title.includes(word))) rank += 2;
+      else if (aliases.includes(word)) rank += 3;
+      else if (category.includes(word)) rank += 4;
+      else {
+        rank = -1;
+        break;
+      }
+    }
+    if (rank >= 0) matches.push({ entry, rank: titles.includes(term) ? -1 : rank });
+  }
+  return matches
+    .sort((left, right) => left.rank - right.rank)
     .slice(0, 100)
     .map(({ entry }) => entry);
 }
