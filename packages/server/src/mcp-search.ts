@@ -46,7 +46,14 @@ export function searchComponents(paths: ProjectPaths, query: string, limit: numb
   function rememberScan(truncated: boolean) {
     // A short MCP query must not evict the rest of a warm palette catalog.
     // A complete scan always replaces it to drop deleted files.
-    if (!truncated || !previous || current.size >= previous.size) lastScan.set(paths, current);
+    if (!truncated || !previous || current.size >= previous.size) {
+      lastScan.set(paths, current);
+      return;
+    }
+    // Refresh visited entries without growing the retained catalog across partial scans.
+    for (const [file, entry] of current) {
+      if (previous.has(file)) previous.set(file, entry);
+    }
   }
   function components(absolute: string): ComponentHit[] {
     if (!/\.[jt]sx?$/i.test(absolute)) return scanSourceFile(absolute);

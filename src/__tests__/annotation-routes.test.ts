@@ -1259,6 +1259,20 @@ test('limited MCP searches keep the full palette catalog warm', async () => {
   expect(limited.result.structuredContent.truncated).toBe(true);
   expect((await catalog()).status).toBe(200);
   expect(scan).not.toHaveBeenCalled();
+
+  const root = path.dirname(f.filename);
+  for (const file of fs.readdirSync(root).filter((name) => name.endsWith('.tsx'))) {
+    fs.writeFileSync(path.join(root, file), source.replace('Header', 'Banner'));
+  }
+  const search = async () =>
+    (await f.tool('search_components', { query: 'Banner', limit: 1 })).result.structuredContent;
+  expect(await search()).toMatchObject({ truncated: true, items: [{ name: 'Banner' }] });
+  expect(scan).toHaveBeenCalledTimes(2);
+  scan.mockClear();
+  expect(await search()).toMatchObject({ truncated: true, items: [{ name: 'Banner' }] });
+  expect(scan).not.toHaveBeenCalled();
+  expect((await catalog()).status).toBe(200);
+  expect(scan).toHaveBeenCalledTimes(3);
 });
 
 test('component search refreshes equal-size external edits and removed files', async () => {
