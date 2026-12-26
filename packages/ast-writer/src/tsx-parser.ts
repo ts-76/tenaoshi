@@ -1,14 +1,27 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
-import * as babelParser from 'recast/parsers/babel.js';
-import getBabelOptions from 'recast/parsers/_babel_options.js';
+import { parse, type ParserOptions } from '@babel/parser';
 
-/** Recast parser for TSX sources: Babel with JSX and TypeScript instead of Flow. */
+/** Parse TSX with Babel, keeping the tokens Recast uses to preserve source formatting. */
 export const tsxParser = {
-  parse(source: string, options?: any) {
-    const getOpts = (getBabelOptions as any).default || getBabelOptions;
-    const babelOptions = getOpts(options);
-    babelOptions.plugins = babelOptions.plugins.filter((p: string) => p !== 'flow');
-    babelOptions.plugins.push('jsx', 'typescript', 'decoratorAutoAccessors');
-    return babelParser.parser.parse(source, babelOptions);
+  parse(source: string, options?: Pick<ParserOptions, 'sourceType' | 'strictMode'>) {
+    return parse(source, {
+      sourceType: options?.sourceType ?? 'module',
+      strictMode: options?.strictMode ?? false,
+      allowImportExportEverywhere: true,
+      allowReturnOutsideFunction: true,
+      tokens: true,
+      plugins: [
+        'jsx',
+        'typescript',
+        'decorators-legacy',
+        'decoratorAutoAccessors',
+        'doExpressions',
+        'exportDefaultFrom',
+        'functionBind',
+        'functionSent',
+        'throwExpressions',
+        'v8intrinsic',
+      ],
+    });
   },
 };

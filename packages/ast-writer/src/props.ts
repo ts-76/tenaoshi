@@ -1,9 +1,8 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import { parse } from '@babel/parser';
-import traverseModule from '@babel/traverse';
+import traverse from '@babel/traverse';
 import * as t from '@babel/types';
 
-const traverse = (traverseModule as any).default || traverseModule;
 type Scalar = string | number | boolean;
 interface Prop {
   name: string;

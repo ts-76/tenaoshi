@@ -6,7 +6,7 @@
  */
 
 import { parse as babelParse } from '@babel/parser';
-import traverseModule, { type NodePath, type TraverseOptions } from '@babel/traverse';
+import traverse, { type NodePath } from '@babel/traverse';
 import * as t from '@babel/types';
 import {
   CLASS_HELPERS,
@@ -18,10 +18,6 @@ import {
 } from './class-expression.js';
 import type { ActiveVariant } from '@tenaoshi/core';
 import { restWithout } from './writer.js';
-
-type Traverse = (node: t.Node, options: TraverseOptions) => void;
-const traverse = ((traverseModule as unknown as { default?: Traverse }).default ??
-  traverseModule) as Traverse;
 
 function elementAt(source: string, line: number, column: number) {
   const ast = babelParse(source, { sourceType: 'module', plugins: ['jsx', 'typescript'] });

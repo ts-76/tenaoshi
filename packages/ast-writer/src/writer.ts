@@ -1,7 +1,7 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import { parse as babelParse } from '@babel/parser';
-import traverseModule, { type NodePath } from '@babel/traverse';
-import _generate from '@babel/generator';
+import traverse, { type NodePath } from '@babel/traverse';
+import generate from '@babel/generator';
 import * as t from '@babel/types';
 import { parse as recastParse, print as recastPrint } from 'recast';
 import { tsxParser } from './tsx-parser.js';
@@ -35,9 +35,6 @@ import {
   type StylexChange,
   type TailwindTheme as CoreTailwindTheme,
 } from '@tenaoshi/core';
-
-const traverse = (traverseModule as any).default || traverseModule;
-const generate = (_generate as any).default || _generate;
 
 /** Print an edited file. Edits are spliced into the source where possible, so nothing else changes. */
 export function printEdited(source: string, ast: any): string {
@@ -1209,9 +1206,7 @@ export function inspectJsxClasses(code: string, line: number, column: number) {
       staticClasses = [...new Set(classes.filter((item) => item.always).map((item) => item.name))];
       const { name } = path.node;
       tag = code.slice(name.start!, name.end!);
-      let ancestor: NodePath | null = path.parentPath;
-      while (ancestor) {
-        const node = ancestor.node;
+      path.findParent(({ node }) => {
         const id = t.isFunctionDeclaration(node)
           ? node.id
           : t.isVariableDeclarator(node)
@@ -1221,10 +1216,10 @@ export function inspectJsxClasses(code: string, line: number, column: number) {
               : null;
         if (t.isIdentifier(id) && /^[A-Z]/.test(id.name)) {
           component = id.name;
-          break;
+          return true;
         }
-        ancestor = ancestor.parentPath;
-      }
+        return false;
+      });
     },
   });
   if (!tag) throw new Error(`NODE_NOT_FOUND: No JSX element exists at ${line}:${column}.`);

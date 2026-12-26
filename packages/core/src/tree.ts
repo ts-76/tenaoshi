@@ -5,12 +5,11 @@
  */
 
 import { parse } from '@babel/parser';
-import _traverse from '@babel/traverse';
+import traverse from '@babel/traverse';
 import { computeNodeHash, sourceStamp, stampHTMLTemplate } from './utils.js';
 import parseDOMModule from 'html-dom-parser';
 import { parse as parseVueSFC } from '@vue/compiler-sfc';
 
-const traverse = (_traverse as any).default || _traverse;
 const parseDOM = (parseDOMModule as any).default || parseDOMModule;
 
 export type { ComponentTreeNode } from './types.js';

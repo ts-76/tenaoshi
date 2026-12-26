@@ -18,7 +18,7 @@
     "dev": "tsc --watch"
   },
   "dependencies": {
-    "@babel/parser": "^7.29.15",
+    "@babel/parser": "^8.1.9",
     "@modelcontextprotocol/client": "2.5.0",
     "@tenaoshi/core": "workspace:^",
     "@tenaoshi/server": "workspace:^",

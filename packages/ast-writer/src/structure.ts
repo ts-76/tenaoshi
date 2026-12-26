@@ -1,6 +1,6 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import * as t from '@babel/types';
-import traverseModule, { type NodePath } from '@babel/traverse';
+import traverse, { type NodePath } from '@babel/traverse';
 import {
   canContainImage,
   clipboardMarkup,
@@ -352,7 +352,7 @@ function factoryMayProvideId(
       const binding = type.scope.getBinding(type.node.name);
       if (binding?.kind === 'module') return true;
       if (!binding?.constant || !binding.path.isVariableDeclarator()) break;
-      const init: NodePath<t.Expression | null | undefined> = binding.path.get('init');
+      const init: NodePath<t.Expression | null> = binding.path.get('init');
       if (!init.isExpression()) break;
       type = init;
     } else break;
@@ -570,7 +570,6 @@ const restrictedParents = new Set([
   'math',
 ]);
 
-const traverse = (traverseModule as any).default || traverseModule;
 const workspaceAttributes = ['data-gl-workspace-id', 'data-gl-workspace-x', 'data-gl-workspace-y'];
 const autoLayoutMarker = 'data-gl-auto-layout';
 
@@ -1185,12 +1184,7 @@ export function mutateStructure(
       target.openingElement.selfClosing = false;
       target.closingElement ||= t.jsxClosingElement(t.jsxIdentifier('svg'));
       target.children.push(
-        t.jsxElement(
-          t.jsxOpeningElement(t.jsxIdentifier(draft.tool), output, true),
-          null,
-          [],
-          true,
-        ),
+        t.jsxElement(t.jsxOpeningElement(t.jsxIdentifier(draft.tool), output, true), null, []),
       );
     }
     return;
@@ -1211,7 +1205,6 @@ export function mutateStructure(
         t.jsxOpeningElement(tag, attrs, !children.length),
         children.length ? t.jsxClosingElement(t.cloneNode(tag)) : null,
         children,
-        !children.length,
       );
     }
     const child = jsx(clipboardMarkup(change.markup ?? ''));
@@ -1281,7 +1274,6 @@ export function mutateStructure(
       ),
       null,
       [],
-      true,
     );
     target.children.splice(appendIndex(target), 0, image);
     return;
@@ -1337,7 +1329,6 @@ export function mutateStructure(
       t.jsxOpeningElement(t.jsxIdentifier(tag), attributes),
       t.jsxClosingElement(t.jsxIdentifier(tag)),
       text ? [t.jsxText('New text')] : [],
-      false,
     );
     if (change.detached) {
       writeStyles?.(inserted, styles);
@@ -1529,7 +1520,6 @@ export function mutateStructure(
       t.jsxOpeningElement(t.jsxIdentifier('div'), attributes),
       t.jsxClosingElement(t.jsxIdentifier('div')),
       children,
-      false,
     );
     if (auto) writeStyles?.(wrapper, { display: 'flex', flexDirection: change.direction! });
     parent.children.splice(first, last - first + 1, wrapper);

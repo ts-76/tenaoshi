@@ -88,8 +88,20 @@ try {
     assert.deepEqual(fs.readdirSync(empty), before, 'Informational flags must not write files');
   }
   console.log('PASS: isolated install and side-effect-free CLI flags');
-  const { VERSION } = await import(pathToFileURL(entry));
+  const { VERSION, transformJSXBatch } = await import(pathToFileURL(entry));
   assert.equal(VERSION, JSON.parse(fs.readFileSync(path.join(root, 'package.json'))).version);
+  const source =
+    'enum Mode { Active }\n' +
+    'const App = () => <button className={cn("p-2", mode === Mode.Active && "underline")} />;\n';
+  const edited = transformJSXBatch(source, [
+    {
+      line: 2,
+      column: source.split('\n')[1].indexOf('<button') + 1,
+      change: { type: 'class', property: 'padding', value: 16 },
+    },
+  ]);
+  assert.equal(edited.code, source.replace('"p-2"', '"p-4"'));
+  console.log('PASS: packed JSX writer loads Babel and preserves unrelated source');
   const manifest = JSON.parse(
     fs.readFileSync(path.resolve(path.dirname(entry), '../package.json')),
   );

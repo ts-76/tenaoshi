@@ -6,9 +6,8 @@
  */
 
 import * as t from '@babel/types';
-import _generate from '@babel/generator';
+import generate from '@babel/generator';
 
-const generate = (_generate as any).default || _generate;
 export const CLASS_HELPERS = new Set([
   'cn',
   'clsx',

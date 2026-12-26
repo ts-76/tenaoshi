@@ -21,7 +21,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { createRequire } from 'module';
 import { parse as parseBabel, type ParseResult } from '@babel/parser';
-import _traverse from '@babel/traverse';
+import traverse from '@babel/traverse';
 import type { File } from '@babel/types';
 import { parse as parseVueSFC } from '@vue/compiler-sfc';
 import parseDOMModule from 'html-dom-parser';
@@ -30,7 +30,6 @@ import { detectProjectMeta } from './detect.js';
 
 // CJS interop
 const require = createRequire(import.meta.url);
-const traverse = (_traverse as any).default ?? _traverse;
 const parseDOM = (parseDOMModule as any).default ?? parseDOMModule;
 
 // ── Public types ──────────────────────────────────────────────────────────────
@@ -435,7 +434,11 @@ function scanJsxFile(filePath: string): ComponentBucket[] {
         if (id.type === 'Identifier') expose(id.name, id.name);
       }
     for (const item of statement.specifiers) {
-      if (item.type === 'ExportSpecifier' && item.exportKind !== 'type')
+      if (
+        item.type === 'ExportSpecifier' &&
+        item.exportKind !== 'type' &&
+        item.local.type === 'Identifier'
+      )
         expose(
           item.local.name,
           item.exported.type === 'Identifier' ? item.exported.name : item.exported.value,
