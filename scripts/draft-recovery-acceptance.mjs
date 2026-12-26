@@ -785,8 +785,9 @@ try {
   });
   await selectMixed(/First twin/);
   await restoreMixed.click();
+  await mixed.waitForFunction(() => window.withheldDraftRules > 1);
+  await mixedChoice.and(mixed.locator(':enabled')).waitFor();
   await blockedDestination.waitFor();
-  assert.ok(await mixed.evaluate(() => window.withheldDraftRules > 1));
   assert.match(JSON.stringify(await persisted(mixed)), /"value":"160"/);
   await mixed.evaluate(() => {
     window.withheldDraftRules = 0;
