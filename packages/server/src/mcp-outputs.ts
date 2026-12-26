@@ -107,7 +107,7 @@ export const outputs = {
         metric: z
           .enum(['contrastRatio', 'overflowX', 'overflowY', 'siblingOverlapArea'])
           .describe(
-            'Overflow measures the visible excess of scroll extent over client size in px. Overhang outside the scroll extent, such as some negative start margins, is excluded.',
+            'Contrast is an sRGB approximation. Clipping out-of-gamut colors can give distinct colors the same ratio. Overflow measures the visible excess of scroll extent over client size in px. Overhang outside the scroll extent, such as some negative start margins, is excluded.',
           ),
         before: z.number().nullable(),
         after: z.number().nullable(),
