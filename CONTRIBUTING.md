@@ -38,6 +38,10 @@ vp run test:artifact
 
 Run the artifact check after building. The [test guide](src/__tests__/README.md) points to the suites for source mutation, framework templates and browser integration. `vp run verify:release` also runs the packed consumer and hosted browser checks. Install Chromium with `vp exec playwright install chromium` first. The consumer checks require pnpm 12 on PATH. They install the tarball in a fresh copy of the [React sample](examples/first-edit), edit the button width in Chromium and verify the saved CSS after reload. Include the relevant regression test and verification results in your PR.
 
+### Browser acceptance
+
+After building, install both browsers with `vp exec playwright install chromium firefox` and run `vp run test:acceptance` for the full CI suite. To reproduce one CI job, use e.g. `TENAOSHI_ACCEPTANCE_SHARD=editing vp run test:acceptance`. List the available jobs with `node scripts/run-acceptance.mjs --matrix`. Each entry in that script belongs to one CI shard. Keep port-sensitive checks marked `serial` so they run alone after the parallel checks on their runner.
+
 ## Release notes
 
 Add the release version, UTC publication date, and English and Japanese notes to

@@ -194,6 +194,8 @@ try {
   await context.setOffline(true);
   assert.equal(await page.evaluate(() => navigator.onLine), false);
   await page.setViewportSize({ width: 320, height: 720 });
+  // Wait for React to commit the compact toolbar after the media query changes.
+  await page.locator('[data-compact="true"] .workbench-header').waitFor();
   assert.ok(
     await page
       .locator('.workbench-header')
