@@ -1529,6 +1529,10 @@ export function createEditorSession(
           ? data.sourceDigest
           : undefined;
       if (previewDigest && selectionRevision && selectionRevision.digest !== previewDigest) {
+        if (pending) {
+          held.push({ event, rendered });
+          return;
+        }
         // A queued refresh of the pre-save DOM can arrive after our acknowledgement.
         if (
           data.refresh &&

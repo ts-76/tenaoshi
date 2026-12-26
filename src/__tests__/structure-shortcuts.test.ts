@@ -714,41 +714,51 @@ test.each(['instant', 'staged'] as const)(
   },
 );
 
-test('keeps the selected revision writable after an acknowledged save and refresh', async () => {
-  const target = layer('original', 1);
-  const f = connect([target]);
-  const before = 'a'.repeat(64);
-  const after = 'b'.repeat(64);
-  const select = (sourceDigest: string, refresh = false) =>
-    f.preview({
-      type: 'tenaoshi:overlay',
-      source: target.id,
-      sourceDigest,
-      instanceId: target.instanceId,
-      refresh,
-      computedStyles: { tagName: 'span', display: 'block' },
-    });
-  try {
-    select(before);
-    f.server({ type: 'tree', file, requestedFile: file, digest: before });
-    const save = f.editor.writeText(f.editor.getSnapshot().selection!, 'first');
-    const { batchId } = f.sent.at(-1);
-    f.server({
-      type: 'status',
-      transactionId: batchId,
-      success: true,
-      changedFiles: [{ path: file, newDigest: after }],
-    });
-    await save;
-    select(before, true);
-    expect(f.editor.getSnapshot().selection?.instanceId).toBe(target.instanceId);
-    select(after, true);
-    expect(f.editor.getSnapshot().selection?.instanceId).toBe(target.instanceId);
-    expect(f.editor.getSnapshot().sourceReady).toBe(true);
-  } finally {
-    f.stop();
-  }
-});
+test.each(['before', 'after'])(
+  'keeps the selected revision writable with a refresh %s the save acknowledgement',
+  async (order) => {
+    const target = layer('original', 1);
+    const f = connect([target]);
+    const before = 'a'.repeat(64);
+    const after = 'b'.repeat(64);
+    const select = (sourceDigest: string, refresh = false) =>
+      f.preview({
+        type: 'tenaoshi:overlay',
+        source: target.id,
+        sourceDigest,
+        instanceId: target.instanceId,
+        refresh,
+        computedStyles: { tagName: 'span', display: 'block' },
+      });
+    try {
+      select(before);
+      f.server({ type: 'tree', file, requestedFile: file, digest: before });
+      const save = f.editor.writeText(f.editor.getSnapshot().selection!, 'first');
+      if (order === 'before') {
+        select(after, true);
+        expect(f.editor.getSnapshot().selection?.instanceId).toBe(target.instanceId);
+      }
+      const { batchId } = f.sent.at(-1);
+      f.server({
+        type: 'status',
+        transactionId: batchId,
+        success: true,
+        changedFiles: [{ path: file, newDigest: after }],
+      });
+      await save;
+      if (order === 'after') {
+        select(before, true);
+        expect(f.editor.getSnapshot().selection?.instanceId).toBe(target.instanceId);
+        select(after, true);
+      }
+      expect(f.editor.getSnapshot().selection?.instanceId).toBe(target.instanceId);
+      expect(f.editor.getSnapshot().selection?.previewDigest).toBe(after);
+      expect(f.editor.getSnapshot().sourceReady).toBe(true);
+    } finally {
+      f.stop();
+    }
+  },
+);
 
 test.each(['tailwind.config.js', 'tailwind.config.ts', 'App.tsx'])(
   'Undo waits for mounted source stamps only for components: %s',
