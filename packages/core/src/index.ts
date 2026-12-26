@@ -13,6 +13,7 @@ export {
   stampHTMLTemplate,
   formattingWhitespace,
 } from './utils.js';
+export { indexSourceLines } from './source-lines.js';
 export { detectProjectMeta } from './detect.js';
 export { buildComponentTree, getNestingPath } from './tree.js';
 export { DEFAULT_CONFIG, resolveConfig } from './config.js';
