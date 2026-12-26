@@ -1,10 +1,10 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import { parse as babelParse } from '@babel/parser';
-import traverseModule, { type NodePath } from '@babel/traverse';
-import _generate from '@babel/generator';
+import traverse, { type NodePath } from '@babel/traverse';
+import generate from '@babel/generator';
 import * as t from '@babel/types';
-import { parse as recastParse, print as recastPrint } from 'recast';
-import { tsxParser } from './tsx-parser.js';
+import { parse as recastParse } from 'recast';
+import { printTsx, tsxParser } from './tsx-parser.js';
 import { mutateStructure, structuralKinds, type StructuralChange } from './structure.js';
 import { mutateProp } from './props.js';
 import { layoutStyles } from './layout.js';
@@ -36,9 +36,6 @@ import {
   type TailwindTheme as CoreTailwindTheme,
 } from '@tenaoshi/core';
 
-const traverse = (traverseModule as any).default || traverseModule;
-const generate = (_generate as any).default || _generate;
-
 /** Print an edited file. Edits are spliced into the source where possible, so nothing else changes. */
 export function printEdited(source: string, ast: any): string {
   const spliced = spliceChanges(source, ast, (code) => tsxParser.parse(code));
@@ -51,7 +48,7 @@ export function printEdited(source: string, ast: any): string {
       if (typeof raw === 'string' && p.node.extra?.rawValue !== p.node.value) quotes.add(raw[0]);
     },
   });
-  return recastPrint(ast, {
+  return printTsx(ast, {
     lineTerminator: source.includes('\r\n') ? '\r\n' : '\n',
     ...(quotes.size === 1 && quotes.has("'") ? { quote: 'single' as const } : {}),
   }).code;
@@ -1209,9 +1206,7 @@ export function inspectJsxClasses(code: string, line: number, column: number) {
       staticClasses = [...new Set(classes.filter((item) => item.always).map((item) => item.name))];
       const { name } = path.node;
       tag = code.slice(name.start!, name.end!);
-      let ancestor: NodePath | null = path.parentPath;
-      while (ancestor) {
-        const node = ancestor.node;
+      path.findParent(({ node }) => {
         const id = t.isFunctionDeclaration(node)
           ? node.id
           : t.isVariableDeclarator(node)
@@ -1221,10 +1216,10 @@ export function inspectJsxClasses(code: string, line: number, column: number) {
               : null;
         if (t.isIdentifier(id) && /^[A-Z]/.test(id.name)) {
           component = id.name;
-          break;
+          return true;
         }
-        ancestor = ancestor.parentPath;
-      }
+        return false;
+      });
     },
   });
   if (!tag) throw new Error(`NODE_NOT_FOUND: No JSX element exists at ${line}:${column}.`);
@@ -2328,7 +2323,7 @@ export function updateClassName(
 
   validateTypeScript(updatedSourceCode);
 
-  const newJSXCode = recastPrint(target).code;
+  const newJSXCode = printTsx(target).code;
   const confirmAst = recastParse(newJSXCode, { parser: tsxParser });
   let hasExpectedValue = false;
   traverse(confirmAst, {
@@ -2399,7 +2394,7 @@ export function updateJSXText(
 
   validateTypeScript(updatedSourceCode);
 
-  const newJSXCode = recastPrint(target).code;
+  const newJSXCode = printTsx(target).code;
   const confirmAst = recastParse(newJSXCode, { parser: tsxParser });
   let hasExpectedValue = false;
   traverse(confirmAst, {
@@ -2471,7 +2466,7 @@ export function updateJSXStyleProp(
 
   validateTypeScript(updatedSourceCode);
 
-  const newJSXCode = recastPrint(target).code;
+  const newJSXCode = printTsx(target).code;
   const confirmAst = recastParse(newJSXCode, { parser: tsxParser });
   let hasExpectedValue = false;
   traverse(confirmAst, {

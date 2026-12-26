@@ -222,9 +222,7 @@ class SplicePrinter {
       const gap = spaceBefore(this.source, last.start) || ' ';
       this.splice(last.end, last.end, texts.map((text) => gap + text).join(''));
     } else {
-      const anchor = this.range(
-        opening.typeArguments ?? opening.typeParameters ?? opening.name,
-      ).end;
+      const anchor = this.range(opening.typeArguments ?? opening.name).end;
       this.splice(anchor, anchor, texts.map((text) => ' ' + text).join(''));
     }
   }

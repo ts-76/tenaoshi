@@ -1,9 +1,7 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import { parse as recastParse } from 'recast';
-import traverseModule from '@babel/traverse';
+import traverse from '@babel/traverse';
 import { tsxParser } from './tsx-parser.js';
-
-const traverse = (traverseModule as any).default || traverseModule;
 
 export interface JSXElementRecord {
   /** Same value as the data-source attribute the babel-plugin injects. */

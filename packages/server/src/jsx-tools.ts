@@ -45,11 +45,7 @@ function staticAttribute(attribute: JSXElement['openingElement']['attributes'][n
   );
 }
 function safe(el: JSXElement, allowBlocks = false, inSection = false) {
-  if (
-    el.openingElement.typeParameters ||
-    el.openingElement.typeArguments ||
-    (tag(el) === 'br' && !el.openingElement.selfClosing)
-  )
+  if (el.openingElement.typeArguments || (tag(el) === 'br' && !el.openingElement.selfClosing))
     throw Error('Choose static HTML without type arguments or invalid void elements.');
   const section = ['header', 'footer'].includes(tag(el));
   if (section && inSection) throw Error('Nested header or footer is not valid here.');
@@ -151,8 +147,7 @@ export function transformJsx(code: string, input: z.infer<typeof jsxAction>) {
       if ((n.type === 'Identifier' || n.type === 'JSXIdentifier') && n.name === name)
         throw Error('Component name already used in this file.');
     });
-    if (el.openingElement.typeParameters || el.openingElement.typeArguments)
-      throw Error('Type arguments may depend on local scope.');
+    if (el.openingElement.typeArguments) throw Error('Type arguments may depend on local scope.');
     safe(el, true);
     const prefix =
       code.slice(0, el.start!) +

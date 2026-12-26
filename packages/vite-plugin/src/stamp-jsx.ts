@@ -43,7 +43,7 @@ export function stampJSX(
       )
     )
       return;
-    const anchor = node.attributes.at(-1) ?? node.typeParameters ?? node.typeArguments ?? node.name;
+    const anchor = node.attributes.at(-1) ?? node.typeArguments ?? node.name;
     if (anchor.end == null) return;
     const { line, column } = node.loc.start;
     const hash = projectFile ? ':' + computeNodeHash(code.slice(element.start!, element.end!)) : '';

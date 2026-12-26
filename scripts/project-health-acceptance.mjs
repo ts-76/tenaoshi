@@ -60,7 +60,8 @@ async function runAcceptance() {
   });
   context.setDefaultTimeout(12000);
   const page = await context.newPage();
-  const origin = 'http://127.0.0.1:' + editor.server.address().port;
+  const editorPort = String(editor.servedPort());
+  const origin = 'http://127.0.0.1:' + editorPort;
   const secrets = {
     exception: 'test-secret-exception',
     path: '/tmp/test-secret-path/App.tsx',
@@ -85,7 +86,7 @@ async function runAcceptance() {
     });
   });
   await page.routeWebSocket(
-    (url) => !visualAcceptance && url.port === String(editor.server.address().port),
+    (url) => !visualAcceptance && url.port === editorPort,
     (socket) => {
       const server = socket.connectToServer();
       socket.onMessage((data) => {
@@ -296,6 +297,9 @@ async function runAcceptance() {
   app = await startApp(port, false);
   await health.getByRole('button', { name: 'Close', exact: true }).click();
   await page.reload();
+  // Wait for the restarted app to render before diagnosing its unstamped preview.
+  await sample.waitFor();
+  assert.equal(await sample.getAttribute('data-source'), null);
   await open.click();
   await health.getByText(/No source identifiers were observed/).waitFor();
   assert.deepEqual(await readdir(root), filesBefore);
@@ -306,6 +310,7 @@ async function runAcceptance() {
   );
 
   diagnostics.step('manual copy on remote HTTP');
+  await page.close();
   await editor.stop();
   const remoteAccess = { bindAddress: '127.0.0.1', allowedHosts: [], allowedOrigins: [] };
   const config = resolveConfig({ remoteAccess });

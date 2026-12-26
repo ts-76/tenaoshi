@@ -1,14 +1,12 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { parse } from '@babel/parser';
-import traverseModule, { type NodePath, type TraverseOptions } from '@babel/traverse';
+import traverse, { type NodePath } from '@babel/traverse';
 import * as t from '@babel/types';
 import { contentDigest } from './mutation-service.js';
 import type { ProjectPaths } from './project-paths.js';
 import { maxScanBytes } from './inline-style-scan.js';
 
-const traverse: (node: t.Node, options: TraverseOptions) => void =
-  (traverseModule as any).default || traverseModule;
 const ignored = /^(?:\.|node_modules$|dist$|build$|coverage$|vendor$)/i;
 const sourceFile = /\.[jt]sx$/i;
 const pascal = /^[A-Z][\w$]*$/;
@@ -98,6 +96,7 @@ function definitions(ast: t.File) {
         if (
           !t.isExportSpecifier(spec) ||
           spec.exportKind === 'type' ||
+          !t.isIdentifier(spec.local) ||
           !t.isIdentifier(spec.exported)
         )
           continue;
