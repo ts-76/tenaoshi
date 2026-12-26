@@ -54,7 +54,7 @@ import { ToiHost } from '@praha/toi';
 import { createRoot } from 'react-dom/client';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
-import { Icon, type IconType } from '@astryxdesign/core/Icon';
+import { Icon } from '@astryxdesign/core/Icon';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Layout, LayoutContent, LayoutHeader, LayoutPanel } from '@astryxdesign/core/Layout';
 import { ResizeHandle, useResizable } from '@astryxdesign/core/Resizable';
@@ -64,24 +64,12 @@ import { Toolbar } from '@astryxdesign/core/Toolbar';
 import { Theme } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
 import {
-  Box,
   Columns3,
   ExternalLink,
-  ChevronRight,
   File,
-  Frame,
-  GripVertical,
-  Eye,
-  EyeOff,
   Lock,
-  LockOpen,
   Hand,
-  Heading,
-  Image,
   LayoutList,
-  Link2,
-  List,
-  ListOrdered,
   Maximize,
   Minus,
   MousePointer2,
@@ -92,7 +80,6 @@ import {
   Redo2,
   Ruler,
   Search,
-  Type,
   Undo2,
 } from 'lucide-react';
 import '@astryxdesign/core/reset.css';
@@ -103,6 +90,7 @@ import './viewport-controls.css';
 import { Inspector, SaveHint } from './inspector.js';
 import { useStyleScope, type StyleScope } from './inspector-source.js';
 import { layerMoveTargets, useLayerReorder } from './layer-reorder.js';
+import { LayerRow } from './layer-row.js';
 import { CanvasEditing } from './canvas-editing.js';
 import { InsertToolButtons } from './insert-tools.js';
 import { MAX_CANVAS_ZOOM, MIN_CANVAS_ZOOM, useCanvasNavigation } from './canvas-navigation.js';
@@ -112,7 +100,7 @@ import { SourceDiff, StagedControls, type StagedReviewHandle } from './staged-co
 import { CommandPalette, type CommandPaletteHandle } from './command-palette.js';
 import { historyCommandBlock } from './editor-command-availability.js';
 import { createEditorSession, type EditorSession } from './session.js';
-import { layerDisplayName, type EditorSnapshot, type Layer } from './editor-model.js';
+import { type EditorSnapshot, type Layer } from './editor-model.js';
 import {
   AnnotationCanvas,
   AnnotationPanel,
@@ -143,21 +131,6 @@ function subscribeToLayout(onChange: () => void) {
 }
 const isCompactLayout = () => compactLayout.matches;
 
-const sectionTag = /^(article|aside|footer|header|main|nav|section)$/;
-const graphicTag = /^(circle|defs|ellipse|g|line|path|polygon|polyline|rect|use)$/;
-
-function layerIcon(tag: string): IconType {
-  if (/^h[1-6]$/.test(tag)) return Heading;
-  if (/^(p|span|strong|em|label|summary)$/.test(tag)) return Type;
-  if (tag === 'a') return Link2;
-  if (/^(img|picture|svg|video)$/.test(tag)) return Image;
-  if (tag === 'ul' || tag === 'menu') return List;
-  if (tag === 'ol') return ListOrdered;
-  if (tag === 'button' || tag === 'input') return MousePointer2;
-  if (sectionTag.test(tag)) return Frame;
-  return Box;
-}
-
 function matchesLayers(nodes: Layer[], query: string): Layer[] {
   if (!query) return nodes;
   return nodes.flatMap((layer) => {
@@ -166,7 +139,8 @@ function matchesLayers(nodes: Layer[], query: string): Layer[] {
       .filter(Boolean)
       .join(' ')
       .toLowerCase();
-    return children.length || label.includes(query) ? [{ ...layer, children }] : [];
+    if (!children.length && !label.includes(query)) return [];
+    return [layer.children.length ? { ...layer, children } : layer];
   });
 }
 
@@ -191,6 +165,7 @@ function Layers({
   revealed: boolean;
 }) {
   const t = useMessages();
+  const language = useLanguage();
 
   const [search, setSearch] = useState('');
   const [showTools, setShowTools] = useState(false);
@@ -250,14 +225,14 @@ function Layers({
     setFocusLayer(undefined);
   }, [focusLayer, query, selectedId, revealed]);
 
-  function toggle(id: string) {
+  const toggle = useCallback((id: string) => {
     setClosed((previous) => {
       const next = new Set(previous);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
-  }
+  }, []);
 
   function render(nodes: Layer[], depth = 0) {
     return (
@@ -278,115 +253,33 @@ function Layers({
               ? targets.get(layer.instanceId)
               : undefined;
           const peers = movable && movable.peers.length > 1 ? movable.peers : undefined;
-          const label = layerDisplayName(layer);
           return (
-            <li key={layer.instanceId}>
-              <div
-                className="layer-row"
-                data-selected={selected}
-                data-hovered={hovered}
-                data-layer-id={layer.instanceId}
-                data-concealed={invisible.has(id)}
-                data-dragged={reorder.dragged === layer.instanceId}
-                data-drop={
-                  reorder.drop?.id === layer.instanceId ? reorder.drop.position : undefined
-                }
-                data-section={depth < 3 && sectionTag.test(layer.name)}
-                data-graphic={graphicTag.test(layer.name)}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  if (!invisible.has(id))
-                    editor.openContextMenu({ x: event.clientX, y: event.clientY }, layer);
-                }}
-                onPointerEnter={() => {
-                  if (!reorder.dragged && !invisible.has(id)) editor.hover(layer);
-                }}
-                onPointerLeave={() => {
-                  if (!reorder.dragged) editor.hover();
-                }}
-              >
-                {layer.children.length ? (
-                  <button
-                    type="button"
-                    className="layer-disclosure"
-                    aria-expanded={!!open}
-                    aria-label={t(open ? 'Collapse' : 'Expand') + ' ' + label}
-                    disabled={!!query}
-                    onClick={() => toggle(layerKeys.get(layer.instanceId)!)}
-                  >
-                    <Icon icon={ChevronRight} size="xsm" aria-hidden="true" />
-                  </button>
-                ) : (
-                  <span className="layer-spacer" aria-hidden="true" />
-                )}
-                <button
-                  type="button"
-                  className="layer-select"
-                  disabled={invisible.has(id)}
-                  aria-pressed={selected}
-                  data-primary={selectedId === layer.instanceId}
-                  aria-keyshortcuts={peers ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
-                  onKeyDown={
-                    peers ? (event) => reorder.keyboard(event, layer.instanceId, peers) : undefined
-                  }
-                  onClick={(event) => editor.select(layer, event.shiftKey)}
-                  title={label}
-                >
-                  <Icon
-                    icon={layer.autoLayout ? LayoutList : layerIcon(layer.name)}
-                    size="sm"
-                    className="layer-type"
-                    aria-hidden="true"
-                  />
-                  <span className="layer-label">{label}</span>
-                </button>
-                {(['locked', 'hidden'] as const).map((key) => {
-                  const lock = key === 'locked';
-                  const active = (lock ? locked : hidden).has(id);
-                  const affected = (lock ? blocked : invisible).has(id);
-                  const action = lock
-                    ? active
-                      ? t('Unlock')
-                      : t('Lock')
-                    : active
-                      ? t('Show')
-                      : t('Hide');
-                  const hint = lock ? t('Editing lock') : t('Preview only · keeps layout');
-                  return (
-                    <button
-                      type="button"
-                      key={key}
-                      className="layer-toggle"
-                      aria-label={action + ' ' + label}
-                      aria-pressed={active}
-                      data-affected={affected}
-                      title={action + ' ' + label + ' · ' + hint}
-                      disabled={snapshot.saving}
-                      onClick={() => editor.toggleLayer(id, key)}
-                    >
-                      <Icon
-                        icon={lock ? (active ? Lock : LockOpen) : active ? EyeOff : Eye}
-                        size="xsm"
-                        aria-hidden="true"
-                      />
-                    </button>
-                  );
-                })}
-                {movable && (
-                  <span
-                    className="layer-grip"
-                    aria-hidden="true"
-                    title="Drag to move layer"
-                    onPointerDown={(event) => reorder.start(event, layer.instanceId)}
-                    onPointerMove={reorder.move}
-                    onPointerUp={reorder.end}
-                    onPointerCancel={reorder.cancel}
-                    onLostPointerCapture={reorder.cancel}
-                  >
-                    <Icon icon={GripVertical} size="xsm" />
-                  </span>
-                )}
-              </div>
+            <li key={id}>
+              <LayerRow
+                editor={editor}
+                layer={layer}
+                language={language}
+                layerKey={layerKeys.get(id)!}
+                depth={depth}
+                open={!!open}
+                filtering={!!query}
+                selected={selected}
+                primary={selectedId === id}
+                hovered={hovered}
+                locked={locked.has(id)}
+                hidden={hidden.has(id)}
+                blocked={blocked.has(id)}
+                invisible={invisible.has(id)}
+                previewReady={snapshot.previewReady}
+                saving={snapshot.saving}
+                movable={!!movable}
+                peers={peers}
+                toggle={toggle}
+                reorder={reorder.actions}
+                dragging={reorder.dragged !== null}
+                dragged={reorder.dragged === id}
+                drop={reorder.drop?.id === id ? reorder.drop.position : undefined}
+              />
               {open && layer.children.length > 0 && render(layer.children, depth + 1)}
             </li>
           );
