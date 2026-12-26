@@ -3,40 +3,53 @@ import { performance } from 'node:perf_hooks';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
+// Entries are [suite, script, CI shard, optional execution mode].
 // Start the longest checks early so a single slow script is less likely to
 // leave the other slot idle. All scripts require the completed build.
 const checks = [
-  ['hosted', 'hosted'],
-  ['consumer', 'consumer'],
-  ['hosted', 'editor-improvements'],
-  ['hosted', 'annotation'],
+  ['hosted', 'hosted', 'consumer'],
+  ['consumer', 'consumer', 'consumer'],
+  ['hosted', 'editor-improvements', 'editor'],
+  ['hosted', 'annotation', 'preview'],
   // Next configures exact remote origins before starting the CLI. Project
   // Health closes its dev server and must reopen the same port afterwards.
-  ['next', 'next', 'serial'],
-  ['consumer', 'first-edit'],
-  ['hosted', 'astro'],
-  ['ci', 'grid-clipping'],
-  ['ci', 'combined-editing'],
-  ['ci', 'canvas-parity'],
-  ['ci', 'watch-ast'],
-  ['ci', 'whats-new'],
-  ['hosted', 'template'],
-  ['hosted', 'workspace-layout'],
-  ['hosted', 'cascade'],
-  ['hosted', 'mixed-styles'],
-  ['hosted', 'edit-recovery'],
-  ['hosted', 'preview-recovery'],
-  ['hosted', 'draft-recovery'],
-  ['hosted', 'live-preview'],
-  ['hosted', 'project-health', 'serial'],
-  ['hosted', 'tailwind-motion'],
-  ['hosted', 'component-library'],
-  ['consumer', 'init'],
+  ['next', 'next', 'editing', 'serial'],
+  ['consumer', 'first-edit', 'consumer'],
+  ['hosted', 'astro', 'editing'],
+  ['ci', 'grid-clipping', 'editing'],
+  ['ci', 'combined-editing', 'editing'],
+  ['ci', 'canvas-parity', 'editing'],
+  ['ci', 'watch-ast', 'editing'],
+  ['ci', 'whats-new', 'editing'],
+  ['hosted', 'template', 'editing'],
+  ['hosted', 'workspace-layout', 'editing'],
+  ['hosted', 'cascade', 'preview'],
+  ['hosted', 'mixed-styles', 'preview'],
+  ['hosted', 'edit-recovery', 'editing'],
+  ['hosted', 'preview-recovery', 'preview'],
+  ['hosted', 'draft-recovery', 'editing'],
+  ['hosted', 'live-preview', 'preview'],
+  ['hosted', 'project-health', 'consumer', 'serial'],
+  ['hosted', 'tailwind-motion', 'preview'],
+  ['hosted', 'component-library', 'editing'],
+  ['consumer', 'init', 'consumer'],
   // Playground asserts its port is closed after reset or shutdown.
-  ['consumer', 'playground', 'serial'],
+  ['consumer', 'playground', 'consumer', 'serial'],
 ];
 
+// Derive the Actions matrix from the same entries used by local and release runs.
+const shards = [...new Set(checks.map(([, , shard]) => shard))];
+if (shards.some((shard) => !shard)) throw new Error('Missing CI shard for acceptance check');
 const suite = process.argv[2];
+if (suite === '--matrix') {
+  console.log(JSON.stringify(shards));
+  process.exit(0);
+}
+
+const shard = process.env.TENAOSHI_ACCEPTANCE_SHARD;
+if (shard !== undefined && (suite !== 'ci' || !shards.includes(shard))) {
+  throw new Error('Expected a CI acceptance shard: ' + shards.join(', '));
+}
 const jobs = process.env.TENAOSHI_ACCEPTANCE_JOBS ?? '2';
 if (!['ci', 'consumer', 'hosted', 'next'].includes(suite) || !['1', '2'].includes(jobs)) {
   console.error(
@@ -45,9 +58,12 @@ if (!['ci', 'consumer', 'hosted', 'next'].includes(suite) || !['1', '2'].include
   process.exit(2);
 }
 
-const selected = checks.filter(([group]) => suite === 'ci' || group === suite);
-const parallel = selected.filter(([, , mode]) => mode !== 'serial');
-const serial = selected.filter(([, , mode]) => mode === 'serial');
+const selected = checks.filter(
+  ([group, , assigned]) =>
+    (suite === 'ci' || group === suite) && (shard === undefined || assigned === shard),
+);
+const parallel = selected.filter(([, , , mode]) => mode !== 'serial');
+const serial = selected.filter(([, , , mode]) => mode === 'serial');
 const started = performance.now();
 const secondsSince = (start) => ((performance.now() - start) / 1000).toFixed(1) + 's';
 const failures = [];

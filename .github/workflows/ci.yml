@@ -16,8 +16,10 @@ env:
   VP_GIT_HOOKS: 0
 
 jobs:
-  validate:
-    name: Test & Build
+  build:
+    name: Build and unit tests
+    outputs:
+      shards: ${{ steps.matrix.outputs.shards }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -49,9 +51,66 @@ jobs:
       - name: Verify bundled editor
         run: vp run test:artifact
 
-      # The release gate runs these too; running them here keeps a browser failure out of release day.
+      - name: Plan browser checks
+        id: matrix
+        run: |
+          shards=$(node scripts/run-acceptance.mjs --matrix)
+          echo "shards=$shards" >> "$GITHUB_OUTPUT"
+
+      # Preserve the CLI executable bit and the workspace imports used by Project Health.
+      - name: Archive verified build
+        run: tar -cf "$RUNNER_TEMP/editor.tar" dist packages/*/dist packages/adapters/*/dist
+
+      - name: Share verified bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: editor-bundle
+          path: ${{ runner.temp }}/editor.tar
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
+
+  acceptance:
+    name: Browser (${{ matrix.shard }})
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.build.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: voidzero-dev/setup-vp@v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: true
+          run-install: '{ args: ["--frozen-lockfile"] }'
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: editor-bundle
+          path: ${{ runner.temp }}
+
+      - name: Restore verified build
+        run: tar -xf "$RUNNER_TEMP/editor.tar"
+
       - name: Install Chromium and Firefox
         run: vp exec playwright install --with-deps chromium firefox
 
       - name: Browser acceptance checks
+        env:
+          TENAOSHI_ACCEPTANCE_SHARD: ${{ matrix.shard }}
         run: vp run test:acceptance
+
+  # Keep the existing check name and fail it even if a prerequisite was skipped.
+  validate:
+    name: Test & Build
+    needs: [build, acceptance]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the build and every browser shard
+        run: |
+          test "${{ needs.build.result }}" = success
+          test "${{ needs.acceptance.result }}" = success
