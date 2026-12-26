@@ -19,6 +19,7 @@ import {
   StyleWarning,
   inspectOnActivation,
   useStyleAction,
+  usePropertyDraft,
   ValueRow,
   type FieldContext,
 } from './inspector-fields.js';
@@ -353,11 +354,12 @@ function ModeSizeRow({
   );
 }
 
-function TextRow({ editor, selection, disabled }: FieldContext) {
+function TextRow(context: FieldContext) {
+  const { editor, selection, disabled } = context;
   const t = useMessages();
 
   const [value, showPendingText] = useOptimistic(selection.text ?? '');
-  const [draft, setDraft] = useState<string | null>(null);
+  const [draft, setDraft] = usePropertyDraft(context, 'text');
   const [error, apply, pending] = useActionState(async (_: string | null, next: string) => {
     try {
       showPendingText(next);

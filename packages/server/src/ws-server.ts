@@ -946,7 +946,7 @@ export class TenaoshiServer {
                             this.mutations.reviewStaged(
                               draft.source,
                               this.sourceOperations(edits, requestId),
-                              file,
+                              { inspectFile: file, strict: message.strict === true },
                             )
                         : draftId
                           ? () => ({
@@ -1003,6 +1003,7 @@ export class TenaoshiServer {
                   const { result, reviewed } = this.mutations.reviewStaged(
                     staged.source,
                     operations,
+                    { strict: message.strict === true },
                   );
                   const reviewId = reviewed && randomUUID();
                   staged.review =
@@ -1064,6 +1065,26 @@ export class TenaoshiServer {
                       file: requestedFile || null,
                       tree: null,
                       error: `Invalid or unaccessible file: ${requestedFile}`,
+                    }),
+                  );
+                }
+                return;
+              }
+
+              if (message.type === 'draft-revisions') {
+                const { requestId, files } = message;
+                if (
+                  typeof requestId === 'string' &&
+                  /^[\w-]{1,128}$/.test(requestId) &&
+                  Array.isArray(files) &&
+                  files.length <= MAX_STAGED_OPERATIONS &&
+                  files.every((file) => typeof file === 'string' && file.length <= 2048)
+                ) {
+                  ws.send(
+                    JSON.stringify({
+                      type: 'draft-revisions',
+                      requestId,
+                      revisions: this.mutations.draftRevisions(files),
                     }),
                   );
                 }

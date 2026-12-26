@@ -1,6 +1,38 @@
 import { projectHealthJapanese } from './project-health-messages.js';
 
 export const japanese: Readonly<Record<string, string>> = {
+  'Skip the first edit guide before restoring Staged inputs. Your draft is still saved.':
+    'Staged の入力を復元するには、先に初回編集ガイドをスキップしてください。下書きは退避したままです。',
+  'Inputs for another page or writeback mode are still waiting to be restored.':
+    '別のページや書き込みモードの入力は、復元待ちのままです。',
+  'Some inputs are still saved. Their source renders multiple layers and the original layer could not be identified.':
+    '元のレイヤーを特定できない入力があります。同じソースから複数のレイヤーが描画されるため、その入力は退避したままです。',
+  'Layer for {0} {1}': '{0} {1} の復元先レイヤー',
+  'Choose a layer': 'レイヤーを選択',
+  'The saved write destination could not be verified for this layer. The input is still saved.':
+    'このレイヤーで元の保存先を確認できませんでした。入力は退避したままです。',
+  'To use the saved values, first apply or discard the following items to switch writeback modes.':
+    '退避した値で置き換えるには、先に次の項目を確定または破棄して、保存方法を切り替えてください。',
+  'Some properties have both a current and a saved input.':
+    '同じプロパティに現在の入力と退避した入力があります。',
+  'Current input {0}': '現在の入力 {0}',
+  'Saved input {0}': '退避した入力 {0}',
+  'Keep current inputs and restore matching items': '現在の入力を残し、一致する項目を復元',
+  'Replace current inputs with saved values': '現在の入力を退避した値で置き換える',
+  'This annotation was already saved with different text.': 'この注釈は別の本文で保存済みです。',
+  'Review recovered draft': '退避した下書きを確認',
+  'Drafts are kept in this browser tab for 7 days. Choose Discard to delete this draft now.':
+    '下書きはこのブラウザータブで7日間保持されます。すぐに削除するには「破棄」を選んでください。',
+  'Unfinished property inputs': '入力途中のプロパティ',
+  'Restore draft': '下書きを復元',
+  'Discard conflicts and restore matching items': '競合を破棄し、一致する項目を復元',
+  'These draft items conflict with the current source or editing target.':
+    '現在のソースまたは編集対象と一致しない項目があります。',
+  'Could not check draft sources. Try again when the editor is ready.':
+    '下書きのソースを確認できませんでした。エディターが接続されたら再試行してください。',
+  'Could not store drafts in this tab. Browser storage may be full or unavailable.':
+    '下書きを退避できませんでした。ブラウザーの保存容量が不足しているか、保存機能を利用できません。',
+
   'The watched CSS declaration is missing.': '監視中のCSS宣言が見つかりません。',
   'Watch CSS declaration': 'CSS宣言を監視',
   'Watch selected JSX': '選択中のJSXを監視',

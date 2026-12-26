@@ -510,9 +510,14 @@ export class AnnotationStore {
     });
   }
 
-  create(text: string, anchor: AnnotationAnchor, sourceDigest?: string | null) {
+  create(
+    text: string,
+    anchor: AnnotationAnchor,
+    sourceDigest?: string | null,
+    draftId: string = randomUUID(),
+  ) {
     const note: Annotation = {
-      id: randomUUID(),
+      id: draftId,
       text: this.text(text, 4000),
       anchor: this.anchor(anchor),
       status: 'draft',
@@ -520,6 +525,12 @@ export class AnnotationStore {
     // Only the rendered element can identify the revision behind its coordinates.
     if (note.anchor.source && sourceDigest) note.sourceDigest = sourceDigest;
     return this.change((state) => {
+      const existing = state.annotations.find((item) => item.id === draftId);
+      if (existing) {
+        if (existing.text !== note.text)
+          throw new Error('This annotation was already saved with different text.');
+        return existing;
+      }
       state.annotations.push(note);
       return note;
     });

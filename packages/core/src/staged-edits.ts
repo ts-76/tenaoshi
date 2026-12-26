@@ -73,7 +73,13 @@ export interface StagedConflict {
 }
 
 export type SourcePreviewResult =
-  | { success: true; files: SourcePreviewFile[]; reviewId?: string; conflict?: StagedConflict }
+  | {
+      success: true;
+      files: SourcePreviewFile[];
+      reviewId?: string;
+      revisions?: { file: string; digest: string }[];
+      conflict?: StagedConflict;
+    }
   | ({ success: false } & ErrorReply);
 
 export type SourcePreviewMessage = SourcePreviewResult & {
