@@ -26,7 +26,6 @@ import {
 } from './responsive-boards.js';
 import {
   useCallback,
-  useDeferredValue,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
@@ -174,7 +173,7 @@ function Layers({
   const [search, setSearch] = useState('');
   const [showTools, setShowTools] = useState(false);
   const [focusLayer, setFocusLayer] = useState<string>();
-  const query = useDeferredValue(search.trim().toLowerCase());
+  const query = search.trim().toLowerCase();
   // Runtime instance IDs are random per document. Persist only authored locations
   // plus their occurrence, never the page text, route, or protection state.
   const layerKeys = useMemo(() => {
@@ -196,7 +195,6 @@ function Layers({
   const scroll = useRef<HTMLDivElement>(null);
   const targets = useMemo(() => layerMoveTargets(snapshot.layers), [snapshot.layers]);
   const canReorder =
-    !search.trim() &&
     !query &&
     revealed &&
     snapshot.connection === 'ready' &&
@@ -238,61 +236,77 @@ function Layers({
     });
   }, []);
 
-  function render(nodes: Layer[], depth = 0) {
-    return (
-      <ul
-        className="layer-list"
-        role="list"
-        data-branch={depth > 0 && depth <= 7}
-        style={{ '--layer-depth': Math.min(depth, 7) } as CSSProperties}
-      >
-        {nodes.map((layer) => {
-          const open = query || !closed.has(layerKeys.get(layer.instanceId)!);
-          const selected = snapshot.selectedIds.includes(layer.instanceId);
-          const hovered = snapshot.hovered === layer.instanceId;
-          const { locked, hidden, blocked, invisible } = snapshot.protection;
-          const id = layer.instanceId;
-          const movable =
-            canReorder && !blocked.has(id) && !invisible.has(id)
-              ? targets.get(layer.instanceId)
-              : undefined;
-          const peers = movable && movable.peers.length > 1 ? movable.peers : undefined;
-          return (
-            <li key={id}>
-              <LayerRow
-                editor={editor}
-                layer={layer}
-                language={language}
-                layerKey={layerKeys.get(id)!}
-                depth={depth}
-                open={!!open}
-                filtering={!!query}
-                selected={selected}
-                primary={selectedId === id}
-                hovered={hovered}
-                locked={locked.has(id)}
-                hidden={hidden.has(id)}
-                blocked={blocked.has(id)}
-                invisible={invisible.has(id)}
-                previewReady={snapshot.previewReady}
-                saving={snapshot.saving}
-                movable={!!movable}
-                peers={peers}
-                toggle={toggle}
-                reorder={reorder.actions}
-                dragging={reorder.dragged !== null}
-                dragged={reorder.dragged === id}
-                drop={reorder.drop?.id === id ? reorder.drop.position : undefined}
-              />
-              {open && layer.children.length > 0 && render(layer.children, depth + 1)}
-            </li>
-          );
-        })}
-      </ul>
-    );
-  }
-
   const results = useMemo(() => matchesLayers(snapshot.layers, query), [snapshot.layers, query]);
+  const { protection, previewReady, saving } = snapshot;
+  const { actions, dragged, drop } = reorder;
+  const rows = useMemo(() => {
+    const { locked, hidden, blocked, invisible } = protection;
+    function render(nodes: Layer[], depth = 0) {
+      return (
+        <ul
+          className="layer-list"
+          role="list"
+          data-branch={depth > 0 && depth <= 7}
+          style={{ '--layer-depth': Math.min(depth, 7) } as CSSProperties}
+        >
+          {nodes.map((layer) => {
+            const open = query || !closed.has(layerKeys.get(layer.instanceId)!);
+            const id = layer.instanceId;
+            const movable =
+              canReorder && !blocked.has(id) && !invisible.has(id)
+                ? targets.get(layer.instanceId)
+                : undefined;
+            const peers = movable && movable.peers.length > 1 ? movable.peers : undefined;
+            return (
+              <li key={id}>
+                <LayerRow
+                  editor={editor}
+                  layer={layer}
+                  language={language}
+                  layerKey={layerKeys.get(id)!}
+                  depth={depth}
+                  open={!!open}
+                  filtering={!!query}
+                  locked={locked.has(id)}
+                  hidden={hidden.has(id)}
+                  blocked={blocked.has(id)}
+                  invisible={invisible.has(id)}
+                  previewReady={previewReady}
+                  saving={saving}
+                  movable={!!movable}
+                  peers={peers}
+                  toggle={toggle}
+                  reorder={actions}
+                  dragging={dragged !== null}
+                  dragged={dragged === id}
+                  drop={drop?.id === id ? drop.position : undefined}
+                />
+                {open && layer.children.length > 0 && render(layer.children, depth + 1)}
+              </li>
+            );
+          })}
+        </ul>
+      );
+    }
+
+    return results.length ? render(results) : null;
+  }, [
+    actions,
+    canReorder,
+    closed,
+    dragged,
+    drop,
+    editor,
+    language,
+    layerKeys,
+    previewReady,
+    protection,
+    query,
+    results,
+    saving,
+    targets,
+    toggle,
+  ]);
   return (
     <>
       <div className="panel-header">
@@ -363,9 +377,7 @@ function Layers({
             <span>Unlock nested layer {label}</span>
           </button>
         ))}
-        {results.length ? (
-          render(results)
-        ) : (
+        {rows ?? (
           <p className="panel-message">
             {snapshot.previewReady
               ? query

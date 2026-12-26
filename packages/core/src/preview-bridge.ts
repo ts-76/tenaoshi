@@ -911,6 +911,18 @@ export function tenaoshiBridge(
     return String(start ? -offset : size + offset);
   }
   function sendMsg(type, el, isShift, refresh, selectedDisplays, selectionSnapshot) {
+    if (type === 'tenaoshi:element-hovered') {
+      postToEditor(
+        {
+          type: 'tenaoshi:overlay',
+          instanceId: elementInstances.identify(el),
+          isHover: true,
+          fromLayer: hoveredFromLayer,
+        },
+        '*',
+      );
+      return;
+    }
     if (type === 'tenaoshi:element-selected') rememberSlot(el);
     var r = el.getBoundingClientRect();
     var cs = window.getComputedStyle(el);
@@ -1000,8 +1012,8 @@ export function tenaoshiBridge(
         refresh: !!refresh,
         ...(selectionSnapshot && { selectionSnapshot: true }),
         rect: { x: r.left, y: r.top, width: r.width, height: r.height },
-        isHover: type === 'tenaoshi:element-hovered',
-        owners: type === 'tenaoshi:element-hovered' ? [] : tenaoshiOwners(el),
+        isHover: false,
+        owners: tenaoshiOwners(el),
         computedStyles: computedStyles,
         svg: type === 'tenaoshi:element-selected' ? svgSelection(el, cs) : undefined,
         plainImage: plainImage(el),

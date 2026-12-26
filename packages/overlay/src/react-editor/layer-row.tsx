@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useSyncExternalStore } from 'react';
 import { Icon, type IconType } from '@astryxdesign/core/Icon';
 import {
   Box,
@@ -49,9 +49,6 @@ interface LayerRowProps {
   depth: number;
   open: boolean;
   filtering: boolean;
-  selected: boolean;
-  primary: boolean;
-  hovered: boolean;
   locked: boolean;
   hidden: boolean;
   blocked: boolean;
@@ -67,6 +64,10 @@ interface LayerRowProps {
   drop?: LayerDropPosition;
 }
 
+const Selected = 1;
+const Primary = 2;
+const Hovered = 4;
+
 export const LayerRow = memo(function LayerRow({
   editor,
   layer,
@@ -75,9 +76,6 @@ export const LayerRow = memo(function LayerRow({
   depth,
   open,
   filtering,
-  selected,
-  primary,
-  hovered,
   locked,
   hidden,
   blocked,
@@ -94,6 +92,18 @@ export const LayerRow = memo(function LayerRow({
 }: LayerRowProps) {
   const t = (english: string) => message(language, english);
   const id = layer.instanceId;
+  // A primitive snapshot keeps unrelated session changes from rerendering this row.
+  const highlight = useSyncExternalStore(editor.subscribe, () => {
+    const { selectedIds, selection, hovered } = editor.getSnapshot();
+    return (
+      (selectedIds.includes(id) ? Selected : 0) |
+      (selection?.instanceId === id ? Primary : 0) |
+      (hovered === id ? Hovered : 0)
+    );
+  });
+  const selected = Boolean(highlight & Selected);
+  const primary = Boolean(highlight & Primary);
+  const hovered = Boolean(highlight & Hovered);
   const label = layerDisplayName(layer);
   return (
     <div

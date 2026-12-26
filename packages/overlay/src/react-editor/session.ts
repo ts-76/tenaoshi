@@ -761,17 +761,29 @@ export function createEditorSession(
     );
   }
 
-  function findLayers(nodes: Layer[], source: string, priorRender = false): Layer[] {
+  function findLayers(
+    nodes: Layer[],
+    source: string,
+    priorRender = false,
+    limit = Infinity,
+  ): Layer[] {
     const ref = sourceRef(source);
     if (!ref) return [];
-    const matches = (node: Layer) => {
-      const target = sourceRef(priorRender ? liveSource(node.id) : node.id);
-      return target?.file === ref.file && target.line === ref.line && target.column === ref.column;
-    };
-    return nodes.flatMap((node) => [
-      ...(matches(node) ? [node] : []),
-      ...findLayers(node.children, source, priorRender),
-    ]);
+    const { file, line, column } = ref;
+    const remap = priorRender && remapsWaitingForRender.length > 0;
+    const matches: Layer[] = [];
+    function visit(branch: Layer[]) {
+      for (const node of branch) {
+        const target = sourceRef(remap ? liveSource(node.id) : node.id);
+        if (target?.file === file && target.line === line && target.column === column)
+          matches.push(node);
+        if (matches.length === limit) return;
+        visit(node.children);
+        if (matches.length === limit) return;
+      }
+    }
+    visit(nodes);
+    return matches;
   }
 
   function matchDraftTarget(target: DraftSelection): { layer?: Layer; target: DraftSelection } {
@@ -1452,7 +1464,9 @@ export function createEditorSession(
       }
     } else if (data.type === 'tenaoshi:overlay' && typeof data.instanceId === 'string') {
       if (data.isHover) {
-        if (snapshot.hovered !== data.instanceId) update({ hovered: data.instanceId });
+        // The Layers pointer already highlights the row via CSS :hover.
+        const hovered = data.fromLayer === true ? null : data.instanceId;
+        if (snapshot.hovered !== hovered) update({ hovered });
         return;
       }
       if (typeof data.source !== 'string' || !data.computedStyles) return;
@@ -1697,8 +1711,9 @@ export function createEditorSession(
           selected ?? candidates[0],
         );
       }
-    } else if (data.type === 'tenaoshi:element-hover-exit') update({ hovered: null });
-    else if (
+    } else if (data.type === 'tenaoshi:element-hover-exit') {
+      if (snapshot.hovered !== null) update({ hovered: null });
+    } else if (
       data.type === 'tenaoshi:preview-scrolling' &&
       snapshot.previewScrolling !== !!data.active
     ) {
@@ -5016,7 +5031,7 @@ export function createEditorSession(
       if (snapshot.interacting) setInteractionMode(false);
       const source = liveSource(layer.id);
       layerSelection =
-        !isShift && sourceRef(source) && findLayers(snapshot.layers, source, true).length === 1
+        !isShift && sourceRef(source) && findLayers(snapshot.layers, source, true, 2).length === 1
           ? { source, instanceId: layer.instanceId, expires: Date.now() + 2000 }
           : undefined;
       sendToPreview({
