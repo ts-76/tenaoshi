@@ -30,6 +30,7 @@ createRoot(document.getElementById('root')).render(<main>
 </main>);
 `;
 let app, editor, browser;
+let brokenRouteAvailable = false;
 async function reservePort() {
   const reservation = createPortReservation();
   await new Promise((resolve, reject) =>
@@ -44,7 +45,19 @@ async function startApp(port) {
   app = await createServer({
     root,
     configFile: false,
-    plugins: [tenaoshiSourceStamping({ editor: false })],
+    plugins: [
+      tenaoshiSourceStamping({ editor: false }),
+      {
+        name: 'preview-recovery-fixture',
+        configureServer(server) {
+          server.middlewares.use((request, response, next) => {
+            if (brokenRouteAvailable || request.url?.split('?')[0] !== '/broken') return next();
+            response.writeHead(500, { 'Content-Type': 'text/html; charset=utf-8' });
+            response.end('<!doctype html><head></head><body>Fixture route error</body>');
+          });
+        },
+      },
+    ],
     server: { host: '127.0.0.1', port, strictPort: true },
   });
   await app.listen();
@@ -479,6 +492,29 @@ createRoot(document.getElementById('root')).render(
   );
   assert.equal(await mounts(), paintMounts);
   assert.equal(await writeback.isEnabled(), true);
+
+  // A failed in-frame navigation must retry the destination, including its suffix.
+  const brokenUrl = await paintFrame.evaluate(() => {
+    const prefix = location.pathname.startsWith('/__tenaoshi_proxy__/')
+      ? '/__tenaoshi_proxy__'
+      : '';
+    const destination = new URL(prefix + '/broken?tab=design#board', location.origin).href;
+    setTimeout(() => location.assign(destination), 0);
+    return destination;
+  });
+  await status.getByText('Preview build or runtime error', { exact: true }).waitFor();
+  assert.equal(await writeback.isDisabled(), true);
+  await page.waitForFunction((count) => window.recoveryTest.mounts > count, paintMounts);
+  assert.equal(await iframe.evaluate((element) => element.src), brokenUrl);
+  await frame.getByText('Fixture route error', { exact: true }).waitFor();
+  assert.equal(await writeback.isDisabled(), true);
+  brokenRouteAvailable = true;
+  await btn('Retry preview').click();
+  await paint.waitFor();
+  await status.getByText('Ready', { exact: true }).waitFor();
+  assert.equal((await previewFrame()).url(), brokenUrl);
+  assert.equal(writes, 3);
+  console.log('PASS retries retain the failed destination path, query and fragment');
 
   console.log(
     'PASS: Vite preview recovery, staged draft, repeated targets, stale document, and unconfirmed save',
