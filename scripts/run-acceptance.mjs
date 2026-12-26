@@ -17,6 +17,7 @@ const checks = [
   ['hosted', 'astro'],
   ['ci', 'grid-clipping'],
   ['ci', 'combined-editing'],
+  ['ci', 'canvas-parity'],
   ['ci', 'watch-ast'],
   ['ci', 'whats-new'],
   ['hosted', 'template'],
