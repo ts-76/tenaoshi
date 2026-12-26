@@ -4471,7 +4471,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       };
     },
     select(layer: Layer, isShift = false) {
-      if (snapshot.protection.invisible.has(layer.instanceId)) return;
+      if (!snapshot.previewReady || snapshot.protection.invisible.has(layer.instanceId)) return;
       selectAfterRender = undefined;
       restoreStructure = undefined;
       if (snapshot.reconcilingPreview && layerPath(snapshot.layers, layer.instanceId))

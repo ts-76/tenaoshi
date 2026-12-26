@@ -437,6 +437,8 @@ async function runAcceptance() {
   await select('Static child');
   const color = () => child.evaluate((el) => getComputedStyle(el).color);
   const originalColor = await color();
+  const originalChipStamp = await child.getAttribute('data-source');
+  assert.ok(originalChipStamp);
   const compare = btn('Compare viewports');
   await compare.click();
   const mirror = page.frameLocator('.comparison-board iframe').first().locator('.chip');
@@ -1012,6 +1014,15 @@ async function runAcceptance() {
   assert.equal(await color(), originalColor);
   await btn('Undo').click();
   await expectFile(source);
+  // Undo changes the file before Vite replaces the preview. Verify that the
+  // canvas shows the restored authored stamp before operating on its layers.
+  assert.equal(
+    await pollPreview(
+      () => child.getAttribute('data-source'),
+      (stamp) => stamp === originalChipStamp,
+    ),
+    originalChipStamp,
+  );
   console.log('PASS React park, move, restore, selection after extraction, reload and Undo');
   diagnostics.step('scroll animation and grid interactions');
   await select('Scroll card');
