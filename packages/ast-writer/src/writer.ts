@@ -10,6 +10,7 @@ import { mutateProp } from './props.js';
 import { layoutStyles } from './layout.js';
 import {
   CLASS_HELPERS,
+  immutableProps,
   readClassExpression,
   type BindingScope,
   type ClassPiece,
@@ -1242,7 +1243,10 @@ export function restWithout(
   if (!t.isIdentifier(spread.argument)) return false;
   const rest = spread.argument.name;
   const binding = scope?.getBinding(rest);
-  let pattern = binding?.constant ? binding.path?.node : null;
+  let pattern =
+    binding?.constant && (name !== 'className' || immutableProps(binding))
+      ? binding.path?.node
+      : null;
   if (t.isVariableDeclarator(pattern)) pattern = pattern.id;
   if (t.isAssignmentPattern(pattern)) pattern = pattern.left;
   if (!t.isObjectPattern(pattern)) return false;
@@ -1471,6 +1475,12 @@ function explicitCvaPieces(
 ) {
   const ast = tsxParser.parse(source);
   let result: ReturnType<typeof readClassExpression> | undefined;
+  const dependencies = new Set<string>();
+  const trackedLoad: LoadCvaSource = (from, specifier) => {
+    const source = load(from, specifier);
+    if (source) dependencies.add(source.file);
+    return source;
+  };
   traverse(ast, {
     JSXElement(path: NodePath<t.JSXElement>) {
       const start = path.node.loc?.start;
@@ -1489,13 +1499,13 @@ function explicitCvaPieces(
       const attr = getStaticAttribute(opening, 'className', path.scope);
       if (t.isJSXExpressionContainer(attr?.value) && t.isExpression(attr.value.expression)) {
         result = readClassExpression(attr.value.expression, path.scope, (name, scope) =>
-          resolveExternalCva(name, scope, file, load),
+          resolveExternalCva(name, scope, file, trackedLoad),
         );
       }
       path.stop();
     },
   });
-  return result;
+  return result && { ...result, dependencies: [...dependencies] };
 }
 
 export function inspectCvaTargets(
@@ -1529,7 +1539,7 @@ export function inspectCvaTargets(
       definition: piece.cvaName,
       ...variant,
     };
-    return [{ target, files: piece.externalCva?.chainFiles ?? [] }];
+    return [{ target, files: result.dependencies }];
   });
 }
 
@@ -1634,7 +1644,7 @@ export function editCvaTarget(
   }
   return {
     file: destination,
-    dependencies: piece.externalCva?.chainFiles ?? [],
+    dependencies: expression?.dependencies ?? [],
     start: literal.start,
     end: literal.end,
     before: literal.value,

@@ -2497,7 +2497,7 @@ export function createEditorSession(
         context.tailwindScope,
       );
       if (!selected) throw new Error(reason);
-      if (selected.usage || selected.variant)
+      if (selected.usage || selected.variant || selected.cvaTarget)
         throw new Error(
           'Moving inline styles would also change the shared definition. Choose Definition first.',
         );

@@ -11,6 +11,7 @@ import * as t from '@babel/types';
 import {
   CLASS_HELPERS,
   cvaDefinition,
+  immutableProps,
   propertyName,
   readClassExpression,
   type BindingScope,
@@ -77,45 +78,6 @@ function isPropsParameter(binding: Binding) {
       t.isIdentifier(parent.node.id) &&
       /^[A-Z_$]/.test(parent.node.id.name))
   );
-}
-
-function immutableProps(binding: Binding, checked = new Set<Binding>()): boolean {
-  if (!binding.constant) return false;
-  if (checked.has(binding)) return true;
-  checked.add(binding);
-  return binding.referencePaths.every((ref) => {
-    const parent = ref.parentPath;
-    if (parent?.isMemberExpression() && parent.node.object === ref.node) {
-      const use = parent.parentPath;
-      return !(
-        (use?.isAssignmentExpression() && use.node.left === parent.node) ||
-        use?.isUpdateExpression() ||
-        use?.isUnaryExpression({ operator: 'delete' })
-      );
-    }
-    if (
-      parent?.isVariableDeclarator() &&
-      parent.node.init === ref.node &&
-      t.isIdentifier(parent.node.id)
-    ) {
-      const alias = parent.scope.getBinding(parent.node.id.name);
-      return !!alias && immutableProps(alias, checked);
-    }
-    if (parent?.isCallExpression() && parent.node.arguments[0] === ref.node) {
-      const callee = parent.node.callee;
-      return !(
-        t.isMemberExpression(callee) &&
-        !callee.computed &&
-        t.isIdentifier(callee.object) &&
-        ['Object', 'Reflect'].includes(callee.object.name) &&
-        t.isIdentifier(callee.property) &&
-        ['assign', 'defineProperty', 'defineProperties', 'deleteProperty', 'set'].includes(
-          callee.property.name,
-        )
-      );
-    }
-    return true;
-  });
 }
 
 /** A direct props object or a constant alias of it. */
@@ -323,7 +285,7 @@ function elementForwardsClassName(element: NodePath<t.JSXElement>, resolve?: Res
 }
 
 /** Inspect both the usage's own write target and the next forwarding link. */
-export function inspectUsage(source: string, line: number, column: number) {
+export function inspectUsage(source: string, line: number, column: number, resolve?: ResolveCva) {
   const element = elementAt(source, line, column);
   const name = element.node.openingElement.name;
   if (!t.isJSXMemberExpression(name) && (!t.isJSXIdentifier(name) || !/^[A-Z_$]/.test(name.name))) {
@@ -356,7 +318,7 @@ export function inspectUsage(source: string, line: number, column: number) {
       reason = 'This usage has a className expression that Tenaoshi cannot edit.';
     }
   }
-  return { forwards: elementForwardsClassName(element), reason };
+  return { forwards: elementForwardsClassName(element, resolve), reason };
 }
 
 /**

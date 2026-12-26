@@ -6,6 +6,7 @@ import { computeNodeHash, parseCvaSource, type LoadCvaSource } from '@tenaoshi/a
 export function cvaSourceLoader(
   resolveFile: (file: string) => string,
   read: (file: string) => string,
+  captured?: ReadonlySet<string>,
 ): LoadCvaSource {
   const parsed = new Map<string, ReturnType<typeof parseCvaSource>>();
   return (from, specifier) => {
@@ -25,10 +26,10 @@ export function cvaSourceLoader(
           '/index.jsx',
         ].map((suffix) => base + suffix);
     const existing = candidates.filter((file) =>
-      fs.statSync(file, { throwIfNoEntry: false })?.isFile(),
+      captured ? captured.has(file) : fs.statSync(file, { throwIfNoEntry: false })?.isFile(),
     );
     if (existing.length !== 1 || !/\.[jt]sx?$/.test(existing[0])) return;
-    const file = resolveFile(existing[0]);
+    const file = captured ? existing[0] : resolveFile(existing[0]);
     if (!/\.[jt]sx?$/.test(file)) return;
     let source = parsed.get(file);
     if (!source) {

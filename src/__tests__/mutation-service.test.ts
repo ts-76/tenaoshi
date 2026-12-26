@@ -1069,3 +1069,120 @@ test('remaps JSX on the same line as a changed local shared base', async () => {
   );
   expect(read(filePath)).toContain('"p-10"');
 });
+
+test('a missing cva barrel remains visible as a conflict alongside the captured draft', () => {
+  const f = cvaFixture();
+  fs.unlinkSync(path.join(f.root, 'barrel.ts'));
+  const { result, reviewed } = f.service.reviewStaged(f.draft, [f.operation]);
+  expect(reviewed).toBeUndefined();
+  expect(result).toMatchObject({
+    success: true,
+    conflict: {
+      reason: 'missing',
+      file: 'barrel.ts',
+      draft: [expect.objectContaining({ file: 'styles.ts' })],
+    },
+  });
+});
+
+test('review captures both definitions when external cva recipes are composed', async () => {
+  const f = cvaFixture();
+  const sourceFile = f.operation.filePath;
+  const code = f.sources['Button.tsx']
+    .replace('export const Button', 'import { shape } from "./shape"; export const Button')
+    .replace('styles({ size: "sm" })', 'cn(styles({ size: "sm" }), shape())');
+  const shape =
+    'import { cva } from "class-variance-authority"; export const shape = cva("rounded");';
+  fs.writeFileSync(path.join(f.root, sourceFile), code);
+  fs.writeFileSync(path.join(f.root, 'shape.ts'), shape);
+  fs.writeFileSync(path.join(f.root, 'tailwind.config.js'), 'export default {};');
+  const operation = {
+    ...f.operation,
+    expectedDigest: contentDigest(code),
+    column: code.indexOf('<button') + 1,
+  };
+  const inspected = f.service.inspectStyleSources(sourceFile, operation, [
+    {
+      name: 'Button',
+      file: sourceFile,
+      line: 1,
+      column: operation.column,
+      props: {},
+    },
+  ]);
+  const cvaTarget = inspected.editScopes?.sharedBases?.find(
+    ({ definition }) => definition === 'styles',
+  );
+  expect(cvaTarget?.dependencies.map(({ filePath }) => path.basename(filePath))).toEqual([
+    'barrel.ts',
+    'styles.ts',
+    'shape.ts',
+  ]);
+  if (!cvaTarget) throw new Error('The shared base scope was not offered.');
+  operation.change = { ...operation.change, cvaTarget };
+  const draft = f.service.beginStaged();
+  f.service.captureStaged(draft, [operation, ...cvaTarget.dependencies]);
+  const review = f.service.reviewStaged(draft, [operation]);
+  expect(review.reviewed, JSON.stringify(review.result)).toBeDefined();
+  const result = await f.service.execute('apply-composed-recipe', [operation], review.reviewed);
+  expect(result.changedFiles.map(({ path: file }) => path.basename(file))).toEqual(['styles.ts']);
+  expect(f.read('shape.ts')).toBe(shape);
+  fs.writeFileSync(path.join(f.root, 'shape.ts'), shape + '\n// separate edit');
+  expect((await f.service.restoreHistory('undo-composed-recipe', f.store, 'undo')).success).toBe(
+    true,
+  );
+  expect(f.read('styles.ts')).toBe(f.sources['styles.ts']);
+  expect(f.read('shape.ts')).toBe(shape + '\n// separate edit');
+});
+
+test('a mutated JSX rest spread hides the explicit shared cva scope', () => {
+  const f = cvaFixture();
+  const sourceFile = f.operation.filePath;
+  const code = f.sources['Button.tsx'].replace(
+    '() => <button className={styles({ size: "sm" })} />;',
+    '({ className, ...rest }) => { rest.className = "p-8"; return <button className={styles({ size: "sm" })} {...rest} />; };',
+  );
+  fs.writeFileSync(path.join(f.root, sourceFile), code);
+  fs.writeFileSync(path.join(f.root, 'tailwind.config.js'), 'export default {};');
+  const operation = {
+    ...f.operation,
+    expectedDigest: contentDigest(code),
+    column: code.indexOf('<button') + 1,
+  };
+  const inspected = f.service.inspectStyleSources(sourceFile, operation, [
+    {
+      name: 'Button',
+      file: sourceFile,
+      line: 1,
+      column: operation.column,
+      props: {},
+    },
+  ]);
+  expect(inspected.editScopes?.sharedBases).toEqual([]);
+  expect(inspected.editScopes?.variants).toEqual([]);
+});
+
+test('an imported cva recipe can forward className to a component from an outer Usage scope', () => {
+  const f = cvaFixture();
+  const file = f.operation.filePath;
+  const code =
+    'import { recipe as styles } from "./barrel"; function Button({ className }) { return <button className={className} />; } function Wrapper({ className }) { return <Button className={styles({ className })} />; } export const App = () => <Wrapper />;';
+  fs.writeFileSync(path.join(f.root, file), code);
+  fs.writeFileSync(path.join(f.root, 'tailwind.config.js'), 'export default {};');
+  const location = (name: string, marker: string) => ({
+    name,
+    file,
+    line: 1,
+    column: code.indexOf(marker) + 1,
+    props: {},
+  });
+  const inspected = f.service.inspectStyleSources(
+    file,
+    {
+      ...location('button', '<button'),
+      expectedDigest: contentDigest(code),
+    },
+    [location('Button', '<Button'), location('Wrapper', '<Wrapper')],
+  );
+  expect(inspected.editScopes?.usages[1]).toMatchObject({ name: 'Wrapper', reason: undefined });
+});

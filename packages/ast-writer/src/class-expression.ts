@@ -5,6 +5,7 @@
  * records whether it applies only under a runtime condition.
  */
 
+import type { Binding } from '@babel/traverse';
 import * as t from '@babel/types';
 import generate from '@babel/generator';
 import { isCvaFactory, staticCvaArguments, type ExternalCvaDefinition } from './cva-resolver.js';
@@ -22,6 +23,45 @@ export const CLASS_HELPERS = new Set([
 /** The scope of the edited element, used to find cva definitions. */
 export interface BindingScope {
   getBinding(name: string): any;
+}
+
+export function immutableProps(binding: Binding, checked = new Set<Binding>()): boolean {
+  if (!binding.constant) return false;
+  if (checked.has(binding)) return true;
+  checked.add(binding);
+  return binding.referencePaths.every((ref) => {
+    const parent = ref.parentPath;
+    if (parent?.isMemberExpression() && parent.node.object === ref.node) {
+      const use = parent.parentPath;
+      return !(
+        (use?.isAssignmentExpression() && use.node.left === parent.node) ||
+        use?.isUpdateExpression() ||
+        use?.isUnaryExpression({ operator: 'delete' })
+      );
+    }
+    if (
+      parent?.isVariableDeclarator() &&
+      parent.node.init === ref.node &&
+      t.isIdentifier(parent.node.id)
+    ) {
+      const alias = parent.scope.getBinding(parent.node.id.name);
+      return !!alias && immutableProps(alias, checked);
+    }
+    if (parent?.isCallExpression() && parent.node.arguments[0] === ref.node) {
+      const callee = parent.node.callee;
+      return !(
+        t.isMemberExpression(callee) &&
+        !callee.computed &&
+        t.isIdentifier(callee.object) &&
+        ['Object', 'Reflect'].includes(callee.object.name) &&
+        t.isIdentifier(callee.property) &&
+        ['assign', 'defineProperty', 'defineProperties', 'deleteProperty', 'set'].includes(
+          callee.property.name,
+        )
+      );
+    }
+    return true;
+  });
 }
 
 export interface ClassToken {

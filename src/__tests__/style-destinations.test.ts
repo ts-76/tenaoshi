@@ -2414,3 +2414,56 @@ test('only selects a shared cva base when the editor explicitly chooses it', () 
   expect(componentScope(options).selected).toBeUndefined();
   expect(componentScope(options, option?.value).selected?.cvaTarget).toEqual(sharedBase);
 });
+
+test('rejects an inline migration before staging a shared cva base edit', async () => {
+  const f = connect(
+    [{ source: '/fixture/Page.tsx:4:7', name: 'Button', props: {}, root: true }],
+    true,
+    'width: 80px;',
+  );
+  try {
+    f.editor.staged.setMode('staged');
+    const pending = f.editor.readStyleSources(f.target);
+    f.server({
+      type: 'style-sources',
+      requestId: f.sent.at(-1)!.requestId,
+      success: true,
+      sources: {
+        ...sources,
+        editScopes: {
+          component: 'Button',
+          usages: [],
+          variants: [],
+          sharedBases: [{ kind: 'base', definition: 'styles', dependencies: [] }],
+        },
+      },
+    });
+    const inspected = await pending;
+    const scope = tailwindScopeOptions(inspected).find(({ cvaTarget }) => cvaTarget)!;
+    const writing = f.editor.writeDestinationStyles(
+      f.target,
+      routing({
+        preferred: 'tailwind',
+        sources: inspected,
+        tailwindScope: scope.value,
+        inlineHas: (property) => property === 'width',
+      }),
+      { width: '96px' },
+    );
+    const inspection = f.sent.at(-1)!;
+    expect(inspection.type).toBe('inspect-inline-styles');
+    f.server({
+      type: 'inspector-style-source',
+      requestId: inspection.requestId,
+      styles: { digest: 'before', declarations: { width: '80px' } },
+    });
+    await expect(writing).rejects.toThrow(
+      'Moving inline styles would also change the shared definition.',
+    );
+    expect(
+      f.sent.some(({ type }) => type === 'capture-staged-source' || type === 'batch-edit'),
+    ).toBe(false);
+  } finally {
+    f.stop();
+  }
+});

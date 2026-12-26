@@ -1078,10 +1078,12 @@ export class MutationService {
         const reason = obstruction && `<${obstruction}> does not forward className to this layer.`;
         const location = { name, file, line, column };
         try {
-          const usage = this.inspectSource(file, /\.[jt]sx?$/i, (source, digest) => {
+          const usage = this.inspectSource(file, /\.[jt]sx?$/i, (source, digest, usageFile) => {
             if (expectedDigest !== undefined && digest !== expectedDigest)
               throw new Error('The usage source changed. Select the layer again.');
-            return inspectUsage(source, line, column);
+            return inspectUsage(source, line, column, (name, scope) =>
+              resolveExternalCva(name, scope, usageFile, safeLoad),
+            );
           });
           if (!usage.forwards) obstruction ??= levels[index + 1]?.name;
           return {
@@ -1384,6 +1386,7 @@ export class MutationService {
           if (!buffer) throw new SourceError('STALE_DIGEST', 'The cva import path changed.');
           return buffer.before;
         },
+        originals && new Set(dependencyFiles),
       );
       const edit = editCvaTarget(
         usage.before,
