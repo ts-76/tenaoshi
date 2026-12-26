@@ -57,6 +57,7 @@ async function runAcceptance() {
   assert.equal(manifest.publishConfig.registry, 'https://registry.npmjs.org/');
   assert.equal(manifest.license, 'Apache-2.0');
   assert.equal(manifest.bin.tenaoshi, 'dist/cli.js');
+  assert.equal(manifest.dependencies?.['postcss-scss'], undefined);
   const files = new Set(packed.files.map(({ path }) => path));
   for (const file of ['LICENSE', 'NOTICE', 'README.md', 'README.ja.md']) {
     assert.deepEqual(
