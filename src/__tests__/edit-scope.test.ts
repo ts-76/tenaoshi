@@ -45,6 +45,8 @@ test('className forwarding follows cn, props.className and spreads of the props'
     ['(props: any) => <div className={props.className} />', true],
     ['(props: any) => <Button size="lg" {...props} />', true],
     ['({ className, ...rest }: any) => <div {...rest} />', false],
+    ['({ className, ...rest }: any) => { const copy = rest; return <div {...copy} />; }', false],
+    ['({ id, ...rest }: any) => { const copy = rest; return <div {...copy} />; }', true],
     ['(props: any) => <section className="p-8" />', false],
     ['(props: any) => <div {...props} className="p-8" />', false],
     [
@@ -55,6 +57,12 @@ test('className forwarding follows cn, props.className and spreads of the props'
     ['({ className }: any) => <div className={className ? "p-2" : "p-4"} />', false],
     ['({ className, overrides }: any) => <div className={className} {...overrides} />', false],
     ['({ title }: any) => <div className={title} />', false],
+    ['(props: any, ref: any) => <div className={ref.className} />', false],
+    ['(props: any) => props.items.map((item: any) => <div {...item} />)', false],
+    [
+      '(props: any) => { const alias = props; alias.className = "p-2"; return <div {...props} />; }',
+      false,
+    ],
   ];
   for (const [component, expected] of cases) {
     const source = `export const C = ${component};\n`;
@@ -63,6 +71,24 @@ test('className forwarding follows cn, props.className and spreads of the props'
       component,
       expected,
     ]);
+  }
+});
+
+test('className forwarding follows constant aliases and effective cva fields', () => {
+  for (const [fields, expected] of [
+    ['className: alias', true],
+    ['className: alias, ...overrides', false],
+    ['...overrides, className: alias', true],
+    ['className: alias, className: "p-2"', false],
+    ['className: alias, [key]: "p-2"', false],
+  ] as const) {
+    const source = `import { cva } from "class-variance-authority";
+const styles = cva("");
+export function Button({ className: classes, overrides, key }: any) {
+  const alias = classes;
+  return <button className={styles({ ${fields} })} />;
+}`;
+    expect(forwardsClassName(source, ...at(source, '<button')), fields).toBe(expected);
   }
 });
 
