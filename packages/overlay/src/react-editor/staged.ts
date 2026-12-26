@@ -55,6 +55,7 @@ export interface PreviewTarget {
   originalText?: string;
   documentId?: string;
   unique?: boolean;
+  restored?: boolean;
   omitFromRecovery?: boolean;
 }
 
@@ -526,7 +527,16 @@ export function createStagedChanges(options: {
           ]),
         ).values(),
       ]);
-      for (const draft of saved.entries) drafts.set(keyOf(draft.edit), draft);
+      for (const draft of saved.entries) {
+        // A persisted instance ID belongs to an earlier document. An exact,
+        // unique source match is required before this target can be replayed.
+        const targets = draft.targets.map(({ source, instanceId }) => ({
+          source,
+          instanceId,
+          restored: true,
+        }));
+        drafts.set(keyOf(draft.edit), { ...draft, targets });
+      }
       persist();
       update({ mode: 'staged', review: { status: 'stale' } });
       return true;

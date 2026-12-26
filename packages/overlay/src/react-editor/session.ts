@@ -559,10 +559,26 @@ export function createEditorSession(
       target.documentId === snapshot.previewDocumentId &&
       matches.find((layer) => layer.instanceId === target.instanceId);
     if (mounted) return mounted.instanceId;
-    if (!target.unique || matches.length !== 1) return;
+    if ((!target.unique && !target.restored) || matches.length !== 1) return;
     const original = sourceRef(target.source);
     const current = sourceRef(matches[0].id);
     if (!current?.hash || current.hash === original?.hash) return matches[0].instanceId;
+  }
+
+  function replayStagedDraft(documentId: string) {
+    if (
+      !snapshot.previewReady ||
+      snapshot.previewDocumentId !== documentId ||
+      staged.getSnapshot().applying ||
+      !staged.previewTargets().every((target) => draftInstance(target))
+    )
+      return;
+    replayStaged = false;
+    staged.replay((target) => {
+      if (snapshot.previewReady && snapshot.previewDocumentId === documentId)
+        return draftInstance(target);
+    });
+    if (draftNeedsReview && snapshot.connection === 'ready') void staged.review();
   }
 
   function previewCanSave() {
@@ -1345,21 +1361,8 @@ export function createEditorSession(
       }
       if ((firstTree || rendered) && selectionToRestore && snapshot.connection === 'ready')
         void reconcileSelection(data.documentId);
-      if (
-        replayStaged &&
-        (firstTree || rendered) &&
-        data.tree.length &&
-        staged.previewTargets().every((target) => draftInstance(target))
-      ) {
-        replayStaged = false;
-        if (!staged.getSnapshot().applying) {
-          staged.replay((target) => {
-            if (!snapshot.previewReady || snapshot.previewDocumentId !== data.documentId) return;
-            return draftInstance(target);
-          });
-          if (draftNeedsReview && snapshot.connection === 'ready') void staged.review();
-        }
-      }
+      if (replayStaged && (firstTree || rendered) && data.tree.length)
+        replayStagedDraft(data.documentId);
       if (rendered && restoreStructure && Date.now() > restoreStructure.expires)
         restoreStructure = undefined;
       // Vite's reload reports an empty tree, and a render of the old tree can arrive first. Its sources
@@ -4507,19 +4510,10 @@ export function createEditorSession(
       return previewBatch(saved.entries.map(({ edit }) => edit));
     },
     replayRecoveredStage() {
+      draftNeedsReview = true;
+      replayStaged = true;
       const documentId = snapshot.previewDocumentId;
-      if (snapshot.previewReady && documentId) {
-        // Stored targets omit document-local identities. Rebind only a source
-        // that is unique in the verified preview before replaying the draft.
-        for (const target of staged.previewTargets()) {
-          const instanceId = draftInstance({ ...target, unique: true });
-          if (instanceId) Object.assign(target, { instanceId, documentId, unique: true });
-        }
-        staged.replay((target) => {
-          if (snapshot.previewReady && snapshot.previewDocumentId === documentId)
-            return draftInstance(target);
-        });
-      }
+      if (documentId) replayStagedDraft(documentId);
       void staged.review();
     },
     recoverySelection(selection: Selection): DraftSelection | undefined {
