@@ -67,7 +67,7 @@ try {
   page.setDefaultTimeout(20000);
   await page.addInitScript(() => {
     if (window !== window.top) return;
-    window.recoveryTest = { documents: [], overlays: 0, mounts: 0 };
+    window.recoveryTest = { documents: [], overlays: 0, mounts: 0, probes: [] };
     new MutationObserver((records) => {
       for (const record of records)
         for (const node of record.addedNodes) {
@@ -81,6 +81,11 @@ try {
         event.stopImmediatePropagation();
       if (event.data?.type === 'tenaoshi:ready')
         window.recoveryTest.documents.push(event.data.documentId);
+      if (event.data?.type === 'tenaoshi:preview-probed')
+        window.recoveryTest.probes.push({
+          id: event.data.documentId,
+          error: event.data.buildError,
+        });
       if (event.data?.type === 'tenaoshi:annotation-viewport')
         window.recoveryTest.suffix = event.data.suffix;
       if (event.data?.type === 'tenaoshi:overlay' && !event.data.isHover && !event.data.refresh)
@@ -138,6 +143,15 @@ try {
     await text.fill(value);
     await btn('Apply text').click();
   };
+  const selectedText = async (expected) => {
+    assert.equal(
+      await pollPreview(
+        () => text.inputValue(),
+        (value) => value === expected,
+      ),
+      expected,
+    );
+  };
 
   await heading.waitFor();
   await page.getByRole('combobox', { name: 'Viewport', exact: true }).click();
@@ -181,6 +195,7 @@ try {
   await previousHeading.dispose();
   await frame.getByRole('heading', { name: 'New target', exact: true }).click();
   await selectionReady();
+  await selectedText('New target');
   await title('Second staged target');
   await btn('Review changes').click();
   await btn('Apply changes').click();
@@ -272,11 +287,10 @@ try {
   await guidedDiff.getByRole('button', { name: 'Close', exact: true }).click();
   await frame.getByRole('heading', { name: 'New target', exact: true }).click();
   await guide.getByText('Change a value in Properties', { exact: false }).waitFor();
-  await frame.getByRole('heading', { name: 'Preview recovery', exact: true }).click();
-  await selectionReady();
+  await selectedText('New target');
   await title('Discarded guided draft');
   await btn('Skip and discard guide draft').click();
-  await frame.getByRole('heading', { name: 'Preview recovery', exact: true }).waitFor();
+  await frame.getByRole('heading', { name: 'New target', exact: true }).waitFor();
   assert.equal(await readFile(file, 'utf8'), source);
   assert.equal(writes, 1);
   await heading.click();
@@ -345,6 +359,48 @@ try {
   await frame.getByRole('heading', { name: 'Saved once', exact: true }).waitFor();
   assert.equal(writes, 2);
   assert.equal(await page.locator('.save-hint').count(), 0);
+
+  // A rendered layer can consist entirely of paint, with no text or media.
+  const previousPaintDocument = await page.evaluate(() => window.recoveryTest.documents.at(-1));
+  await writeFile(
+    file,
+    `import React from 'react';
+import { createRoot } from 'react-dom/client';
+createRoot(document.getElementById('root')).render(
+  <div id="paint-only" style={{ width: 300, height: 200, background: 'tomato' }} />,
+);
+`,
+  );
+  await page.waitForFunction(
+    (id) => window.recoveryTest.documents.at(-1) !== id,
+    previousPaintDocument,
+  );
+  const paint = frame.locator('#paint-only');
+  await paint.click();
+  await selectionReady();
+  const paintFrame = await previewFrame();
+  const paintMounts = await mounts();
+  const paintDocument = await page.evaluate(() => window.recoveryTest.documents.at(-1));
+  const lateError = page.waitForEvent(
+    'pageerror',
+    (error) => error.message === 'Late fixture error',
+  );
+  await paintFrame.evaluate(() => {
+    void Promise.reject(new Error('Late fixture error'));
+  });
+  await lateError;
+  const probesBefore = await page.evaluate(() => window.recoveryTest.probes.length);
+  await page.waitForFunction((before) => window.recoveryTest.probes.length > before, probesBefore);
+  assert.deepEqual(
+    await page.evaluate((before) => window.recoveryTest.probes[before], probesBefore),
+    {
+      id: paintDocument,
+      error: false,
+    },
+  );
+  assert.equal(await mounts(), paintMounts);
+  assert.equal(await writeback.isEnabled(), true);
+
   console.log(
     'PASS: Vite preview recovery, staged draft, repeated targets, stale document, and unconfirmed save',
   );
