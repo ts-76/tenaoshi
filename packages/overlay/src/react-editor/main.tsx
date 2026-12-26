@@ -193,6 +193,12 @@ function Layers({
   const [closed, setClosed] = useState<Set<string>>(() => new Set(workspace.closed));
   useEffect(() => remember({ closed: [...closed] }), [closed]);
   const scroll = useRef<HTMLDivElement>(null);
+  const pointerSelection = useRef<{
+    row: HTMLButtonElement;
+    query: string;
+    revealed: boolean;
+    expires: number;
+  }>(undefined);
   const targets = useMemo(() => layerMoveTargets(snapshot.layers), [snapshot.layers]);
   const canReorder =
     !query &&
@@ -213,9 +219,42 @@ function Layers({
     }
   }
   useEffect(() => {
-    scroll.current
-      ?.querySelector('.layer-select[data-primary="true"]')
-      ?.scrollIntoView({ block: 'nearest' });
+    const root = scroll.current;
+    const row = root?.querySelector<HTMLButtonElement>('.layer-select[data-primary="true"]');
+    const pointer = pointerSelection.current;
+    pointerSelection.current = undefined;
+    if (!row) return;
+    if (
+      pointer?.row !== row ||
+      pointer.query !== query ||
+      pointer.revealed !== revealed ||
+      pointer.expires < performance.now() ||
+      !revealed ||
+      typeof IntersectionObserver === 'undefined'
+    ) {
+      row.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    let active = true;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        observer.disconnect();
+        if (!active || !row.isConnected || row.dataset.primary !== 'true') return;
+        if (
+          !entry?.isIntersecting ||
+          entry.intersectionRatio < 1 ||
+          !entry.boundingClientRect.width ||
+          !entry.boundingClientRect.height
+        )
+          row.scrollIntoView({ block: 'nearest' });
+      },
+      { threshold: 1 },
+    );
+    observer.observe(row);
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
   }, [selectedId, query, revealed]);
 
   useEffect(() => {
@@ -363,6 +402,17 @@ function Layers({
         className="layer-scroll"
         data-show-tools={showTools}
         ref={scroll}
+        onClickCapture={(event) => {
+          const row = (event.target as Element).closest<HTMLButtonElement>('.layer-select');
+          pointerSelection.current =
+            row &&
+            !row.disabled &&
+            event.detail > 0 &&
+            !event.shiftKey &&
+            row.dataset.primary !== 'true'
+              ? { row, query, revealed, expires: performance.now() + 250 }
+              : undefined;
+        }}
         aria-label={t('Canvas layers')}
       >
         {[...snapshot.protection.deepLocks].map(([id, label]) => (
