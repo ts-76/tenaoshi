@@ -1634,7 +1634,11 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
     ? { x: focusedRect.x + focusedRect.width / 2, y: focusedRect.y + focusedRect.height / 2 }
     : undefined;
   const selectableRect =
-    snapshot.selectedIds.length === 1 && snapshot.sourceReady ? selection?.rect : null;
+    snapshot.previewReady &&
+    snapshot.selectedIds.length === 1 &&
+    (snapshot.sourceReady || selection?.previewDigest)
+      ? selection?.rect
+      : null;
 
   function togglePanel(panel: Panel) {
     if (compact) setCompactPanel((previous) => (previous === panel ? null : panel));
