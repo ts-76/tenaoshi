@@ -406,9 +406,9 @@ export class TenaoshiServer {
   ) {
     this.projectPaths = new ProjectPaths(projectRoot);
     this.mutations = new MutationService(this.projectPaths.root, {
-      onPersist: (diffs, operations, annotationIds) => {
+      onPersist: (diffs, operations, annotationIds, guided) => {
         if (!diffs.length) return;
-        this.history.push(
+        const receipt = this.history.push(
           {
             description: operations
               .map((op) => {
@@ -434,7 +434,8 @@ export class TenaoshiServer {
               })
               .join(', '),
             diffs,
-            ...typingStep(operations),
+            // A guided save must have its own Undo step, even if it edits recently typed text.
+            ...(!guided && typingStep(operations)),
           },
           annotationIds,
         );
@@ -446,6 +447,7 @@ export class TenaoshiServer {
           });
           this.broadcast({ type: 'HISTORY_UPDATE', ...this.history.review() });
         }
+        return receipt;
       },
     });
     this.port = port;
@@ -645,6 +647,7 @@ export class TenaoshiServer {
                 workspaceId: createHash('sha256').update(this.projectPaths.root).digest('hex'),
                 previewOrigin,
                 annotationsUrl: annotationListener ? '/__tenaoshi/api/annotations' : undefined,
+                playground: process.env.TENAOSHI_PLAYGROUND === '1',
               }),
             );
             return;
@@ -1109,11 +1112,21 @@ export class TenaoshiServer {
                 try {
                   if (message.type === 'JUMP_TO_HISTORY' && !Number.isInteger(action))
                     throw Error('INVALID_HISTORY: Choose an available history point.');
+                  if (
+                    message.expectedEntryId !== undefined &&
+                    (action !== 'undo' ||
+                      typeof message.expectedEntryId !== 'string' ||
+                      !message.expectedEntryId ||
+                      typeof message.revision !== 'string' ||
+                      !message.revision)
+                  )
+                    throw Error('INVALID_HISTORY: Guided Undo needs a history entry and revision.');
                   const result = await this.mutations.restoreHistory(
                     transactionId,
                     this.history,
                     action,
                     message.revision,
+                    message.expectedEntryId,
                   );
                   if (result.success) {
                     for (const file of result.changedFiles) this.recordSelfWrite(file.path);
@@ -1303,7 +1316,7 @@ export class TenaoshiServer {
     }
     let operations = this.sourceOperations(edits, transactionId);
     let reviewed: ReviewedStagedSource | null | undefined;
-    if (message.reviewId !== undefined) {
+    if (message.reviewId !== undefined || message.guided === true) {
       reviewed = null;
       if (
         message.type === 'batch-edit' &&
@@ -1311,7 +1324,7 @@ export class TenaoshiServer {
         review.id === message.reviewId &&
         review.signature === stagedSignature(operations)
       ) {
-        reviewed = review.reviewed;
+        reviewed = { ...review.reviewed, guided: message.guided === true };
         operations = reviewed.operations.map((op, index) => ({
           ...op,
           operationId: operations[index].operationId,

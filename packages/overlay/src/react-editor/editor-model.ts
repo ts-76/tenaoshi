@@ -148,6 +148,7 @@ export interface EditorSnapshot {
   title: string;
   interacting: boolean;
   sourceReady: boolean;
+  firstEditActive?: boolean;
   removableAutoLayout: boolean;
   historyNotice?: string;
   recent?: import('@tenaoshi/core').SourcePreviewFile[] | null;

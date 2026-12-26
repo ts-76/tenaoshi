@@ -9,6 +9,7 @@ import { chromium } from 'playwright';
 import { acceptanceDiagnostics } from './acceptance-diagnostics.mjs';
 import { pollPreview } from './acceptance-poll.mjs';
 import { captureAcceptance, visualAcceptance } from './acceptance-screenshot.mjs';
+import { checkFirstEditGuide } from './first-edit-guide-acceptance.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tenaoshi-first-edit-')));
@@ -147,6 +148,7 @@ async function runAcceptance() {
   const width = () => button.evaluate((el) => getComputedStyle(el).width);
   const source = read('App.jsx');
   const css = read('card.css');
+  if (!visualAcceptance) await checkFirstEditGuide(browser, url, app, false);
   diagnostics.step('editor connection');
   await diagnostics.observe(page);
   await page.goto(url);

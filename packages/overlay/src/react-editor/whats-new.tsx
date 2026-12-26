@@ -25,6 +25,7 @@ const labels = {
     missing: 'Release notes for v{version} are unavailable.',
     annotations: 'Open Annotations',
     close: 'Close',
+    help: 'Help',
   },
   ja: {
     title: 'リリース履歴',
@@ -34,6 +35,7 @@ const labels = {
     missing: 'v{version} のリリースノートは同梱されていません。',
     annotations: '注釈を開く',
     close: '閉じる',
+    help: 'ヘルプ',
   },
 };
 
@@ -66,14 +68,17 @@ function NoteText({ text }: { text: string }) {
 export function WhatsNew({
   token,
   openAnnotations,
+  openHelp,
 }: {
   token: string;
   openAnnotations?: () => void;
+  openHelp: () => void;
 }) {
   const language = useLanguage();
   const t = labels[language];
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
   const notes = useRef<HTMLDivElement>(null);
   const [read, setRead] = useState(readVersions);
   const [selected, setSelected] = useState(versions[0]?.version ?? '');
@@ -113,6 +118,7 @@ export function WhatsNew({
         title={notification || undefined}
         onClick={() => {
           dialog.current?.showModal();
+          close.current?.focus();
           markRead(selected);
           updates.check();
         }}
@@ -129,9 +135,21 @@ export function WhatsNew({
         <div className="whats-new-layout">
           <header>
             <h2 id={titleId}>{t.title}</h2>
-            <button type="button" onClick={() => dialog.current?.close()}>
-              {t.close}
-            </button>
+            <div className="whats-new-actions">
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                onClick={() => {
+                  dialog.current?.close();
+                  openHelp();
+                }}
+              >
+                {t.help}
+              </button>
+              <button ref={close} type="button" onClick={() => dialog.current?.close()}>
+                {t.close}
+              </button>
+            </div>
           </header>
           <div className="whats-new-notes" ref={notes}>
             <UpdateNotice notice={updates} />
