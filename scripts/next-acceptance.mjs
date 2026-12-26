@@ -155,11 +155,6 @@ try {
   ]);
   const liveFrame = detached.frameLocator('iframe[title="Live app"]');
   const liveHeading = liveFrame.getByRole('heading', { level: 1 });
-  await liveFrame.getByRole('link', { name: 'Open details' }).click();
-  await liveHeading.getByText('Details', { exact: true }).waitFor();
-  await liveFrame.getByRole('textbox', { name: 'Test form' }).fill('Live Preview only');
-  assert.equal(await heading.textContent(), 'First Next edit');
-  await detached.getByRole('checkbox', { name: 'Follow URL' }).check();
   await liveHeading.getByText('First Next edit', { exact: true }).waitFor();
   await page
     .getByRole('textbox', { name: 'Text content', exact: true })
@@ -189,6 +184,12 @@ try {
   await liveHeading.getByText('Saved in Next', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await verify(before, 'First Next edit');
+  await liveHeading.getByText('First Next edit', { exact: true }).waitFor();
+  await liveFrame.getByRole('link', { name: 'Open details' }).click();
+  await liveHeading.getByText('Details', { exact: true }).waitFor();
+  await liveFrame.getByRole('textbox', { name: 'Test form' }).fill('Live Preview only');
+  assert.equal(await heading.textContent(), 'First Next edit');
+  await detached.getByRole('checkbox', { name: 'Follow URL' }).check();
   await liveHeading.getByText('First Next edit', { exact: true }).waitFor();
   await detached.getByRole('button', { name: 'Dock preview' }).click();
   await page.frameLocator('iframe[title="Live app"]').getByRole('heading').waitFor();
