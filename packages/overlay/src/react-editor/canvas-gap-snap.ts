@@ -57,7 +57,14 @@ function prepareAxis(spans: Span[], size: number) {
       if (clear(second.end, after + size)) candidates.push({ position: after, low, high });
     }
   }
-  return candidates.sort((a, b) => a.position - b.position);
+  return candidates
+    .sort((a, b) => a.position - b.position)
+    .map((candidate) => ({
+      ...candidate,
+      blockers: spans.filter(
+        (span) => span.start < candidate.position + size && span.end > candidate.position,
+      ),
+    }));
 }
 
 export function prepareCanvasGapSnap(rect: CanvasBox, boxes: readonly CanvasBox[]) {
@@ -110,6 +117,16 @@ export function prepareCanvasGapSnap(rect: CanvasBox, boxes: readonly CanvasBox[
         const correction = Math.abs(candidate.position - position);
         if (correction > distance || candidate.low >= high || candidate.high <= low) continue;
         if (best && correction === distance) continue;
+        const size = span.end - span.start;
+        if (
+          candidate.blockers.some(
+            (blocker) =>
+              blocker.low < high &&
+              blocker.high > low &&
+              (blocker.start >= position + size || blocker.end <= position),
+          )
+        )
+          continue;
         distance = correction;
         best = { axis, offset: candidate.position - span.start, position: candidate.position };
       }

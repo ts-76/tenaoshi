@@ -14,13 +14,15 @@ import { createRoot } from 'react-dom/client';
 import './app.css';
 function App() {
   return <main style={{ position: 'relative', width: 400, height: 640, overflow: 'hidden' }}>
-    <div className="moving" style={{position:'absolute',left:40,top:60,width:40,height:40,background:'red'}}>Moving</div>
+    <div className="moving" style={{position:'absolute',left:40,top:60,width:40,height:60,background:'red'}}>Moving</div>
     <div style={{position:'absolute',left:140,top:60,width:40,height:40}}>First</div>
     <div style={{position:'absolute',left:220,top:60,width:40,height:40}}>Second</div>
     <div style={{position:'absolute',left:40,top:310,width:40,height:40}}>Column first</div>
     <div style={{position:'absolute',left:40,top:390,width:40,height:40}}>Column second</div>
     <div style={{position:'absolute',left:420,top:60,width:40,height:40}}>Clipped first</div>
     <div style={{position:'absolute',left:500,top:60,width:40,height:40}}>Clipped second</div>
+    <div className="blocker" style={{position:'absolute',left:338,top:105,width:40,height:20,visibility:'hidden'}}>Blocker</div>
+    <div className="partial" style={{position:'absolute',left:385,top:10,width:40,height:20}}>Partial</div>
     <section style={{position:'absolute',left:0,top:200,width:400,height:40}}>
       <div style={{position:'absolute',left:140,width:40,height:40}}>Nested first</div>
       <div style={{position:'absolute',left:220,width:40,height:40}}>Nested second</div>
@@ -53,6 +55,7 @@ try {
     window.gapMeasurements = 0;
     window.addEventListener('message', ({ data }) => {
       if (data?.type === 'tenaoshi:measure-layers' && data.visibleOnly) window.gapMeasurements++;
+      if (data?.type === 'tenaoshi:measure-layers-result') window.gapBoxes = data.boxes;
     });
   });
   await page.goto('http://127.0.0.1:' + editor.server.address().port);
@@ -73,7 +76,7 @@ try {
     assert.ok(matches(value), `expected ${x}, ${y}; got ${value}`);
   };
 
-  async function drag(useBorder, save) {
+  async function drag(useBorder, save, blocked = false) {
     const scale = await board.evaluate(
       (node) => node.getBoundingClientRect().width / node.offsetWidth,
     );
@@ -112,6 +115,23 @@ try {
       ),
       before + 1,
     );
+    const partial = await frame.locator('.partial').evaluate((node) => {
+      const { x, y } = node.getBoundingClientRect();
+      return { x, y };
+    });
+    const measured = await pollPreview(
+      () => page.evaluate(() => window.gapBoxes),
+      (boxes) => boxes?.some(({ x, y }) => x === partial.x && y === partial.y),
+    );
+    assert.ok(measured?.some(({ x, y }) => x === partial.x && y === partial.y));
+    if (blocked) {
+      await move(257, 0);
+      await expectTranslate(257, 0, 1);
+      assert.equal(await guide.count(), 0);
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+      return;
+    }
     await move(297, 0);
     await expectTranslate(297, 0, 1);
     assert.equal(await guide.count(), 0);
@@ -143,6 +163,14 @@ try {
   }
 
   await drag(false, false);
+  const blocker = frame.locator('.blocker');
+  await blocker.evaluate((node) => {
+    node.style.visibility = 'visible';
+  });
+  await drag(false, false, true);
+  await blocker.evaluate((node) => {
+    node.style.visibility = 'hidden';
+  });
   assert.equal(await readFile(join(root, 'App.tsx'), 'utf8'), source);
   assert.equal(await readFile(join(root, 'app.css'), 'utf8'), css);
   await page.getByRole('button', { name: 'Zoom in', exact: true }).click();

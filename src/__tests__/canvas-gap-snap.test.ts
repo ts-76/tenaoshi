@@ -25,4 +25,12 @@ describe('canvas equal-gap snapping', () => {
     const resolve = prepareCanvasGapSnap(drag, [box(40, 0), box(80, 0), box(125, 0)]);
     expect(resolve({ x: 120, y: 0 }, 2, {})).toBeUndefined();
   });
+  it('rejects a new overlap outside the reference row for a taller moving layer', () => {
+    const drag = box(40, 60, 40, 60);
+    const siblings = [box(140, 60, 40, 40), box(220, 60, 40, 40)];
+    const delta = { x: 257, y: 0 };
+    expect(prepareCanvasGapSnap(drag, siblings)(delta, 6, {})?.offset).toBe(260);
+    const blockers = [...siblings, box(338, 105, 40, 20)];
+    expect(prepareCanvasGapSnap(drag, blockers)(delta, 6, {})).toBeUndefined();
+  });
 });
