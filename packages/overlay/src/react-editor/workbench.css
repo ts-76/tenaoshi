@@ -230,6 +230,12 @@ body {
   overflow: auto;
   overscroll-behavior: contain;
 }
+.inspector-destination {
+  flex: 0 0 auto;
+  max-block-size: 45%;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
 .layer-scroll {
   --layer-step: min(12px, 4.5cqi);
   --layer-toggle: 22px;
@@ -742,8 +748,15 @@ body {
   border-radius: 6px;
   background: var(--panel-field);
 }
-.inspector-swatch:not(:disabled) {
+input.inspector-swatch:not(:disabled) {
   cursor: pointer;
+}
+.inspector-color-preview {
+  display: grid;
+}
+.inspector-color-preview > span {
+  border: 1px solid rgb(0 0 0 / 10%);
+  border-radius: 3px;
 }
 .inspector-swatch::-webkit-color-swatch-wrapper {
   padding: 0;

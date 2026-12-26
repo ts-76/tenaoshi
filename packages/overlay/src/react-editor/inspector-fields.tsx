@@ -157,6 +157,22 @@ function toHex(color: NonNullable<ReturnType<typeof parseColor>>) {
   return '#' + channel(color.r) + channel(color.g) + channel(color.b);
 }
 
+function pickerColor(value: string) {
+  // The native picker emits an opaque sRGB hex value. Only expose it for
+  // colors the legacy parser can represent without changing color space.
+  if (!CSS.supports('color', value) || /\bnone\b/i.test(value)) return null;
+  if (value.includes('(') && !/^(?:rgba?|hsla?)\([\d.e+% ,/\s-]+\)$/i.test(value)) return null;
+  const color = parseColor(value);
+  if (!color || ![color.r, color.g, color.b, color.a].every(Number.isFinite)) return null;
+  const hexAlpha = /^#(?:[\da-f]{3}([\da-f])|[\da-f]{6}([\da-f]{2}))$/i.exec(value);
+  return {
+    ...color,
+    a: hexAlpha
+      ? parseInt(hexAlpha[2] ?? hexAlpha[1].repeat(2), 16) / 255
+      : Math.max(0, Math.min(1, color.a)),
+  };
+}
+
 function colorWithAlpha(hex: string, alpha: number) {
   const color = parseColor(hex);
   return color && alpha < 1 ? `rgb(${color.r} ${color.g} ${color.b} / ${alpha})` : hex;
@@ -263,12 +279,18 @@ export function StyleInput({
   const visual = draft ?? observed;
   const disabled = props.disabled || pending || !!reason;
   const dirty = draft !== null && draft.trim() !== observed;
-  const color =
-    format === 'color' && visual !== 'Mixed'
-      ? (parseColor(visual) ?? parseColor(props.selection.styles[props.property] ?? ''))
-      : null;
-  const alpha = color ? Math.round(Math.max(0, Math.min(1, color.a)) * 100) : 100;
+  const colorValue = visual.trim();
+  const color = format === 'color' ? pickerColor(colorValue) : null;
+  const alpha = color ? Math.round(color.a * 100) : 100;
   const hex = color ? toHex(color) : '#000000';
+  const contextDependent = /\\|\b(?:currentcolor|var|env|attr|light-dark)\b/i;
+  const preview =
+    format === 'color' &&
+    !color &&
+    !contextDependent.test(colorValue) &&
+    CSS.supports('color', colorValue)
+      ? colorValue
+      : undefined;
 
   function commit() {
     if (draft === null || disabled || !dirty) return;
@@ -311,16 +333,21 @@ export function StyleInput({
             {axis}
           </span>
         )}
-        {format === 'color' && (
-          <input
-            type="color"
-            className="inspector-swatch"
-            aria-label={t('{0} picker', props.label)}
-            value={hex}
-            disabled={disabled}
-            onChange={(event) => setDraft(colorWithAlpha(event.currentTarget.value, alpha / 100))}
-          />
-        )}
+        {format === 'color' &&
+          (color ? (
+            <input
+              type="color"
+              className="inspector-swatch"
+              aria-label={t('{0} picker', props.label)}
+              value={hex}
+              disabled={disabled}
+              onChange={(event) => setDraft(colorWithAlpha(event.currentTarget.value, color.a))}
+            />
+          ) : (
+            <span className="inspector-swatch inspector-color-preview" aria-hidden="true">
+              <span style={{ backgroundColor: preview }} />
+            </span>
+          ))}
         <TextInput
           aria-describedby={!hideRecovery && (conflict || block) ? reasonId : undefined}
           label={props.label}
@@ -346,20 +373,24 @@ export function StyleInput({
           />
         )}
       </div>
-      {format === 'color' && (
+      {format === 'color' && (color || dirty) && (
         <div className="inspector-alpha">
-          <input
-            type="range"
-            aria-label={t('{0} alpha', props.label)}
-            min={0}
-            max={100}
-            value={alpha}
-            disabled={disabled || !color}
-            onChange={(event) =>
-              setDraft(colorWithAlpha(hex, event.currentTarget.valueAsNumber / 100))
-            }
-          />
-          <span aria-hidden="true">{alpha}%</span>
+          {color && (
+            <>
+              <input
+                type="range"
+                aria-label={t('{0} alpha', props.label)}
+                min={0}
+                max={100}
+                value={alpha}
+                disabled={disabled}
+                onChange={(event) =>
+                  setDraft(colorWithAlpha(hex, event.currentTarget.valueAsNumber / 100))
+                }
+              />
+              <span aria-hidden="true">{alpha}%</span>
+            </>
+          )}
           {dirty && (
             <Button
               label={t('Apply')}
