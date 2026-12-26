@@ -25,12 +25,13 @@ export function cvaSourceLoader(
           '/index.js',
           '/index.jsx',
         ].map((suffix) => base + suffix);
-    const existing = candidates.filter((file) =>
-      captured ? captured.has(file) : fs.statSync(file, { throwIfNoEntry: false })?.isFile(),
-    );
+    const baseline = captured && candidates.filter((file) => captured.has(file));
+    const existing = baseline?.length
+      ? baseline
+      : candidates.filter((file) => fs.statSync(file, { throwIfNoEntry: false })?.isFile());
     if (existing.length !== 1 || !/\.[jt]sx?$/.test(existing[0])) return;
-    const file = captured ? existing[0] : resolveFile(existing[0]);
-    if (!/\.[jt]sx?$/.test(file)) return;
+    const file = baseline?.length ? existing[0] : resolveFile(existing[0]);
+    if (!/\.[jt]sx?$/.test(file) || (captured && !captured.has(file))) return;
     let source = parsed.get(file);
     if (!source) {
       source = parseCvaSource(file, read(file));
