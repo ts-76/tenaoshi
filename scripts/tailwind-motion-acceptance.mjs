@@ -24,7 +24,7 @@ for (const version of [3, 4]) {
   const css =
     version === 3
       ? '@tailwind utilities;'
-      : '@import "tailwindcss";\n@theme { --color-brand: red }';
+      : '@import "tailwindcss";\n@theme { --color-brand: red; --spacing: .25rem; --breakpoint-md: 48rem }';
   const file = version === 3 ? 'tailwind.config.js' : 'app.css';
   let vite, editor, browser;
   try {
@@ -158,47 +158,64 @@ for (const version of [3, 4]) {
     console.log(
       'PASS Tailwind v' + version + ' review, cancel, save, reload, reduced motion and atomic Undo',
     );
-    const resizeSource = source.replace('className="card"', 'className="card w-[120px]"');
+    const resizeSource = source.replace('className="card"', 'className="card w-36 md:w-72"');
     await writeFile(join(root, 'App.tsx'), resizeSource);
     vite.moduleGraph.invalidateAll();
     await page.reload();
     const width = (fixture) => fixture.evaluate((element) => element.offsetWidth);
+    await btn('Page boards').click();
+    const boards = page.getByRole('dialog', { name: 'Page boards' });
+    await boards.getByLabel('Width 1').fill('600');
+    await boards.getByLabel('Width 2').fill('650');
+    await btn('Add board').click();
+    await boards.getByLabel('Width 3').fill('900');
+    await btn('Apply boards').click();
     assert.equal(
       await pollPreview(
         () => width(target),
-        (value) => value === 120,
+        (value) => value === 144,
       ),
-      120,
+      144,
     );
-    await btn('Page boards').click();
-    const boards = page.getByRole('dialog', { name: 'Page boards' });
-    await boards.getByLabel('Width 1').fill('390');
-    await boards.getByLabel('Width 2').fill('420');
-    await btn('Apply boards').click();
-    const comparison = page.frameLocator('.comparison-board iframe').first().locator('.card');
+    const comparison = page
+      .frameLocator('.comparison-board iframe[style*="width: 650px"]')
+      .locator('.card');
+    const wide = page
+      .frameLocator('.comparison-board iframe[style*="width: 900px"]')
+      .locator('.card');
+    assert.equal(
+      await pollPreview(
+        () => width(wide),
+        (value) => value === 288,
+      ),
+      288,
+    );
     assert.equal(
       await pollPreview(
         () => width(comparison),
-        (value) => value === 120,
+        (value) => value === 144,
       ),
-      120,
+      144,
     );
     await page.locator('.layer-select').filter({ hasText: 'Example' }).click();
     const resize = btn('Resize from the right edge').and(page.locator(':enabled'));
     await resize.click({ trial: true });
     const box = await resize.boundingBox();
     assert.ok(box);
+    const scale = await page
+      .locator('iframe[title="App preview"]')
+      .evaluate((element) => new DOMMatrix(getComputedStyle(element).transform).a);
     const x = box.x + box.width / 2;
     const y = box.y + box.height / 2;
     await page.mouse.move(x, y);
     await page.mouse.down();
     try {
-      await page.mouse.move(x + 16, y, { steps: 4 });
+      await page.mouse.move(x + 24 * scale, y, { steps: 4 });
       const resized = await pollPreview(
         () => width(target),
-        (value) => value > 120,
+        (value) => value > 144,
       );
-      assert.ok(resized > 120);
+      assert.ok(Math.abs(resized - 168) <= 1, String(resized));
       assert.equal(
         await pollPreview(
           () => width(comparison),
@@ -206,6 +223,7 @@ for (const version of [3, 4]) {
         ),
         resized,
       );
+      assert.equal(await width(wide), 288);
     } finally {
       await page.keyboard.press('Escape');
       await page.mouse.up();
@@ -213,17 +231,18 @@ for (const version of [3, 4]) {
     assert.equal(
       await pollPreview(
         () => width(target),
-        (value) => value === 120,
+        (value) => value === 144,
       ),
-      120,
+      144,
     );
     assert.equal(
       await pollPreview(
         () => width(comparison),
-        (value) => value === 120,
+        (value) => value === 144,
       ),
-      120,
+      144,
     );
+    assert.equal(await width(wide), 288);
     assert.equal(await read('App.tsx'), resizeSource);
     console.log('PASS compiled Tailwind v' + version + ' comparison resize and Escape');
   } catch (e) {

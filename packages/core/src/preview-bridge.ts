@@ -1643,6 +1643,14 @@ export function tenaoshiBridge(
         for (const rule of operation.rules) {
           if (rule.targetOnly) {
             if (rule.media && !window.matchMedia(rule.media).matches) continue;
+            if (
+              rule.blockedBy?.some(
+                ({ media, className }) =>
+                  (!className || target.classList.contains(className)) &&
+                  window.matchMedia(media).matches,
+              )
+            )
+              continue;
             const inlineStyles = {};
             const scopedStyles = {};
             for (const [name, value] of Object.entries(rule.styles)) {

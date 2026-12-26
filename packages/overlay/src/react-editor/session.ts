@@ -3421,6 +3421,7 @@ export function createEditorSession(
       media: string | null;
       styles: Record<string, string>;
       targetOnly?: true;
+      blockedBy?: { media: string; className?: string }[];
     }[],
   ) {
     const identity = {
