@@ -91,7 +91,7 @@ export type SourcePreviewMessage = SourcePreviewResult & {
 export function createPreviewOverrides() {
   type Value = { value: string; priority: string };
   const overrides = new WeakMap<
-    Element,
+    { style?: CSSStyleDeclaration } | Element,
     Map<string, Map<string, { before: Value; applied: Value }>>
   >();
   const read = (style: CSSStyleDeclaration, property: string): Value => ({
@@ -101,9 +101,10 @@ export function createPreviewOverrides() {
   const same = (a: Value, b: Value) => a.value === b.value && a.priority === b.priority;
 
   function applyStyle(
-    element: HTMLElement | SVGElement,
+    element: { style: CSSStyleDeclaration },
     styles: Record<string, string>,
     channel = 'transient',
+    preservePriority = false,
   ) {
     if (!element.style) return;
     const groups = overrides.get(element) ?? new Map();
@@ -118,12 +119,18 @@ export function createPreviewOverrides() {
       const previous = properties.get(property);
       // Hot reload or application code may have changed the declaration since our last preview.
       const before = previous && same(current, previous.applied) ? previous.before : current;
-      if (current.value !== value || current.priority) element.style.setProperty(property, value);
+      const priority = preservePriority ? before.priority : '';
+      if (current.value !== value || current.priority !== priority)
+        element.style.setProperty(property, value, priority);
       properties.set(property, { before, applied: read(element.style, property) });
     }
   }
 
-  function clearStyle(element: Element, channel = 'transient', keep = false) {
+  function clearStyle(
+    element: Element | { style: CSSStyleDeclaration },
+    channel = 'transient',
+    keep = false,
+  ) {
     const groups = overrides.get(element);
     const properties = groups?.get(channel);
     if (!groups || !properties) return;

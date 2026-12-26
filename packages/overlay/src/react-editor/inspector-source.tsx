@@ -604,20 +604,31 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
       tailwindScope,
       chooseTailwindScope,
       target,
-      previewMedia(properties: string[]) {
-        const conditions = new Set<string | undefined>();
-        for (const property of properties) {
-          const route = resolveStyleDestination(context, property);
-          if (!route) return null;
-          let condition: string | null | undefined;
-          if (route.kind === 'css') condition = route.destination.rule.media;
-          else if (route.kind === 'stylex') condition = route.condition.media;
-          else if (route.kind === 'new-rule') condition = route.media;
-          else if (route.breakpoint && breakpoint)
-            condition = `(min-width: ${breakpoint.minWidth}px)`;
-          conditions.add(condition?.replace(/^@media\s+/, ''));
+      previewRules(styles: Partial<Record<StyleProperty, string>>) {
+        if (state) return [];
+        const previewContext: DestinationContext = {
+          ...context,
+          cssHas: editor.cssHas,
+        };
+        const groups = new Map<
+          string,
+          {
+            file: string;
+            selector: string;
+            media: string | null;
+            styles: Record<string, string>;
+          }
+        >();
+        for (const [property, value] of Object.entries(styles)) {
+          const route = resolveStyleDestination(previewContext, property);
+          if (route?.kind !== 'css' || value === undefined) continue;
+          const { file, selector, media } = route.destination.rule;
+          const key = JSON.stringify([file, selector, media]);
+          const group = groups.get(key) ?? { file, selector, media, styles: {} };
+          group.styles[property] = value;
+          groups.set(key, group);
         }
-        return conditions.size > 1 ? null : conditions.values().next().value;
+        return [...groups.values()];
       },
       chooseState,
       // Auto resolves each dimension on save. A Tailwind scope issue must not

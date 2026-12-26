@@ -93,7 +93,7 @@ export function tenaoshiBridge(
   var elementInstances = createElementInstances();
   var previewOverrides = createPreviewOverrides();
   var comparisonInstantText = createPreviewOverrides();
-  var comparisonStyles = new Set<Element>();
+  var comparisonStyles = new Set<{ style: CSSStyleDeclaration }>();
   var comparisonPreviewUrl: string | undefined;
   function clearComparisonStyles() {
     for (const element of comparisonStyles) previewOverrides.clearStyle(element, 'canvas');
@@ -1625,18 +1625,22 @@ export function tenaoshiBridge(
           operation.channel === 'instant' ? comparisonInstantText : previewOverrides;
         overrides.previewText(target, operation.value);
       }
-      if (
-        operation.type === 'tenaoshi:preview-style' &&
-        operation.channel === 'canvas' &&
-        operation.styles
-      ) {
-        if (typeof operation.media === 'string' && !window.matchMedia(operation.media).matches) {
-          previewOverrides.clearStyle(target, 'canvas');
-          comparisonStyles.delete(target);
-          return;
+      if (operation.type === 'tenaoshi:preview-style' && Array.isArray(operation.rules)) {
+        clearComparisonStyles();
+        const declarations = new Map<string, CSSStyleDeclaration[]>();
+        inspectorRules(window, target, undefined, Infinity, undefined, (rule, style) => {
+          const key = JSON.stringify([rule.file, rule.selector, rule.media]);
+          const matches = declarations.get(key) ?? [];
+          matches.push(style);
+          declarations.set(key, matches);
+        });
+        for (const rule of operation.rules) {
+          const matches = declarations.get(JSON.stringify([rule.file, rule.selector, rule.media]));
+          if (matches?.length !== 1) continue;
+          const declaration = { style: matches[0] };
+          previewOverrides.applyStyle(declaration, rule.styles, 'canvas', true);
+          comparisonStyles.add(declaration);
         }
-        previewOverrides.applyStyle(target, operation.styles, 'canvas');
-        comparisonStyles.add(target);
       }
       return;
     }

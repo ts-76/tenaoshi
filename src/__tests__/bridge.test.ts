@@ -52,13 +52,7 @@ describe('Bridge Script Syntax & Integrity', () => {
     const editorUrl = 'https://editor.example/';
     const boardUrl = 'https://preview.example/pricing';
     const source = 'src/App.tsx:1:1';
-    const declarations = new Map([['width', '30px']]);
     const target = {
-      style: {
-        getPropertyValue: (key: string) => declarations.get(key) ?? '',
-        getPropertyPriority: () => '',
-        setProperty: (key: string, value: string) => declarations.set(key, value),
-      },
       tagName: 'SPAN',
       children: [],
       childNodes: [],
@@ -67,7 +61,6 @@ describe('Bridge Script Syntax & Integrity', () => {
       getAttribute: (name: string) => (name === 'data-source' ? source : null),
     };
     const targets = [target];
-    let mediaMatches = false;
     const sandbox = {
       window: {
         __tenaoshi_initialized__: false,
@@ -78,7 +71,6 @@ describe('Bridge Script Syntax & Integrity', () => {
           postMessage: (data: any) => messages.push(data),
         },
         location: { href: boardUrl, ancestorOrigins: [editorUrl] },
-        matchMedia: () => ({ matches: mediaMatches }),
         addEventListener: (name: string, listener: (event: unknown) => unknown) => {
           listeners.set(name, listener);
         },
@@ -161,20 +153,6 @@ describe('Bridge Script Syntax & Integrity', () => {
     expect(target.textContent).toBe('Preview');
     await deliver(boardUrl, { type: 'tenaoshi:clear-text-preview' });
     expect(target.textContent).toBe('Original');
-    const style = {
-      type: 'tenaoshi:preview-style',
-      sourceId: source,
-      channel: 'canvas',
-      media: '(min-width: 768px)',
-      styles: { width: '50px' },
-    };
-    await deliver(boardUrl, style);
-    expect(declarations.get('width')).toBe('30px');
-    mediaMatches = true;
-    await deliver(boardUrl, style);
-    expect(declarations.get('width')).toBe('50px');
-    await deliver(boardUrl, { type: 'tenaoshi:clear-preview', channel: 'canvas' });
-    expect(declarations.get('width')).toBe('30px');
   });
 });
 

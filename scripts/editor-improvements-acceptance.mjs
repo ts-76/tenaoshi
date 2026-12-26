@@ -631,35 +631,6 @@ async function runAcceptance() {
   await select('Static child');
   console.log('PASS independent board layout, preferences, switching, restoration and reset');
   await compare.click();
-  const mirrorFrame = page.locator('.comparison-board iframe').first();
-  const mirrorWidth = await mirror.evaluate(
-    (element) => element.ownerDocument.defaultView.innerWidth,
-  );
-  const mirrorStamp = await mirror.getAttribute('data-source');
-  const sendBoardStyle = (operation) =>
-    mirrorFrame.evaluate((element, operation) => {
-      const url = new URL(element.src);
-      element.contentWindow.postMessage(
-        { type: 'tenaoshi:comparison-preview', url: url.href, operation },
-        url.origin,
-      );
-    }, operation);
-  const mediaStyle = {
-    type: 'tenaoshi:preview-style',
-    channel: 'canvas',
-    sourceId: mirrorStamp,
-    styles: { width: '215px' },
-  };
-  const inlineWidth = () => mirror.evaluate((element) => element.style.width);
-  await sendBoardStyle({ ...mediaStyle, media: `(min-width: ${mirrorWidth}px)` });
-  assert.equal(await pollPreview(inlineWidth, (width) => width === '215px'), '215px');
-  await sendBoardStyle({ ...mediaStyle, media: `(min-width: ${mirrorWidth + 1}px)` });
-  assert.equal(await pollPreview(inlineWidth, (width) => width === ''), '');
-  assert.equal(await read('app.css'), css);
-  console.log(
-    'PASS board bridge applies matching media and restores styles when it stops matching',
-  );
-
   await mirror.evaluate((el) => {
     const observer = new MutationObserver(() => {
       if (el.textContent !== 'Board draft') return;
@@ -714,16 +685,24 @@ async function runAcceptance() {
   await compare.click();
   {
     diagnostics.step('scoped canvas resize across real board widths');
+    const responsiveCss =
+      css +
+      [
+        '@media (min-width:480px) { .chip { width:200px } }',
+        '@media (min-width:550px) { span.chip { height:70px } }',
+        '@media (min-width:800px) { .chip { width:300px } }',
+      ].join('');
+    await writeFile(join(root, 'app.css'), responsiveCss);
     await btn('Page boards').click();
     await settings.getByLabel('Path 1').fill('/');
-    await settings.getByLabel('Width 1').fill('390');
+    await settings.getByLabel('Width 1').fill('600');
     await settings.getByLabel('Height 1').fill('480');
     await settings.getByLabel('Path 2').fill('/');
-    await settings.getByLabel('Width 2').fill('420');
+    await settings.getByLabel('Width 2').fill('500');
     await settings.getByLabel('Height 2').fill('480');
     await btn('Add board').click();
     await settings.getByLabel('Path 3').fill('/');
-    await settings.getByLabel('Width 3').fill('520');
+    await settings.getByLabel('Width 3').fill('900');
     await settings.getByLabel('Height 3').fill('480');
     await settings.getByRole('radio', { name: 'Edit Board 1', exact: true }).check();
     await btn('Apply boards').click();
@@ -731,58 +710,56 @@ async function runAcceptance() {
       page
         .frameLocator(`.comparison-board iframe[style*="width: ${boardWidth}px"]`)
         .locator('.chip');
-    const matchingBoard = resizeBoard(420);
-    const nonmatchingBoard = resizeBoard(520);
-    for (const preview of [child, matchingBoard, nonmatchingBoard]) {
-      await preview.evaluate((element) => {
-        const observer = new MutationObserver(() => {
-          if (element.style.width) element.dataset.observedResize = element.style.width;
-        });
-        observer.observe(element, { attributes: true, attributeFilter: ['style'] });
-      });
-    }
+    const narrow = resizeBoard(500);
+    const wide = resizeBoard(900);
+    const dimensionsOf = (preview) =>
+      preview.evaluate((element) => [element.offsetWidth, element.offsetHeight].join('x'));
+    const expectDimensions = async (preview, dimensions) =>
+      assert.equal(
+        await pollPreview(
+          () => dimensionsOf(preview),
+          (value) => value === dimensions,
+        ),
+        dimensions,
+      );
+    await expectDimensions(child, '200x70');
+    await expectDimensions(narrow, '200x50');
+    await expectDimensions(wide, '300x70');
     await select('Static child');
-    const handle = btn('Resize from the right edge').and(page.locator(':enabled'));
+    const handle = btn('Resize from the bottom-right edge').and(page.locator(':enabled'));
     await handle.hover();
     const handleBox = await handle.boundingBox();
     assert.ok(handleBox);
-    await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
+    const scale = await board.evaluate(
+      (element) => new DOMMatrix(getComputedStyle(element).transform).a,
+    );
+    const x = handleBox.x + handleBox.width / 2;
+    const y = handleBox.y + handleBox.height / 2;
+    await page.mouse.move(x, y);
     await page.mouse.down();
-    await page.mouse.move(
-      handleBox.x + handleBox.width / 2 + 24,
-      handleBox.y + handleBox.height / 2,
-      { steps: 4 },
-    );
-    const boardResize = await pollPreview(
-      () => child.getAttribute('data-observed-resize'),
-      Boolean,
-      {
-        timeout: 3000,
-      },
-    );
-    assert.ok(boardResize, 'the active mobile board should preview the canvas resize');
-    assert.equal(
-      await pollPreview(
-        () => matchingBoard.getAttribute('data-observed-resize'),
-        (value) => value === boardResize,
-      ),
-      boardResize,
-    );
-    assert.equal(await nonmatchingBoard.getAttribute('data-observed-resize'), null);
-    await page.keyboard.press('Escape');
-    await page.mouse.up();
-    assert.equal(
-      await pollPreview(
-        () => matchingBoard.evaluate((el) => el.style.width),
-        (width) => width === '',
-      ),
-      '',
-    );
-    await expectFile(css, 'app.css');
+    await page.mouse.move(x + 24 * scale, y + 20 * scale, { steps: 4 });
+    try {
+      const size = await pollPreview(
+        () => dimensionsOf(child),
+        (value) => value !== '200x70',
+      );
+      const [width, height] = size.split('x').map(Number);
+      assert.ok(Math.abs(width - 224) <= 1 && Math.abs(height - 90) <= 1, size);
+      await expectDimensions(narrow, `${width}x50`);
+      await expectDimensions(wide, `300x${height}`);
+    } finally {
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+    }
+    await expectDimensions(child, '200x70');
+    await expectDimensions(narrow, '200x50');
+    await expectDimensions(wide, '300x70');
+    await expectFile(responsiveCss, 'app.css');
+    await writeFile(join(root, 'app.css'), css);
     await btn('Page boards').click();
     await btn('Exit page boards').click();
     await page.locator('.comparison-board').waitFor({ state: 'detached' });
-    console.log('PASS a real resize reaches the matching board width and Escape restores it');
+    console.log('PASS corner resize preserves the wider rule and previews each axis separately');
   }
   diagnostics.step('viewport presets and source drafts');
   const viewport = async (name) => {

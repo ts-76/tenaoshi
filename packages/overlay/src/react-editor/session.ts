@@ -3415,7 +3415,12 @@ export function createEditorSession(
   function setCanvasStylePreview(
     target: Selection,
     styles?: Partial<Record<StyleProperty, string>>,
-    scope?: { media?: string | null; state?: string },
+    rules?: {
+      file: string;
+      selector: string;
+      media: string | null;
+      styles: Record<string, string>;
+    }[],
   ) {
     const identity = {
       sourceId: target.previewSource,
@@ -3427,10 +3432,9 @@ export function createEditorSession(
       ? { type: 'tenaoshi:preview-style', ...identity, styles }
       : { type: 'tenaoshi:clear-preview', ...identity };
     sendToPreview(message);
-    if (!styles || scope?.state || scope?.media === null)
+    if (!rules?.length)
       sendToComparisonBoards({ type: 'tenaoshi:clear-preview', channel: 'canvas' }, true);
-    else if (target.sharedInstances === 1)
-      sendToComparisonBoards({ ...message, media: scope?.media });
+    else if (target.sharedInstances === 1) sendToComparisonBoards({ ...message, rules });
   }
 
   async function writeText(
