@@ -45,6 +45,7 @@ import {
 import { layoutWidths, type PreviewSplit, type WorkspaceArrangement } from './workspace-layouts.js';
 import { WorkspaceLayoutPicker } from './workspace-layout-picker.js';
 import { WhatsNew } from './whats-new.js';
+import { useFirstEditGuide } from './first-edit-guide.js';
 import { LocalExport } from './local-export.js';
 import { captureBoard } from './preview-sharing.js';
 import { ProjectHealth } from './project-health.js';
@@ -107,7 +108,7 @@ import { InsertToolButtons } from './insert-tools.js';
 import { MAX_CANVAS_ZOOM, MIN_CANVAS_ZOOM, useCanvasNavigation } from './canvas-navigation.js';
 import type { MoveMode } from './canvas-move.js';
 import { RulerGuides, type Guide } from './ruler-guides.js';
-import { SourceDiff, StagedControls } from './staged-controls.js';
+import { SourceDiff, StagedControls, type StagedReviewHandle } from './staged-controls.js';
 import { CommandPalette, type CommandPaletteHandle } from './command-palette.js';
 import { historyCommandBlock } from './editor-command-availability.js';
 import { createEditorSession, type EditorSession } from './session.js';
@@ -400,10 +401,7 @@ function Layers({
       <div className="panel-header">
         <h2>{t('Layers')}</h2>
         {gitConfig?.gitEnabled && gitConfig.annotationsUrl && (
-          <GitReview
-            config={gitConfig}
-            disabled={snapshot.connection !== 'ready' || snapshot.saving || snapshot.hasDraft}
-          />
+          <GitReview config={gitConfig} snapshot={snapshot} />
         )}
       </div>
       <div className="layer-search">
@@ -1433,7 +1431,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
   }, [language]);
   const snapshot = useSyncExternalStore(editor.subscribe, editor.getSnapshot);
   const palette = useRef<CommandPaletteHandle>(null);
-  const stagedControls = useRef<{ openReview(): boolean }>(null);
+  const stagedControls = useRef<StagedReviewHandle>(null);
   const canvas = useRef<{ openPage(path: string): boolean }>(null);
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -1531,6 +1529,22 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
         : snapshot.previewIssue === 'connection'
           ? 'Preview server disconnected'
           : undefined;
+  const firstEdit = useFirstEditGuide({
+    editor,
+    snapshot,
+    config,
+    openReview: () => {
+      stagedControls.current?.openReview(true);
+    },
+    openProperties:
+      showProperties && rightTab === 'properties'
+        ? undefined
+        : () => {
+            setRightTab('properties');
+            if (compact) setCompactPanel('properties');
+            else setPanels((previous) => ({ ...previous, properties: true }));
+          },
+  });
   const name = snapshot.saving
     ? t('Saving…')
     : snapshot.connection === 'ready'
@@ -1734,10 +1748,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                   : name}
               </span>
               {!compact && config.gitEnabled && config.annotationsUrl && (
-                <GitReview
-                  config={config}
-                  disabled={snapshot.connection !== 'ready' || snapshot.saving || snapshot.hasDraft}
-                />
+                <GitReview config={config} snapshot={snapshot} />
               )}
               {config.annotationsUrl && (
                 <DesignTokens
@@ -1749,7 +1760,12 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                   }}
                   allow={editor.allowToken}
                   config={config}
-                  disabled={snapshot.connection !== 'ready' || snapshot.saving || snapshot.hasDraft}
+                  disabled={
+                    snapshot.connection !== 'ready' ||
+                    snapshot.saving ||
+                    snapshot.hasDraft ||
+                    !!snapshot.firstEditActive
+                  }
                 />
               )}
               {snapshot.direct && (
@@ -1762,6 +1778,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                 </button>
               )}
               {config.annotationsUrl &&
+                !snapshot.firstEditActive &&
                 snapshot.selection &&
                 /\.[jt]sx:/i.test(snapshot.selection.source) && (
                   <JsxTools editor={editor} config={config} />
@@ -1787,7 +1804,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                   icon={<Icon icon={Redo2} size="sm" />}
                   onClick={() => void editor.changeHistory('redo')}
                 />
-                <HistoryPanel editor={editor} snapshot={snapshot} />
+                {!snapshot.firstEditActive && <HistoryPanel editor={editor} snapshot={snapshot} />}
               </div>
               <StagedControls
                 ref={stagedControls}
@@ -1805,6 +1822,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                   !!snapshot.reconcilingPreview ||
                   snapshot.saving
                 }
+                guide={firstEdit.review}
               />
               {(snapshot.connection === 'disconnected' || previewProblem) && (
                 <Button size="sm" label={t('Retry preview')} onClick={editor.retryPreview} />
@@ -1818,7 +1836,9 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
               <WhatsNew
                 token={config.token}
                 openAnnotations={config.annotationsUrl ? showAnnotationPanel : undefined}
+                openHelp={firstEdit.openHelp}
               />
+              {firstEdit.helpDialog}
               <select
                 aria-label={t('Editor language')}
                 value={language}
@@ -1851,6 +1871,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                 onClick={() => togglePanel('properties')}
               />
             </div>
+            {firstEdit.panel}
             <ToiHost />
           </LayoutHeader>
         }

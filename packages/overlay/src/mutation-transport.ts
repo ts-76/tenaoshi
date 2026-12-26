@@ -96,6 +96,7 @@ export function createMutationTransport(options: TransportOptions) {
             batchId: id,
             edits: captured,
             ...(message.reviewId !== undefined && { reviewId: message.reviewId }),
+            ...(message.guided === true && { guided: true }),
           },
         });
       }
