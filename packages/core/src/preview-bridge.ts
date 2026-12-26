@@ -1601,7 +1601,8 @@ export function tenaoshiBridge(
       comparisonPreviewUrl = e.data.url;
       if (operation.type === 'tenaoshi:clear-text-preview') {
         if (operation.channel !== 'instant') previewOverrides.clearText(operation.keep === true);
-        if (operation.channel !== 'staged') comparisonInstantText.clearText(operation.keep === true);
+        if (operation.channel !== 'staged')
+          comparisonInstantText.clearText(operation.keep === true);
         return;
       }
       const source = operation.sourceId || operation.source;
@@ -1620,7 +1621,8 @@ export function tenaoshiBridge(
       if (matches.length !== 1) return;
       const target = matches[0];
       if (operation.type === 'tenaoshi:optimistic-text' && typeof operation.value === 'string') {
-        const overrides = operation.channel === 'instant' ? comparisonInstantText : previewOverrides;
+        const overrides =
+          operation.channel === 'instant' ? comparisonInstantText : previewOverrides;
         overrides.previewText(target, operation.value);
       }
       if (

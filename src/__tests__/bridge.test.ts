@@ -129,6 +129,7 @@ describe('Bridge Script Syntax & Integrity', () => {
       cancelAnimationFrame: () => {},
       Math,
       String,
+      URL,
       console,
     };
     (sandbox.window as any).window = sandbox.window;

@@ -630,11 +630,10 @@ function Canvas({
 
   useLayoutEffect(
     () =>
-      editor.attachComparisonFrames(
-        () =>
-          Array.from(
-            scene.current?.querySelectorAll<HTMLIFrameElement>('[data-comparison-preview]') ?? [],
-          ),
+      editor.attachComparisonFrames(() =>
+        Array.from(
+          scene.current?.querySelectorAll<HTMLIFrameElement>('[data-comparison-preview]') ?? [],
+        ),
       ),
     [editor],
   );
