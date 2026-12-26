@@ -215,15 +215,24 @@ createRoot(document.querySelector('#app')).render(<><Button /><Button /><button 
   await drawer.getByText('JSXText · Alpha', { exact: true }).waitFor();
   await write('App.tsx', '// Added externally\n' + jsx);
   await position('App.tsx', 7, 5);
+  await preview.locator('html').evaluate((element) => {
+    element.dataset.beforeWatchRepair = 'true';
+  });
   await write('App.tsx', 'export const App = <main>');
   await drawer.getByText(/Stale result/).waitFor();
   await drawer.getByText('JSXText · Alpha', { exact: true }).waitFor();
   assert.equal(await button('Copy position', drawer).isDisabled(), true);
   await write('App.tsx', '// Added externally\n' + jsx);
   await drawer.getByRole('link', { name: 'Open in VS Code' }).waitFor();
+  // Watch AST can read the repaired source before Vite replaces the failed preview.
+  const repairedAlpha = preview
+    .locator('html:not([data-before-watch-repair])')
+    .getByRole('button', { name: 'Alpha', exact: true });
+  await repairedAlpha.waitFor();
   await button('Unpin target', drawer).click();
 
   await select('Alpha');
+  await repairedAlpha.and(preview.locator('[data-tenaoshi-selected]')).waitFor();
   const overview = page.locator('.property-overview');
   await overview.getByText('Shared', { exact: true }).waitFor();
   await button('View uses', overview).click();
