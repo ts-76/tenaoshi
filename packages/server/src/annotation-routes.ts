@@ -292,7 +292,11 @@ export function createAnnotationRoutes(options: {
 
   const readOnly = { readOnlyHint: true, openWorldHint: false };
   const write = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
-  const registerScope = createScopePrompt(store);
+  const scopePrompt = createScopePrompt(store);
+  app.get(mcpPath + '/elicitation', (c) => {
+    const status = scopePrompt.observedStatus(c.req.query('check'));
+    return status ? c.json({ status }) : c.json({ status: null }, 404);
+  });
   const mcp = createMcpHandler(
     () => {
       const server = new McpServer(
@@ -313,7 +317,7 @@ export function createAnnotationRoutes(options: {
         return next(request, ctx);
       });
       registerEditorPrompts(server);
-      registerScope(server);
+      scopePrompt.register(server);
       const search = z.strictObject({
         query: z.string().trim().min(1).max(120),
         limit: z.number().int().min(1).max(50).optional(),

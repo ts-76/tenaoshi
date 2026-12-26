@@ -589,7 +589,11 @@ export class TenaoshiServer {
               );
             return;
           }
-          if (pathname === '/__tenaoshi/api/annotations' || pathname === '/__tenaoshi/mcp') {
+          if (
+            pathname === '/__tenaoshi/api/annotations' ||
+            pathname === '/__tenaoshi/mcp' ||
+            pathname === '/__tenaoshi/mcp/elicitation'
+          ) {
             if (!editorHost || !annotationListener) {
               res.writeHead(404);
               res.end('Not found.');
