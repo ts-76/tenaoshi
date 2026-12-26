@@ -28,6 +28,7 @@ export {
   watchRegistry,
   collectSourceFiles,
   scanSourceFile,
+  scanJsxSource,
 } from './component-registry.js';
 export type {
   ComponentRegistry,

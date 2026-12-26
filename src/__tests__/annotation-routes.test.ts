@@ -1,3 +1,4 @@
+import * as registry from '../../packages/core/src/component-registry.js';
 import { DirectToken } from '../../packages/server/src/direct-token.js';
 import { PreviewReads } from '../../packages/server/src/preview-reads.js';
 import * as fs from 'node:fs';
@@ -1241,6 +1242,57 @@ test('component search preserves aliases and resolves React memo bindings', asyn
   );
   expect(await search('Inline')).toMatchObject([{ name: 'Inline', exportName: 'Inline', line: 7 }]);
   expect(await search('Unrelated')).toEqual([]);
+});
+
+test('limited MCP searches keep the full palette catalog warm', async () => {
+  const f = fixture();
+  for (let i = 0; i < 4; i++) {
+    fs.writeFileSync(path.join(path.dirname(f.filename), `Card${i}.tsx`), source);
+  }
+  const scan = vi.spyOn(registry, 'scanJsxSource');
+  disposals.push(() => scan.mockRestore());
+  const catalog = () => f.ui({ action: 'command-palette-catalog' });
+  expect((await catalog()).status).toBe(200);
+  expect(scan).toHaveBeenCalledTimes(5);
+  scan.mockClear();
+  const limited = await f.tool('search_components', { query: 'Header', limit: 1 });
+  expect(limited.result.structuredContent.truncated).toBe(true);
+  expect((await catalog()).status).toBe(200);
+  expect(scan).not.toHaveBeenCalled();
+
+  const root = path.dirname(f.filename);
+  for (const file of fs.readdirSync(root).filter((name) => name.endsWith('.tsx'))) {
+    fs.writeFileSync(path.join(root, file), source.replace('Header', 'Banner'));
+  }
+  const search = async () =>
+    (await f.tool('search_components', { query: 'Banner', limit: 1 })).result.structuredContent;
+  expect(await search()).toMatchObject({ truncated: true, items: [{ name: 'Banner' }] });
+  expect(scan).toHaveBeenCalledTimes(2);
+  scan.mockClear();
+  expect(await search()).toMatchObject({ truncated: true, items: [{ name: 'Banner' }] });
+  expect(scan).not.toHaveBeenCalled();
+  expect((await catalog()).status).toBe(200);
+  expect(scan).toHaveBeenCalledTimes(3);
+});
+
+test('component search refreshes equal-size external edits and removed files', async () => {
+  const f = fixture();
+  const search = async (query: string) =>
+    (await f.tool('search_components', { query })).result.structuredContent.items;
+  const code = 'export function Card(){ return <aside/> }';
+  fs.writeFileSync(f.filename, code);
+  const timestamp = new Date('2025-01-01T00:00:00Z');
+  fs.utimesSync(f.filename, timestamp, timestamp);
+  const { mtimeMs, size } = fs.statSync(f.filename);
+  expect(await search('Card')).toHaveLength(1);
+  expect(await search('ard')).toHaveLength(1);
+  fs.writeFileSync(f.filename, code.replace('Card', 'Tile'));
+  fs.utimesSync(f.filename, timestamp, timestamp);
+  expect(fs.statSync(f.filename)).toMatchObject({ mtimeMs, size });
+  expect(await search('Card')).toEqual([]);
+  expect(await search('Tile')).toHaveLength(1);
+  fs.unlinkSync(f.filename);
+  expect(await search('Tile')).toEqual([]);
 });
 
 test('responsive diagnostics reject duplicate, fractional and out-of-range widths before loading frames', async () => {
