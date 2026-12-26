@@ -225,9 +225,21 @@ test('notifies Watch AST when an external edit restores the bytes saved by Undo'
   project.write('app.css', original);
   const client = await project.connect();
   const watcher = (project.server as any).watcher;
+  const root = realpathSync(project.root);
   await vi.waitFor(() => {
-    expect(watcher.getWatched()[realpathSync(project.root)]).toContain('app.css');
+    expect(watcher.getWatched()[root]).toContain('app.css');
   });
+  let change: { content: string; at: number } | undefined;
+  watcher.on('change', (file: string) => {
+    if (/[\\/]app\.css$/.test(file)) change = { content: project.read('app.css'), at: Date.now() };
+  });
+  async function waitForWatcher(content: string) {
+    await vi.waitFor(() => {
+      expect(change?.content).toBe(content);
+      // Chokidar 3 suppresses another change on this path for 50 ms.
+      expect(Date.now() - change!.at).toBeGreaterThan(50);
+    });
+  }
   const target = {
     kind: 'css',
     file: 'app.css',
@@ -241,8 +253,10 @@ test('notifies Watch AST when an external edit restores the bytes saved by Undo'
     project.edit({ type: 'css-rule', value: edit }, '.', 'app.css'),
   );
   expect(saved.success, saved.error).toBe(true);
+  await waitForWatcher(original.replace('120px', '144px'));
   expect((await request(client, { type: 'UNDO' })).success).toBe(true);
   expect(project.read('app.css')).toBe(original);
+  await waitForWatcher(original);
 
   const updates: string[] = [];
   client.on('message', (data) => {
@@ -253,6 +267,7 @@ test('notifies Watch AST when an external edit restores the bytes saved by Undo'
   const external = original.replace('width: 120px; ', '');
   project.write('app.css', external);
   await vi.waitFor(() => expect(updates).toContain(external));
+  await waitForWatcher(external);
   project.write('app.css', original);
   await vi.waitFor(() => expect(updates).toContain(original));
 });
