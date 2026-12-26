@@ -90,6 +90,23 @@ export function tenaoshiBridge(
   }
   var workbenchDrag = createWorkbenchDrag(window, postToEditor);
 
+  // A module can throw before creating the app without opening a framework
+  // error overlay. Report only the startup failure, without error details.
+  let startupError = false;
+  function hasAppContent() {
+    const body = document.body;
+    return !!(
+      body?.innerText?.trim() ||
+      body?.querySelector('button, canvas, iframe, img, input, select, svg, textarea, video')
+    );
+  }
+  window.addEventListener('error', function (event) {
+    if (typeof event.message === 'string' && !hasAppContent()) startupError = true;
+  });
+  window.addEventListener('unhandledrejection', function () {
+    if (!hasAppContent()) startupError = true;
+  });
+
   // Inject highlight styles
   var hiddenLayers = new Set();
   var blockedLayers = new Set();
@@ -1704,10 +1721,13 @@ export function tenaoshiBridge(
     if (e.data.type === 'tenaoshi:verify-document' || e.data.type === 'tenaoshi:probe-preview') {
       const probe = e.data.type === 'tenaoshi:probe-preview';
       const nextOverlay = document.querySelector('nextjs-portal')?.shadowRoot;
+      if (startupError && hasAppContent()) startupError = false;
       const buildError =
+        startupError ||
         !!document.querySelector(
           'vite-error-overlay, template[data-next-error-message], meta[name="tenaoshi-build-error"]',
-        ) || !!nextOverlay?.querySelector('[data-nextjs-dialog-overlay], [data-nextjs-dialog]');
+        ) ||
+        !!nextOverlay?.querySelector('[data-nextjs-dialog-overlay], [data-nextjs-dialog]');
       if (!readyStateSent && (!probe || !buildError)) return;
       postToEditor(
         {

@@ -205,6 +205,25 @@ try {
   await writeFile(file, source);
   await selectionReady();
 
+  // A boot exception leaves the HTML root in place without a Vite error overlay.
+  const bootError = page.waitForEvent('pageerror', (error) =>
+    error.message.includes('Fixture startup failed'),
+  );
+  await writeFile(
+    file,
+    source.replace(
+      'createRoot(document',
+      "throw new Error('Fixture startup failed');\ncreateRoot(document",
+    ),
+  );
+  await bootError;
+  await status.getByText('Preview build or runtime error', { exact: true }).waitFor();
+  await heading.waitFor({ state: 'detached' });
+  assert.equal(await writeback.isDisabled(), true);
+  await btn('Retry preview').click();
+  await writeFile(file, source);
+  await selectionReady();
+
   // A dev-server restart is distinct from an editor socket closure.
   await app.close();
   await status.getByText('Preview server disconnected', { exact: true }).waitFor();
