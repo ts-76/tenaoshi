@@ -761,17 +761,29 @@ export function createEditorSession(
     );
   }
 
-  function findLayers(nodes: Layer[], source: string, priorRender = false): Layer[] {
+  function findLayers(
+    nodes: Layer[],
+    source: string,
+    priorRender = false,
+    limit = Infinity,
+  ): Layer[] {
     const ref = sourceRef(source);
     if (!ref) return [];
-    const matches = (node: Layer) => {
-      const target = sourceRef(priorRender ? liveSource(node.id) : node.id);
-      return target?.file === ref.file && target.line === ref.line && target.column === ref.column;
-    };
-    return nodes.flatMap((node) => [
-      ...(matches(node) ? [node] : []),
-      ...findLayers(node.children, source, priorRender),
-    ]);
+    const { file, line, column } = ref;
+    const remap = priorRender && remapsWaitingForRender.length > 0;
+    const matches: Layer[] = [];
+    function visit(branch: Layer[]) {
+      for (const node of branch) {
+        const target = sourceRef(remap ? liveSource(node.id) : node.id);
+        if (target?.file === file && target.line === line && target.column === column)
+          matches.push(node);
+        if (matches.length === limit) return;
+        visit(node.children);
+        if (matches.length === limit) return;
+      }
+    }
+    visit(nodes);
+    return matches;
   }
 
   function matchDraftTarget(target: DraftSelection): { layer?: Layer; target: DraftSelection } {
@@ -5016,7 +5028,7 @@ export function createEditorSession(
       if (snapshot.interacting) setInteractionMode(false);
       const source = liveSource(layer.id);
       layerSelection =
-        !isShift && sourceRef(source) && findLayers(snapshot.layers, source, true).length === 1
+        !isShift && sourceRef(source) && findLayers(snapshot.layers, source, true, 2).length === 1
           ? { source, instanceId: layer.instanceId, expires: Date.now() + 2000 }
           : undefined;
       sendToPreview({
