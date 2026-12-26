@@ -469,6 +469,25 @@ export function createEditorSession(
       preview.origin,
     );
 
+  let comparisonFrames: (() => Iterable<HTMLIFrameElement>) | undefined;
+
+  function sendToComparisonBoards(message: object, allPages = false) {
+    const activeUrl = comparisonUrl(preview.href, snapshot.previewPath, snapshot.previewSuffix);
+    for (const board of comparisonFrames?.() ?? []) {
+      const url = new URL(board.src);
+      if (url.origin !== preview.origin || (!allPages && url.href !== activeUrl)) continue;
+      board.contentWindow?.postMessage(
+        { type: 'tenaoshi:comparison-preview', url: url.href, operation: message },
+        url.origin,
+      );
+    }
+  }
+
+  function clearComparisonPreviews() {
+    sendToComparisonBoards({ type: 'tenaoshi:clear-preview', channel: 'canvas' }, true);
+    sendToComparisonBoards({ type: 'tenaoshi:clear-text-preview' }, true);
+  }
+
   function clearDocumentProbe() {
     documentChallenge = undefined;
     verifyingLoad = false;
@@ -497,6 +516,7 @@ export function createEditorSession(
   }
 
   function leaveDocument() {
+    clearComparisonPreviews();
     clearDocumentProbe();
     renderDuringLoad = false;
     recheckingDocument = undefined;
@@ -673,7 +693,13 @@ export function createEditorSession(
   }
 
   const staged = createStagedChanges({
-    postToPreview: sendToPreview,
+    postToPreview(message, mirror) {
+      sendToPreview(message);
+      if (mirror && 'type' in message && message.type === 'tenaoshi:optimistic-text')
+        sendToComparisonBoards(message);
+      if ('type' in message && message.type === 'tenaoshi:clear-text-preview')
+        sendToComparisonBoards({ type: message.type }, true);
+    },
     capture: (draftId, files) => send({ type: 'capture-staged-source', draftId, files }),
     release: (draftId) => send({ type: 'release-staged-source', draftId }),
     requestPreview: (edits, draftId, strict) =>
@@ -725,6 +751,11 @@ export function createEditorSession(
     },
     onChange: (state) => {
       if (state.count === 0) draftNeedsReview = false;
+      if (
+        state.review.status === 'error' ||
+        (state.review.status === 'ready' && state.review.conflict)
+      )
+        clearComparisonPreviews();
       const firstEditActive = Boolean(state.guide);
       if (firstEditActive !== Boolean(snapshot.firstEditActive)) {
         inlineEditEpoch++;
@@ -3390,10 +3421,14 @@ export function createEditorSession(
       instanceId: target.instanceId,
       channel: 'canvas',
     };
-    if (!styles) sendToPreview({ type: 'tenaoshi:clear-preview', ...identity });
-    else if (canEditCanvasSelection(snapshot, target)) {
-      sendToPreview({ type: 'tenaoshi:preview-style', ...identity, styles });
-    }
+    if (styles && !canEditCanvasSelection(snapshot, target)) return;
+    const message = styles
+      ? { type: 'tenaoshi:preview-style', ...identity, styles }
+      : { type: 'tenaoshi:clear-preview', ...identity };
+    sendToPreview(message);
+    if (!styles)
+      sendToComparisonBoards({ type: 'tenaoshi:clear-preview', channel: 'canvas' }, true);
+    else if (target.sharedInstances === 1) sendToComparisonBoards(message);
   }
 
   function writeText(
@@ -4979,6 +5014,13 @@ export function createEditorSession(
     attachFrame(element: HTMLIFrameElement | null) {
       if (frame && frame !== element && snapshot.previewDocumentId) leaveDocument();
       frame = element;
+    },
+    attachComparisonFrames(getFrames: () => Iterable<HTMLIFrameElement>) {
+      comparisonFrames = getFrames;
+      return () => {
+        clearComparisonPreviews();
+        comparisonFrames = undefined;
+      };
     },
     retryPreview() {
       if (snapshot.connection !== 'ready') {

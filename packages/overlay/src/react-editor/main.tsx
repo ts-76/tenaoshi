@@ -628,6 +628,17 @@ function Canvas({
     [editor],
   );
 
+  useLayoutEffect(
+    () =>
+      editor.attachComparisonFrames(
+        () =>
+          Array.from(
+            scene.current?.querySelectorAll<HTMLIFrameElement>('[data-comparison-preview]') ?? [],
+          ),
+      ),
+    [editor],
+  );
+
   useLayoutEffect(() => {
     onViewportChange?.({ width, height });
   }, [onViewportChange, width, height]);
@@ -1108,6 +1119,7 @@ function Canvas({
                     {/* A mounted iframe's src change would add a shared history entry. */}
                     <iframe
                       key={board.url}
+                      data-comparison-preview
                       inert
                       tabIndex={-1}
                       aria-hidden="true"

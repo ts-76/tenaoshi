@@ -1581,6 +1581,41 @@ export function tenaoshiBridge(
     // the page navigates; ancestorOrigins names the embedding page for the whole session.
     if (!trustedWindowMessage(e, window.parent, getEditorUrl())) return;
     if (!e.data || (e.data.documentId && e.data.documentId !== previewDocumentId)) return;
+    if (e.data.type === 'tenaoshi:comparison-preview') {
+      if (e.data.url !== window.location.href) return;
+      const operation = e.data.operation;
+      if (!operation) return;
+      if (operation.type === 'tenaoshi:clear-text-preview') {
+        previewOverrides.clearText();
+        return;
+      }
+      const source = operation.sourceId || operation.source;
+      if (!source) {
+        if (operation.type === 'tenaoshi:clear-preview' && operation.channel === 'canvas') {
+          document.querySelectorAll('[style]').forEach(function (el) {
+            previewOverrides.clearStyle(el, 'canvas');
+          });
+        }
+        return;
+      }
+      // Instance IDs belong to the editing document. Require one exact source match here.
+      const matches = Array.from(document.querySelectorAll('[__TENAOSHI_SOURCE_ATTR__]')).filter(
+        function (el) {
+          return el.getAttribute('__TENAOSHI_SOURCE_ATTR__') === source;
+        },
+      );
+      if (matches.length !== 1) return;
+      const target = matches[0];
+      if (operation.type === 'tenaoshi:optimistic-text' && typeof operation.value === 'string')
+        previewOverrides.previewText(target, operation.value);
+      if (
+        operation.type === 'tenaoshi:preview-style' &&
+        operation.channel === 'canvas' &&
+        operation.styles
+      )
+        previewOverrides.applyStyle(target, operation.styles, 'canvas');
+      return;
+    }
     if (e.data.type === 'tenaoshi:reload-preview') {
       window.location.reload();
       return;
