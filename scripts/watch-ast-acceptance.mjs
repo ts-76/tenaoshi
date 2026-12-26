@@ -19,8 +19,8 @@ const App = () => (
     <button id="alpha" className="sample">Alpha</button>
     <button id="beta">Beta</button>
     <input aria-label="Preview input" />
-    <p>First unkeyed</p>
-    <p>Second unkeyed</p>
+    <button>First unkeyed</button>
+    <button>Second unkeyed</button>
   </main>
 );
 createRoot(document.querySelector('#app')).render(<App />);`;
@@ -128,6 +128,7 @@ try {
     assert.equal(await drawer.isVisible(), true);
     await button(action, dialog).click();
     await dialog.waitFor({ state: 'hidden' });
+    await button('Review changes').waitFor({ state: 'detached' });
     await view('Source');
     const applied = action === 'Apply changes';
     await line(2, applied ? 'width: 144px;' : 'width: 120px;');
@@ -228,27 +229,30 @@ try {
   await version.locator('option[value="AI proposal"]:disabled').waitFor({ state: 'attached' });
   await position('App.tsx', 9, 5);
   assert.equal(await read('App.tsx'), content);
+  await preview.getByRole('button', { name: 'Proposed Beta', exact: true }).waitFor();
 
-  await page.getByLabel('Writeback mode').selectOption('instant');
+  // Start the pinned-history scenario in a fresh editor session.
+  await page.reload();
+  await preview.getByRole('button', { name: 'First unkeyed', exact: true }).waitFor();
   await select('First unkeyed');
+  await button('Watch AST').click();
   await view('AST');
   await drawer.getByText('JSXText · First unkeyed', { exact: true }).waitFor();
   await button('Pin target', drawer).click();
-  await preview.getByText('First unkeyed', { exact: true }).dblclick();
-  const editable = preview.locator('p[contenteditable="plaintext-only"]');
+  const editable = page.getByRole('textbox', { name: 'Text content', exact: true });
   await editable.fill('Saved unkeyed');
-  await editable.press('Enter');
+  await editable.press('Control+Enter');
   await drawer.getByText('JSXText · Saved unkeyed', { exact: true }).waitFor();
   await drawer.getByRole('link', { name: 'Open in VS Code' }).waitFor();
-  assert.match(await read('App.tsx'), /<p>Saved unkeyed<\/p>/);
+  assert.match(await read('App.tsx'), /<button>Saved unkeyed<\/button>/);
   await button('Undo').click();
   await drawer.getByText('JSXText · First unkeyed', { exact: true }).waitFor();
   await drawer.getByRole('link', { name: 'Open in VS Code' }).waitFor();
-  assert.match(await read('App.tsx'), /<p>First unkeyed<\/p>/);
+  assert.equal(await read('App.tsx'), content);
   await button('Redo').click();
   await drawer.getByText('JSXText · Saved unkeyed', { exact: true }).waitFor();
   await drawer.getByRole('link', { name: 'Open in VS Code' }).waitFor();
-  assert.match(await read('App.tsx'), /<p>Saved unkeyed<\/p>/);
+  assert.match(await read('App.tsx'), /<button>Saved unkeyed<\/button>/);
 
   console.log(
     'PASS Watch AST follows JSX and CSS, pinned and stale targets, staged edits, Undo, proposals, and input-safe shortcuts',
