@@ -42,6 +42,7 @@ import {
   SourceError,
   type AnnotationFileChange,
   type ComponentEditScopes,
+  type CvaImportResolution,
   type ErrorReply,
   type HistoryReceipt,
   type SourceErrorCode,
@@ -57,7 +58,7 @@ import { readVueClass } from '@tenaoshi/adapter-vue';
 import { parse } from '@babel/parser';
 import type { HistoryStore } from './history-manager.js';
 import { importImage, validateImage, scanImages } from './image-assets.js';
-import { cvaSourceLoader, remapCvaSource } from './cva-sources.js';
+import { cvaSourceLoader, remapCvaSource, resolveCvaImport } from './cva-sources.js';
 import { ProjectPaths } from './project-paths.js';
 import { sourcePreview } from './source-preview.js';
 import { gitCheckout, matchStagedTarget } from './staged-source.js';
@@ -435,6 +436,9 @@ export class MutationService {
           } catch {
             block('missing', original.file);
           }
+        }
+        for (const entry of op.change.cvaTarget?.imports ?? []) {
+          if (!this.cvaImportMatches(entry)) block('dependency', entry.from);
         }
       }
       const diff = (buffers: Map<string, BufferState>) =>
@@ -1023,6 +1027,7 @@ export class MutationService {
       return;
 
     const revisions = new Map<string, string>();
+    const imports = new Map<string, CvaImportResolution>();
     const load = cvaSourceLoader(
       (file) => this.resolveFile(file),
       (file) => {
@@ -1034,6 +1039,7 @@ export class MutationService {
         revisions.set(file, contentDigest(source));
         return source;
       },
+      { record: (entry) => imports.set(JSON.stringify([entry.from, entry.specifier]), entry) },
     );
     const safeLoad: typeof load = (file, specifier) => {
       try {
@@ -1050,6 +1056,7 @@ export class MutationService {
     }
     const targets = candidates.map(({ target, files }) => ({
       ...target,
+      ...(imports.size ? { imports: [...imports.values()] } : {}),
       dependencies: files.map((file) => ({ filePath: file, expectedDigest: revisions.get(file)! })),
     }));
     const ownProps = levels[0].props;
@@ -1333,6 +1340,17 @@ export class MutationService {
     return resolved;
   }
 
+  private cvaImportMatches(entry: CvaImportResolution) {
+    try {
+      return (
+        resolveCvaImport(entry.from, entry.specifier, (file) => this.resolveFile(file)) ===
+        entry.file
+      );
+    } catch {
+      return false;
+    }
+  }
+
   private prepareCvaEdits(
     operations: MutationOperation[],
     targets: BufferState[],
@@ -1378,6 +1396,8 @@ export class MutationService {
           throw new SourceError('STALE_DIGEST', 'A cva source changed. Select the scope again.');
         return file;
       });
+      if (!originals && selected.imports?.some((entry) => !this.cvaImportMatches(entry)))
+        throw new SourceError('STALE_DIGEST', 'The cva import path changed.');
       const usage = targets[index];
       const load = cvaSourceLoader(
         (file) => this.resolveFile(file),
@@ -1386,7 +1406,21 @@ export class MutationService {
           if (!buffer) throw new SourceError('STALE_DIGEST', 'The cva import path changed.');
           return buffer.before;
         },
-        originals && new Set(dependencyFiles),
+        {
+          captured: originals && selected.imports,
+          record: ({ from, specifier, file }) => {
+            const expected = selected.imports
+              ? selected.imports.find(
+                  (entry) => entry.from === from && entry.specifier === specifier,
+                )?.file
+              : resolveCvaImport(from, specifier, (candidate) => candidate);
+            if (expected !== file)
+              throw new SourceError(
+                'STALE_DIGEST',
+                'Select the cva scope again to capture its import path.',
+              );
+          },
+        },
       );
       const edit = editCvaTarget(
         usage.before,
@@ -1892,6 +1926,12 @@ export class MutationService {
         if (!buffer.temporary) continue;
         checkCheckout();
         if (prepared.cvaEdits.has(buffer.file)) {
+          if (
+            operations.some((op) =>
+              op.change.cvaTarget?.imports?.some((entry) => !this.cvaImportMatches(entry)),
+            )
+          )
+            throw new SourceError('STALE_DIGEST', 'The cva import path changed.');
           for (const dependency of buffers.values()) {
             if (dependency.after === dependency.before) check(dependency);
           }

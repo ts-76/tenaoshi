@@ -3,35 +3,40 @@ import * as path from 'node:path';
 import { traverseFast } from '@babel/types';
 import { computeNodeHash, parseCvaSource, type LoadCvaSource } from '@tenaoshi/ast-writer';
 
+import type { CvaImportResolution } from '@tenaoshi/core';
+
+export function resolveCvaImport(
+  from: string,
+  specifier: string,
+  resolveFile: (file: string) => string,
+) {
+  if (!/^\.\.?\//.test(specifier)) return;
+  const base = path.resolve(path.dirname(from), specifier);
+  const candidates = /\.[jt]sx?$/.test(base)
+    ? [base]
+    : ['', '.ts', '.tsx', '.js', '.jsx', '/index.ts', '/index.tsx', '/index.js', '/index.jsx'].map(
+        (suffix) => base + suffix,
+      );
+  const existing = candidates.filter((file) =>
+    fs.statSync(file, { throwIfNoEntry: false })?.isFile(),
+  );
+  if (existing.length !== 1 || !/\.[jt]sx?$/.test(existing[0])) return;
+  const file = resolveFile(existing[0]);
+  if (/\.[jt]sx?$/.test(file)) return file;
+}
+
 export function cvaSourceLoader(
   resolveFile: (file: string) => string,
   read: (file: string) => string,
-  captured?: ReadonlySet<string>,
+  options: { captured?: CvaImportResolution[]; record?: (entry: CvaImportResolution) => void } = {},
 ): LoadCvaSource {
   const parsed = new Map<string, ReturnType<typeof parseCvaSource>>();
   return (from, specifier) => {
-    if (!/^\.\.?\//.test(specifier)) return;
-    const base = path.resolve(path.dirname(from), specifier);
-    const candidates = /\.[jt]sx?$/.test(base)
-      ? [base]
-      : [
-          '',
-          '.ts',
-          '.tsx',
-          '.js',
-          '.jsx',
-          '/index.ts',
-          '/index.tsx',
-          '/index.js',
-          '/index.jsx',
-        ].map((suffix) => base + suffix);
-    const baseline = captured && candidates.filter((file) => captured.has(file));
-    const existing = baseline?.length
-      ? baseline
-      : candidates.filter((file) => fs.statSync(file, { throwIfNoEntry: false })?.isFile());
-    if (existing.length !== 1 || !/\.[jt]sx?$/.test(existing[0])) return;
-    const file = baseline?.length ? existing[0] : resolveFile(existing[0]);
-    if (!/\.[jt]sx?$/.test(file) || (captured && !captured.has(file))) return;
+    const file = options.captured
+      ? options.captured.find((entry) => entry.from === from && entry.specifier === specifier)?.file
+      : resolveCvaImport(from, specifier, resolveFile);
+    if (!file) return;
+    options.record?.({ from, specifier, file });
     let source = parsed.get(file);
     if (!source) {
       source = parseCvaSource(file, read(file));

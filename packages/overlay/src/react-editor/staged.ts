@@ -208,6 +208,7 @@ export function createStagedChanges(options: {
               change.cvaTarget?.kind,
               change.cvaTarget?.definition,
               change.cvaTarget?.dependencies,
+              change.cvaTarget?.imports,
             ]
           : change.type === 'stylex'
             ? [change.variable, change.key, change.condition?.pseudo, change.condition?.media]

@@ -25,13 +25,24 @@ export interface BindingScope {
   getBinding(name: string): any;
 }
 
-export function immutableProps(binding: Binding, checked = new Set<Binding>()): boolean {
+export function immutableProps(
+  binding: Binding,
+  checked = new Set<Binding>(),
+  protectedKey?: string,
+): boolean {
   if (!binding.constant) return false;
   if (checked.has(binding)) return true;
   checked.add(binding);
   return binding.referencePaths.every((ref) => {
     const parent = ref.parentPath;
     if (parent?.isMemberExpression() && parent.node.object === ref.node) {
+      const key =
+        !parent.node.computed && t.isIdentifier(parent.node.property)
+          ? parent.node.property.name
+          : t.isStringLiteral(parent.node.property)
+            ? parent.node.property.value
+            : undefined;
+      if (protectedKey && key !== undefined && key !== protectedKey) return true;
       const use = parent.parentPath;
       return !(
         (use?.isAssignmentExpression() && use.node.left === parent.node) ||
@@ -45,7 +56,7 @@ export function immutableProps(binding: Binding, checked = new Set<Binding>()): 
       t.isIdentifier(parent.node.id)
     ) {
       const alias = parent.scope.getBinding(parent.node.id.name);
-      return !!alias && immutableProps(alias, checked);
+      return !!alias && immutableProps(alias, checked, protectedKey);
     }
     if (parent?.isCallExpression() && parent.node.arguments[0] === ref.node) {
       const callee = parent.node.callee;

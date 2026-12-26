@@ -949,6 +949,14 @@ function cvaFixture(kind: 'base' | 'variant' = 'base') {
         kind,
         definition: 'styles',
         ...(kind === 'variant' ? { group: 'size', option: 'sm' } : {}),
+        imports: [
+          {
+            from: fs.realpathSync(path.join(root, 'Button.tsx')),
+            specifier: './barrel',
+            file: dependencies[0].filePath,
+          },
+          { from: dependencies[0].filePath, specifier: './styles', file: dependencies[1].filePath },
+        ],
         dependencies,
       },
     },
@@ -1194,4 +1202,64 @@ test('an imported cva recipe can forward className to a component from an outer 
     [location('Button', '<Button'), location('Wrapper', '<Wrapper')],
   );
   expect(inspected.editScopes?.usages[1]).toMatchObject({ name: 'Wrapper', reason: undefined });
+});
+
+test('retargeting a cva import symlink blocks approval even when all captured files remain unchanged', async () => {
+  const f = cvaFixture();
+  const code =
+    'import { button as a } from "./styles"; import { button as b } from "./other"; import { button as chosen } from "./alias"; export const Button = () => <button className={cn(a(), b(), chosen())} />;';
+  // Keep all three definitions distinct in the expression while resolving the alias to an
+  // already captured file. The other export in each file avoids a repeated invocation.
+  const a =
+    'import { cva } from "class-variance-authority"; export const button = cva("p-2"); export const direct = cva("rounded");';
+  const b =
+    'import { cva } from "class-variance-authority"; export const button = cva("p-3"); export const direct = cva("font-bold");';
+  const usage = code
+    .replaceAll('button as a', 'direct as a')
+    .replaceAll('button as b', 'direct as b');
+  const file = f.operation.filePath;
+  const alias = path.join(f.root, 'alias.ts');
+  fs.writeFileSync(path.join(f.root, file), usage);
+  fs.writeFileSync(path.join(f.root, 'styles.ts'), a);
+  fs.writeFileSync(path.join(f.root, 'other.ts'), b);
+  fs.writeFileSync(path.join(f.root, 'tailwind.config.js'), 'export default {};');
+  fs.symlinkSync('styles.ts', alias);
+  const operation = {
+    ...f.operation,
+    expectedDigest: contentDigest(usage),
+    column: usage.indexOf('<button') + 1,
+  };
+  const scope = f.service
+    .inspectStyleSources(file, operation, [
+      {
+        name: 'Button',
+        file,
+        line: 1,
+        column: operation.column,
+        props: {},
+      },
+    ])
+    .editScopes?.sharedBases?.find(({ definition }) => definition === 'chosen');
+  if (!scope) throw new Error('Missing chosen shared scope');
+  operation.change = { ...operation.change, cvaTarget: scope };
+  const draft = f.service.beginStaged();
+  f.service.captureStaged(draft, [operation, ...scope.dependencies]);
+  const approval = f.service.reviewStaged(draft, [operation]).reviewed;
+  expect(approval).toBeDefined();
+  fs.unlinkSync(alias);
+  fs.symlinkSync('other.ts', alias);
+  const conflict = f.service.reviewStaged(draft, [operation]);
+  expect(conflict.reviewed).toBeUndefined();
+  expect(conflict.result).toMatchObject({
+    success: true,
+    conflict: {
+      reason: 'dependency',
+      draft: [expect.objectContaining({ file: 'styles.ts' })],
+    },
+  });
+  expect((await f.service.execute('retargeted-cva', [operation], approval)).code).toBe(
+    'STALE_DIGEST',
+  );
+  expect(f.read('styles.ts')).toBe(a);
+  expect(f.read('other.ts')).toBe(b);
 });

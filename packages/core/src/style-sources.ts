@@ -59,11 +59,18 @@ export interface ComponentOwner {
   root: boolean;
 }
 
+export interface CvaImportResolution {
+  from: string;
+  specifier: string;
+  file: string;
+}
+
 export interface CvaEditTarget {
   definition: string;
   kind: 'base' | 'variant';
   group?: string;
   option?: string;
+  imports?: CvaImportResolution[];
   dependencies: { filePath: string; expectedDigest: string }[];
 }
 

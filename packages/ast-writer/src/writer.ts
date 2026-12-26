@@ -1242,7 +1242,7 @@ export function restWithout(
   const rest = spread.argument.name;
   const binding = scope?.getBinding(rest);
   let pattern =
-    binding?.constant && (name !== 'className' || immutableProps(binding))
+    binding?.constant && (name !== 'className' || immutableProps(binding, undefined, name))
       ? binding.path?.node
       : null;
   if (t.isVariableDeclarator(pattern)) pattern = pattern.id;
