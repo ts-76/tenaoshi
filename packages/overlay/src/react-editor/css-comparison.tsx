@@ -84,6 +84,7 @@ export function Comparison({
     examples: string[];
     conflicts?: string[];
     cascadeUnverified?: boolean;
+    cascadeSkipped?: number;
   }>();
   const t = useMessages();
 
@@ -238,6 +239,11 @@ export function Comparison({
             </>
           )}
           {impact.cascadeUnverified && <p>{t('Cascade unverified for some checked elements.')}</p>}
+          {!!impact.cascadeSkipped && (
+            <p>
+              {t('Cascade checks skipped due to the sample limit ({0}).', impact.cascadeSkipped)}
+            </p>
+          )}
           {impact.examples.length > 0 && (
             <ul>
               {impact.examples.map((example, index) => (
@@ -300,7 +306,9 @@ export function Comparison({
 }
 
 function observedConflicts(
-  cascade: { selector: string; samples: { label: string; trace: DeclarationTrace }[] } | undefined,
+  cascade:
+    | { selector: string; samples: { label: string; trace: DeclarationTrace }[]; skipped: number }
+    | undefined,
   patch: NonNullable<Props['patch']>,
 ) {
   const conflicts: string[] = [];
@@ -346,5 +354,10 @@ function observedConflicts(
   } catch {
     cascadeUnverified = true;
   }
-  return { conflicts, cascadeUnverified };
+  const skipped = cascade?.skipped;
+  const cascadeSkipped =
+    typeof skipped === 'number' && Number.isSafeInteger(skipped) && skipped > 0 && skipped <= 500
+      ? skipped
+      : undefined;
+  return { conflicts, cascadeUnverified, cascadeSkipped };
 }

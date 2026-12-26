@@ -1519,6 +1519,7 @@ export function tenaoshiBridge(
     return () => {
       const changes = [];
       const cascade = [];
+      let cascadeSkipped = 0;
       for (const { node, label, before } of samples) {
         const style = getComputedStyle(node);
         let changed = false;
@@ -1538,9 +1539,9 @@ export function tenaoshiBridge(
             break;
           }
         }
-        if (measureCascade && !changed && cascade.length < 8 && node.matches(selector)) {
-          const trace = inspectDeclarations(node, [patch.property]);
-          cascade.push({ label, trace });
+        if (measureCascade && !changed && node.matches(selector)) {
+          if (cascade.length >= 8) cascadeSkipped++;
+          else cascade.push({ label, trace: inspectDeclarations(node, [patch.property]) });
         }
       }
       return {
@@ -1548,7 +1549,9 @@ export function tenaoshiBridge(
         skipped: skipped + Math.max(0, nodes.length - 500),
         count: changes.length,
         examples: changes.slice(0, 50),
-        cascade: measureCascade ? { selector, samples: cascade } : undefined,
+        cascade: measureCascade
+          ? { selector, samples: cascade, skipped: cascadeSkipped }
+          : undefined,
       };
     };
   }

@@ -68,6 +68,8 @@ export const japanese: Readonly<Record<string, string>> = {
   'No change in measured values': '実測した値に変化なし',
   'Page-load state': 'ページ読み込み時の状態',
   'Cascade conflicts': '競合したCSS宣言',
+  'Cascade checks skipped due to the sample limit ({0}).':
+    '調査上限に達したため、CSSの優先順位が未確認の要素が {0} 件あります。',
   'Cascade unverified for some checked elements.':
     '確認対象の一部でCSSの優先順位を特定できませんでした。',
   'Some project files could not be indexed.': '一部のプロジェクトファイルを解析できませんでした。',

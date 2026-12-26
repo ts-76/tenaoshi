@@ -41,6 +41,7 @@ try {
   await write('App.tsx', jsx);
   await write('app.css', css);
   await write('Button.tsx', buttonSource);
+  await write('Button.css', '.unused { color: red; }');
   await write('Button.module.css', '.button { padding: var(--space-md); }');
   await write('tokens.css', ':root { --space-md: 8px; }');
   await write('barrel.ts', "export {Button} from './Button';");
@@ -55,12 +56,20 @@ try {
     `import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {Button} from './Button';
+import './Button.css';
 import './app.css';
 import './override.css';
 createRoot(document.querySelector('#app')).render(<><Button /><Button /><button className="sample">Override</button></>);`,
   );
   await write('override.css', '.sample { width: 180px !important; }');
   await write('flat.html', '<link rel="stylesheet" href="/app.css"><p>No matching elements</p>');
+  await write(
+    'cascade-limit.html',
+    '<link rel="stylesheet" href="/app.css">' +
+      '<style>.sample { max-width: 100px; } #late { width: 180px !important; max-width: none; }</style>' +
+      '<button class="sample">First eight</button>'.repeat(8) +
+      '<button class="sample" id="late">Ninth</button>',
+  );
   await write('index.html', '<div id="app"></div><script type="module" src="/App.tsx"></script>');
   vite = await createServer({
     root,
@@ -160,6 +169,13 @@ createRoot(document.querySelector('#app')).render(<><Button /><Button /><button 
   await secondUsages.first().click();
   await expand('secondary.html');
   await dependencies.getByRole('link', { name: '/secondary.html', exact: true }).waitFor();
+  await button('Second.tsx', dependencyPath).click();
+  await direction.selectOption('dependencies');
+  await dependencies
+    .locator('li')
+    .filter({ hasText: 'Stylesheet' })
+    .getByRole('link', { name: 'Button.css', exact: true })
+    .waitFor();
   await button('Unpin target', drawer).click();
   await view('Source');
   await button('Close', drawer).click();
@@ -258,6 +274,11 @@ createRoot(document.querySelector('#app')).render(<><Button /><Button /><button 
         .waitFor();
       const unknown = await compare('/flat.html');
       await unknown.getByText('Unverified. No visible matching elements.').waitFor();
+      await button('Close comparison', unknown).click();
+      const capped = await compare('/cascade-limit.html');
+      await capped.getByText('0 changed among 9 checked elements').waitFor();
+      await capped.getByText('Cascade checks skipped due to the sample limit (1).').waitFor();
+      assert.equal(await capped.getByRole('list', { name: 'Cascade conflicts' }).count(), 0);
       assert.equal(await read('app.css'), css);
     }
     await view('Changes');
