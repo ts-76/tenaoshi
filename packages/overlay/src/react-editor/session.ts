@@ -3950,12 +3950,37 @@ export function createEditorSession(
           target.instanceId,
           width,
         );
+        let mixedRoutes: Awaited<ReturnType<typeof mixedStyleRoutes>> | undefined;
+        if (context.sources.cssModules.length) {
+          const { instanceId } = target;
+          const { measurement } = await readInspector('preview', {
+            type: 'tenaoshi:inspector-rules',
+            instanceId,
+            measureNames: ['direction', 'writing-mode'],
+          });
+          if (!measurement) return false;
+          mixedRoutes = await mixedStyleRoutes(
+            context,
+            {
+              direction: measurement.values.direction,
+              writingMode: measurement.values['writing-mode'],
+            },
+            async (traceNames) =>
+              (
+                await readInspector('preview', {
+                  type: 'tenaoshi:inspector-rules',
+                  instanceId,
+                  traceNames,
+                })
+              ).trace,
+            [property],
+          );
+        }
         if (
           context.cascadeIncomplete ||
           context.sources.tailwind.available ||
           context.sources.editScopes ||
           context.sources.stylex.length ||
-          context.sources.cssModules.length ||
           before.previewDocumentId !== snapshot.previewDocumentId ||
           before.styleRulesRevision !== snapshot.styleRulesRevision ||
           before.previewStylesRevision !== snapshot.previewStylesRevision ||
@@ -3963,9 +3988,10 @@ export function createEditorSession(
           !matchDraftTarget(target).layer
         )
           return false;
-        const destination = resolveStyleDestination(context, property);
+        const destination = resolveStyleDestination({ ...context, mixedRoutes }, property);
         return (
           destination?.kind === 'css' &&
+          !!destination.destination.rule.cascade &&
           ruleKey(destination.destination.rule) === saved[2] &&
           !destinationReadOnly(destination, property) &&
           field.revisions.some(

@@ -13,6 +13,15 @@ const fixture = await mkdtemp(fileURLToPath(new URL('../.draft-fixture-', import
 const original = `import React from 'react';
 import { createRoot } from 'react-dom/client';
 import './app.css';
+import moduleStyles from './draft.module.css';
+function ModuleTargets() {
+  return <main>
+    {['First module twin', 'Second module twin'].map(name => (
+      <button key={name} className={moduleStyles.target}>{name}</button>
+    ))}
+    <span id="alternate-module-class" className={moduleStyles.alternate} hidden />
+  </main>;
+}
 function TwinTargets({ differentRules }) {
   return <main>
     {['First twin', 'Second twin'].map(name => (
@@ -21,6 +30,7 @@ function TwinTargets({ differentRules }) {
   </main>;
 }
 createRoot(document.getElementById('root')).render(
+  location.pathname.endsWith('/module-twins') ? <ModuleTargets /> :
   ['twins', 'mixed-twins'].includes(location.pathname.split('/').at(-1)) ? <TwinTargets differentRules={location.pathname.endsWith('/mixed-twins')} /> : <main>
     {!(location.pathname.endsWith('/second') && localStorage.getItem('draft-fixture-hide-target')) && (
       <button className={location.pathname.endsWith('/alternate') ? 'alternate' : 'target'}>Draft target</button>
@@ -48,6 +58,7 @@ async function launch(root, port = 0, staticHtml) {
   );
   await writeFile(join(root, 'App.tsx'), original);
   await writeFile(join(root, 'app.css'), css);
+  await writeFile(join(root, 'draft.module.css'), css);
   app = await createServer({
     root,
     configFile: false,
@@ -710,23 +721,26 @@ try {
   await twins.close();
   console.log('PASS inputs for JSX siblings remain separate after one disappears');
 
+  async function observeDraftRules(tab) {
+    await tab.addInitScript(() => {
+      window.addEventListener(
+        'message',
+        (event) => {
+          if (
+            !window.withheldDraftRules ||
+            event.data?.type !== 'tenaoshi:inspector-rules-result' ||
+            !Array.isArray(event.data.rules)
+          )
+            return;
+          window.withheldDraftRules += 1;
+          event.data.rules = [];
+        },
+        true,
+      );
+    });
+  }
   const mixed = await context.newPage();
-  await mixed.addInitScript(() => {
-    window.addEventListener(
-      'message',
-      (event) => {
-        if (
-          !window.withheldDraftRules ||
-          event.data?.type !== 'tenaoshi:inspector-rules-result' ||
-          !Array.isArray(event.data.rules)
-        )
-          return;
-        window.withheldDraftRules += 1;
-        event.data.rules = [];
-      },
-      true,
-    );
-  });
+  await observeDraftRules(mixed);
   await mixed.goto(origin);
   const mixedPreview = mixed.frameLocator('iframe[title="App preview"]');
   const mixedWidth = mixed
@@ -798,6 +812,79 @@ try {
   assert.equal(await otherSheet(), css);
   await mixed.close();
   console.log('PASS manual recovery keeps mismatched and unverifiable CSS destinations pending');
+
+  const modules = await context.newPage();
+  await observeDraftRules(modules);
+  await modules.goto(origin);
+  const modulePreview = modules.frameLocator('iframe[title="App preview"]');
+  const moduleWidth = modules
+    .getByRole('textbox', { name: 'Width', exact: true })
+    .and(modules.locator(':enabled'));
+  const moduleLayer = (label) => modules.locator('.layer-select').filter({ hasText: label }).last();
+  await modulePreview.locator('body').evaluate(() => window.location.assign('/module-twins'));
+  await moduleLayer('First module twin').click();
+  await moduleWidth.fill('160');
+  const moduleInput = (await persisted(modules))
+    .flatMap((entry) => entry.draft?.fields ?? [])
+    .find(({ value }) => value === '160');
+  assert.ok(moduleInput?.revisions.some(({ file }) => file.endsWith('draft.module.css')));
+  await modules.reload();
+  await getButton('Review recovered draft', modules).click();
+  const moduleDialog = modules.getByRole('dialog', { name: 'Review recovered draft' });
+  const restoreModule = moduleDialog.getByRole('button', { name: 'Restore draft', exact: true });
+  await restoreModule.click();
+  const moduleChoice = moduleDialog.getByRole('combobox', {
+    name: 'Layer for width 160',
+    exact: true,
+  });
+  const selectModule = async (name) =>
+    moduleChoice.selectOption(
+      await moduleChoice.getByRole('option', { name }).getAttribute('value'),
+    );
+  const moduleBlocked = moduleDialog
+    .getByRole('alert')
+    .filter({ hasText: 'The saved write destination could not be verified' });
+  const alternateModule = modulePreview.getByRole('button', {
+    name: 'Second module twin',
+    exact: true,
+  });
+  await alternateModule.evaluate((button) => {
+    button.className = document.getElementById('alternate-module-class').className;
+  });
+  assert.equal(await alternateModule.evaluate((button) => getComputedStyle(button).width), '210px');
+  await selectModule(/Second module twin/);
+  await restoreModule.click();
+  await moduleBlocked.waitFor();
+  assert.match(JSON.stringify(await persisted(modules)), /"value":"160"/);
+  await modules.evaluate(() => {
+    window.withheldDraftRules = 1;
+  });
+  await selectModule(/First module twin/);
+  await restoreModule.click();
+  await modules.waitForFunction(() => window.withheldDraftRules > 1);
+  await moduleChoice.and(modules.locator(':enabled')).waitFor();
+  await moduleBlocked.waitFor();
+  assert.match(JSON.stringify(await persisted(modules)), /"value":"160"/);
+  await modules.evaluate(() => {
+    window.withheldDraftRules = 0;
+  });
+  await restoreModule.click();
+  await moduleDialog.waitFor({ state: 'hidden' });
+  await moduleLayer('First module twin').click();
+  assert.equal(
+    await pollPreview(
+      () => moduleWidth.inputValue(),
+      (value) => value === '160',
+    ),
+    '160',
+  );
+  assert.equal(await alternateModule.evaluate((button) => getComputedStyle(button).width), '210px');
+  assert.equal(await readFile(join(other, 'draft.module.css'), 'utf8'), css);
+  assert.equal(await otherSheet(), css);
+  await modules.close();
+  console.log(
+    'PASS manual recovery checks the matched CSS Modules rule and preserves pending inputs',
+  );
 
   const destinations = await context.newPage();
   await destinations.addInitScript(() => {
