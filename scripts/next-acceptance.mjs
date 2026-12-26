@@ -15,11 +15,23 @@ const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tenaoshi-nex
 const app = path.join(temp, 'fixture');
 const children = [];
 let browser;
-async function start(entry, args, configure) {
-  const socket = createServer().listen(0, '127.0.0.1');
-  await once(socket, 'listening');
-  const { port } = socket.address();
-  await new Promise((resolve) => socket.close(resolve));
+async function stop(child) {
+  if (child.exitCode !== null || child.signalCode) return;
+  const closed = once(child, 'exit');
+  child.kill('SIGTERM');
+  const timer = setTimeout(() => child.kill('SIGKILL'), 5000);
+  await closed;
+  clearTimeout(timer);
+}
+
+async function start(entry, args, configure, existingPort) {
+  let port = existingPort;
+  if (port === undefined) {
+    const socket = createServer().listen(0, '127.0.0.1');
+    await once(socket, 'listening');
+    port = socket.address().port;
+    await new Promise((resolve) => socket.close(resolve));
+  }
   configure?.(port);
   const child = spawn(process.execPath, [path.join(app, 'node_modules', entry), ...args], {
     cwd: app,
@@ -76,7 +88,10 @@ try {
     path.join(app, 'app/globals.css'),
     '@import "tailwindcss";\n@theme { --color-brand: red; }',
   );
-  const port = await start('next/dist/bin/next', ['dev', '--webpack', '-H', '127.0.0.1']);
+  const nextEntry = 'next/dist/bin/next';
+  const nextArgs = ['dev', '--webpack', '-H', '127.0.0.1'];
+  const port = await start(nextEntry, nextArgs);
+  const nextProcess = children.at(-1);
   const editor = await start('tenaoshi/dist/cli.js', [String(port), '--no-skills']);
   browser = await chromium.launch();
   const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1600, height: 1000 } });
@@ -153,6 +168,49 @@ try {
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await verify(before, 'First Next edit');
   assert.deepEqual(errors, []);
+  const preview = async () =>
+    (await page.locator('iframe[title="App preview"]').elementHandle()).contentFrame();
+  const supply = page.locator('.connection-label');
+  const ready = () => page.locator('.save-hint').waitFor({ timeout: 20000 });
+  await (
+    await preview()
+  ).evaluate(() => history.replaceState(history.state, '', '?from=recovery#heading'));
+  await heading.click();
+  await ready();
+  await stop(nextProcess);
+  await supply.getByText('Preview server disconnected', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('combobox', { name: 'Writeback mode' }).isDisabled(), true);
+  await start(nextEntry, nextArgs, undefined, port);
+  await ready();
+  assert.equal(
+    await (await preview()).evaluate(() => location.search + location.hash),
+    '?from=recovery#heading',
+  );
+  fs.writeFileSync(pageFile, before + '\nexport const invalid = ;');
+  await supply
+    .getByText('Preview build or runtime error', { exact: true })
+    .waitFor({ timeout: 20000 });
+  assert.equal(await page.locator('.save-hint').count(), 0);
+  fs.writeFileSync(pageFile, before);
+  await ready();
+  await (
+    await preview()
+  ).evaluate(() => {
+    const target = document.querySelector('h1');
+    target.setAttribute('data-recovery-before-reload', '');
+    location.reload();
+  });
+  await page
+    .frameLocator('iframe[title="App preview"]')
+    .locator('h1[data-recovery-before-reload]')
+    .waitFor({ state: 'detached' });
+  await ready();
+  assert.equal(
+    await (await preview()).evaluate(() => location.search + location.hash),
+    '?from=recovery#heading',
+  );
+  assert.equal(source(), before);
+  console.log('PASS: Next preview server restart, build error and iframe reload');
   for (const livePreviewOrigin of [undefined, 'http://127.0.0.1:' + port]) {
     const remotePort = await start(
       'tenaoshi/dist/cli.js',
@@ -192,13 +250,6 @@ try {
   console.log('PASS: Next App Router selection, JSX write, refresh and Undo');
 } finally {
   await browser?.close();
-  for (const child of children.reverse()) {
-    if (child.exitCode !== null || child.signalCode) continue;
-    const closed = once(child, 'exit');
-    child.kill('SIGTERM');
-    const timer = setTimeout(() => child.kill('SIGKILL'), 5000);
-    await closed;
-    clearTimeout(timer);
-  }
+  for (const child of children.reverse()) await stop(child);
   fs.rmSync(temp, { recursive: true, force: true, maxRetries: 3 });
 }

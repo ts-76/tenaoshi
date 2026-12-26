@@ -74,6 +74,7 @@ type Options = {
   sceneSize: Size | null;
   fitScale: number;
   previewUrl: string;
+  getPreviewDocument(): string | undefined;
   interacting: boolean;
   /** An insert tool is armed: it replaces the Hand tool, but Space still pans. */
   placing?: boolean;
@@ -90,6 +91,7 @@ export function useCanvasNavigation({
   sceneSize,
   fitScale,
   previewUrl,
+  getPreviewDocument,
   interacting,
   placing = false,
   selection,
@@ -224,17 +226,19 @@ export function useCanvasNavigation({
       case 'fit':
         fit();
         break;
-      case 'selection':
-        if (multiple && frame.current?.contentWindow) {
+      case 'selection': {
+        const documentId = getPreviewDocument();
+        if (multiple && documentId && frame.current?.contentWindow) {
           selectionRequest.current = true;
           frame.current.contentWindow.postMessage(
-            { type: canvasSelectionBoundsRequest },
+            { type: canvasSelectionBoundsRequest, documentId },
             new URL(previewUrl).origin,
           );
         } else {
           zoomSelection(selection);
         }
         break;
+      }
       case 'in':
         stepZoom(1);
         break;
@@ -268,8 +272,11 @@ export function useCanvasNavigation({
   });
 
   const receiveGesture = useEffectEvent((event: MessageEvent) => {
+    const documentId = getPreviewDocument();
     if (
       interacting ||
+      !documentId ||
+      event.data?.documentId !== documentId ||
       event.data?.type !== canvasGestureMessage ||
       !trustedWindowMessage(event, frame.current?.contentWindow, previewUrl)
     )

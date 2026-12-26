@@ -34,7 +34,12 @@ try {
     root,
     configFile: false,
     plugins: [tenaoshiSourceStamping({ editor: false })],
-    server: { host: '127.0.0.1', port: 0 },
+    server: {
+      host: '127.0.0.1',
+      port: 0,
+      // Keep the insertion review open while testing the saved definition's digest.
+      watch: { ignored: '**/Widgets.tsx' },
+    },
   });
   await vite.listen();
   editor = new TenaoshiServer(0, vite.httpServer.address().port, undefined, root);

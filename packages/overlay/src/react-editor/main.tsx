@@ -273,6 +273,7 @@ function Layers({
                 hidden={hidden.has(id)}
                 blocked={blocked.has(id)}
                 invisible={invisible.has(id)}
+                previewReady={snapshot.previewReady}
                 saving={snapshot.saving}
                 movable={!!movable}
                 peers={peers}
@@ -507,7 +508,8 @@ function Canvas({
     setSchemeWarnings((previous) => ({ ...previous, [index]: reason }));
   }
   const [boardRevision, setBoardRevision] = useState(0);
-  const activeUrl = layout ? boards[layout.active].url : editor.previewUrl;
+  const activeUrl =
+    snapshot.previewReload?.url ?? (layout ? boards[layout.active].url : editor.previewUrl);
   function applyLayout(next: PageLayout | null, fit = true) {
     if (busy) return;
     // In-frame navigation can leave the configured src unchanged. Reopen it
@@ -545,6 +547,7 @@ function Canvas({
     sceneSize,
     fitScale,
     previewUrl: editor.previewUrl,
+    getPreviewDocument: () => editor.getSnapshot().previewDocumentId,
     interacting: snapshot.interacting,
     placing: !!snapshot.insertTool,
     selection: snapshot.selection?.rect,
@@ -990,7 +993,7 @@ function Canvas({
                       editor.verifyPreview();
                       if (layout) checkScheme(e.currentTarget, layout.active, activePage?.scheme);
                     }}
-                    key={boardRevision}
+                    key={boardRevision + ':' + (snapshot.previewReload?.revision ?? 0)}
                     src={activeUrl}
                     title="App preview"
                     style={{
@@ -1023,7 +1026,9 @@ function Canvas({
                   )}
                   {!snapshot.previewReady && (
                     <p className="canvas-loading" role="status">
-                      Loading live preview…
+                      {snapshot.previewRetrying
+                        ? t('Reconnecting preview…')
+                        : t('Loading preview…')}
                     </p>
                   )}
                 </Card>
@@ -1414,6 +1419,14 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
   }
   const showLayers = compact ? compactPanel === 'layers' : panels.layers;
   const showProperties = compact ? compactPanel === 'properties' : panels.properties;
+  const previewProblem =
+    snapshot.previewIssue === 'build'
+      ? 'Preview build or runtime error'
+      : snapshot.previewIssue === 'timeout'
+        ? 'Preview is not responding'
+        : snapshot.previewIssue === 'connection'
+          ? 'Preview server disconnected'
+          : undefined;
   const firstEdit = useFirstEditGuide({
     editor,
     snapshot,
@@ -1433,10 +1446,16 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
   const name = snapshot.saving
     ? t('Saving…')
     : snapshot.connection === 'ready'
-      ? t('Ready')
-      : snapshot.connection === 'connecting'
-        ? t('Connecting…')
-        : t('Disconnected');
+      ? previewProblem
+        ? t(previewProblem)
+        : snapshot.previewRetrying
+          ? t('Reconnecting preview…')
+          : t('Ready')
+      : snapshot.reconnecting
+        ? t('Reconnecting editor…')
+        : snapshot.connection === 'connecting'
+          ? t('Connecting…')
+          : t('Disconnected');
 
   function showAnnotationPanel() {
     setRightTab('annotations');
@@ -1624,7 +1643,12 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                 data-sharing={sharingPreview}
                 role="status"
               >
-                {sharingPreview ? t('MCP sharing') : name}
+                {sharingPreview &&
+                snapshot.connection === 'ready' &&
+                !previewProblem &&
+                !snapshot.previewRetrying
+                  ? t('MCP sharing')
+                  : name}
               </span>
               {!compact && config.gitEnabled && config.annotationsUrl && (
                 <GitReview config={config} snapshot={snapshot} />
@@ -1695,11 +1719,20 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                 }}
                 editor={editor}
                 controller={editor.staged}
-                disabled={snapshot.connection !== 'ready' || snapshot.saving}
+                disabled={
+                  snapshot.connection !== 'ready' ||
+                  !snapshot.previewReady ||
+                  !!snapshot.reconcilingPreview ||
+                  snapshot.saving
+                }
                 guide={firstEdit.review}
               />
-              {snapshot.connection === 'disconnected' && (
-                <Button size="sm" label={t('Reload')} onClick={() => location.reload()} />
+              {(snapshot.connection === 'disconnected' || previewProblem) && (
+                <Button size="sm" label={t('Retry preview')} onClick={editor.retryPreview} />
+              )}
+              {((snapshot.connection === 'disconnected' && !snapshot.reconnecting) ||
+                (previewProblem && !snapshot.previewRetrying)) && (
+                <span role="status">{t('Check Project Health for recovery details.')}</span>
               )}
               <WatchAst
                 editor={editor}

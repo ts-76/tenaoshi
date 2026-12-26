@@ -46,7 +46,7 @@ import { ProjectPaths } from './project-paths.js';
 import { trustedRequest, validateMessage } from './session-security.js';
 import { getEditorAsset } from './editor-assets.js';
 import { maintainRegistryFile } from './registry-file.js';
-import { projectHealth } from './project-health.js';
+import { previewListening, projectHealth } from './project-health.js';
 import { UpdateChecks } from './update-check.js';
 import type { EditCallback, EditChange } from '@tenaoshi/core';
 
@@ -198,7 +198,9 @@ function proxyToDevServer(
         // Mark it for browsers without Navigation Timing responseStatus.
         const injected =
           (proxyRes.statusCode ?? 200) >= 400 && bridgeScript
-            ? '<meta name="tenaoshi-http-error" content="1">' + bridgeScript
+            ? '<meta name="tenaoshi-http-error" content="1">' +
+              (proxyRes.statusCode === 500 ? '<meta name="tenaoshi-build-error">' : '') +
+              bridgeScript
             : bridgeScript;
         // Inject bridge before </head> (or at top of <body> as fallback)
         // Replacer functions insert the script literally; a replacement string would expand `$&` and `$'`.
@@ -892,6 +894,18 @@ export class TenaoshiServer {
                 if (staged?.id === message.draftId) staged = undefined;
                 return;
               }
+              if (message.type === 'preview-connection-check') {
+                const listening = !!this.hosted || (await previewListening(this.targetPort));
+                if (ws.readyState === WebSocket.OPEN)
+                  ws.send(
+                    JSON.stringify({
+                      type: 'preview-connection-check',
+                      requestId: message.requestId,
+                      listening,
+                    }),
+                  );
+                return;
+              }
               if (message.type === 'inspect-project-health') {
                 const { requestId, file } = message;
                 if (typeof requestId !== 'string' || !/^[\w-]{1,128}$/.test(requestId)) return;
@@ -1049,6 +1063,7 @@ export class TenaoshiServer {
                       type: 'tree',
                       file,
                       requestedFile,
+                      requestId: message.requestId,
                       tree,
                       directParents,
                       workspaceObjects: /\.[jt]sx?$/.test(file)
@@ -1063,6 +1078,8 @@ export class TenaoshiServer {
                     JSON.stringify({
                       type: 'tree',
                       file: requestedFile || null,
+                      requestedFile,
+                      requestId: message.requestId,
                       tree: null,
                       error: `Invalid or unaccessible file: ${requestedFile}`,
                     }),

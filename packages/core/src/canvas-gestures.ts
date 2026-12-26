@@ -56,6 +56,7 @@ type CanvasForwardingOptions = {
   enabled: () => boolean;
   editorUrl: () => string;
   selectedAttribute: string;
+  documentId?: string;
   navigationKey: typeof canvasNavigationKey;
   trustedMessage: typeof trustedWindowMessage;
 };
@@ -73,7 +74,14 @@ export function installCanvasGestureForwarding(win: Window, options: CanvasForwa
   }
 
   function send(gesture: CanvasGesture, origin: string) {
-    win.parent.postMessage({ type: 'tenaoshi:canvas-gesture', ...gesture }, origin);
+    win.parent.postMessage(
+      {
+        type: 'tenaoshi:canvas-gesture',
+        ...gesture,
+        ...(options.documentId && { documentId: options.documentId }),
+      },
+      origin,
+    );
   }
 
   function zoomOrigin(event: Event) {
@@ -155,7 +163,12 @@ export function installCanvasGestureForwarding(win: Window, options: CanvasForwa
     if (!options.enabled() || event.data?.type !== 'tenaoshi:canvas-selection-bounds-request')
       return;
     const origin = editorOrigin();
-    if (!origin || !options.trustedMessage(event, win.parent, origin)) return;
+    if (
+      !origin ||
+      (options.documentId && event.data.documentId !== options.documentId) ||
+      !options.trustedMessage(event, win.parent, origin)
+    )
+      return;
     let left = Infinity;
     let top = Infinity;
     let right = -Infinity;

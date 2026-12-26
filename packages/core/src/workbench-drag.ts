@@ -9,7 +9,10 @@ export type WorkbenchDrag = {
 };
 
 /** Serialized into both preview bridges. Coordinates are in preview CSS pixels. */
-export function createWorkbenchDrag(win: Window) {
+export function createWorkbenchDrag(
+  win: Window,
+  post = (message: WorkbenchDrag, origin: string) => win.parent.postMessage(message, origin),
+) {
   let target: { node: Element; instanceId: string; scale: number } | null = null;
   let gesture: {
     handle: Element;
@@ -29,7 +32,7 @@ export function createWorkbenchDrag(win: Window) {
     y: number,
     altKey: boolean,
   ) {
-    win.parent.postMessage(
+    post(
       {
         type: 'tenaoshi:workbench-drag',
         phase,

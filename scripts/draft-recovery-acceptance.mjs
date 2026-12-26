@@ -379,9 +379,19 @@ try {
     'PASS hard reload, source unchanged, selection, zoom, property, annotation and tab isolation',
   );
 
+  const appFrame = await (
+    await page.locator('iframe[title="App preview"]').elementHandle()
+  ).contentFrame();
+  const appReloaded = page.waitForEvent('framenavigated', (frame) => frame === appFrame);
+  await appFrame.evaluate(() => setTimeout(() => location.reload(), 0));
+  await appReloaded;
+  await target().and(page.locator('[data-primary=true]')).waitFor();
+  await unchanged();
+
   // Lose the apply reply after the source write. The resulting digest identifies this draft as saved.
   await getButton('Review changes').click();
   await sourceReview.locator('pre').filter({ hasText: '140px' }).waitFor();
+  console.log('PASS a restored Staged draft survives another iframe reload');
   const applied = css.replace('120px', '140px');
   loseApplyReply = true;
   await sourceReview.getByRole('button', { name: 'Apply changes', exact: true }).click();

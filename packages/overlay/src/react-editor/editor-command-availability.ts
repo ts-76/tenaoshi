@@ -15,8 +15,14 @@ export function insertCommandBlock(snapshot: EditorSnapshot) {
 }
 
 export function historyCommandBlock(snapshot: EditorSnapshot, action: 'undo' | 'redo') {
-  const blocked = insertCommandBlock(snapshot);
+  const blocked = sourceCommandBlock(snapshot);
   if (blocked) return blocked;
+  if (snapshot.firstEditActive) return 'Finish or skip the first edit guide first.';
+  if (snapshot.hasDraft) return 'Apply or discard staged changes first.';
+  if (snapshot.interacting) return 'Exit interaction mode first.';
+  // Undo and Redo use the server's revision-checked history, so an ordinary
+  // iframe navigation does not need to finish before restoring source.
+  if (snapshot.previewIssue) return 'Wait for the preview to load.';
   if (action === 'undo' && !snapshot.canUndo) return 'There is no change to undo.';
   if (action === 'redo' && !snapshot.canRedo) return 'There is no change to redo.';
 }

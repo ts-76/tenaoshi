@@ -141,7 +141,12 @@ test('the bridge answers a query from the editor with the same id', () => {
   expect(sent.filter((item) => item.type === 'tenaoshi:query-result')).toEqual([]);
   for (const listener of listeners.message || []) listener(message('http://127.0.0.1:5173'));
   expect(sent.filter((item) => item.type === 'tenaoshi:query-result')).toEqual([
-    { type: 'tenaoshi:query-result', id: 7, result: { parentId: 'App.tsx:3:5' } },
+    {
+      type: 'tenaoshi:query-result',
+      id: 7,
+      documentId: expect.any(String),
+      result: { parentId: 'App.tsx:3:5' },
+    },
   ]);
 });
 

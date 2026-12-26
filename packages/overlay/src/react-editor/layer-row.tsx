@@ -53,6 +53,7 @@ interface LayerRowProps {
   hidden: boolean;
   blocked: boolean;
   invisible: boolean;
+  previewReady: boolean;
   saving: boolean;
   movable: boolean;
   peers?: string[];
@@ -78,6 +79,7 @@ export const LayerRow = memo(function LayerRow({
   hidden,
   blocked,
   invisible,
+  previewReady,
   saving,
   movable,
   peers,
@@ -129,7 +131,7 @@ export const LayerRow = memo(function LayerRow({
       <button
         type="button"
         className="layer-select"
-        disabled={invisible}
+        disabled={invisible || !previewReady}
         aria-pressed={selected}
         data-primary={primary}
         aria-keyshortcuts={peers ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}

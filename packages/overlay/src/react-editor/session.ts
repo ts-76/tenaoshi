@@ -64,7 +64,7 @@ import {
 } from './destination-summary.js';
 import type { EditorConfig } from '../editor-html.js';
 import { canReparentLayer } from './layer-reorder.js';
-import { createStagedChanges, type StagedEdit } from './staged.js';
+import { createStagedChanges, type PreviewTarget, type StagedEdit } from './staged.js';
 import {
   assertMigrationCascade,
   authoredInlineDeclarations,
@@ -105,6 +105,12 @@ type Point = { x: number; y: number };
 type ContainerHit = Point & { parentId: string; display?: string; own?: Point };
 type StructureResult = (layers: Layer[]) => Layer | undefined;
 type HistoryAction = 'undo' | 'redo';
+type PreviewIssue = NonNullable<EditorSnapshot['previewIssue']>;
+const retryDelays = [500, 1000, 2000, 4000];
+const probeInterval = 2500;
+const probeDeadline = 7000;
+const recoveryStableAfter = 10000;
+type Timer = ReturnType<typeof setTimeout>;
 
 export function historyErrorMessage(action: HistoryAction, error: unknown) {
   const label = action === 'undo' ? 'Undo' : 'Redo';
@@ -204,7 +210,8 @@ export function createEditorSession(
   const digests = new Map<string, string>();
   const jsxParents = new Map<string, { digest: string; positions: Record<string, number> }>();
   const aliases = new Map<string, string>();
-  const requested = new Set<string>();
+  const requested = new Map<string, number>();
+  let sourceRequest = 0;
   const sourceReads = new Map<string, (digest?: string) => void>();
   const scopeRevisions = new WeakMap<StyleSources, number>();
   const restoredFiles = new Set<string>();
@@ -224,21 +231,52 @@ export function createEditorSession(
   const containerQueries = new Map<string, (hit?: ContainerHit) => void>();
   let clipboard: string | undefined;
   // Select the result of a structural edit once the preview shows the edited tree.
-  let restoreStructure: { pick: StructureResult; before: string; expires: number } | undefined;
+  let restoreStructure:
+    | { pick: StructureResult; before: string; expires: number; instanceId?: string }
+    | undefined;
   let insertGesture: object | undefined;
   let drawing:
     | { start: Point; hit: Promise<ContainerHit | undefined>; source?: string }
     | undefined;
   let frame: HTMLIFrameElement | null = null;
+  let documentChallenge: string | undefined;
+  let documentDeadline: Timer | undefined;
+  let verifyingLoad = false;
+  let renderDuringLoad = false;
+  let challengeSequence = 0;
+  let previewRetry: Timer | undefined;
+  let previewAttempts = 0;
+  let failedPreviewUrl: string | undefined;
+  let healthySince: number | undefined;
+  let previewRevision = 0;
+  let socketRetry: Timer | undefined;
+  let socketDeadline: Timer | undefined;
+  let socketAttempts = 0;
+  let connectionProbe: { id: number; deadline: Timer } | undefined;
+  let running = false;
+  let upstreamListening = true;
   let socket: WebSocket | null = null;
   let remapsWaitingForRender: SelectionRemap[][] = [];
-  let held: MessageEvent[] = [];
+  let held: { event: MessageEvent; rendered: boolean }[] = [];
   let replayStaged = false;
   let inlineEditEpoch = 0;
   const sourcePreviews = new Map<string, { finish(result?: PreviewReply): void }>();
   let treeSignature = '';
-  let restoreIndex: number | undefined;
-  let selectAfterRender: { source: string; parent: boolean } | undefined;
+  let selectionRevision: { instanceId: string; source: string; digest: string } | undefined;
+  let selectionToRestore:
+    | {
+        source: string;
+        digest?: string;
+        unique: boolean;
+        path: string;
+        suffix?: string;
+        instanceId?: string;
+      }
+    | undefined;
+  let draftNeedsReview = false;
+  let recheckingDocument: string | undefined;
+  let selectionDeadline: Timer | undefined;
+  let selectAfterRender: { source: string; parent: boolean; instanceId?: string } | undefined;
   let layerSelection: { source: string; instanceId: string; expires: number } | undefined;
   // A right-click on selection chrome that lies over another element opens the menu for that element.
   let menuAfterSelect: { point: Point; expires: number } | undefined;
@@ -282,7 +320,7 @@ export function createEditorSession(
     actionError: null,
   };
 
-  function update(change: Partial<EditorSnapshot>) {
+  function update(change: Partial<EditorSnapshot>, recoveredGuideTarget = false) {
     if (
       change.previewReady === false ||
       change.previewPath !== undefined ||
@@ -342,7 +380,7 @@ export function createEditorSession(
       };
     }
     if (wasMultiple !== snapshot.selectedIds.length > 1) syncOverlayMode();
-    staged.syncGuideTarget();
+    staged.syncGuideTarget(recoveredGuideTarget);
     listeners.forEach((listener) => listener());
   }
 
@@ -414,7 +452,147 @@ export function createEditorSession(
       ).measurement,
   );
   const sendToPreview = (message: object) =>
-    frame?.contentWindow?.postMessage(message, preview.origin);
+    frame?.contentWindow?.postMessage(
+      { ...message, documentId: snapshot.previewDocumentId },
+      preview.origin,
+    );
+
+  function clearDocumentProbe() {
+    documentChallenge = undefined;
+    verifyingLoad = false;
+    clearTimeout(documentDeadline);
+  }
+
+  function verifyFrame(replace = false) {
+    if (!frame || !running || (documentChallenge && !replace)) return;
+    clearTimeout(documentDeadline);
+    const challenge = globalThis.crypto?.randomUUID?.() ?? String(++challengeSequence);
+    documentChallenge = challenge;
+    documentDeadline = setTimeout(() => {
+      clearDocumentProbe();
+      if (!document.hidden) failPreview(upstreamListening ? 'timeout' : 'connection');
+    }, probeDeadline);
+    frame.contentWindow?.postMessage(
+      {
+        type: 'tenaoshi:probe-preview',
+        challenge,
+        currentDocument: snapshot.previewDocumentId ?? '',
+        refreshTree: verifyingLoad,
+        selectedInstance: snapshot.selection?.instanceId,
+      },
+      preview.origin,
+    );
+  }
+
+  function leaveDocument() {
+    clearDocumentProbe();
+    renderDuringLoad = false;
+    recheckingDocument = undefined;
+    healthySince = undefined;
+    clearTimeout(selectionDeadline);
+    if (snapshot.previewDocumentId) {
+      const selected = snapshot.selection;
+      if (selected && !selectionToRestore) {
+        selectionToRestore = {
+          source: selected.source,
+          digest:
+            selectionRevision?.instanceId === selected.instanceId &&
+            selectionRevision.source === selected.source
+              ? selectionRevision.digest
+              : undefined,
+          unique: selected.sharedInstances === 1 && snapshot.selectedIds.length === 1,
+          path: snapshot.previewPath,
+          suffix: snapshot.previewSuffix,
+        };
+      }
+      if (selectionToRestore) selectionToRestore.instanceId = undefined;
+      if (snapshot.hasDraft) draftNeedsReview = true;
+      staged.invalidateReview();
+      setInsertTool(null);
+      layerSelection = undefined;
+      menuAfterSelect = undefined;
+    }
+    selectionRevision = undefined;
+    if (snapshot.previewDocumentId) sharing.departed(snapshot.previewDocumentId);
+    inspectorReads.forEach((request) => {
+      if (request.channel === 'preview') request.finish();
+    });
+    landingQueries.forEach((complete) => complete());
+    containerQueries.forEach((complete) => complete());
+    update({ previewDocumentId: undefined, previewReady: false, sourceReady: false });
+  }
+
+  function stopPreviewRetry() {
+    clearTimeout(previewRetry);
+    previewRetry = undefined;
+  }
+
+  function reloadPreview() {
+    stopPreviewRetry();
+    if (!frame) return;
+    const url =
+      failedPreviewUrl ??
+      (snapshot.previewSuffix !== undefined
+        ? comparisonUrl(preview.href, snapshot.previewPath, snapshot.previewSuffix)
+        : (snapshot.previewReload?.url ?? frame.src));
+    leaveDocument();
+    update({ previewRetrying: true, previewReload: { revision: ++previewRevision, url } });
+  }
+
+  function failPreview(issue: PreviewIssue) {
+    if (snapshot.previewDocumentId) leaveDocument();
+    update({ previewIssue: issue });
+    if (previewRetry) return;
+    const delay = retryDelays[previewAttempts];
+    if (delay === undefined || snapshot.connection !== 'ready') {
+      update({ previewRetrying: false });
+      return;
+    }
+    previewRetry = setTimeout(() => {
+      previewAttempts++;
+      reloadPreview();
+    }, delay);
+    update({ previewRetrying: true });
+  }
+
+  function draftInstance(target: PreviewTarget) {
+    const matches = findLayers(snapshot.layers, target.source);
+    const mounted =
+      target.documentId === snapshot.previewDocumentId &&
+      matches.find((layer) => layer.instanceId === target.instanceId);
+    if (mounted) return mounted.instanceId;
+    if ((!target.unique && !target.restored) || matches.length !== 1) return;
+    const original = sourceRef(target.source);
+    const current = sourceRef(matches[0].id);
+    if (!current?.hash || current.hash === original?.hash) return matches[0].instanceId;
+  }
+
+  function replayStagedDraft(documentId: string) {
+    const { applying, review } = staged.getSnapshot();
+    if (!snapshot.previewReady || snapshot.previewDocumentId !== documentId || applying) return;
+    replayStaged = staged.previewTargets().some((target) => !draftInstance(target));
+    staged.replay((target) => {
+      if (snapshot.previewReady && snapshot.previewDocumentId === documentId)
+        return draftInstance(target);
+    });
+    if (
+      draftNeedsReview &&
+      snapshot.connection === 'ready' &&
+      (review.status === 'idle' ||
+        review.status === 'stale' ||
+        (review.status === 'error' && !replayStaged))
+    )
+      void staged.review();
+  }
+
+  function previewCanSave() {
+    return (
+      snapshot.previewReady &&
+      !verifyingLoad &&
+      !snapshot.reconcilingPreview &&
+      !snapshot.previewIssue
+    );
+  }
 
   function previewBatch(edits: StagedEdit[]) {
     return requestDiff({ type: 'preview-batch', edits });
@@ -490,6 +668,12 @@ export function createEditorSession(
       requestDiff({ type: 'preview-batch', edits, draftId, strict }),
     onDraft: drafts?.setStaged,
     async apply(edits, reviewId, guided) {
+      if (draftNeedsReview && staged.previewTargets().some((target) => !draftInstance(target)))
+        throw new Error(
+          'A staged preview target could not be matched. Check Project Health and review the draft.',
+        );
+      // The approved proposal uses the server's reviewed revisions, which may
+      // differ from the original draft when the user reviewed external edits.
       let receipt: HistoryReceipt | undefined;
       await submit(
         { type: 'batch-edit', edits, reviewId, guided },
@@ -502,6 +686,7 @@ export function createEditorSession(
       return receipt;
     },
     guideSelection() {
+      if (selectionToRestore) return null;
       const {
         selection,
         selectedIds,
@@ -526,6 +711,7 @@ export function createEditorSession(
       ]);
     },
     onChange: (state) => {
+      if (state.count === 0) draftNeedsReview = false;
       const firstEditActive = Boolean(state.guide);
       if (firstEditActive !== Boolean(snapshot.firstEditActive)) {
         inlineEditEpoch++;
@@ -651,8 +837,9 @@ export function createEditorSession(
 
   function requestSource(file: string) {
     if (snapshot.connection !== 'ready' || requested.has(file)) return;
-    requested.add(file);
-    send({ type: 'get-tree', file });
+    const requestId = ++sourceRequest;
+    requested.set(file, requestId);
+    send({ type: 'get-tree', file, requestId });
   }
 
   function layerRevision(file: string) {
@@ -677,8 +864,22 @@ export function createEditorSession(
   function refreshMapping() {
     const source = snapshot.selection && sourceRef(snapshot.selection.source);
     const digest = source && !restoredFiles.has(source.file) && digests.get(source.file);
-    if (snapshot.sourceReady !== !!digest) update({ sourceReady: !!digest });
+    const ready =
+      !!digest &&
+      previewCanSave() &&
+      snapshot.connection === 'ready' &&
+      !!snapshot.selection &&
+      snapshot.selectedIds.includes(snapshot.selection.instanceId);
+    if (snapshot.sourceReady !== ready) update({ sourceReady: ready });
     const selection = snapshot.selection;
+    if (
+      ready &&
+      selection &&
+      digest &&
+      (selectionRevision?.instanceId !== selection.instanceId ||
+        selectionRevision.source !== selection.source)
+    )
+      selectionRevision = { instanceId: selection.instanceId, source: selection.source, digest };
     const removableAutoLayout =
       !!selection &&
       snapshot.selectedIds.length === 1 &&
@@ -704,7 +905,7 @@ export function createEditorSession(
     else write.resolve();
     const messages = held;
     held = [];
-    messages.forEach(receivePreview);
+    messages.forEach(({ event, rendered }) => receivePreview(event, rendered));
   }
 
   const transport = createMutationTransport({
@@ -729,6 +930,15 @@ export function createEditorSession(
 
   function receiveServer(event: MessageEvent) {
     const message = JSON.parse(event.data);
+    if (message.type === 'preview-connection-check') {
+      if (message.requestId !== connectionProbe?.id) return;
+      clearConnectionProbe();
+      const wasListening = upstreamListening;
+      upstreamListening = message.listening === true;
+      if (!upstreamListening && snapshot.previewIssue !== 'connection') failPreview('connection');
+      if (upstreamListening && !wasListening) verifyFrame();
+      return;
+    }
     if (message.type === 'external-source-change' && typeof message.file === 'string') {
       staged.invalidateReview();
       update({
@@ -749,9 +959,17 @@ export function createEditorSession(
       });
     if (message.type === 'preview-read') return void sharing.answer(message, sendToPreview);
     if (message.type === 'authenticated') {
-      update({ connection: 'ready', error: null });
+      const reconnect = socketAttempts > 0;
+      socketAttempts = 0;
+      clearTimeout(socketDeadline);
+      update({ connection: 'ready', reconnecting: false, error: null });
       transport.connected();
       send({ type: 'GET_HISTORY' });
+      if (reconnect) {
+        staged.recapture();
+        previewAttempts = 0;
+        reloadPreview();
+      }
       refreshMapping();
     } else if (
       message.type === 'HISTORY_UPDATE' &&
@@ -760,7 +978,10 @@ export function createEditorSession(
     ) {
       update({
         historyNotice:
-          message.revision !== snapshot.history?.revision ? undefined : snapshot.historyNotice,
+          message.revision !== snapshot.history?.revision &&
+          !snapshot.historyNotice?.startsWith('Save not confirmed.')
+            ? undefined
+            : snapshot.historyNotice,
         recent: message.recent,
         history: {
           revision: message.revision,
@@ -772,6 +993,8 @@ export function createEditorSession(
       });
     } else if (message.type === 'tree') {
       const requestedFile = message.requestedFile ?? (message.error ? message.file : undefined);
+      if (message.requestId !== undefined && requested.get(requestedFile) !== message.requestId)
+        return;
       const complete = requestedFile && sourceReads.get(requestedFile);
       if (requestedFile) requested.delete(requestedFile);
       if (typeof message.file === 'string' && typeof message.digest === 'string') {
@@ -826,6 +1049,12 @@ export function createEditorSession(
               ? undefined
               : mapping.remap(clipboard, remaps);
         }
+        // Only an acknowledgement touching the selected file can advance its captured revision.
+        if (
+          selection &&
+          files.some(({ path }) => canonical(path) === sourceRef(selection.source)?.file)
+        )
+          selectionRevision = undefined;
         pending.applied(remaps, files, message.historyReceipt);
         update({ styleRulesRevision: snapshot.styleRulesRevision + 1 });
         refreshMapping();
@@ -871,9 +1100,159 @@ export function createEditorSession(
     return title.trim().slice(0, 120) || 'Live preview';
   }
 
-  function receivePreview(event: MessageEvent) {
+  function acceptDocument(data: {
+    documentId: string;
+    path?: string;
+    suffix?: string;
+    title?: string;
+  }) {
+    leaveDocument();
+    failedPreviewUrl = undefined;
+    sharing.ready(data.documentId);
+    replayStaged = true;
+    const needsRecheck = !!selectionToRestore && !selectAfterRender && !restoringStructure();
+    healthySince = Date.now();
+    if (!needsRecheck) selectionToRestore = undefined;
+    stopPreviewRetry();
+    update({
+      ...previewViewport(data),
+      previewReady: false,
+      previewDocumentId: data.documentId,
+      previewIssue: undefined,
+      previewRetrying: false,
+      reconcilingPreview: needsRecheck,
+      ...(needsRecheck && { selection: null }),
+      hovered: null,
+      sourceReady: false,
+      selectedIds: [],
+      contextMenu: null,
+      previewScrolling: false,
+      title: previewTitle(typeof data.title === 'string' ? data.title : ''),
+    });
+    sendToPreview({ type: 'tenaoshi:enable-editor-shortcuts' });
+    sendToPreview({ type: 'tenaoshi:set-inline-edit-epoch', epoch: inlineEditEpoch });
+    syncOverlayMode();
+    if (snapshot.interacting)
+      sendToPreview({ type: 'tenaoshi:set-interaction-mode', enabled: true });
+    if (needsRecheck)
+      selectionDeadline = setTimeout(() => {
+        if (snapshot.previewDocumentId === data.documentId)
+          void reconcileSelection(data.documentId, true);
+      }, 2500);
+    sharing.verify(sendToPreview);
+  }
+
+  async function reconcileSelection(documentId: string, deadline = false) {
+    const previous = selectionToRestore;
+    if (!previous || recheckingDocument === documentId) return;
+    if (
+      !deadline &&
+      previous.unique &&
+      previous.digest &&
+      findLayers(snapshot.layers, previous.source).length !== 1
+    )
+      return;
+    clearTimeout(selectionDeadline);
+    recheckingDocument = documentId;
+    const ref = sourceRef(previous.source);
+    if (ref && previous.unique && previous.digest) {
+      digests.delete(ref.file);
+      requested.delete(ref.file);
+    }
+    const digest = ref && previous.unique && previous.digest && (await layerRevision(ref.file));
+    if (recheckingDocument !== documentId || previous !== selectionToRestore) return;
+    const matches = findLayers(snapshot.layers, previous.source);
+    const match = matches.length === 1 ? matches[0] : undefined;
+    const stamp = match && sourceRef(match.id);
+    if (
+      match &&
+      digest === previous.digest &&
+      !!digest &&
+      (!stamp?.hash || stamp.hash === ref?.hash)
+    ) {
+      previous.instanceId = match.instanceId;
+      selectionDeadline = setTimeout(() => {
+        if (selectionToRestore === previous && snapshot.previewDocumentId === documentId)
+          cancelSelectionRecovery();
+      }, 2500);
+      sendToPreview({
+        type: 'tenaoshi:select-element-by-id',
+        id: match.id,
+        instanceId: match.instanceId,
+      });
+    } else {
+      clearSelectionRecovery();
+      update({
+        reconcilingPreview: false,
+        ...(ref && {
+          actionError:
+            'The previous selection could not be matched. Select the current element or check Project Health.',
+        }),
+      });
+    }
+  }
+
+  function clearSelectionRecovery() {
+    selectionToRestore = undefined;
+    recheckingDocument = undefined;
+    clearTimeout(selectionDeadline);
+  }
+
+  function cancelSelectionRecovery() {
+    clearSelectionRecovery();
+    update({ reconcilingPreview: false });
+  }
+
+  function receivePreview(event: MessageEvent, heldRender = false) {
     if (!trustedWindowMessage(event, frame?.contentWindow, preview.href)) return;
     const data = event.data;
+    if (data.type === 'tenaoshi:ready') {
+      if (data.documentId !== snapshot.previewDocumentId) verifyFrame(true);
+      return;
+    }
+    if (data.type === 'tenaoshi:verified-document') {
+      sharing.verified(data.documentId, data.challenge);
+      return;
+    }
+    if (data.type === 'tenaoshi:preview-probed') {
+      if (
+        !documentChallenge ||
+        data.challenge !== documentChallenge ||
+        typeof data.documentId !== 'string'
+      )
+        return;
+      clearDocumentProbe();
+      if (data.buildError) {
+        const viewport = previewViewport(data);
+        // Keep the retry destination without accepting the failed document as editable.
+        if (viewport)
+          failedPreviewUrl = comparisonUrl(
+            preview.href,
+            viewport.previewPath,
+            viewport.previewSuffix,
+          );
+        failPreview('build');
+        return;
+      }
+      if (!upstreamListening) return;
+      if (data.documentId !== snapshot.previewDocumentId) acceptDocument(data);
+      else if (
+        snapshot.previewReady &&
+        healthySince !== undefined &&
+        Date.now() - healthySince >= recoveryStableAfter
+      )
+        previewAttempts = 0;
+      return;
+    }
+    if (!snapshot.previewDocumentId || data.documentId !== snapshot.previewDocumentId) return;
+    if (data.type === 'tenaoshi:document-departed') {
+      leaveDocument();
+      return;
+    }
+    if (verifyingLoad) {
+      if (data.type === 'tenaoshi:dom-tree' && data.rendered) renderDuringLoad = true;
+      return;
+    }
     if (data.type === 'tenaoshi:asset-paste') {
       pasteAsset(data);
       return;
@@ -883,7 +1262,6 @@ export function createEditorSession(
       return;
     }
     if (data.type === 'tenaoshi:annotation-viewport') {
-      if (data.documentId && data.documentId !== snapshot.previewDocumentId) return;
       const viewport = previewViewport(data);
       if (!viewport || !Number.isFinite(data.x) || !Number.isFinite(data.y)) return;
       const title = typeof data.title === 'string' ? previewTitle(data.title) : snapshot.title;
@@ -920,65 +1298,22 @@ export function createEditorSession(
       );
       return;
     }
+    const treeMessage = data.type === 'tenaoshi:dom-tree';
+    const rendered = treeMessage && (heldRender || !!data.rendered || renderDuringLoad);
+    if (treeMessage) renderDuringLoad = false;
     if (
       pending &&
-      (pending.history || held.length || (data.type === 'tenaoshi:dom-tree' && data.rendered)) &&
-      [
-        'tenaoshi:ready',
-        'tenaoshi:dom-tree',
-        'tenaoshi:overlay',
-        'tenaoshi:clear-selection',
-      ].includes(data.type)
+      (pending.history || held.length || rendered) &&
+      ['tenaoshi:dom-tree', 'tenaoshi:overlay', 'tenaoshi:clear-selection'].includes(data.type)
     ) {
-      held.push(event);
+      held.push({ event, rendered });
       return;
     }
-    if (data.type === 'tenaoshi:document-departed') {
-      sharing.departed(data.documentId);
-      if (snapshot.previewDocumentId === data.documentId) update({ previewDocumentId: undefined });
-      return;
-    }
-    if (data.type === 'tenaoshi:verified-document') {
-      sharing.verified(data.documentId, data.challenge);
-      return;
-    }
-    if (data.type === 'tenaoshi:ready') {
-      if (data.documentId) {
-        sharing.ready(data.documentId);
-        sharing.verify(sendToPreview);
-      }
-      replayStaged = true;
-      const selected = snapshot.selection;
-      // The bridge assigns new identities on a full iframe reload. Restore the same source occurrence,
-      // unless a structural edit is choosing the layer to select once the new tree renders.
-      restoreIndex =
-        selected && !selectAfterRender && !restoringStructure()
-          ? Math.max(
-              0,
-              findLayers(snapshot.layers, selected.source, true).findIndex(
-                (layer) => layer.instanceId === selected.instanceId,
-              ),
-            )
-          : undefined;
-      update({
-        ...previewViewport(data),
-        previewReady: true,
-        previewDocumentId: data.documentId,
-        hovered: null,
-        sourceReady: false,
-        selectedIds: [],
-        contextMenu: null,
-        previewScrolling: false,
-        title: previewTitle(typeof data.title === 'string' ? data.title : ''),
-      });
-      sendToPreview({ type: 'tenaoshi:enable-editor-shortcuts' });
-      sendToPreview({ type: 'tenaoshi:set-inline-edit-epoch', epoch: inlineEditEpoch });
-      syncOverlayMode();
-      if (snapshot.interacting)
-        sendToPreview({ type: 'tenaoshi:set-interaction-mode', enabled: true });
-    } else if (data.type === 'tenaoshi:dom-tree' && Array.isArray(data.tree)) {
+    if (treeMessage && Array.isArray(data.tree)) {
       sharing.tree(data.documentId);
-      if (data.rendered) {
+      const firstTree = !snapshot.previewReady;
+      if (firstTree) update({ previewReady: true });
+      if (rendered) {
         remapsWaitingForRender = [];
         restoredFiles.clear();
         update({ styleRulesRevision: snapshot.styleRulesRevision + 1 });
@@ -994,7 +1329,7 @@ export function createEditorSession(
           // Removing an unstamped node also changes the tree. On these updates, keep
           // IDs not yet listed in the previous tree until the preview reports them.
           const mounted = snapshot.selectedIds.filter(
-            (id) => layerPath(data.tree, id) || (!data.rendered && !layerPath(snapshot.layers, id)),
+            (id) => layerPath(data.tree, id) || (!rendered && !layerPath(snapshot.layers, id)),
           );
           if (mounted.length !== snapshot.selectedIds.length) {
             const keepPrimary =
@@ -1037,47 +1372,44 @@ export function createEditorSession(
         }
         refreshMapping();
       }
-      if (replayStaged && data.rendered && data.tree.length) {
-        replayStaged = false;
-        if (!staged.getSnapshot().applying)
-          staged.replay((source, knownInstance) => {
-            // A clean review may release this replay after a later render.
-            if (!snapshot.previewReady || replayStaged) return;
-            const matches = findLayers(snapshot.layers, source);
-            return matches.length === 1
-              ? matches[0].instanceId
-              : matches.find((layer) => layer.instanceId === knownInstance)?.instanceId;
-          });
-      }
-      if (data.rendered && restoreStructure && Date.now() > restoreStructure.expires)
+      if ((firstTree || rendered) && selectionToRestore && snapshot.connection === 'ready')
+        void reconcileSelection(data.documentId);
+      if (replayStaged && (firstTree || rendered) && data.tree.length)
+        replayStagedDraft(data.documentId);
+      if (rendered && restoreStructure && Date.now() > restoreStructure.expires)
         restoreStructure = undefined;
       // Vite's reload reports an empty tree, and a render of the old tree can arrive first. Its sources
       // may already equal remapped ones (after Delete, B takes A's old column), so wait for a changed tree.
       if (
-        data.rendered &&
+        rendered &&
         restoreStructure &&
         data.tree.length &&
         layerShape(data.tree) !== restoreStructure.before
       ) {
         const layer = restoreStructure.pick(data.tree);
-        restoreStructure = undefined;
-        restoreIndex = undefined;
-        if (layer)
-          sendToPreview({
-            type: 'tenaoshi:select-element-by-id',
-            id: layer.id,
-            instanceId: layer.instanceId,
-          });
-        return;
+        if (layer) {
+          // Keep the intent until the bridge selects the result. If HMR replaces
+          // this document before the reply, the fresh tree can attempt it again.
+          if (restoreStructure.instanceId !== layer.instanceId) {
+            restoreStructure.instanceId = layer.instanceId;
+            sendToPreview({
+              type: 'tenaoshi:select-element-by-id',
+              id: layer.id,
+              instanceId: layer.instanceId,
+            });
+          }
+          return;
+        }
       }
-      if (data.rendered && selectAfterRender) {
-        const anchor = findLayers(data.tree, selectAfterRender.source)[0];
+      if (rendered && selectAfterRender) {
+        const anchors = findLayers(data.tree, selectAfterRender.source);
+        const anchor = anchors.length === 1 ? anchors[0] : undefined;
         const layer =
           anchor && selectAfterRender.parent
             ? layerPath(data.tree, anchor.instanceId)?.at(-2)
             : anchor;
-        if (layer) {
-          selectAfterRender = undefined;
+        if (layer && selectAfterRender.instanceId !== layer.instanceId) {
+          selectAfterRender.instanceId = layer.instanceId;
           sendToPreview({
             type: 'tenaoshi:select-element-by-id',
             id: layer.id,
@@ -1085,7 +1417,7 @@ export function createEditorSession(
           });
         }
       }
-      if (data.rendered && layerSelection && Date.now() <= layerSelection.expires) {
+      if (rendered && layerSelection && Date.now() <= layerSelection.expires) {
         // A click can arrive as Vite replaces the frame, before the new instance list is available.
         // Retry a distinct authored target once per rendered instance. Shift-click is never replayed.
         const source = layerSelection.source;
@@ -1095,7 +1427,6 @@ export function createEditorSession(
         if (matches.length === 1 && matches[0].instanceId !== layerSelection.instanceId) {
           const [layer] = matches;
           layerSelection.instanceId = layer.instanceId;
-          restoreIndex = undefined;
           sendToPreview({
             type: 'tenaoshi:select-element-by-id',
             id: layer.id,
@@ -1105,24 +1436,22 @@ export function createEditorSession(
           return;
         }
       }
-      if (restoreIndex !== undefined && snapshot.selection && data.tree.length) {
-        const layer = findLayers(data.tree, snapshot.selection.source)[restoreIndex];
-        if (layer) {
-          restoreIndex = undefined;
-          sendToPreview({
-            type: 'tenaoshi:select-element-by-id',
-            id: layer.id,
-            instanceId: layer.instanceId,
-          });
-        }
-      }
     } else if (data.type === 'tenaoshi:overlay' && typeof data.instanceId === 'string') {
       if (data.isHover) {
         if (snapshot.hovered !== data.instanceId) update({ hovered: data.instanceId });
         return;
       }
       if (typeof data.source !== 'string' || !data.computedStyles) return;
+      if (snapshot.reconcilingPreview && data.refresh) return;
       if (selectAfterRender && data.refresh) return;
+      if (!data.refresh) {
+        // A newly chosen element supersedes our queued automatic selection.
+        // A probe can also echo an existing selection without user input.
+        if (!data.selectionSnapshot || selectAfterRender?.instanceId === data.instanceId)
+          selectAfterRender = undefined;
+        if (!data.selectionSnapshot || restoreStructure?.instanceId === data.instanceId)
+          restoreStructure = undefined;
+      }
       const source = liveSource(data.source);
       // A remount can replace a selected DOM node without reloading the iframe. The bridge
       // publishes the new tree first. Never revive a cleared selection or guess among repeats.
@@ -1149,10 +1478,21 @@ export function createEditorSession(
           if (matches.length !== 1 || matches[0].instanceId !== data.instanceId) return;
         }
       }
-      restoreIndex = undefined;
       const file = sourceRef(source)?.file;
       if (file && restoredFiles.has(file)) return;
-      if (!data.refresh) layerSelection = undefined;
+      const previous = snapshot.reconcilingPreview ? selectionToRestore : undefined;
+      const recoveredGuideTarget =
+        !!previous &&
+        previous.instanceId === data.instanceId &&
+        previous.source === source &&
+        previous.path === snapshot.previewPath &&
+        previous.suffix === snapshot.previewSuffix &&
+        !data.isShift;
+      if (previous) clearSelectionRecovery();
+      if (!data.refresh) {
+        layerSelection = undefined;
+        selectionRevision = undefined;
+      }
       const selectedIds =
         !replaced && (data.isShift || data.refresh)
           ? [...new Set([...snapshot.selectedIds, data.instanceId])]
@@ -1169,7 +1509,8 @@ export function createEditorSession(
             selectedStyles[id] = { ...selectedStyles[id], display };
         }
       }
-      update({
+      const selectionChange: Partial<EditorSnapshot> = {
+        ...(previous && { reconcilingPreview: false }),
         selection: {
           instanceId: data.instanceId,
           source,
@@ -1226,7 +1567,8 @@ export function createEditorSession(
           : {}),
         error: null,
         ...(data.refresh ? {} : { actionError: null }),
-      });
+      };
+      update(selectionChange, recoveredGuideTarget);
       refreshMapping();
       const pendingMenu = !data.refresh && !data.isShift ? menuAfterSelect : undefined;
       if (pendingMenu) {
@@ -1235,6 +1577,11 @@ export function createEditorSession(
           update({ contextMenu: { ...pendingMenu.point, instanceId: data.instanceId } });
       }
     } else if (data.type === 'tenaoshi:clear-selection') {
+      if (data.fromPointer) {
+        selectAfterRender = undefined;
+        restoreStructure = undefined;
+        if (snapshot.reconcilingPreview) cancelSelectionRecovery();
+      }
       const previous = snapshot.selection;
       let restore: Layer | undefined;
       if (data.ambiguousInstanceId) {
@@ -1248,7 +1595,6 @@ export function createEditorSession(
           return;
         restore = savedReplacement(previous, 'ambiguous');
       }
-      restoreIndex = undefined;
       menuAfterSelect = undefined;
       update({
         selection: null,
@@ -1357,14 +1703,20 @@ export function createEditorSession(
         reject(new Error('Finish or skip the first edit guide first.'));
         return;
       }
-      if (snapshot.connection !== 'ready' || pending) {
-        reject(new Error('Tenaoshi is disconnected or another change is saving.'));
+      if (snapshot.connection !== 'ready' || pending || (!history && !previewCanSave())) {
+        reject(
+          new Error(
+            'Wait for the preview to reconnect and match the current source before saving.',
+          ),
+        );
         return;
       }
       const id = crypto.randomUUID();
       const timer = setTimeout(() => {
-        finish('Tenaoshi did not confirm the save. Reload the editor to check the current source.');
         socket?.close();
+        held = [];
+        transport.disconnected();
+        finish('Check the current source before retrying this change.');
       }, 12000);
       pending = { id, applied, history, resolve, reject, timer };
       update({ saving: true });
@@ -1405,6 +1757,8 @@ export function createEditorSession(
         source: target.previewSource,
         instanceId: target.instanceId,
         originalText,
+        documentId: snapshot.previewDocumentId,
+        unique: findLayers(snapshot.layers, target.source, true).length === 1,
         omitFromRecovery: change.type === 'text' && !canRecoverText(target),
       });
       return;
@@ -2952,7 +3306,6 @@ export function createEditorSession(
         if (replacementSource) {
           selectAfterRender = { source: mapping.remap(replacementSource, remaps), parent: false };
         }
-        restoreIndex = undefined;
         update({
           selection: null,
           selectedIds: [],
@@ -3005,9 +3358,9 @@ export function createEditorSession(
           }
           // The restored snapshots do not have selection remaps. Discard old source positions.
           remapsWaitingForRender = [];
-          restoreIndex = undefined;
           selectAfterRender = undefined;
           restoreStructure = undefined;
+          cancelSelectionRecovery();
           update({
             selection: null,
             selectedIds: [],
@@ -3175,7 +3528,6 @@ export function createEditorSession(
       if (parent && parent !== from.at(-2)) requireUnlocked([parent.instanceId]);
       requireUnlocked([move.id, targetId]);
       await submit({ type: 'batch-edit', edits: [...styleEdits, structuralEdit] }, (remaps) => {
-        restoreIndex = undefined;
         selectAfterRender = { source: mapping.remap(move.source, remaps), parent: false };
       });
     } catch (error) {
@@ -3297,7 +3649,6 @@ export function createEditorSession(
   }
 
   function selectStructureResult(pick: StructureResult) {
-    restoreIndex = undefined;
     selectAfterRender = undefined;
     // Applied runs before the held renders of the edited file, so the snapshot is still the old tree.
     restoreStructure = { pick, before: layerShape(snapshot.layers), expires: Date.now() + 5000 };
@@ -3640,6 +3991,132 @@ export function createEditorSession(
     if (action === 'copy') markLayerCopy();
     else event.preventDefault();
     runShortcut(action);
+  }
+
+  let refreshToken = false;
+  let refreshingToken: AbortController | undefined;
+  let probeNumber = 0;
+
+  function clearConnectionProbe() {
+    clearTimeout(connectionProbe?.deadline);
+    connectionProbe = undefined;
+  }
+
+  function checkConnections() {
+    if (snapshot.connection !== 'ready' || document.hidden) return;
+    if (!connectionProbe) {
+      const id = ++probeNumber;
+      const current = socket;
+      connectionProbe = {
+        id,
+        deadline: setTimeout(() => {
+          clearConnectionProbe();
+          if (!document.hidden && socket === current) current?.close();
+        }, probeDeadline),
+      };
+      send({ type: 'preview-connection-check', requestId: id });
+    }
+    if (upstreamListening && (snapshot.previewDocumentId || previewAttempts < retryDelays.length))
+      verifyFrame();
+  }
+
+  function stopRequests() {
+    sourceReads.forEach((complete) => complete());
+    sourcePreviews.forEach((request) => request.finish());
+    landingQueries.forEach((complete) => complete());
+    inspectorReads.forEach((request) => request.finish());
+    containerQueries.forEach((complete) => complete());
+  }
+
+  function retrySocket() {
+    const delay = retryDelays[socketAttempts];
+    update({ connection: 'disconnected', reconnecting: delay !== undefined });
+    if (delay === undefined) return;
+    socketRetry = setTimeout(() => {
+      socketAttempts++;
+      void connectSocket();
+    }, delay);
+  }
+
+  async function connectSocket() {
+    if (!running || socket || refreshingToken) return;
+    update({ connection: 'connecting', reconnecting: socketAttempts > 0 });
+    if (refreshToken && config.workspaceId) {
+      // The same origin already provides the editor bootstrap. Use a new token
+      // only if the project and preview configuration match this open editor.
+      const controller = new AbortController();
+      refreshingToken = controller;
+      const timeout = setTimeout(() => controller.abort(), probeDeadline);
+      try {
+        const response = await fetch(config.hosted ? '/__tenaoshi/' : '/', {
+          cache: 'no-store',
+          credentials: 'same-origin',
+          redirect: 'error',
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error('Editor bootstrap is unavailable.');
+        const html = await response.text();
+        const bootstrap =
+          /<script id="editor-config" type="application\/json">([^<]*)<\/script>/.exec(html);
+        const next = JSON.parse(bootstrap?.[1] ?? 'null') as EditorConfig | null;
+        if (!running || refreshingToken !== controller) return;
+        if (
+          !next ||
+          next.workspaceId !== config.workspaceId ||
+          next.hosted !== config.hosted ||
+          next.previewUrl !== config.previewUrl ||
+          typeof next.token !== 'string' ||
+          !next.token
+        ) {
+          socketAttempts = retryDelays.length;
+          retrySocket();
+          return;
+        }
+        config.token = next.token;
+        refreshToken = false;
+      } catch {
+        if (running && refreshingToken === controller) retrySocket();
+        return;
+      } finally {
+        clearTimeout(timeout);
+        if (refreshingToken === controller) refreshingToken = undefined;
+      }
+    }
+    let current: WebSocket;
+    try {
+      current = new WebSocket(socketUrl);
+    } catch {
+      retrySocket();
+      return;
+    }
+    socket = current;
+    socketDeadline = setTimeout(() => current.close(), probeDeadline);
+    current.onopen = () => {
+      if (socket === current) send({ type: 'hello', token: config.token });
+    };
+    current.onmessage = (event) => {
+      if (socket === current) receiveServer(event);
+    };
+    current.onclose = (event) => {
+      if (socket !== current) return;
+      socket = null;
+      clearTimeout(socketDeadline);
+      clearConnectionProbe();
+      stopPreviewRetry();
+      transport.disconnected();
+      leaveDocument();
+      stopRequests();
+      requested.clear();
+      digests.clear();
+      jsxParents.clear();
+      held = [];
+      restoreStructure = undefined;
+      selectAfterRender = undefined;
+      refreshToken = event.code === 1008;
+      update({ direct: null, sourceReady: false, previewRetrying: false });
+      finish('Check the current source before retrying this change.');
+      retrySocket();
+    };
   }
 
   return {
@@ -4046,10 +4523,10 @@ export function createEditorSession(
       return previewBatch(saved.entries.map(({ edit }) => edit));
     },
     replayRecoveredStage() {
-      staged.replay((source) => {
-        const candidates = findLayers(snapshot.layers, source);
-        return candidates.length === 1 ? candidates[0].instanceId : undefined;
-      });
+      draftNeedsReview = true;
+      replayStaged = true;
+      const documentId = snapshot.previewDocumentId;
+      if (documentId) replayStagedDraft(documentId);
       void staged.review();
     },
     recoverySelection(selection: Selection): DraftSelection | undefined {
@@ -4167,20 +4644,27 @@ export function createEditorSession(
     prepareLayerMove,
     reorderLayer,
     verifyPreview() {
-      sharing.verify(sendToPreview);
+      // The browser may report load before the bridge's ready signal.
+      // While the new document is unknown, block events from the previous one.
+      verifyingLoad = !!snapshot.previewDocumentId;
+      verifyFrame(true);
     },
     resetBoard() {
-      layerSelection =
-        menuAfterSelect =
-        restoreIndex =
-        restoreStructure =
-        selectAfterRender =
-          undefined;
+      leaveDocument();
+      stopPreviewRetry();
+      previewAttempts = 0;
+      failedPreviewUrl = undefined;
+      selectionToRestore = undefined;
+      layerSelection = menuAfterSelect = restoreStructure = selectAfterRender = undefined;
       setInsertTool(null);
       update({
         previewReady: false,
         previewPath: '/',
-        previewSuffix: '',
+        previewSuffix: undefined,
+        previewReload: undefined,
+        previewIssue: undefined,
+        previewRetrying: false,
+        reconcilingPreview: false,
         previewScroll: { x: 0, y: 0 },
         layers: [],
         protection: layerProtection([]),
@@ -4194,47 +4678,57 @@ export function createEditorSession(
       });
     },
     attachFrame(element: HTMLIFrameElement | null) {
+      if (frame && frame !== element && snapshot.previewDocumentId) leaveDocument();
       frame = element;
     },
+    retryPreview() {
+      if (snapshot.connection !== 'ready') {
+        if (socket) return;
+        clearTimeout(socketRetry);
+        socketAttempts = 1;
+        void connectSocket();
+        return;
+      }
+      previewAttempts = 0;
+      reloadPreview();
+    },
     start() {
+      running = true;
       window.addEventListener('message', receivePreview);
       window.addEventListener('keydown', onKeyDown);
       window.addEventListener('paste', onPaste);
-      socket = new WebSocket(socketUrl);
-      socket.onopen = () => send({ type: 'hello', token: config.token });
-      socket.onmessage = receiveServer;
-      socket.onclose = () => {
-        transport.disconnected();
-        sourceReads.forEach((complete) => complete());
-        sourcePreviews.forEach((request) => request.finish());
-        landingQueries.forEach((complete) => complete());
-        inspectorReads.forEach((request) => request.finish());
-        containerQueries.forEach((complete) => complete());
-        setInsertTool(null);
-        update({ connection: 'disconnected', direct: null });
-        finish(
-          'Tenaoshi disconnected before confirming the save. Reload the editor to check the current source.',
-        );
-      };
+      void connectSocket();
+      verifyFrame();
+      const heartbeat = setInterval(checkConnections, probeInterval);
       return () => {
+        running = false;
+        clearInterval(heartbeat);
+        clearTimeout(socketRetry);
+        clearTimeout(socketDeadline);
+        clearConnectionProbe();
+        stopPreviewRetry();
+        clearDocumentProbe();
+        clearTimeout(selectionDeadline);
         window.removeEventListener('message', receivePreview);
         window.removeEventListener('keydown', onKeyDown);
         window.removeEventListener('paste', onPaste);
-        if (socket) {
-          socket.onclose = null;
-          socket.close();
-        }
-        sourceReads.forEach((complete) => complete());
-        sourcePreviews.forEach((request) => request.finish());
-        landingQueries.forEach((complete) => complete());
-        inspectorReads.forEach((request) => request.finish());
-        containerQueries.forEach((complete) => complete());
-        setInsertTool(null);
+        const current = socket;
+        socket = null;
+        current?.close();
+        refreshingToken?.abort();
+        refreshingToken = undefined;
+        stopRequests();
+        held = [];
+        transport.disconnected();
         finish('The editor closed before the save was confirmed.');
       };
     },
     select(layer: Layer, isShift = false) {
-      if (snapshot.protection.invisible.has(layer.instanceId)) return;
+      if (!snapshot.previewReady || snapshot.protection.invisible.has(layer.instanceId)) return;
+      selectAfterRender = undefined;
+      restoreStructure = undefined;
+      if (snapshot.reconcilingPreview && layerPath(snapshot.layers, layer.instanceId))
+        cancelSelectionRecovery();
       if (snapshot.interacting) setInteractionMode(false);
       const source = liveSource(layer.id);
       layerSelection =

@@ -80,9 +80,11 @@ function connect(layers: Layer[]) {
   const win = new EventTarget();
   const sent: any[] = [];
   const posted: any[] = [];
+  let connections = 0;
   const socket = {
     readyState: 1,
     onopen: () => {},
+    onclose: (_event: CloseEvent) => {},
     onmessage: (_event: MessageEvent) => {},
     send: (value: string) => sent.push(JSON.parse(value)),
     close() {},
@@ -92,6 +94,7 @@ function connect(layers: Layer[]) {
     'WebSocket',
     Object.assign(
       function () {
+        connections++;
         return socket;
       },
       { OPEN: 1 },
@@ -107,8 +110,22 @@ function connect(layers: Layer[]) {
   function server(data: object) {
     socket.onmessage({ data: JSON.stringify(data) } as MessageEvent);
   }
-  function preview(data: object) {
-    win.dispatchEvent(Object.assign(new Event('message'), { source: contentWindow, origin, data }));
+  let documentNumber = 0;
+  function dispatch(data: object) {
+    win.dispatchEvent(
+      Object.assign(new Event('message'), {
+        source: contentWindow,
+        origin,
+        data: { documentId: 'document-' + documentNumber, ...data },
+      }),
+    );
+  }
+  function preview(data: { type: string; [key: string]: unknown }) {
+    if (data.type !== 'tenaoshi:ready') return dispatch(data);
+    documentNumber++;
+    dispatch(data);
+    const { challenge } = posted.at(-1)!;
+    dispatch({ type: 'tenaoshi:preview-probed', challenge });
   }
   function select(target: Layer, isShift = false) {
     preview({
@@ -135,7 +152,18 @@ function connect(layers: Layer[]) {
   server({ type: 'authenticated' });
   preview({ type: 'tenaoshi:ready' });
   preview({ type: 'tenaoshi:dom-tree', tree: layers, rendered: true });
-  return { editor, stop, sent, posted, server, preview, select, saved };
+  return {
+    editor,
+    stop,
+    sent,
+    posted,
+    server,
+    preview,
+    select,
+    saved,
+    connections: () => connections,
+    disconnect: () => socket.onclose({ code: 1006 } as CloseEvent),
+  };
 }
 
 test('groups adjacent siblings via a single transaction, then selects the wrapper after render', async () => {
@@ -164,7 +192,12 @@ test('groups adjacent siblings via a single transaction, then selects the wrappe
       b2 = layer('new-b', 25);
     const group = layer('wrapper', 7, 'div', [a2, b2]);
     const newRoot = layer('new-root', 1, 'main', [group]);
+    f.editor.verifyPreview();
+    const loadProbe = f.posted.at(-1);
     f.preview({ type: 'tenaoshi:dom-tree', tree: [newRoot], rendered: true });
+    f.preview({ type: 'tenaoshi:preview-probed', challenge: loadProbe.challenge });
+    f.preview({ type: 'tenaoshi:dom-tree', tree: [newRoot], rendered: false });
+    expect(f.editor.getSnapshot().layers).toEqual([parent]);
     f.saved(batch.batchId, [
       [parent, newRoot],
       [a, a2],
@@ -175,6 +208,26 @@ test('groups adjacent siblings via a single transaction, then selects the wrappe
       type: 'tenaoshi:select-element-by-id',
       instanceId: group.instanceId,
     });
+
+    // The first command's response is lost to a second full render.
+    const remounted = { ...group, instanceId: 'remounted-wrapper' };
+    const tree = [{ ...newRoot, children: [remounted] }];
+    f.preview({ type: 'tenaoshi:ready' });
+    f.preview({ type: 'tenaoshi:dom-tree', tree, rendered: true });
+    expect(f.posted.at(-1)).toMatchObject({
+      type: 'tenaoshi:select-element-by-id',
+      instanceId: remounted.instanceId,
+    });
+    f.preview({
+      type: 'tenaoshi:overlay',
+      documentId: 'document-1',
+      instanceId: group.instanceId,
+      source: group.id,
+      computedStyles: { tagName: group.name },
+    });
+    expect(f.editor.getSnapshot().selection).toBeNull();
+    f.select(remounted);
+    expect(f.editor.getSnapshot().selection?.instanceId).toBe(remounted.instanceId);
   } finally {
     f.stop();
   }
@@ -506,7 +559,7 @@ test('clears preview markers when all selected instances are replaced', () => {
       rendered: true,
     });
     expect(f.editor.getSnapshot().selectedIds).toEqual([]);
-    expect(f.posted).toContainEqual({ type: 'tenaoshi:clear-selection' });
+    expect(f.posted).toContainEqual({ type: 'tenaoshi:clear-selection', documentId: 'document-1' });
   } finally {
     f.stop();
   }
@@ -682,6 +735,149 @@ test.each([
     expect(f.editor.batchReason(['a', 'b'])).toBeUndefined();
     expect(f.editor.canRunStructureAction('duplicate')).toBe(allowed);
     expect(f.editor.canRunStructureAction('delete')).toBe(allowed);
+  } finally {
+    f.stop();
+  }
+});
+
+test('ignores old iframe replies after a new document is verified on the same window', () => {
+  const current = layer('current', 7);
+  const stale = layer('stale', 20);
+  const f = connect([current]);
+  try {
+    f.preview({ type: 'tenaoshi:ready' });
+    f.preview({ type: 'tenaoshi:dom-tree', tree: [current], rendered: true });
+    f.preview({
+      type: 'tenaoshi:dom-tree',
+      documentId: 'document-1',
+      tree: [stale],
+      rendered: true,
+    });
+    f.preview({
+      type: 'tenaoshi:overlay',
+      documentId: 'document-1',
+      instanceId: stale.instanceId,
+      source: stale.id,
+      computedStyles: { tagName: stale.name },
+    });
+    expect(f.editor.getSnapshot()).toMatchObject({
+      previewDocumentId: 'document-2',
+      layers: [current],
+      selection: null,
+    });
+  } finally {
+    f.stop();
+  }
+});
+
+test('replaces an unanswered startup probe and requests a complete tree again on load', () => {
+  const current = layer('current', 7);
+  const f = connect([current]);
+  try {
+    f.preview({ type: 'tenaoshi:document-departed' });
+    f.editor.verifyPreview();
+    const startup = f.posted.at(-1);
+    f.preview({ type: 'tenaoshi:ready' });
+    const afterReady = f.posted.findLast((message) => message.type === 'tenaoshi:probe-preview');
+    expect(afterReady.challenge).not.toBe(startup.challenge);
+    f.preview({
+      type: 'tenaoshi:preview-probed',
+      documentId: 'document-1',
+      challenge: startup.challenge,
+    });
+    expect(f.editor.getSnapshot().previewDocumentId).toBe('document-2');
+
+    f.editor.verifyPreview();
+    const afterLoad = f.posted.at(-1);
+    expect(afterLoad).toMatchObject({
+      type: 'tenaoshi:probe-preview',
+      currentDocument: 'document-2',
+      refreshTree: true,
+    });
+    f.preview({ type: 'tenaoshi:preview-probed', challenge: afterLoad.challenge });
+    f.preview({ type: 'tenaoshi:dom-tree', tree: [current] });
+    expect(f.editor.getSnapshot()).toMatchObject({ layers: [current], previewReady: true });
+  } finally {
+    f.stop();
+  }
+});
+
+test('limits automatic reconnects and accepts a deliberate manual retry', async () => {
+  vi.useFakeTimers();
+  const f = connect([]);
+  try {
+    f.disconnect();
+    for (const delay of [500, 1000, 2000, 4000]) {
+      await vi.advanceTimersByTimeAsync(delay);
+      f.disconnect();
+    }
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(f.connections()).toBe(5);
+    expect(f.editor.getSnapshot()).toMatchObject({
+      connection: 'disconnected',
+      reconnecting: false,
+    });
+    f.editor.retryPreview();
+    expect(f.connections()).toBe(6);
+    expect(f.editor.getSnapshot().reconnecting).toBe(true);
+  } finally {
+    f.stop();
+    vi.useRealTimers();
+  }
+});
+
+test('keeps retrying the configured page until a preview confirms its actual route', () => {
+  const f = connect([]);
+  const url = origin + '/broken?tab=design#board';
+  try {
+    f.editor.resetBoard();
+    f.editor.attachFrame({ src: url } as HTMLIFrameElement);
+    f.editor.retryPreview();
+    expect(f.editor.getSnapshot().previewReload?.url).toBe(url);
+    f.editor.retryPreview();
+    expect(f.editor.getSnapshot().previewReload?.url).toBe(url);
+  } finally {
+    f.stop();
+  }
+});
+
+test('uses server history during ordinary iframe navigation', async () => {
+  const f = connect([]);
+  try {
+    f.server({ type: 'HISTORY_UPDATE', currentIndex: 0, stack: [{}], revision: 'history' });
+    f.preview({ type: 'tenaoshi:document-departed' });
+    expect(f.editor.getSnapshot().previewReady).toBe(false);
+    const undo = f.editor.changeHistory('undo');
+    const request = f.sent.at(-1);
+    expect(request).toMatchObject({ type: 'undo', transactionId: expect.any(String) });
+    f.server({ type: 'status', transactionId: request.transactionId, success: true });
+    await expect(undo).resolves.toBe(true);
+  } finally {
+    f.stop();
+  }
+});
+
+test('a new canvas selection cancels a pending automatic selection', () => {
+  const old = layer('old', 7);
+  const destination = layer('destination', 10);
+  const chosen = layer('chosen', 20);
+  const f = connect([old]);
+  try {
+    f.editor.jsxSelection(destination.id);
+    f.preview({ type: 'tenaoshi:dom-tree', tree: [destination, chosen], rendered: true });
+    expect(f.posted.at(-1)).toMatchObject({
+      type: 'tenaoshi:select-element-by-id',
+      instanceId: destination.instanceId,
+    });
+    f.select(chosen);
+    const messages = f.posted.length;
+    f.preview({
+      type: 'tenaoshi:dom-tree',
+      tree: [{ ...destination, instanceId: 'remounted' }, chosen],
+      rendered: true,
+    });
+    expect(f.editor.getSnapshot().selection?.instanceId).toBe(chosen.instanceId);
+    expect(f.posted).toHaveLength(messages);
   } finally {
     f.stop();
   }

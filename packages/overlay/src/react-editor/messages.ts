@@ -592,6 +592,18 @@ export const japanese: Readonly<Record<string, string>> = {
   Ready: '接続済み',
   'Connecting…': '接続中…',
   Disconnected: '未接続',
+  'Reconnecting editor…': 'エディターに再接続中…',
+  'Reconnecting preview…': 'プレビューに再接続中…',
+  'Preview build or runtime error': 'プレビューでビルドまたは実行エラーが発生しました',
+  'Preview is not responding': 'プレビューが応答していません',
+  'Preview server disconnected': 'プレビューサーバーとの接続が切れました',
+  'Retry preview': 'プレビューを再試行',
+  'Check Project Health for recovery details.': '復旧方法はプロジェクト診断を確認してください。',
+  'The previous selection could not be matched. Select the current element or check Project Health.':
+    '以前の選択を照合できませんでした。現在の要素を選び直すか、プロジェクト診断を確認してください。',
+  'A staged preview target could not be matched. Check Project Health and review the draft.':
+    '下書きの対象を照合できませんでした。プロジェクト診断を確認し、下書きを見直してください。',
+  'Loading live preview…': 'プレビューを読み込み中…',
   'MCP sharing': 'MCP共有中',
   'Loading preview…': 'プレビューを読み込み中…',
   'No matching layers': '該当するレイヤーがありません',

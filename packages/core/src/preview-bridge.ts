@@ -34,7 +34,8 @@ export function buildBridgeScript(
   // Replacer functions insert the names literally; a replacement string would expand `$&`.
   // An SSR layout can wait for a client effect before the editor touches hydrated DOM.
   const start = `(function(start){
-    if (document.documentElement?.hasAttribute?.('data-tenaoshi-defer') && !window.__tenaoshiHydrated)
+    if (document.documentElement?.hasAttribute?.('data-tenaoshi-defer') &&
+        !document.querySelector('meta[name="tenaoshi-build-error"]') && !window.__tenaoshiHydrated)
       window.addEventListener('tenaoshi:hydrated', start, { once: true });
     else start();
   })(function(){${call}});`;
@@ -83,7 +84,46 @@ export function tenaoshiBridge(
   window.__tenaoshi_initialized__ = true;
   var elementInstances = createElementInstances();
   var previewOverrides = createPreviewOverrides();
-  var workbenchDrag = createWorkbenchDrag(window);
+  var previewDocumentId = Math.random().toString(36).slice(2);
+  function postToEditor(message, origin) {
+    window.parent.postMessage({ ...message, documentId: previewDocumentId }, origin);
+  }
+  var workbenchDrag = createWorkbenchDrag(window, postToEditor);
+
+  // A module can throw before creating the app without opening a framework
+  // error overlay. Report only the startup failure, without error details.
+  let startupError = false;
+  let renderedSource = false;
+  function hasRenderedSource() {
+    if (!renderedSource) {
+      // Vite can stamp the empty HTML mount point before the app renders.
+      const candidates = document.querySelectorAll(
+        'body [__TENAOSHI_SOURCE_ATTR__]:not(script, style, noscript, template, meta, link, title)',
+      );
+      renderedSource = Array.prototype.some.call(candidates, function (element) {
+        const source = element.getAttribute('__TENAOSHI_SOURCE_ATTR__');
+        // A sized element from Vite's entry HTML can still be an empty mount point.
+        if (/\.html?:\d+:\d+(?::[a-f0-9]+)?$/i.test(source)) return false;
+        const { width, height } = element.getBoundingClientRect();
+        return width > 0 && height > 0 && window.getComputedStyle(element).visibility === 'visible';
+      });
+    }
+    return renderedSource;
+  }
+  function hasAppContent() {
+    const body = document.body;
+    return (
+      hasRenderedSource() ||
+      !!body?.innerText?.trim() ||
+      !!body?.querySelector('button, canvas, iframe, img, input, select, svg, textarea, video')
+    );
+  }
+  window.addEventListener('error', function (event) {
+    if (typeof event.message === 'string' && !hasAppContent()) startupError = true;
+  });
+  window.addEventListener('unhandledrejection', function () {
+    if (!hasAppContent()) startupError = true;
+  });
 
   // Inject highlight styles
   var hiddenLayers = new Set();
@@ -160,7 +200,7 @@ export function tenaoshiBridge(
   function deselectElement(el) {
     el.removeAttribute('__TENAOSHI_SELECTED_ATTR__');
     if (selected === el) selected = document.querySelector('[__TENAOSHI_SELECTED_ATTR__]');
-    window.parent.postMessage(
+    postToEditor(
       {
         type: 'tenaoshi:element-deselected',
         source: getElId(el),
@@ -170,7 +210,6 @@ export function tenaoshiBridge(
     );
     if (selected) sendMsg('tenaoshi:element-selected', selected, false, true);
   }
-  var previewDocumentId = Math.random().toString(36).slice(2);
   var readyStateSent = false;
   var readyInterval = null;
 
@@ -421,7 +460,7 @@ export function tenaoshiBridge(
     var signature = JSON.stringify(position);
     if (!force && signature === lastAnnotationViewport) return;
     lastAnnotationViewport = signature;
-    window.parent.postMessage(
+    postToEditor(
       {
         type: 'tenaoshi:annotation-viewport',
         ...position,
@@ -464,13 +503,15 @@ export function tenaoshiBridge(
     selectionTreeDirty = true;
     var body = document.body;
     if (!body) return;
+    // Remember a successful source render even if a later render empties the tree.
+    hasRenderedSource();
     elementInstances.reset();
     var tree = [];
     for (var i = 0; i < body.children.length; i++) {
       var node = serializeDOMNode(body.children[i], 0);
       if (node) tree.push(node);
     }
-    window.parent.postMessage(
+    postToEditor(
       {
         type: 'tenaoshi:dom-tree',
         documentId: previewDocumentId,
@@ -491,7 +532,7 @@ export function tenaoshiBridge(
       (document.body && document.body.firstElementChild);
     if (el) {
       var src = (el.getAttribute && el.getAttribute('__TENAOSHI_SOURCE_ATTR__')) || getElId(el);
-      window.parent.postMessage(
+      postToEditor(
         {
           type: 'tenaoshi:ready',
           documentId: previewDocumentId,
@@ -512,10 +553,7 @@ export function tenaoshiBridge(
 
   window.addEventListener('pagehide', function () {
     readyStateSent = false;
-    window.parent.postMessage(
-      { type: 'tenaoshi:document-departed', documentId: previewDocumentId },
-      '*',
-    );
+    postToEditor({ type: 'tenaoshi:document-departed', documentId: previewDocumentId }, '*');
   });
   window.addEventListener('pageshow', function (event) {
     if (event.persisted) {
@@ -622,8 +660,7 @@ export function tenaoshiBridge(
       } else {
         selected = replacement;
         if (selected) selected.setAttribute('__TENAOSHI_SELECTED_ATTR__', '');
-        else
-          window.parent.postMessage({ type: 'tenaoshi:clear-selection', ambiguousInstanceId }, '*');
+        else postToEditor({ type: 'tenaoshi:clear-selection', ambiguousInstanceId }, '*');
       }
     }
     if (hovered && hovered.isConnected === false) {
@@ -638,7 +675,7 @@ export function tenaoshiBridge(
         }
       }
       hovered = replacement;
-      if (!hovered) window.parent.postMessage({ type: 'tenaoshi:element-hover-exit' }, '*');
+      if (!hovered) postToEditor({ type: 'tenaoshi:element-hover-exit' }, '*');
     }
   };
 
@@ -865,7 +902,7 @@ export function tenaoshiBridge(
     }
     return String(start ? -offset : size + offset);
   }
-  function sendMsg(type, el, isShift, refresh, selectedDisplays) {
+  function sendMsg(type, el, isShift, refresh, selectedDisplays, selectionSnapshot) {
     if (type === 'tenaoshi:element-selected') rememberSlot(el);
     var r = el.getBoundingClientRect();
     var cs = window.getComputedStyle(el);
@@ -944,7 +981,7 @@ export function tenaoshiBridge(
       alignSelf: cs.alignSelf,
       inlineStyle: el.getAttribute?.('style') ?? null,
     };
-    window.parent.postMessage(
+    postToEditor(
       {
         type: 'tenaoshi:overlay',
         liveStates: liveStates(el),
@@ -953,6 +990,7 @@ export function tenaoshiBridge(
         isUnstamped: !el.hasAttribute('__TENAOSHI_SOURCE_ATTR__'),
         isShift: !!isShift,
         refresh: !!refresh,
+        ...(selectionSnapshot && { selectionSnapshot: true }),
         rect: { x: r.left, y: r.top, width: r.width, height: r.height },
         isHover: type === 'tenaoshi:element-hovered',
         owners: type === 'tenaoshi:element-hovered' ? [] : tenaoshiOwners(el),
@@ -1054,7 +1092,7 @@ export function tenaoshiBridge(
         hovered.removeAttribute('__TENAOSHI_HOVER_ATTR__');
         hovered = null;
         hoveredFromLayer = false;
-        window.parent.postMessage({ type: 'tenaoshi:element-hover-exit' }, '*');
+        postToEditor({ type: 'tenaoshi:element-hover-exit' }, '*');
       }
     },
     true,
@@ -1111,7 +1149,7 @@ export function tenaoshiBridge(
           }
           curr = curr.parentElement;
         }
-        window.parent.postMessage(
+        postToEditor(
           {
             type: 'tenaoshi:contextmenu',
             source: getElId(srcEl),
@@ -1144,7 +1182,7 @@ export function tenaoshiBridge(
           old[i].removeAttribute('__TENAOSHI_SELECTED_ATTR__');
         }
         selected = null;
-        window.parent.postMessage({ type: 'tenaoshi:clear-selection' }, '*');
+        postToEditor({ type: 'tenaoshi:clear-selection', fromPointer: true }, '*');
       }
     },
     true,
@@ -1236,7 +1274,7 @@ export function tenaoshiBridge(
                 (after.nodeValue || '').charAt(0).trim()
               )
                 value += ' ';
-              window.parent.postMessage(
+              postToEditor(
                 {
                   type: 'tenaoshi:inline-text-edit',
                   documentId: previewDocumentId,
@@ -1288,7 +1326,7 @@ export function tenaoshiBridge(
       const payload = assetPaste(event);
       if (!payload) return;
       event.stopImmediatePropagation();
-      window.parent.postMessage(payload, new URL(getEditorUrl()).origin);
+      postToEditor(payload, new URL(getEditorUrl()).origin);
     },
     true,
   );
@@ -1302,7 +1340,7 @@ export function tenaoshiBridge(
         event.stopImmediatePropagation();
         if (name === 'drop' && getEditorUrl()) {
           const files = event.dataTransfer.files;
-          window.parent.postMessage(
+          postToEditor(
             { type: 'tenaoshi:image-drop', file: files.length === 1 ? files[0] : null },
             new URL(getEditorUrl()).origin,
           );
@@ -1317,6 +1355,7 @@ export function tenaoshiBridge(
       return editorShortcuts && !interactionMode;
     },
     editorUrl: getEditorUrl,
+    documentId: previewDocumentId,
     selectedAttribute: '__TENAOSHI_SELECTED_ATTR__',
     navigationKey: canvasNavigationKey,
     trustedMessage: trustedWindowMessage,
@@ -1332,7 +1371,7 @@ export function tenaoshiBridge(
       if (action === 'command-palette') commandPaletteFocus = document.activeElement;
       if (action === 'copy') markLayerCopy();
       else e.preventDefault();
-      window.parent.postMessage({ type: 'tenaoshi:editor-shortcut', action: action }, '*');
+      postToEditor({ type: 'tenaoshi:editor-shortcut', action: action }, '*');
     }
   });
 
@@ -1510,7 +1549,7 @@ export function tenaoshiBridge(
     // The editor may have another origin than this page. The referrer names it only until
     // the page navigates; ancestorOrigins names the embedding page for the whole session.
     if (!trustedWindowMessage(e, window.parent, getEditorUrl())) return;
-    if (!e.data) return;
+    if (!e.data || (e.data.documentId && e.data.documentId !== previewDocumentId)) return;
     if (e.data.type === 'tenaoshi:reload-preview') {
       window.location.reload();
       return;
@@ -1526,7 +1565,7 @@ export function tenaoshiBridge(
       return;
     }
     if (e.data.type === 'tenaoshi:health-check' && readyStateSent) {
-      window.parent.postMessage(
+      postToEditor(
         {
           type: 'tenaoshi:health-result',
           requestId: e.data.requestId,
@@ -1550,7 +1589,7 @@ export function tenaoshiBridge(
         paths.add(link.pathname.replace(/^\/__tenaoshi_proxy__(?=\/|$)/, '') || '/');
         if (paths.size >= 30) break;
       }
-      window.parent.postMessage(
+      postToEditor(
         { type: 'tenaoshi:impact-pages-result', requestId: e.data.requestId, paths: [...paths] },
         e.origin,
       );
@@ -1565,7 +1604,7 @@ export function tenaoshiBridge(
       const failed =
         window.performance?.getEntriesByType?.('navigation')[0]?.responseStatus >= 400 ||
         !!document.querySelector('meta[name="tenaoshi-http-error"][content="1"]');
-      window.parent.postMessage(
+      postToEditor(
         {
           type: 'tenaoshi:overflow-result',
           requestId: e.data.requestId,
@@ -1582,7 +1621,7 @@ export function tenaoshiBridge(
       const { patch, jsx, after, path, suffix, measure } = e.data;
       let impact;
       if (measure && document.readyState !== 'complete') {
-        window.parent.postMessage({ type: 'tenaoshi:css-pending' }, e.origin);
+        postToEditor({ type: 'tenaoshi:css-pending' }, e.origin);
         return;
       }
       let ok = false;
@@ -1613,7 +1652,7 @@ export function tenaoshiBridge(
             }
           }
           if (!roots.length) {
-            window.parent.postMessage({ type: 'tenaoshi:css-pending' }, e.origin);
+            postToEditor({ type: 'tenaoshi:css-pending' }, e.origin);
             return;
           }
           const root = roots[0];
@@ -1661,7 +1700,7 @@ export function tenaoshiBridge(
           // The app shell can be ready before Vite executes its CSS imports.
           // Only absence is transient. A loaded but mismatched rule must fail.
           if (path === route && sheets.length === 0) {
-            window.parent.postMessage({ type: 'tenaoshi:css-pending' }, e.origin);
+            postToEditor({ type: 'tenaoshi:css-pending' }, e.origin);
             return;
           }
           if (path === route && sheets.length === 1 && !sheets[0].disabled) {
@@ -1699,18 +1738,47 @@ export function tenaoshiBridge(
       } catch {
         // Inaccessible or transformed stylesheets cannot be compared reliably.
       }
-      window.parent.postMessage({ type: 'tenaoshi:css-result', ok, impact }, e.origin);
+      postToEditor({ type: 'tenaoshi:css-result', ok, impact }, e.origin);
       return;
     }
-    if (e.data.type === 'tenaoshi:verify-document' && readyStateSent) {
-      window.parent.postMessage(
+    if (e.data.type === 'tenaoshi:verify-document' || e.data.type === 'tenaoshi:probe-preview') {
+      const probe = e.data.type === 'tenaoshi:probe-preview';
+      const nextOverlay = document.querySelector('nextjs-portal')?.shadowRoot;
+      if (startupError && hasAppContent()) startupError = false;
+      const buildError =
+        startupError ||
+        !!document.querySelector(
+          'vite-error-overlay, template[data-next-error-message], meta[name="tenaoshi-build-error"]',
+        ) ||
+        !!nextOverlay?.querySelector('[data-nextjs-dialog-overlay], [data-nextjs-dialog]');
+      if (!readyStateSent && (!probe || !buildError)) return;
+      postToEditor(
         {
-          type: 'tenaoshi:verified-document',
-          documentId: previewDocumentId,
+          type: probe ? 'tenaoshi:preview-probed' : 'tenaoshi:verified-document',
           challenge: e.data.challenge,
+          ...(probe && {
+            ...annotationViewport(),
+            title: document.title,
+            buildError,
+          }),
         },
-        '*',
+        e.origin,
       );
+      if (
+        readyStateSent &&
+        !buildError &&
+        probe &&
+        (e.data.refreshTree || e.data.currentDocument !== previewDocumentId)
+      ) {
+        sendDOMTree(e.data.currentDocument !== previewDocumentId);
+        // A click can land after the app renders but before the editor verifies
+        // this document. Bring that selection forward with the current tree.
+        if (
+          selected?.isConnected &&
+          elementInstances.identify(selected) !== e.data.selectedInstance
+        )
+          sendMsg('tenaoshi:element-selected', selected, false, false, undefined, true);
+      }
       return;
     }
     if (e.data.type === 'tenaoshi:layer-protection') {
@@ -1769,7 +1837,7 @@ export function tenaoshiBridge(
     if (e.data.type === 'tenaoshi:annotation-point') {
       var target = e.data.instanceId && elementInstances.find(e.data.instanceId);
       var point = getAnnotationPoint(window, '__TENAOSHI_SOURCE_ATTR__', e.data.point, target);
-      window.parent.postMessage(
+      postToEditor(
         { type: 'tenaoshi:annotation-point-result', requestId: e.data.requestId, point },
         e.origin,
       );
@@ -1808,7 +1876,7 @@ export function tenaoshiBridge(
           trace: inspectDeclarations(element, traceNames, undefined, true),
         };
       });
-      window.parent.postMessage(
+      postToEditor(
         {
           type: 'tenaoshi:compare-elements-result',
           requestId: e.data.requestId,
@@ -1856,14 +1924,14 @@ export function tenaoshiBridge(
           translate: css.translate,
         });
       });
-      window.parent.postMessage(
+      postToEditor(
         { type: 'tenaoshi:measure-layers-result', requestId: e.data.requestId, boxes },
         e.origin,
       );
       return;
     }
     if (e.data.type === 'tenaoshi:check-image') {
-      window.parent.postMessage(
+      postToEditor(
         {
           type: 'tenaoshi:check-image-result',
           requestId: e.data.requestId,
@@ -1882,7 +1950,7 @@ export function tenaoshiBridge(
         const node = nodes[i];
         examples.push(node.localName + (node.id ? '#' + node.id.slice(0, 64) : ''));
       }
-      window.parent.postMessage(
+      postToEditor(
         {
           type: 'tenaoshi:class-impact-result',
           requestId: e.data.requestId,
@@ -1915,7 +1983,7 @@ export function tenaoshiBridge(
             values,
           };
         }
-        window.parent.postMessage(
+        postToEditor(
           { type: 'tenaoshi:inspector-rules-result', requestId: e.data.requestId, measurement },
           e.origin,
         );
@@ -1945,7 +2013,7 @@ export function tenaoshiBridge(
           })
         )
           trace.incomplete = true;
-        window.parent.postMessage(
+        postToEditor(
           {
             type: 'tenaoshi:inspector-rules-result',
             requestId: e.data.requestId,
@@ -2156,7 +2224,7 @@ export function tenaoshiBridge(
           });
         }
       }
-      window.parent.postMessage(
+      postToEditor(
         {
           type: 'tenaoshi:inspector-rules-result',
           requestId: e.data.requestId,
@@ -2188,7 +2256,7 @@ export function tenaoshiBridge(
         moving && !interactionMode && e.data.measureAbsolute
           ? canvasAbsoluteBasis(window, moving)
           : undefined;
-      window.parent.postMessage(
+      postToEditor(
         {
           type: 'tenaoshi:workbench-landings-result',
           requestId: e.data.requestId,
@@ -2230,10 +2298,7 @@ export function tenaoshiBridge(
           hover: '__TENAOSHI_HOVER_ATTR__',
         })(e.data.query, e.data.payload);
       } catch (_) {}
-      window.parent.postMessage(
-        { type: 'tenaoshi:query-result', id: e.data.id, result: answer },
-        '*',
-      );
+      postToEditor({ type: 'tenaoshi:query-result', id: e.data.id, result: answer }, '*');
       return;
     }
     if (e.data.type === 'tenaoshi:set-inline-edit-epoch') {
@@ -2379,7 +2444,7 @@ export function tenaoshiBridge(
         hovered.removeAttribute('__TENAOSHI_HOVER_ATTR__');
         hovered = null;
       }
-      window.parent.postMessage({ type: 'tenaoshi:element-hover-exit' }, '*');
+      postToEditor({ type: 'tenaoshi:element-hover-exit' }, '*');
     }
     if (e.data.type === 'tenaoshi:clear-selection') {
       var old = document.querySelectorAll('[__TENAOSHI_SELECTED_ATTR__]');
@@ -2406,7 +2471,7 @@ export function tenaoshiBridge(
       if (hovered) {
         hovered.removeAttribute('__TENAOSHI_HOVER_ATTR__');
         hovered = null;
-        window.parent.postMessage({ type: 'tenaoshi:element-hover-exit' }, '*');
+        postToEditor({ type: 'tenaoshi:element-hover-exit' }, '*');
       }
     },
     true,
@@ -2422,7 +2487,7 @@ export function tenaoshiBridge(
       if (interactionMode) return;
       if (scrollIdle === null) {
         document.documentElement.setAttribute('data-tenaoshi-scrolling', '');
-        window.parent.postMessage({ type: 'tenaoshi:preview-scrolling', active: true }, '*');
+        postToEditor({ type: 'tenaoshi:preview-scrolling', active: true }, '*');
       } else {
         clearTimeout(scrollIdle);
       }
@@ -2430,7 +2495,7 @@ export function tenaoshiBridge(
         scrollIdle = null;
         document.documentElement.removeAttribute('data-tenaoshi-scrolling');
         if (selected) sendMsg('tenaoshi:element-selected', selected, false, true);
-        window.parent.postMessage({ type: 'tenaoshi:preview-scrolling', active: false }, '*');
+        postToEditor({ type: 'tenaoshi:preview-scrolling', active: false }, '*');
       }, 120);
       if (hovered) sendMsg('tenaoshi:element-hovered', hovered);
     },

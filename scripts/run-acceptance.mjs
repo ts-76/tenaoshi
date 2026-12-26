@@ -24,6 +24,7 @@ const checks = [
   ['hosted', 'cascade'],
   ['hosted', 'mixed-styles'],
   ['hosted', 'edit-recovery'],
+  ['hosted', 'preview-recovery'],
   ['hosted', 'draft-recovery'],
   ['hosted', 'project-health', 'serial'],
   ['hosted', 'tailwind-motion'],

@@ -53,6 +53,9 @@ export interface PreviewTarget {
   source: string;
   instanceId: string;
   originalText?: string;
+  documentId?: string;
+  unique?: boolean;
+  restored?: boolean;
   omitFromRecovery?: boolean;
 }
 
@@ -97,7 +100,7 @@ export function createStagedChanges(options: {
   ): Promise<SourcePreviewResult>;
   onDraft?(draft?: SavedStaged): void;
   apply(edits: StagedEdit[], reviewId: string, guided: boolean): Promise<HistoryReceipt | void>;
-  guideSelection?(): string | undefined;
+  guideSelection?(): string | null | undefined;
   onChange?(snapshot: StagedSnapshot): void;
 }) {
   const drafts = new Map<string, Draft>();
@@ -401,7 +404,7 @@ export function createStagedChanges(options: {
     return change?.type === 'stylex' ? change.styles : {};
   }
 
-  function replay(resolveInstance?: (source: string, knownInstance: string) => string | undefined) {
+  function replay(resolveInstance?: (target: PreviewTarget) => string | undefined) {
     if (replayBlocked) {
       deferredReplay = resolveInstance;
       return;
@@ -414,7 +417,7 @@ export function createStagedChanges(options: {
       }
       const resolved = new Map<string, PreviewTarget>();
       for (const target of draft.targets) {
-        const id = resolveInstance(target.source, target.instanceId);
+        const id = resolveInstance(target);
         if (id) {
           target.instanceId = id;
           resolved.set(id, target);
@@ -447,13 +450,14 @@ export function createStagedChanges(options: {
       : undefined;
   }
 
-  function syncGuideTarget() {
+  function syncGuideTarget(recoveredTarget = false) {
     if (state.guide !== 'editing' || state.applying) return;
     const target = options.guideSelection?.();
-    if (target === guideTarget) return;
+    // Null means the previous selection is still being verified in the new preview.
+    if (target === null || target === guideTarget) return;
     guideTarget = target;
     guideRevision++;
-    if (drafts.size) clear(false);
+    if (drafts.size && !(recoveredTarget && target)) clear(false);
   }
 
   async function review() {
@@ -487,7 +491,8 @@ export function createStagedChanges(options: {
   }
 
   async function apply(guided = false) {
-    if (guided ? state.guide !== 'editing' : Boolean(state.guide)) return;
+    if (guided ? state.guide !== 'editing' || !options.guideSelection?.() : Boolean(state.guide))
+      return;
     syncGuideTarget();
     const { review } = state;
     if (state.applying || review.status !== 'ready' || !review.reviewId || !review.files.length)
@@ -522,7 +527,16 @@ export function createStagedChanges(options: {
           ]),
         ).values(),
       ]);
-      for (const draft of saved.entries) drafts.set(keyOf(draft.edit), draft);
+      for (const draft of saved.entries) {
+        // A persisted instance ID belongs to an earlier document. An exact,
+        // unique source match is required before this target can be replayed.
+        const targets = draft.targets.map(({ source, instanceId }) => ({
+          source,
+          instanceId,
+          restored: true,
+        }));
+        drafts.set(keyOf(draft.edit), { ...draft, targets });
+      }
       persist();
       update({ mode: 'staged', review: { status: 'stale' } });
       return true;
@@ -540,7 +554,7 @@ export function createStagedChanges(options: {
     startGuide(saved: boolean) {
       if (state.guide || drafts.size || state.applying) return false;
       previousMode = state.mode;
-      guideTarget = options.guideSelection?.();
+      guideTarget = options.guideSelection?.() ?? undefined;
       guideRevision++;
       update({ mode: 'staged', guide: saved ? 'saved' : 'editing' });
       return true;
@@ -556,7 +570,7 @@ export function createStagedChanges(options: {
     syncGuideTarget,
     guideRevision: () => guideRevision,
     checkGuideRevision(revision: number) {
-      if (revision !== guideRevision)
+      if (revision !== guideRevision || (state.guide && options.guideSelection?.() === null))
         throw new Error('The first edit guide or its selection changed. Try editing again.');
     },
     stage,
@@ -577,6 +591,20 @@ export function createStagedChanges(options: {
     inlineValues,
     stylexValues,
     tailwindValues,
+    recapture() {
+      if (draftId)
+        options.capture(draftId, [
+          ...new Map(
+            [...drafts.values()].map(({ edit }) => [
+              edit.file,
+              { filePath: edit.file, expectedDigest: edit.expectedDigest },
+            ]),
+          ).values(),
+        ]);
+    },
+    previewTargets() {
+      return [...drafts.values()].flatMap(({ targets }) => targets);
+    },
     invalidateReview() {
       if (drafts.size && !state.applying) update({ review: { status: 'stale' } });
     },
