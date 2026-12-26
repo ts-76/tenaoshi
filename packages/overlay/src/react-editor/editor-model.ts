@@ -93,6 +93,7 @@ export interface Selection {
   instanceId: string;
   source: string;
   previewSource: string;
+  previewDigest?: string;
   liveStates?: string;
   owners?: ComponentOwner[];
   styles: Partial<

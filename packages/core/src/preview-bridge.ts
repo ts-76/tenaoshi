@@ -1007,6 +1007,7 @@ export function tenaoshiBridge(
         liveStates: liveStates(el),
         source: getElId(el),
         instanceId: elementInstances.identify(el),
+        sourceDigest: el.getAttribute('__TENAOSHI_SOURCE_ATTR__-revision'),
         isUnstamped: !el.hasAttribute('__TENAOSHI_SOURCE_ATTR__'),
         isShift: !!isShift,
         refresh: !!refresh,
