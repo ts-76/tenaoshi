@@ -348,7 +348,7 @@ try {
   assert.equal(await page.locator('.save-hint').count(), 0);
   assert.equal(writes, 1);
 
-  // A stored draft can be opened on a route that does not render its target yet.
+  // A stored draft can be opened on a route that only renders some of its targets.
   const missingTargetSource = await readFile(file, 'utf8');
   const extraHeading = frame.getByRole('heading', { name: 'New target', exact: true });
   await extraHeading.click();
@@ -359,6 +359,8 @@ try {
   await btn('Review changes').waitFor();
   await heading.click();
   await selectedText('Preview recovery');
+  await title('Recovered visible heading');
+  await frame.getByRole('heading', { name: 'Recovered visible heading', exact: true }).waitFor();
   await page.reload();
   await heading.waitFor();
   const showExtraTarget = async (visible) => {
@@ -382,6 +384,10 @@ try {
   await recovery.waitFor({ state: 'hidden' }).catch(async (error) => {
     throw new Error(await recovery.innerText(), { cause: error });
   });
+  await frame.getByRole('heading', { name: 'Recovered visible heading', exact: true }).waitFor();
+  assert.equal(await extraHeading.count(), 0);
+  assert.equal(await readFile(file, 'utf8'), missingTargetSource);
+  assert.equal(writes, 1);
   await btn('Review changes').click();
   const recoveredReview = page.getByRole('dialog', { name: 'Source changes' });
   await recoveredReview.getByRole('button', { name: 'Apply changes', exact: true }).click();
@@ -395,15 +401,15 @@ try {
   await recoveredReview.getByRole('button', { name: 'Close', exact: true }).click();
 
   await showExtraTarget(true);
+  await frame.getByRole('heading', { name: 'Recovered visible heading', exact: true }).waitFor();
   await frame
     .getByRole('heading', { name: 'Recovered after the target appears', exact: true })
     .waitFor();
   await btn('Review changes').click();
   await recoveredReview.getByRole('button', { name: 'Apply changes', exact: true }).click();
-  const appliedRecovered = missingTargetSource.replace(
-    '>New target<',
-    '>Recovered after the target appears<',
-  );
+  const appliedRecovered = missingTargetSource
+    .replace('>Preview recovery<', '>Recovered visible heading<')
+    .replace('>New target<', '>Recovered after the target appears<');
   assert.equal(
     await pollPreview(
       () => readFile(file, 'utf8'),
@@ -412,15 +418,15 @@ try {
     appliedRecovered,
   );
   assert.equal(writes, 2);
-  console.log('PASS a restored draft is applied once after its target becomes visible');
+  console.log('PASS visible draft targets are previewed before the complete draft is applied once');
 
   await writeback.selectOption('instant');
   await heading.click();
   await selectionReady();
-  await selectedText('Preview recovery');
+  await selectedText('Recovered visible heading');
   loseAcknowledgement = true;
   await title('Saved once');
-  const saved = (await readFile(file, 'utf8')).replace('Preview recovery', 'Saved once');
+  const saved = (await readFile(file, 'utf8')).replace('Recovered visible heading', 'Saved once');
   assert.equal(
     await pollPreview(
       () => readFile(file, 'utf8'),

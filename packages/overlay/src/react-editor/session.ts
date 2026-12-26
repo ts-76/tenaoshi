@@ -566,19 +566,21 @@ export function createEditorSession(
   }
 
   function replayStagedDraft(documentId: string) {
-    if (
-      !snapshot.previewReady ||
-      snapshot.previewDocumentId !== documentId ||
-      staged.getSnapshot().applying ||
-      !staged.previewTargets().every((target) => draftInstance(target))
-    )
-      return;
-    replayStaged = false;
+    const { applying, review } = staged.getSnapshot();
+    if (!snapshot.previewReady || snapshot.previewDocumentId !== documentId || applying) return;
+    replayStaged = staged.previewTargets().some((target) => !draftInstance(target));
     staged.replay((target) => {
       if (snapshot.previewReady && snapshot.previewDocumentId === documentId)
         return draftInstance(target);
     });
-    if (draftNeedsReview && snapshot.connection === 'ready') void staged.review();
+    if (
+      draftNeedsReview &&
+      snapshot.connection === 'ready' &&
+      (review.status === 'idle' ||
+        review.status === 'stale' ||
+        (review.status === 'error' && !replayStaged))
+    )
+      void staged.review();
   }
 
   function previewCanSave() {
