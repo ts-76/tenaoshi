@@ -31,6 +31,37 @@ export const japanese: Readonly<Record<string, string>> = {
   'Could not store drafts in this tab. Browser storage may be full or unavailable.':
     '下書きを退避できませんでした。ブラウザーの保存容量が不足しているか、保存機能を利用できません。',
 
+  'The watched CSS declaration is missing.': '監視中のCSS宣言が見つかりません。',
+  'Watch CSS declaration': 'CSS宣言を監視',
+  'Watch selected JSX': '選択中のJSXを監視',
+  Changes: '変更差分',
+  Saved: '保存済み',
+  'AI proposal': 'AI提案',
+  'Watch view': '監視の表示',
+  'Source version': 'ソースの版',
+  'Proposal batch': '提案バッチ',
+  'Proposal group': '提案グループ',
+  'Group {0}': 'グループ {0}',
+  'Pin target': '対象を固定',
+  'Unpin target': '固定を解除',
+  'Copy position': '位置をコピー',
+  Copied: 'コピーしました',
+  'Open in VS Code': 'VS Codeで開く',
+  'Could not copy the position.': '位置をコピーできませんでした。',
+  'Updating previous result…': '前回の結果を更新中…',
+  'Stale result. {0}': '古い結果です。{0}',
+  'Source excerpt truncated.': 'ソースの抜粋を省略しました。',
+  'No changes to this target in this version.': 'この版では対象に変更がありません。',
+  'No staged changes for this file.': 'このファイルにはステージ済みの変更がありません。',
+  'No pending proposals for this file.': 'このファイルには未適用の提案がありません。',
+  'Select one JSX element or watch a CSS declaration from Property details.':
+    'JSXを1つ選ぶか、プロパティ詳細からCSS宣言を監視してください。',
+  'External changes conflict with this draft. Showing the draft against its original source.':
+    '外部変更と下書きが競合しています。編集開始時のソースを基準に下書きを表示しています。',
+  'The source changed after this proposal was prepared.': '提案の作成後にソースが変更されました。',
+  'The JSX element could not be matched in this source version.':
+    'このソース版でJSX要素を特定できませんでした。',
+
   'The Git checkout changed after editing began.':
     '編集開始後にGitのチェックアウト先が変わりました。',
   'The file or its source path no longer exists.': 'ファイルまたは元のパスが見つかりません。',

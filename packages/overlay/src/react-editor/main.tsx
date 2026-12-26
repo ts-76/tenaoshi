@@ -7,6 +7,7 @@ import { GitReview } from './git-review.js';
 import { ImageAssets } from './image-assets.js';
 import { DesignTokens } from './design-tokens.js';
 import { PreviewAccess } from './preview-access.js';
+import { WatchAst } from './watch-ast.js';
 import { BoardMove } from './board-move.js';
 import { ViewportSizes } from './viewport-sizes.js';
 import { PageBoards } from './page-boards.js';
@@ -1383,7 +1384,8 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
   const styleScope = useStyleScope(editor, snapshot, previewViewport.width);
   const capturing = useRef(false);
   const pendingAnnotationJump = useRef<string | undefined>(undefined);
-  const annotations = useAnnotations(config, rightTab === 'annotations', editor);
+  const [watchingSource, setWatchingSource] = useState(false);
+  const annotations = useAnnotations(config, rightTab === 'annotations' || watchingSource, editor);
   const properties = useResizable({
     ...layoutWidths.properties,
     defaultSize: initialArrangement.properties.width,
@@ -1699,6 +1701,12 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
               {snapshot.connection === 'disconnected' && (
                 <Button size="sm" label={t('Reload')} onClick={() => location.reload()} />
               )}
+              <WatchAst
+                editor={editor}
+                snapshot={snapshot}
+                annotations={annotations.annotations}
+                onVisibility={setWatchingSource}
+              />
               <ProjectHealth editor={editor} snapshot={snapshot} sharing={sharingPreview} />
               <WorkspaceLayoutPicker arrangement={arrangement} apply={applyArrangement} />
               <WhatsNew

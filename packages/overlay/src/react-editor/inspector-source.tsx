@@ -299,6 +299,23 @@ function PropertyDetails({
             selection={selection}
           />
         ))}
+        {!pending && css && (
+          <button
+            type="button"
+            className="property-scope"
+            onClick={() =>
+              editor.watchCss({
+                kind: 'css',
+                file: css.source.file,
+                selector: css.rule.selector,
+                media: css.rule.media,
+                property: key,
+              })
+            }
+          >
+            {t('Watch CSS declaration')}
+          </button>
+        )}
         {!pending && impactRule && (
           <SharedImpact
             editor={editor}

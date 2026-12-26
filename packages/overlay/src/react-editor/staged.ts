@@ -437,6 +437,16 @@ export function createStagedChanges(options: {
     update({ review: { status: 'idle' }, applying: false });
   }
 
+  function draftForReview() {
+    return draftId && drafts.size
+      ? {
+          draftId,
+          edits: [...drafts.values()].map(({ edit: { newRuleFile: _, ...edit } }) => edit),
+          strict: recovered,
+        }
+      : undefined;
+  }
+
   function syncGuideTarget() {
     if (state.guide !== 'editing' || state.applying) return;
     const target = options.guideSelection?.();
@@ -447,15 +457,12 @@ export function createStagedChanges(options: {
   }
 
   async function review() {
-    if (!draftId || !drafts.size || state.applying || state.review.status === 'loading') return;
+    const draft = draftForReview();
+    if (!draft || state.applying || state.review.status === 'loading') return;
     const pending: Review = { status: 'loading' };
     update({ review: pending });
     try {
-      const result = await options.requestPreview(
-        [...drafts.values()].map(({ edit: { newRuleFile: _, ...edit } }) => edit),
-        draftId,
-        recovered,
-      );
+      const result = await options.requestPreview(draft.edits, draft.draftId, draft.strict);
       if (state.review !== pending) return;
       update({
         review: result.success
@@ -573,6 +580,7 @@ export function createStagedChanges(options: {
     invalidateReview() {
       if (drafts.size && !state.applying) update({ review: { status: 'stale' } });
     },
+    draftForReview,
     review,
     apply,
     replay,

@@ -22,6 +22,10 @@ export class HistoryStore {
     }
   }
   private recent: FileDiff[] = [];
+  public recentWrite(file: string) {
+    return this.recent.find((diff) => diff.file === file);
+  }
+
   public review() {
     const state = {
       revision: this.revision,

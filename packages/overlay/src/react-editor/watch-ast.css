@@ -1,0 +1,130 @@
+.watch-ast {
+  position: fixed;
+  inset: auto 12px 12px auto;
+  width: min(520px, calc(100vw - 24px));
+  max-height: min(510px, 62dvh);
+  display: flex;
+  flex-direction: column;
+  z-index: 20;
+  border: 1px solid var(--editor-border);
+  border-radius: 10px;
+  background: var(--editor-panel);
+  color: var(--color-text-primary);
+  box-shadow: 0 8px 25px #0003;
+  font-size: 13px;
+  text-align: start;
+}
+
+.watch-ast[hidden] {
+  display: none;
+}
+
+.watch-ast header,
+.watch-navigation,
+.watch-version,
+.watch-location,
+.watch-actions,
+.watch-views {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.watch-ast header,
+.watch-navigation {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--editor-border);
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.watch-ast button,
+.watch-ast select,
+.watch-actions a {
+  border: 1px solid var(--editor-border);
+  border-radius: 5px;
+  background: var(--editor-panel);
+  color: inherit;
+  padding: 3px 7px;
+  font: inherit;
+}
+
+.watch-ast button[aria-pressed='true'],
+.watch-source-lines > span[data-target='true'] {
+  background: var(--editor-selected);
+  color: var(--editor-active-text);
+}
+
+.watch-ast button:disabled {
+  opacity: 0.55;
+}
+
+.watch-ast :is(button, select, a, pre):focus-visible {
+  outline: 2px solid var(--canvas-selection);
+  outline-offset: 2px;
+}
+
+.watch-body {
+  min-height: 0;
+  overflow: auto;
+  padding: 10px;
+}
+
+.watch-body p {
+  margin: 8px 0;
+  white-space: normal;
+}
+
+.watch-location {
+  align-items: flex-start;
+  flex-direction: column;
+  margin: 6px 0;
+}
+.watch-location code {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.watch-actions {
+  flex-wrap: wrap;
+}
+.watch-version {
+  margin: 6px 10px;
+}
+.watch-version select {
+  min-width: 0;
+  max-width: 100%;
+}
+.watch-source-lines {
+  overflow-x: auto;
+  margin: 8px 0;
+  border: 1px solid var(--editor-border);
+  border-radius: 5px;
+}
+.watch-source-lines > span {
+  display: flex;
+  min-width: max-content;
+}
+.watch-source-lines > span > span {
+  min-width: 4ch;
+  margin-inline-end: 8px;
+  text-align: end;
+  color: var(--editor-muted);
+  user-select: none;
+}
+.watch-ast-tree,
+.watch-ast-tree ul {
+  padding-inline-start: 12px;
+  list-style: none;
+}
+.watch-ast-tree ul {
+  border-inline-start: 1px solid var(--editor-border);
+  margin-inline-start: 3px;
+}
+.watch-ast-tree small {
+  color: var(--editor-muted);
+  margin-inline-start: 6px;
+}
+.watch-ast-tree code {
+  overflow-wrap: anywhere;
+}

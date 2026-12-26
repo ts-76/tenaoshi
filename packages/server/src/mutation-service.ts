@@ -327,11 +327,26 @@ export class MutationService {
   reviewStaged(
     draft: StagedSource,
     operations: MutationOperation[],
-    strict = false,
-  ): { result: SourcePreviewResult; reviewed?: ReviewedStagedSource } {
+    { inspectFile, strict = false }: { inspectFile?: string; strict?: boolean } = {},
+  ): {
+    result: SourcePreviewResult;
+    reviewed?: ReviewedStagedSource;
+    inspected?: BufferState & { remaps: MutationResult['selectionRemaps'] };
+  } {
     try {
       validatePreviewOperations(operations);
-      const baseline = this.prepare(operations, undefined, true, undefined, draft.sources).buffers;
+      const baseline = this.prepare(
+        operations,
+        undefined,
+        true,
+        undefined,
+        draft.sources,
+        inspectFile,
+      );
+      function inspected(prepared: typeof baseline) {
+        const buffer = inspectFile && prepared.buffers.get(inspectFile);
+        return buffer ? { ...buffer, remaps: prepared.selectionRemaps } : undefined;
+      }
       const checkout = gitCheckout(this.projectRoot);
       const latestByFile = new Map<string, { before: string; digest: string }>();
       const missing = new Set<string>();
@@ -399,7 +414,7 @@ export class MutationService {
         );
       let conflict: StagedConflict | undefined;
       if (reason || external.length) {
-        conflict = { reason, file: conflictFile, draft: diff(baseline), external: [] };
+        conflict = { reason, file: conflictFile, draft: diff(baseline.buffers), external: [] };
         try {
           conflict.external = sourcePreview(external);
         } catch (error) {
@@ -408,8 +423,13 @@ export class MutationService {
           conflict.externalOmitted = true;
         }
       }
-      if (reason) return { result: { success: true, files: [], conflict } };
-      const { buffers } = this.prepare(proposed, undefined, true);
+      if (reason)
+        return {
+          result: { success: true, files: [], conflict },
+          inspected: inspected(baseline),
+        };
+      const prepared = this.prepare(proposed, undefined, true, undefined, undefined, inspectFile);
+      const { buffers } = prepared;
       const reviewed = {
         checkout,
         operations: proposed,
@@ -426,6 +446,7 @@ export class MutationService {
           })),
         },
         reviewed,
+        inspected: inspected(prepared),
       };
     } catch (error) {
       return {
@@ -1225,6 +1246,7 @@ export class MutationService {
     preview = false,
     imported?: ReturnType<typeof importImage>,
     originals?: StagedSource['sources'],
+    inspectFile?: string,
   ) {
     const buffers = new Map<string, BufferState>();
     let sourceBytes = 0;
@@ -1494,7 +1516,7 @@ export class MutationService {
             refuseInline: inlineStyleDisabled,
           });
       buffer.after = transformed.code;
-      if (preview) continue;
+      if (preview && buffer.file !== inspectFile) continue;
       const newDigest = contentDigest(buffer.after);
       const aliases = new Set(
         [buffer.file, ...edits.map((edit) => edit.filePath)].map((file) =>

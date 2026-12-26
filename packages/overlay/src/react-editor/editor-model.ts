@@ -148,6 +148,7 @@ export interface EditorSnapshot {
   /** The page is scrolling; it outlines the selection itself until it settles. */
   previewScrolling: boolean;
   styleRulesRevision: number;
+  externalSourceRevision: number;
   componentScopeChoice?: { instanceId: string; previewPath: string; value: string };
   previewStylesRevision: number;
   title: string;

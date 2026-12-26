@@ -1327,7 +1327,7 @@ export function tenaoshiBridge(
       e.preventDefault();
       return;
     }
-    var action = editorShortcuts && !interactionMode && editorShortcut(e);
+    var action = editorShortcuts && !interactionMode && editorShortcut(e, true);
     if (action && action !== 'paste') {
       if (action === 'command-palette') commandPaletteFocus = document.activeElement;
       if (action === 'copy') markLayerCopy();
