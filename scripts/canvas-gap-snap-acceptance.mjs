@@ -14,6 +14,7 @@ import { createRoot } from 'react-dom/client';
 import './app.css';
 function App() {
   return <main style={{ position: 'relative', width: 400, height: 640, overflow: 'hidden' }}>
+    <div className="flow" style={{display:'none',width:20,height:20}}>Flow</div>
     <div className="moving" style={{position:'absolute',left:40,top:60,width:40,height:60,background:'red'}}>Moving</div>
     <div style={{position:'absolute',left:140,top:60,width:40,height:40}}>First</div>
     <div style={{position:'absolute',left:220,top:60,width:40,height:40}}>Second</div>
@@ -38,7 +39,7 @@ try {
     '<!doctype html><div id="app"></div><script type="module" src="/App.tsx"></script>',
   );
   await writeFile(join(root, 'App.tsx'), source);
-  const css = '.moving { color: black; }';
+  const css = 'body { margin: 0; } .moving { color: black; }';
   await writeFile(join(root, 'app.css'), css);
   vite = await createServer({
     root,
@@ -76,7 +77,11 @@ try {
     assert.ok(matches(value), `expected ${x}, ${y}; got ${value}`);
   };
 
-  async function drag(useBorder, save, blocked = false) {
+  async function drag(useBorder, save, scenario = 'standard') {
+    assert.equal(await pollPreview(translate, (value) => value === 'none'), 'none');
+    await page.evaluate(() => {
+      window.gapBoxes = undefined;
+    });
     const scale = await board.evaluate(
       (node) => node.getBoundingClientRect().width / node.offsetWidth,
     );
@@ -115,6 +120,15 @@ try {
       ),
       before + 1,
     );
+    if (scenario === 'clipped') {
+      await move(257, 0);
+      await expectTranslate(257, 0, 1);
+      assert.equal(await guide.count(), 0);
+      assert.equal(await layer.evaluate(() => window.gapMeasurements), before + 1);
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+      return;
+    }
     const partial = await frame.locator('.partial').evaluate((node) => {
       const { x, y } = node.getBoundingClientRect();
       return { x, y };
@@ -124,7 +138,15 @@ try {
       (boxes) => boxes?.some(({ x, y }) => x === partial.x && y === partial.y),
     );
     assert.ok(measured?.some(({ x, y }) => x === partial.x && y === partial.y));
-    if (blocked) {
+    if (scenario === 'escaped') {
+      await move(257, 0);
+      await expectTranslate(260, 0);
+      assert.equal(await layer.evaluate(() => window.gapMeasurements), before + 1);
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+      return;
+    }
+    if (scenario === 'blocked') {
       await move(257, 0);
       await expectTranslate(257, 0, 1);
       assert.equal(await guide.count(), 0);
@@ -167,9 +189,29 @@ try {
   await blocker.evaluate((node) => {
     node.style.visibility = 'visible';
   });
-  await drag(false, false, true);
+  await drag(false, false, 'blocked');
   await blocker.evaluate((node) => {
     node.style.visibility = 'hidden';
+  });
+  const main = frame.locator('main');
+  const flow = frame.locator('.flow');
+  await flow.evaluate((node) => {
+    node.style.display = 'block';
+  });
+  await main.evaluate((node) => {
+    node.style.width = '200px';
+  });
+  await drag(false, false, 'clipped');
+  await main.evaluate((node) => {
+    node.style.position = 'static';
+  });
+  await drag(false, false, 'escaped');
+  await main.evaluate((node) => {
+    node.style.position = 'relative';
+    node.style.width = '400px';
+  });
+  await flow.evaluate((node) => {
+    node.style.display = 'none';
   });
   assert.equal(await readFile(join(root, 'App.tsx'), 'utf8'), source);
   assert.equal(await readFile(join(root, 'app.css'), 'utf8'), css);

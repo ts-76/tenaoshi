@@ -1928,10 +1928,7 @@ export function tenaoshiBridge(
       var visibleOnly = e.data.visibleOnly === true;
       var common = nodes[0] && nodes[0].parentElement;
       var supported = !!common;
-      var visibleLeft = 0;
-      var visibleTop = 0;
-      var visibleRight = window.innerWidth;
-      var visibleBottom = window.innerHeight;
+      var clipBounds = [];
       for (var ancestor = common; ancestor; ancestor = ancestor.parentElement) {
         var parentStyle = window.getComputedStyle(ancestor);
         if (
@@ -1942,22 +1939,35 @@ export function tenaoshiBridge(
         )
           supported = false;
         if (visibleOnly && ancestor !== document.documentElement) {
-          var clipX = parentStyle.overflowX !== 'visible';
-          var clipY = parentStyle.overflowY !== 'visible';
-          if (clipX || clipY) {
-            var bounds = ancestor.getBoundingClientRect();
-            var left = bounds.left + ancestor.clientLeft;
-            var top = bounds.top + ancestor.clientTop;
-            if (clipX) {
-              visibleLeft = Math.max(visibleLeft, left);
-              visibleRight = Math.min(visibleRight, left + ancestor.clientWidth);
-            }
-            if (clipY) {
-              visibleTop = Math.max(visibleTop, top);
-              visibleBottom = Math.min(visibleBottom, top + ancestor.clientHeight);
-            }
+          clipBounds.push({
+            ancestor,
+            clipX: parentStyle.overflowX !== 'visible',
+            clipY: parentStyle.overflowY !== 'visible',
+          });
+        }
+      }
+      clipBounds.reverse();
+      var visibleBounds = new Map();
+      var visibleLeft = 0;
+      var visibleTop = 0;
+      var visibleRight = window.innerWidth;
+      var visibleBottom = window.innerHeight;
+      for (var clip of clipBounds) {
+        var element = clip.ancestor;
+        if (clip.clipX || clip.clipY) {
+          var bounds = element.getBoundingClientRect();
+          var left = bounds.left + element.clientLeft;
+          var top = bounds.top + element.clientTop;
+          if (clip.clipX) {
+            visibleLeft = Math.max(visibleLeft, left);
+            visibleRight = Math.min(visibleRight, left + element.clientWidth);
+          }
+          if (clip.clipY) {
+            visibleTop = Math.max(visibleTop, top);
+            visibleBottom = Math.min(visibleBottom, top + element.clientHeight);
           }
         }
+        visibleBounds.set(element, [visibleLeft, visibleTop, visibleRight, visibleBottom]);
       }
       nodes.forEach(function (node, index) {
         if (!supported || !node || node.parentElement !== common || !(node instanceof HTMLElement))
@@ -1971,15 +1981,24 @@ export function tenaoshiBridge(
         )
           return;
         var rect = node.getBoundingClientRect();
-        if (
-          visibleOnly &&
-          (rect.width <= 0 ||
+        if (visibleOnly) {
+          // An absolutely positioned element escapes overflow below its containing block.
+          var clipParent = css.position === 'absolute' ? node.offsetParent : common;
+          var [left, top, right, bottom] = visibleBounds.get(clipParent) ?? [
+            0,
+            0,
+            window.innerWidth,
+            window.innerHeight,
+          ];
+          if (
+            rect.width <= 0 ||
             rect.height <= 0 ||
-            Math.max(rect.left, visibleLeft) >= Math.min(rect.right, visibleRight) ||
-            Math.max(rect.top, visibleTop) >= Math.min(rect.bottom, visibleBottom) ||
-            node.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) === false)
-        )
-          return;
+            Math.max(rect.left, left) >= Math.min(rect.right, right) ||
+            Math.max(rect.top, top) >= Math.min(rect.bottom, bottom) ||
+            node.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) === false
+          )
+            return;
+        }
         boxes.push({
           id: e.data.ids[index],
           x: rect.left,
