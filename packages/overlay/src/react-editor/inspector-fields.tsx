@@ -161,7 +161,7 @@ function pickerColor(value: string) {
   // The native picker emits an opaque sRGB hex value. Only expose it for
   // colors the legacy parser can represent without changing color space.
   if (!CSS.supports('color', value) || /\bnone\b/i.test(value)) return null;
-  if (value.includes('(') && !/^rgba?\([\d.e+% ,/\s-]+\)$/i.test(value)) return null;
+  if (value.includes('(') && !/^(?:rgba?|hsla?)\([\d.e+% ,/\s-]+\)$/i.test(value)) return null;
   const color = parseColor(value);
   if (!color || ![color.r, color.g, color.b, color.a].every(Number.isFinite)) return null;
   const hexAlpha = /^#(?:[\da-f]{3}([\da-f])|[\da-f]{6}([\da-f]{2}))$/i.exec(value);
@@ -283,8 +283,14 @@ export function StyleInput({
   const color = format === 'color' ? pickerColor(colorValue) : null;
   const alpha = color ? Math.round(color.a * 100) : 100;
   const hex = color ? toHex(color) : '#000000';
+  const contextDependent = /\\|\b(?:currentcolor|var|env|attr|light-dark)\b/i;
   const preview =
-    format === 'color' && !color && CSS.supports('color', colorValue) ? colorValue : undefined;
+    format === 'color' &&
+    !color &&
+    !contextDependent.test(colorValue) &&
+    CSS.supports('color', colorValue)
+      ? colorValue
+      : undefined;
 
   function commit() {
     if (draft === null || disabled || !dirty) return;

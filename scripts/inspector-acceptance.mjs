@@ -173,6 +173,15 @@ try {
   await fill.fill('#12345680');
   assert.equal(await picker.inputValue(), '#123456');
   assert.equal(await alpha.inputValue(), '50');
+  await fill.fill('hsl(-240 100% 50% / 40%)');
+  assert.equal(await picker.inputValue(), '#00ff00');
+  assert.equal(await alpha.inputValue(), '40');
+  for (const value of ['color-mix(in srgb, currentColor, white)', 'var(--app-only-color)']) {
+    await fill.fill(value);
+    assert.equal(await picker.count(), 0);
+    assert.equal(await alpha.count(), 0);
+    assert.equal(await swatch.evaluate((element) => element.style.backgroundColor), '');
+  }
   const supportedColors = [
     'lab(60% 80 70 / 0.377)',
     'lch(60% 110 40 / 0.377)',
