@@ -476,9 +476,14 @@ export function createEditorSession(
     const activeUrl = comparisonUrl(preview.href, snapshot.previewPath, snapshot.previewSuffix);
     for (const board of comparisonFrames?.() ?? []) {
       const url = new URL(board.src);
-      if (url.origin !== preview.origin || (!allPages && url.href !== activeUrl)) continue;
+      if (url.origin !== preview.origin) continue;
+      // src identifies the allowed origin. The document checks its live route after redirects.
       board.contentWindow?.postMessage(
-        { type: 'tenaoshi:comparison-preview', url: url.href, operation: message },
+        {
+          type: 'tenaoshi:comparison-preview',
+          url: allPages ? null : activeUrl,
+          operation: message,
+        },
         url.origin,
       );
     }

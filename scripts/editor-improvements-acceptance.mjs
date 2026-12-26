@@ -45,6 +45,11 @@ async function runAcceptance() {
       {
         name: 'error-with-shared-styles',
         configureServer(server) {
+          server.middlewares.use((req, res, next) => {
+            if (req.url !== '/board-alias') return next();
+            res.writeHead(302, { Location: './board-alias/' });
+            res.end();
+          });
           // Serve a native import without Vite inlining the imported rule.
           server.middlewares.use('/linked.css', (_req, res) => {
             res.writeHead(200, { 'Content-Type': 'text/css' });
@@ -702,16 +707,20 @@ async function runAcceptance() {
       );
 
     await btn('Page boards').click();
-    await settings.getByLabel('Path 1').fill('/');
+    await settings.getByLabel('Path 1').fill('/board-alias/');
     await settings.getByLabel('Width 1').fill('600');
     await settings.getByLabel('Height 1').fill('480');
-    await settings.getByLabel('Path 2').fill('/');
+    await settings.getByLabel('Path 2').fill('/board-alias');
     await settings.getByLabel('Width 2').fill('500');
     await settings.getByLabel('Height 2').fill('480');
     await btn('Add board').click();
-    await settings.getByLabel('Path 3').fill('/');
+    await settings.getByLabel('Path 3').fill('/board-alias/');
     await settings.getByLabel('Width 3').fill('900');
     await settings.getByLabel('Height 3').fill('480');
+    await btn('Add board').click();
+    await settings.getByLabel('Path 4').fill('/board-alias/');
+    await settings.getByLabel('Width 4').fill('450');
+    await settings.getByLabel('Height 4').fill('480');
     await settings.getByRole('radio', { name: 'Edit Board 1', exact: true }).check();
     await btn('Apply boards').click();
     const resizeBoard = (boardWidth) =>
@@ -733,6 +742,34 @@ async function runAcceptance() {
     await expectDimensions(child, '200x70');
     await expectDimensions(narrow, '200x50');
     await expectDimensions(wide, '300x70');
+    const otherQuery = resizeBoard(450);
+    await otherQuery.evaluate((element) => {
+      const view = element.ownerDocument.defaultView;
+      view.history.replaceState(null, '', '?other=1');
+    });
+    assert.equal(
+      await narrow.evaluate((el) =>
+        el.ownerDocument.location.pathname.split('/').slice(-2).join('/'),
+      ),
+      'board-alias/',
+    );
+    await stageBoardText();
+    assert.equal(
+      await pollPreview(
+        () => narrow.textContent(),
+        (value) => value === 'Board draft',
+      ),
+      'Board draft',
+    );
+    assert.equal(await otherQuery.textContent(), 'Static child');
+    await discardBoardText();
+    assert.equal(
+      await pollPreview(
+        () => narrow.textContent(),
+        (value) => value === 'Static child',
+      ),
+      'Static child',
+    );
     await select('Static child');
     const handle = btn('Resize from the bottom-right edge').and(page.locator(':enabled'));
     await handle.click({ trial: true });
@@ -755,6 +792,7 @@ async function runAcceptance() {
       assert.ok(Math.abs(width - 224) <= 1 && Math.abs(height - 90) <= 1, size);
       await expectDimensions(narrow, `${width}x50`);
       await expectDimensions(wide, `300x${height}`);
+      await expectDimensions(otherQuery, '130x50');
     } finally {
       await page.keyboard.press('Escape');
       await page.mouse.up();

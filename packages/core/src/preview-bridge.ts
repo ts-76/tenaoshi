@@ -1677,11 +1677,21 @@ export function tenaoshiBridge(
     if (!trustedWindowMessage(e, window.parent, getEditorUrl())) return;
     if (!e.data || (e.data.documentId && e.data.documentId !== previewDocumentId)) return;
     if (e.data.type === 'tenaoshi:comparison-preview') {
-      if (e.data.url !== window.location.href) return;
       const operation = e.data.operation;
       if (!operation) return;
-      comparisonPreviewUrl = e.data.url;
-      if (operation.type === 'tenaoshi:clear-text-preview') {
+      const clearsStyles =
+        operation.type === 'tenaoshi:clear-preview' &&
+        operation.channel === 'canvas' &&
+        !operation.sourceId &&
+        !operation.source;
+      const clearsText = operation.type === 'tenaoshi:clear-text-preview';
+      if (
+        e.data.url !== window.location.href &&
+        !(e.data.url === null && (clearsStyles || clearsText))
+      )
+        return;
+      if (!clearsStyles && !clearsText) comparisonPreviewUrl = e.data.url;
+      if (clearsText) {
         if (operation.channel !== 'instant') previewOverrides.clearText(operation.keep === true);
         if (operation.channel !== 'staged')
           comparisonInstantText.clearText(operation.keep === true);
@@ -1689,7 +1699,7 @@ export function tenaoshiBridge(
       }
       const source = operation.sourceId || operation.source;
       if (!source) {
-        if (operation.type === 'tenaoshi:clear-preview' && operation.channel === 'canvas') {
+        if (clearsStyles) {
           clearComparisonStyles();
         }
         return;
