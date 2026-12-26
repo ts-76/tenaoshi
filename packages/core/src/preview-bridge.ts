@@ -1476,7 +1476,7 @@ export function tenaoshiBridge(
   // Sample both states synchronously in the After frame so unrelated differences
   // between app startups do not count as CSS changes. Exclude inherited custom
   // properties themselves: only their effect on rendered properties counts.
-  function measureImpact(patch) {
+  function measureImpact(patch, selector, measureCascade) {
     const token = patch.property.startsWith('--');
     const nodes = document.querySelectorAll(token ? ':root, body, body *' : patch.selector);
     const properties = token
@@ -1526,8 +1526,11 @@ export function tenaoshiBridge(
     }
     return () => {
       const changes = [];
+      const cascade = [];
+      let cascadeSkipped = 0;
       for (const { node, label, before } of samples) {
         const style = getComputedStyle(node);
+        let changed = false;
         for (let i = 0; i < properties.length; i++) {
           const value = style.getPropertyValue(properties[i]);
           if (value !== before[i]) {
@@ -1540,8 +1543,13 @@ export function tenaoshiBridge(
                 ' → ' +
                 value.slice(0, 80),
             );
+            changed = true;
             break;
           }
+        }
+        if (measureCascade && !changed && node.matches(selector)) {
+          if (cascade.length >= 8) cascadeSkipped++;
+          else cascade.push({ label, trace: inspectDeclarations(node, [patch.property]) });
         }
       }
       return {
@@ -1549,6 +1557,9 @@ export function tenaoshiBridge(
         skipped: skipped + Math.max(0, nodes.length - 500),
         count: changes.length,
         examples: changes.slice(0, 50),
+        cascade: measureCascade
+          ? { selector, samples: cascade, skipped: cascadeSkipped }
+          : undefined,
       };
     };
   }
@@ -1626,7 +1637,7 @@ export function tenaoshiBridge(
       return;
     }
     if (e.data.type === 'tenaoshi:compare-css') {
-      const { patch, jsx, after, path, suffix, measure } = e.data;
+      const { patch, jsx, after, path, suffix, measure, measureCascade } = e.data;
       let impact;
       if (measure && document.readyState !== 'complete') {
         postToEditor({ type: 'tenaoshi:css-pending' }, e.origin);
@@ -1735,7 +1746,10 @@ export function tenaoshiBridge(
               rules[0].style.getPropertyValue(prop).trim() === old.trim() &&
               rules[0].style.getPropertyPriority(prop) === priority
             ) {
-              const finish = measure && after ? measureImpact(patch) : undefined;
+              const finish =
+                measure && after
+                  ? measureImpact(patch, selector, measureCascade === true)
+                  : undefined;
               if (after) rules[0].style.setProperty(prop, value, priority);
               impact = finish?.();
               ok = rules[0].style.getPropertyValue(prop).trim() === (after ? value : old).trim();
@@ -1945,6 +1959,40 @@ export function tenaoshiBridge(
           requestId: e.data.requestId,
           plainImage: plainImage(elementInstances.find(e.data.instanceId)),
         },
+        e.origin,
+      );
+      return;
+    }
+    if (e.data.type === 'tenaoshi:watch-rendered') {
+      const { stamps, hash, digest, requestId } = e.data;
+      const nodes = document.querySelectorAll('[__TENAOSHI_SOURCE_ATTR__]');
+      let renderedInstances;
+      if (
+        Array.isArray(stamps) &&
+        stamps.length === 2 &&
+        stamps.every((stamp) => typeof stamp === 'string') &&
+        /^[a-f0-9]{8}$/.test(hash) &&
+        /^[a-f0-9]{64}$/.test(digest) &&
+        nodes.length <= 10000
+      ) {
+        let confirmed = false;
+        let uncertain = false;
+        let count = 0;
+        for (const node of nodes) {
+          const source = node.getAttribute('__TENAOSHI_SOURCE_ATTR__').replaceAll('\\', '/');
+          if (!stamps.some((stamp) => source === stamp || source === stamp + ':' + hash)) continue;
+          if (node.getAttribute('__TENAOSHI_SOURCE_ATTR__-revision') !== digest) {
+            uncertain = true;
+            break;
+          }
+          confirmed = true;
+          if (node.getClientRects().length && getComputedStyle(node).visibility === 'visible')
+            count++;
+        }
+        if (confirmed && !uncertain) renderedInstances = count;
+      }
+      postToEditor(
+        { type: 'tenaoshi:watch-rendered-result', requestId, renderedInstances },
         e.origin,
       );
       return;

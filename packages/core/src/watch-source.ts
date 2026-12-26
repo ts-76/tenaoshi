@@ -40,6 +40,7 @@ export interface WatchVersion {
 export interface WatchSource {
   file: string;
   absolute: string;
+  savedDigest: string;
   anchor?: WatchAnchor;
   saved: WatchVersion;
   staged?: WatchVersion;

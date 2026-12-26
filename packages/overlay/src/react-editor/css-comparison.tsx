@@ -4,8 +4,10 @@ import {
   trustedWindowMessage,
   type AnnotationAnchor,
   type AnnotationReviewGroup,
+  type DeclarationTrace,
 } from '@tenaoshi/core';
 import { comparisonUrl, validPagePath } from './responsive-boards.js';
+import { rankDeclarations } from './style-cascade.js';
 
 type Props = {
   patch?: AnnotationReviewGroup['css'];
@@ -63,21 +65,26 @@ export function CssComparison(props: Props) {
 
 export function Comparison({
   measure = false,
+  measureCascade = false,
   anchor,
   patch,
   jsx,
   url,
   width,
   verify,
-}: Pick<Props, 'anchor' | 'patch' | 'jsx'> & { width: number; url: string } & (
-    | { measure: true; verify?: never }
-    | { measure?: false; verify: Props['verify'] }
-  )) {
+}: Pick<Props, 'anchor' | 'patch' | 'jsx'> & {
+  width: number;
+  url: string;
+  measureCascade?: boolean;
+} & ({ measure: true; verify?: never } | { measure?: false; verify: Props['verify'] })) {
   const [impact, setImpact] = useState<{
     checked: number;
     skipped: number;
     count: number;
     examples: string[];
+    conflicts?: string[];
+    cascadeUnverified?: boolean;
+    cascadeSkipped?: number;
   }>();
   const t = useMessages();
 
@@ -110,6 +117,7 @@ export function Comparison({
         {
           type: 'tenaoshi:compare-css',
           measure,
+          measureCascade,
           width,
           patch,
           jsx,
@@ -157,7 +165,10 @@ export function Comparison({
             setStatus('error');
             return;
           }
-          setImpact(result);
+          setImpact({
+            ...result,
+            ...(measureCascade && patch ? observedConflicts(result.cascade, patch) : {}),
+          });
         }
         if (event.data.ok !== true) {
           controller.abort();
@@ -186,7 +197,7 @@ export function Comparison({
       retries.forEach((id) => window.clearTimeout(id));
       window.removeEventListener('message', receive);
     };
-  }, [url, patch, jsx, measure, width]);
+  }, [url, patch, jsx, measure, measureCascade, width]);
   if (status === 'error')
     return (
       <p role="alert" className="staged-error">
@@ -210,6 +221,29 @@ export function Comparison({
               : t('Unverified. No visible matching elements.')}
             {impact.skipped > 0 && ' · ' + t('{0} unverified', impact.skipped)}
           </p>
+          {measureCascade && impact.checked > 0 && (
+            <p>
+              {t(impact.count > 0 ? 'Measured change' : 'No change in measured values')}
+              {' · '}
+              {t('Page-load state')}
+            </p>
+          )}
+          {!!impact.conflicts?.length && (
+            <>
+              <strong>{t('Cascade conflicts')}</strong>
+              <ul aria-label={t('Cascade conflicts')}>
+                {impact.conflicts.map((conflict, index) => (
+                  <li key={index}>{conflict}</li>
+                ))}
+              </ul>
+            </>
+          )}
+          {impact.cascadeUnverified && <p>{t('Cascade unverified for some checked elements.')}</p>}
+          {!!impact.cascadeSkipped && (
+            <p>
+              {t('Cascade checks skipped due to the sample limit ({0}).', impact.cascadeSkipped)}
+            </p>
+          )}
           {impact.examples.length > 0 && (
             <ul>
               {impact.examples.map((example, index) => (
@@ -269,4 +303,61 @@ export function Comparison({
       )}
     </>
   );
+}
+
+function observedConflicts(
+  cascade:
+    | { selector: string; samples: { label: string; trace: DeclarationTrace }[]; skipped: number }
+    | undefined,
+  patch: NonNullable<Props['patch']>,
+) {
+  const conflicts: string[] = [];
+  let cascadeUnverified = false;
+  try {
+    if (!cascade || typeof cascade.selector !== 'string' || !Array.isArray(cascade.samples))
+      return { conflicts, cascadeUnverified: true };
+    for (const { label, trace } of cascade.samples.slice(0, 8)) {
+      if (typeof label !== 'string' || !Array.isArray(trace?.rows) || trace.rows.length > 120) {
+        cascadeUnverified = true;
+        continue;
+      }
+      const ranked = rankDeclarations(trace);
+      const candidates = ranked.filter(({ row }) => {
+        const file = row.file.replaceAll('\\', '/');
+        return (
+          row.selector === cascade.selector &&
+          row.property === patch.property &&
+          (file === patch.file || file.endsWith('/' + patch.file))
+        );
+      });
+      const winner = ranked.find(({ status }) => status === 'Applied')?.row;
+      if (!winner || candidates.length !== 1) {
+        cascadeUnverified = true;
+      } else if (candidates[0].status === 'Overridden') {
+        const file = winner.file.replaceAll('\\', '/').split('/').at(-1);
+        conflicts.push(
+          [
+            label,
+            file,
+            winner.selector +
+              ' · ' +
+              winner.property +
+              ': ' +
+              winner.value +
+              (winner.important ? ' !important' : ''),
+          ]
+            .filter(Boolean)
+            .join(' · '),
+        );
+      }
+    }
+  } catch {
+    cascadeUnverified = true;
+  }
+  const skipped = cascade?.skipped;
+  const cascadeSkipped =
+    typeof skipped === 'number' && Number.isSafeInteger(skipped) && skipped > 0 && skipped <= 500
+      ? skipped
+      : undefined;
+  return { conflicts, cascadeUnverified, cascadeSkipped };
 }

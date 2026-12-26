@@ -43,7 +43,7 @@ const quotedToken = /"(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\]|\\[\s\S])*'|\\[\s\S]/g;
 const protectedSelector = `${quotedToken.source}|\\[[^\\]]*\\]`;
 const maxSelectors = 256;
 
-function selectorKey(selector: string): string {
+export function selectorKey(selector: string): string {
   return selector
     .trim()
     .replace(
