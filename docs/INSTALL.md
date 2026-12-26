@@ -56,6 +56,42 @@ the JSON or save it locally. The report includes selected environment and
 connection details, diagnostic states, error codes and the duration of the most
 recent check. Copying and saving happen in the browser.
 
+## Update an installed app
+
+Run these commands with a Tenaoshi CLI that includes `update`. In an npm project, use
+`npm exec --no -- tenaoshi` in place of `pnpm exec tenaoshi`.
+
+```sh
+pnpm exec tenaoshi update --check
+pnpm exec tenaoshi update --dry-run
+pnpm exec tenaoshi update --to 1.2.3
+```
+
+`--check` shows the installed version and npm latest. `--dry-run` shows the target app,
+dependency change, lockfile and commands. Both leave project files and dependencies untouched.
+Run from the target app or pass its directory as the first argument when several workspace apps
+declare Tenaoshi. Omit `--to` to choose npm latest. An exact published version also lets you opt
+into a prerelease or select an older release.
+
+Apply and rollback support npm projects with `package-lock.json` and pnpm projects with a shared
+`pnpm-lock.yaml`. Commit the workspace manifests, workspace definition, and shared lockfile
+before applying. After you approve, Tenaoshi resolves the new lockfile in a temporary directory,
+checks the selected release against public npm integrity metadata, rechecks the project files,
+and installs from the approved manifest and lockfile with lifecycle scripts disabled. The install
+refreshes workspace dependencies. Local dependencies, shrinkwrap, and package-manager hooks
+require manual updates.
+
+After applying, run the printed `doctor` command and restart the app and any separate editor
+process. To restore the prior manifest and lockfile, use the printed `update . --rollback <id>`
+command from the same app with a CLI that includes `update`. If the target release has an older
+CLI, invoke a CLI that supports rollback using its absolute path. Rollback asks for confirmation
+and checks both files against the update receipt before reinstalling and verifying the restored version.
+
+On install failure, Tenaoshi restores the project files it can still identify as its own changes.
+If a file changed externally, compare it with the printed recovery copies before merging changes.
+Use the printed frozen install command to repair the dependency directory after the manifest and
+lockfile agree. Recovery copies live in the current Git worktree's metadata directory.
+
 ## Preview a React + Vite setup
 
 After installing Tenaoshi, check that `pnpm exec tenaoshi --help` lists `setup`. If your version lacks this command, use the manual steps below. From the app directory, run:

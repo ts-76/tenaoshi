@@ -287,6 +287,10 @@ async function runBuild() {
 
   // 2. CLI entry point
   const requireFromCli = createRequire(path.join(projectRoot, 'packages/cli/package.json'));
+  const yamlLicense = fs.readFileSync(
+    path.join(path.dirname(requireFromCli.resolve('yaml/package.json')), 'LICENSE'),
+    'utf8',
+  );
   await build({
     entryPoints: [path.join(projectRoot, 'packages/cli/src/index.ts')],
     outfile: path.join(distDir, 'cli.js'),
@@ -296,7 +300,7 @@ async function runBuild() {
     format: 'esm',
     define: buildIdentity,
     banner: {
-      js: esmBanner,
+      js: esmBanner + licenseBanner([yamlLicense.trim()]),
     },
     external: externals,
     alias: {

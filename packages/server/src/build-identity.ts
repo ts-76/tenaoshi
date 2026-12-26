@@ -27,13 +27,17 @@ function sourceBuild(): BuildIdentity | undefined {
 export const runningBuild =
   typeof __TENAOSHI_BUILD__ !== 'undefined' ? __TENAOSHI_BUILD__ : sourceBuild();
 
+export function isRegistryDependency(spec: string) {
+  return /^[\w-][\w.-]*$/.test(spec) || validRange(spec) !== null;
+}
+
 function hasLocalDependency(root: string, packageRoot: string) {
   for (let directory = root; ; directory = dirname(directory)) {
     const manifest = readJson(join(directory, 'package.json'));
     for (const group of ['dependencies', 'devDependencies', 'optionalDependencies']) {
       const spec = manifest?.[group]?.tenaoshi;
       if (typeof spec === 'string') {
-        return !/^[\w.-]+$/.test(spec) && validRange(spec) === null;
+        return !isRegistryDependency(spec);
       }
     }
     if (packageRoot.startsWith(join(directory, 'node_modules') + sep)) return false;
