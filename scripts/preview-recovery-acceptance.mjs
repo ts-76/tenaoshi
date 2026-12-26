@@ -13,8 +13,17 @@ const file = join(root, 'App.tsx');
 const source = `import React from 'react';
 import { createRoot } from 'react-dom/client';
 function Repeated({ text }) { return <p>{text}</p>; }
+function PreviewHeading() {
+  const [version, setVersion] = React.useState(0);
+  React.useEffect(() => {
+    const remount = () => setVersion((value) => value + 1);
+    window.addEventListener('remount-heading', remount);
+    return () => window.removeEventListener('remount-heading', remount);
+  }, []);
+  return <h1 key={version}>Preview recovery</h1>;
+}
 createRoot(document.getElementById('root')).render(<main>
-  <h1>Preview recovery</h1>
+  <PreviewHeading />
   {new URLSearchParams(location.search).has('extra') && <h2>New target</h2>}
   <Repeated text="First repeat" /><Repeated text="Second repeat" />
 </main>);
@@ -150,13 +159,22 @@ try {
   await frame.getByRole('heading', { name: 'Staged across restart', exact: true }).waitFor();
   assert.equal(await readFile(file, 'utf8'), source);
   assert.equal(writes, 0);
+  await title('Updated recovered draft');
+  const previousHeading = await (await previewFrame()).locator('h1').elementHandle();
+  await (await previewFrame()).evaluate(() => window.dispatchEvent(new Event('remount-heading')));
+  const wasRemounted = await pollPreview(
+    () => previousHeading.evaluate((node) => !node.isConnected),
+    Boolean,
+  );
+  assert.equal(wasRemounted, true);
+  await previousHeading.dispose();
   await frame.getByRole('heading', { name: 'New target', exact: true }).click();
   await selectionReady();
   await title('Second staged target');
   await btn('Review changes').click();
   await btn('Apply changes').click();
   const appliedDraft = source
-    .replace('>Preview recovery<', '>Staged across restart<')
+    .replace('>Preview recovery<', '>Updated recovered draft<')
     .replace('>New target<', '>Second staged target<');
   assert.equal(
     await pollPreview(

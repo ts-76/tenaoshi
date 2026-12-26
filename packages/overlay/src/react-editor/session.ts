@@ -212,7 +212,9 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   const containerQueries = new Map<string, (hit?: ContainerHit) => void>();
   let clipboard: string | undefined;
   // Select the result of a structural edit once the preview shows the edited tree.
-  let restoreStructure: { pick: StructureResult; before: string; expires: number } | undefined;
+  let restoreStructure:
+    | { pick: StructureResult; before: string; expires: number; instanceId?: string }
+    | undefined;
   let insertGesture: object | undefined;
   let drawing:
     | { start: Point; hit: Promise<ContainerHit | undefined>; source?: string }
@@ -221,6 +223,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   let documentChallenge: string | undefined;
   let documentDeadline: Timer | undefined;
   let verifyingLoad = false;
+  let renderDuringLoad = false;
   let challengeSequence = 0;
   let previewRetry: Timer | undefined;
   let previewAttempts = 0;
@@ -243,7 +246,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
   let draftNeedsReview = false;
   let recheckingDocument: string | undefined;
   let selectionDeadline: Timer | undefined;
-  let selectAfterRender: { source: string; parent: boolean } | undefined;
+  let selectAfterRender: { source: string; parent: boolean; instanceId?: string } | undefined;
   let layerSelection: { source: string; instanceId: string; expires: number } | undefined;
   // A right-click on selection chrome that lies over another element opens the menu for that element.
   let menuAfterSelect: { point: Point; expires: number } | undefined;
@@ -451,6 +454,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
 
   function leaveDocument() {
     clearDocumentProbe();
+    renderDuringLoad = false;
     recheckingDocument = undefined;
     healthySince = undefined;
     clearTimeout(selectionDeadline);
@@ -517,9 +521,14 @@ export function createEditorSession(config: EditorConfig, location: Location) {
 
   function draftInstance(target: PreviewTarget) {
     const matches = findLayers(snapshot.layers, target.source);
-    if (target.documentId === snapshot.previewDocumentId)
-      return matches.find((layer) => layer.instanceId === target.instanceId)?.instanceId;
-    if (target.unique && matches.length === 1) return matches[0].instanceId;
+    const mounted =
+      target.documentId === snapshot.previewDocumentId &&
+      matches.find((layer) => layer.instanceId === target.instanceId);
+    if (mounted) return mounted.instanceId;
+    if (!target.unique || matches.length !== 1) return;
+    const original = sourceRef(target.source);
+    const current = sourceRef(matches[0].id);
+    if (!current?.hash || current.hash === original?.hash) return matches[0].instanceId;
   }
 
   function previewCanSave() {
@@ -1097,7 +1106,10 @@ export function createEditorSession(config: EditorConfig, location: Location) {
       leaveDocument();
       return;
     }
-    if (verifyingLoad) return;
+    if (verifyingLoad) {
+      if (data.type === 'tenaoshi:dom-tree' && data.rendered) renderDuringLoad = true;
+      return;
+    }
     if (data.type === 'tenaoshi:asset-paste') {
       pasteAsset(data);
       return;
@@ -1154,8 +1166,10 @@ export function createEditorSession(config: EditorConfig, location: Location) {
     if (data.type === 'tenaoshi:dom-tree' && Array.isArray(data.tree)) {
       sharing.tree(data.documentId);
       const firstTree = !snapshot.previewReady;
+      const rendered = data.rendered || renderDuringLoad;
+      renderDuringLoad = false;
       if (firstTree) update({ previewReady: true });
-      if (data.rendered) {
+      if (rendered) {
         remapsWaitingForRender = [];
         restoredFiles.clear();
         update({ styleRulesRevision: snapshot.styleRulesRevision + 1 });
@@ -1171,7 +1185,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           // Removing an unstamped node also changes the tree. On these updates, keep
           // IDs not yet listed in the previous tree until the preview reports them.
           const mounted = snapshot.selectedIds.filter(
-            (id) => layerPath(data.tree, id) || (!data.rendered && !layerPath(snapshot.layers, id)),
+            (id) => layerPath(data.tree, id) || (!rendered && !layerPath(snapshot.layers, id)),
           );
           if (mounted.length !== snapshot.selectedIds.length) {
             const keepPrimary =
@@ -1214,11 +1228,11 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         }
         refreshMapping();
       }
-      if ((firstTree || data.rendered) && selectionToRestore && snapshot.connection === 'ready')
+      if ((firstTree || rendered) && selectionToRestore && snapshot.connection === 'ready')
         void reconcileSelection(data.documentId);
       if (
         replayStaged &&
-        (firstTree || data.rendered) &&
+        (firstTree || rendered) &&
         data.tree.length &&
         staged.previewTargets().every((target) => draftInstance(target))
       ) {
@@ -1231,34 +1245,40 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           if (draftNeedsReview && snapshot.connection === 'ready') void staged.review();
         }
       }
-      if (data.rendered && restoreStructure && Date.now() > restoreStructure.expires)
+      if (rendered && restoreStructure && Date.now() > restoreStructure.expires)
         restoreStructure = undefined;
       // Vite's reload reports an empty tree, and a render of the old tree can arrive first. Its sources
       // may already equal remapped ones (after Delete, B takes A's old column), so wait for a changed tree.
       if (
-        data.rendered &&
+        rendered &&
         restoreStructure &&
         data.tree.length &&
         layerShape(data.tree) !== restoreStructure.before
       ) {
         const layer = restoreStructure.pick(data.tree);
-        restoreStructure = undefined;
-        if (layer)
-          sendToPreview({
-            type: 'tenaoshi:select-element-by-id',
-            id: layer.id,
-            instanceId: layer.instanceId,
-          });
-        return;
+        if (layer) {
+          // Keep the intent until the bridge selects the result. If HMR replaces
+          // this document before the reply, the fresh tree can attempt it again.
+          if (restoreStructure.instanceId !== layer.instanceId) {
+            restoreStructure.instanceId = layer.instanceId;
+            sendToPreview({
+              type: 'tenaoshi:select-element-by-id',
+              id: layer.id,
+              instanceId: layer.instanceId,
+            });
+          }
+          return;
+        }
       }
-      if (data.rendered && selectAfterRender) {
-        const anchor = findLayers(data.tree, selectAfterRender.source)[0];
+      if (rendered && selectAfterRender) {
+        const anchors = findLayers(data.tree, selectAfterRender.source);
+        const anchor = anchors.length === 1 ? anchors[0] : undefined;
         const layer =
           anchor && selectAfterRender.parent
             ? layerPath(data.tree, anchor.instanceId)?.at(-2)
             : anchor;
-        if (layer) {
-          selectAfterRender = undefined;
+        if (layer && selectAfterRender.instanceId !== layer.instanceId) {
+          selectAfterRender.instanceId = layer.instanceId;
           sendToPreview({
             type: 'tenaoshi:select-element-by-id',
             id: layer.id,
@@ -1266,7 +1286,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           });
         }
       }
-      if (data.rendered && layerSelection && Date.now() <= layerSelection.expires) {
+      if (rendered && layerSelection && Date.now() <= layerSelection.expires) {
         // A click can arrive as Vite replaces the frame, before the new instance list is available.
         // Retry a distinct authored target once per rendered instance. Shift-click is never replayed.
         const source = layerSelection.source;
@@ -1296,6 +1316,10 @@ export function createEditorSession(config: EditorConfig, location: Location) {
         cancelSelectionRecovery();
       }
       if (selectAfterRender && data.refresh) return;
+      if (!data.refresh) {
+        if (selectAfterRender?.instanceId === data.instanceId) selectAfterRender = undefined;
+        if (restoreStructure?.instanceId === data.instanceId) restoreStructure = undefined;
+      }
       const source = liveSource(data.source);
       // A remount can replace a selected DOM node without reloading the iframe. The bridge
       // publishes the new tree first. Never revive a cleared selection or guess among repeats.
@@ -3159,6 +3183,7 @@ export function createEditorSession(config: EditorConfig, location: Location) {
           remapsWaitingForRender = [];
           selectAfterRender = undefined;
           restoreStructure = undefined;
+          cancelSelectionRecovery();
           update({
             selection: null,
             selectedIds: [],

@@ -185,6 +185,26 @@ test('groups adjacent siblings via a single transaction, then selects the wrappe
       type: 'tenaoshi:select-element-by-id',
       instanceId: group.instanceId,
     });
+
+    // The first command's response is lost to a second full render.
+    const remounted = { ...group, instanceId: 'remounted-wrapper' };
+    const tree = [{ ...newRoot, children: [remounted] }];
+    f.preview({ type: 'tenaoshi:ready' });
+    f.preview({ type: 'tenaoshi:dom-tree', tree, rendered: true });
+    expect(f.posted.at(-1)).toMatchObject({
+      type: 'tenaoshi:select-element-by-id',
+      instanceId: remounted.instanceId,
+    });
+    f.preview({
+      type: 'tenaoshi:overlay',
+      documentId: 'document-1',
+      instanceId: group.instanceId,
+      source: group.id,
+      computedStyles: { tagName: group.name },
+    });
+    expect(f.editor.getSnapshot().selection).toBeNull();
+    f.select(remounted);
+    expect(f.editor.getSnapshot().selection?.instanceId).toBe(remounted.instanceId);
   } finally {
     f.stop();
   }
@@ -793,6 +813,22 @@ test('keeps retrying the configured page until a preview confirms its actual rou
     expect(f.editor.getSnapshot().previewReload?.url).toBe(url);
     f.editor.retryPreview();
     expect(f.editor.getSnapshot().previewReload?.url).toBe(url);
+  } finally {
+    f.stop();
+  }
+});
+
+test('uses server history during ordinary iframe navigation', async () => {
+  const f = connect([]);
+  try {
+    f.server({ type: 'HISTORY_UPDATE', currentIndex: 0, stack: [{}], revision: 'history' });
+    f.preview({ type: 'tenaoshi:document-departed' });
+    expect(f.editor.getSnapshot().previewReady).toBe(false);
+    const undo = f.editor.changeHistory('undo');
+    const request = f.sent.at(-1);
+    expect(request).toMatchObject({ type: 'undo', transactionId: expect.any(String) });
+    f.server({ type: 'status', transactionId: request.transactionId, success: true });
+    await expect(undo).resolves.toBe(true);
   } finally {
     f.stop();
   }
