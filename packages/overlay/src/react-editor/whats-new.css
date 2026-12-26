@@ -102,3 +102,52 @@
   font: inherit;
   cursor: pointer;
 }
+
+.whats-new-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.whats-new-views button {
+  border: 1px solid var(--editor-border);
+  border-radius: 6px;
+  padding: 4px 8px;
+  background: var(--editor-panel);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.whats-new-views button[aria-pressed='true'] {
+  background: var(--editor-selected);
+  color: var(--editor-active-text);
+}
+
+.migration-guide p {
+  margin: 4px 0;
+}
+
+.migration-status {
+  color: var(--editor-muted);
+}
+
+.migration-required {
+  margin-top: 12px;
+  padding: 0 10px 8px;
+  border: 1px solid var(--editor-border);
+  border-radius: 6px;
+}
+
+.migration-guide h4,
+.migration-guide h5 {
+  margin: 8px 0 4px;
+}
+
+.migration-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-block: 8px;
+}

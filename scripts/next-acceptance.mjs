@@ -9,6 +9,7 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { pollPreview } from './acceptance-poll.mjs';
+import { dockLivePreview } from './acceptance-live-preview.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tenaoshi-next-')));
@@ -80,7 +81,15 @@ try {
   const source = () => fs.readFileSync(pageFile, 'utf8');
   fs.writeFileSync(
     pageFile,
-    "import { count } from '../count';\n" + source().replace('<h1>', '<h1 data-count={count}>'),
+    "import { count } from '../count';\n" +
+      source()
+        .replace('<h1>', '<h1 data-count={count}>')
+        .replace('</main>', '<a href="details">Open details</a></main>'),
+  );
+  fs.mkdirSync(path.join(app, 'app/details'));
+  fs.writeFileSync(
+    path.join(app, 'app/details/page.jsx'),
+    'export default function Details() { return <main><h1>Details</h1><label>Test form<input /></label></main>; }',
   );
   const layout = path.join(app, 'app/layout.jsx');
   fs.writeFileSync(layout, "import './globals.css';\n" + fs.readFileSync(layout, 'utf8'));
@@ -95,12 +104,35 @@ try {
   const editor = await start('tenaoshi/dist/cli.js', [String(port), '--no-skills']);
   browser = await chromium.launch();
   const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1600, height: 1000 } });
-  const errors = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-  page.on('console', (message) => {
-    if (/hydrat/i.test(message.text()) && ['warning', 'error'].includes(message.type()))
-      errors.push(message.text());
+  // The detached app runs in a cross-origin iframe. Observe its HMR socket
+  // inside the app so this also works when Chromium runs the frame out of process.
+  await page.context().addInitScript(() => {
+    if (window.name !== 'tenaoshi-live-preview') return;
+    window.nextHmrSockets = [];
+    window.WebSocket = class extends WebSocket {
+      constructor(...args) {
+        super(...args);
+        const status = { path: new URL(this.url).pathname, ready: false };
+        window.nextHmrSockets.push(status);
+        this.addEventListener(
+          'message',
+          () => {
+            status.ready = true;
+          },
+          { once: true },
+        );
+      }
+    };
   });
+  const errors = [];
+  function collectErrors(target) {
+    target.on('pageerror', (error) => errors.push(error.message));
+    target.on('console', (message) => {
+      if (/hydrat/i.test(message.text()) && ['warning', 'error'].includes(message.type()))
+        errors.push(message.text());
+    });
+  }
+  collectErrors(page);
   const before = source();
   await page.goto('http://127.0.0.1:' + editor);
   const heading = page
@@ -130,6 +162,7 @@ try {
   assert.equal(source(), before);
   const opened = page.context().waitForEvent('page');
   await page.getByRole('button', { name: 'Open Live Preview' }).click();
+  await page.getByRole('button', { name: 'Open in new tab' }).click();
   const live = await opened;
   try {
     await live.waitForURL('http://localhost:' + port + '/');
@@ -140,6 +173,31 @@ try {
   } finally {
     await live.close();
   }
+  await page.getByRole('button', { name: 'Open Live Preview' }).click();
+  const detachedOpening = page
+    .context()
+    .waitForEvent('page')
+    .then((popup) => {
+      collectErrors(popup);
+      return popup;
+    });
+  const [detached] = await Promise.all([
+    detachedOpening,
+    page.getByRole('button', { name: 'Separate window' }).click(),
+  ]);
+  const liveFrame = detached.frameLocator('iframe[title="Live app"]');
+  const liveHeading = liveFrame.getByRole('heading', { level: 1 });
+  await liveHeading.getByText('First Next edit', { exact: true }).waitFor();
+  const hasLiveHmr = ({ hydrated, sockets }) => hydrated && sockets?.some(({ ready }) => ready);
+  const liveStartup = await pollPreview(
+    () =>
+      liveHeading.evaluate((element) => {
+        const app = element.ownerDocument.defaultView;
+        return { hydrated: app.__tenaoshiHydrated, sockets: app.nextHmrSockets };
+      }),
+    hasLiveHmr,
+  );
+  assert.ok(hasLiveHmr(liveStartup), JSON.stringify({ liveStartup, errors }));
   await page
     .getByRole('textbox', { name: 'Text content', exact: true })
     .fill('Saved in Next', { timeout: 10000 });
@@ -165,8 +223,17 @@ try {
     );
   }
   await verify(after, 'Saved in Next');
+  await liveHeading.getByText('Saved in Next', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await verify(before, 'First Next edit');
+  await liveHeading.getByText('First Next edit', { exact: true }).waitFor();
+  await dockLivePreview(detached);
+  await page
+    .frameLocator('iframe[title="Live app"]')
+    .getByRole('heading', { name: 'First Next edit', exact: true })
+    .waitFor();
+  await page.getByRole('button', { name: 'Open Live Preview' }).click();
+  await page.getByRole('button', { name: 'Close Live Preview' }).click();
   assert.deepEqual(errors, []);
   const preview = async () =>
     (await page.locator('iframe[title="App preview"]').elementHandle()).contentFrame();
@@ -175,6 +242,10 @@ try {
   await (
     await preview()
   ).evaluate(() => history.replaceState(history.state, '', '?from=recovery#heading'));
+  await page
+    .frameLocator('iframe[title="App preview"]')
+    .locator('html[data-tenaoshi-design-mode]')
+    .waitFor({ state: 'attached' });
   await heading.click();
   await ready();
   await stop(nextProcess);
@@ -211,6 +282,36 @@ try {
   );
   assert.equal(source(), before);
   console.log('PASS: Next preview server restart, build error and iframe reload');
+  const errorsBeforeNavigation = errors.length;
+  // Visiting a new Next route can trigger Fast Refresh. Keep its first
+  // compilation outside the preview recovery assertions above.
+  await page.getByRole('button', { name: 'Open Live Preview' }).click();
+  const routingOpening = page
+    .context()
+    .waitForEvent('page')
+    .then((popup) => {
+      collectErrors(popup);
+      return popup;
+    });
+  const [routingPopup] = await Promise.all([
+    routingOpening,
+    page.getByRole('button', { name: 'Separate window' }).click(),
+  ]);
+  const routingFrame = routingPopup.frameLocator('iframe[title="Live app"]');
+  await routingFrame.getByRole('link', { name: 'Open details' }).click();
+  await routingFrame.getByRole('heading', { name: 'Details', exact: true }).waitFor();
+  await routingFrame.getByRole('textbox', { name: 'Test form' }).fill('Live Preview only');
+  assert.equal(await heading.textContent(), 'First Next edit');
+  await routingPopup.getByRole('checkbox', { name: 'Follow URL' }).check();
+  await routingFrame.getByRole('heading', { name: 'First Next edit', exact: true }).waitFor();
+  await dockLivePreview(routingPopup);
+  await page
+    .frameLocator('iframe[title="Live app"]')
+    .getByRole('heading', { name: 'First Next edit', exact: true })
+    .waitFor();
+  await page.getByRole('button', { name: 'Open Live Preview' }).click();
+  await page.getByRole('button', { name: 'Close Live Preview' }).click();
+
   for (const livePreviewOrigin of [undefined, 'http://127.0.0.1:' + port]) {
     const remotePort = await start(
       'tenaoshi/dist/cli.js',
@@ -234,8 +335,10 @@ try {
     await page.goto(remote);
     const open = page.context().waitForEvent('page');
     await page.getByRole('button', { name: 'Open Live Preview' }).click();
+    await page.getByRole('button', { name: 'Open in new tab' }).click();
     const tab = await open;
     try {
+      collectErrors(tab);
       await tab.waitForURL(
         livePreviewOrigin ? livePreviewOrigin + '/' : remote + '/__tenaoshi_proxy__/',
         { timeout: 10000 },
@@ -246,6 +349,7 @@ try {
       await tab.close();
     }
   }
+  assert.deepEqual(errors.slice(errorsBeforeNavigation), []);
   console.log('PASS: remote CLI Live Preview uses the forwarded proxy or configured origin');
   console.log('PASS: Next App Router selection, JSX write, refresh and Undo');
 } finally {

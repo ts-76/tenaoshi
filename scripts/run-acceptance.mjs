@@ -26,6 +26,7 @@ const checks = [
   ['hosted', 'edit-recovery'],
   ['hosted', 'preview-recovery'],
   ['hosted', 'draft-recovery'],
+  ['hosted', 'live-preview'],
   ['hosted', 'project-health', 'serial'],
   ['hosted', 'tailwind-motion'],
   ['hosted', 'component-library'],

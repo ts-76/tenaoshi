@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import ts from 'typescript';
+import ts from '@typescript/typescript6';
 import { expect, test } from 'vite-plus/test';
 import { message, resolveLanguage } from '../../packages/overlay/src/react-editor/language.js';
 import { japanese } from '../../packages/overlay/src/react-editor/messages.js';

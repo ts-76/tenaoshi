@@ -13,6 +13,24 @@ export interface EditorConfig {
   viewport: { width: number; height: number };
 }
 
+export const livePreviewWindowPath = '/__tenaoshi/live-preview';
+
+export function getLivePreviewHTML() {
+  return `<!doctype html>
+<html lang="en" class="live-preview-window">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Live Preview</title>
+  <link rel="stylesheet" href="/__tenaoshi_assets__/react-editor.css">
+</head>
+<body>
+  <div id="live-preview-root"></div>
+  <script src="/__tenaoshi_assets__/react-editor.js" defer></script>
+</body>
+</html>`;
+}
+
 function livePreviewOrigin(config: TenaoshiConfig) {
   if (!config.remoteAccess) return `http://localhost:${config.targetPort}`;
   // With only the editor forwarded, keep using its working preview proxy.

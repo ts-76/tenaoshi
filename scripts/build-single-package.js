@@ -8,6 +8,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
 import manifest from '../package.json' with { type: 'json' };
+import { tscBin } from './typescript-cli.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -115,9 +116,6 @@ const buildLevels = [
 ];
 const internalPackages = buildLevels.flat();
 
-const require = createRequire(import.meta.url);
-const tscBin = require.resolve('typescript/bin/tsc');
-
 // Runs a Node CLI directly: npx adds about a second to every call on Windows.
 function runNode(bin, args, cwd) {
   return new Promise((resolve, reject) => {
@@ -173,7 +171,7 @@ const workspaceGuardPlugin = {
   },
 };
 
-// tsc and dts-bundle-generator read a generated tsconfig beside the real one, so the
+// tsc and rollup-plugin-dts read a generated tsconfig beside the real one, so the
 // rest of it (relative paths, @types lookup) resolves exactly as before.
 const workspacePaths = Object.fromEntries(
   [...workspacePackages].map(([name, pkg]) => [name, [pkg.types]]),
@@ -225,6 +223,7 @@ async function runBuild() {
     [['react-dom', 'scheduler'], 'LICENSE'],
     [['@stylexjs/stylex', 'styleq'], 'LICENSE'],
     [['lucide-react'], 'LICENSE'],
+    [['semver'], 'LICENSE'],
     [['@praha/toi'], 'LICENSE'],
     [['@astryxdesign/core', 'intl-messageformat'], 'LICENSE.md'],
     [['@astryxdesign/core', 'intl-messageformat', '@formatjs/fast-memoize'], 'LICENSE.md'],
@@ -287,6 +286,10 @@ async function runBuild() {
 
   // 2. CLI entry point
   const requireFromCli = createRequire(path.join(projectRoot, 'packages/cli/package.json'));
+  const yamlLicense = fs.readFileSync(
+    path.join(path.dirname(requireFromCli.resolve('yaml/package.json')), 'LICENSE'),
+    'utf8',
+  );
   await build({
     entryPoints: [path.join(projectRoot, 'packages/cli/src/index.ts')],
     outfile: path.join(distDir, 'cli.js'),
@@ -296,7 +299,7 @@ async function runBuild() {
     format: 'esm',
     define: buildIdentity,
     banner: {
-      js: esmBanner,
+      js: esmBanner + licenseBanner([yamlLicense.trim()]),
     },
     external: externals,
     alias: {
@@ -362,8 +365,8 @@ async function runBuild() {
     plugins: [workspaceGuardPlugin],
   });
 
-  // dts-bundle-generator spent ~15s walking @babel/types, which no public type uses. vp run typecheck
-  // compiles these bundles, as dts-bundle-generator's own output check did.
+  // rollup-plugin-dts loads the legacy Compiler API from @typescript/typescript6.
+  // vp run typecheck compiles these bundles with TypeScript 7.
   console.log('Bundling typings with rollup-plugin-dts...');
   // Tenaoshi's own packages are inlined; libraries and Node built-ins stay imports.
   const external = (id) =>

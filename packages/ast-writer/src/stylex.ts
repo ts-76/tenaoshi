@@ -1,11 +1,8 @@
-import traverseModule, { type NodePath, type Scope, type TraverseOptions } from '@babel/traverse';
+import traverse, { type NodePath, type Scope } from '@babel/traverse';
 import * as t from '@babel/types';
 import { parse, print } from 'recast';
 import { spliceChanges } from './splice.js';
-import { tsxParser } from './tsx-parser.js';
-
-const traverse: (node: t.Node, options: TraverseOptions) => void =
-  (traverseModule as any).default || traverseModule;
+import { printTsx, tsxParser } from './tsx-parser.js';
 
 export interface StylexRef {
   variable: string;
@@ -620,7 +617,7 @@ export function updateStylexSource(
     ast,
     new Map([[target.entry, new Set(Object.keys(styles))]]),
     (source, tree) =>
-      spliceChanges(source, tree, (text) => tsxParser.parse(text)) ?? print(tree).code,
+      spliceChanges(source, tree, (text) => tsxParser.parse(text)) ?? printTsx(tree).code,
   );
   tsxParser.parse(output);
   return output;

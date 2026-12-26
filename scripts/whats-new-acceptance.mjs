@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { parse } from 'semver';
 import { createServer } from 'vite';
 import { TenaoshiServer } from '../dist/index.js';
 import manifest from '../package.json' with { type: 'json' };
@@ -15,25 +16,99 @@ process.env.XDG_CACHE_HOME = cache;
 const liveFetch = globalThis.fetch;
 const latest = 'https://registry.npmjs.org/tenaoshi/latest';
 const next = 'https://registry.npmjs.org/tenaoshi/next';
+const history = 'https://registry.npmjs.org/tenaoshi';
+const tagRoot = 'https://raw.githubusercontent.com/ts-76/tenaoshi/refs/tags/v';
+const tagPath = '/packages/overlay/src/react-editor/release-notes.json';
+const { major, minor, patch } = parse(manifest.version);
+const future = `${major}.${minor + 1}.0`;
+const backport = `${major}.${minor}.${patch + 1}`;
+const missingFuture = `${major}.${minor}.${patch + 2}`;
 const repo = 'https://api.github.com/repos/ts-76/tenaoshi';
 const base = 'a'.repeat(40);
 const head = 'b'.repeat(40);
 const outbound = [];
 let rateLimited = false;
+let publishFuture = false;
+let historyUnavailable = false;
 globalThis.fetch = async (url, options) => {
   if (typeof url !== 'string' || !url.startsWith('https://')) return liveFetch(url, options);
   outbound.push(url);
   assert.equal(options.redirect, 'error');
-  assert.deepEqual(options.headers, { Accept: 'application/json' });
+  assert.deepEqual(options.headers, {
+    Accept: url === history ? 'application/vnd.npm.install-v1+json' : 'application/json',
+  });
   if (rateLimited) return new Response(null, { status: 429 });
+  if (url === history) {
+    if (historyUnavailable) return new Response(null, { status: 503 });
+    return Response.json({
+      name: 'tenaoshi',
+      versions: Object.fromEntries(
+        [
+          '0.1.0',
+          '0.1.1',
+          '0.1.2',
+          manifest.version,
+          '0.3.0-beta.1',
+          ...(publishFuture ? [future, backport, missingFuture] : []),
+        ].map((version) => [version, {}]),
+      ),
+    });
+  }
   if (url === latest || url === next) {
     return Response.json({
       name: 'tenaoshi',
-      version: url === latest ? manifest.version : '0.3.0-beta.1',
+      version: url === latest ? (publishFuture ? future : manifest.version) : '0.3.0-beta.1',
       repository: { url: 'git+https://github.com/ts-76/tenaoshi.git' },
       gitHead: base,
     });
   }
+  if (url === tagRoot + future + tagPath) {
+    return Response.json({
+      headings: releaseNotes.headings,
+      releases: [
+        {
+          version: future,
+          date: '2027-01-01',
+          notes: {
+            breaking: [
+              { en: 'Rename the preview option.', ja: 'プレビューの設定名を変更します。', prs: [] },
+            ],
+            fixes: [
+              {
+                en: 'Migrate the preview settings before restarting.',
+                ja: '再起動する前にプレビュー設定を移行してください。',
+                prs: [],
+                migration: true,
+                targets: ['next'],
+              },
+            ],
+          },
+        },
+      ],
+    });
+  }
+  if (url === tagRoot + backport + tagPath) {
+    return Response.json({
+      headings: releaseNotes.headings,
+      releases: [
+        {
+          version: backport,
+          date: '2027-01-02',
+          notes: {
+            breaking: [
+              {
+                en: 'Remove the old stylesheet option.',
+                ja: '旧スタイル設定を削除します。',
+                prs: [],
+              },
+            ],
+          },
+        },
+      ],
+    });
+  }
+  if (url === tagRoot + missingFuture + tagPath || url === tagRoot + '0.3.0-beta.1' + tagPath)
+    return new Response(null, { status: 404 });
   if (url === repo + '/git/ref/heads/main') return Response.json({ object: { sha: head } });
   assert.equal(url, repo + '/compare/' + base + '...' + head + '?per_page=1');
   return Response.json({ status: 'ahead', ahead_by: 3, behind_by: 0 });
@@ -268,6 +343,152 @@ try {
   assert.equal(outbound.length, previousCount, 'Disabled automatic checks survive reload');
   console.log(
     'PASS: running and installed updates, opt-in preview, cross-tab preferences, cache, manual refresh and stale results in Chromium.',
+  );
+
+  const projectManifest = join(root, 'package.json');
+  await writeFile(projectManifest, JSON.stringify({ devDependencies: { vite: '^6.0.0' } }));
+  // Keep the built editor, endpoint, publication cache and project scan live. Give the
+  // editor the running identity of an older consumer so it can show two bundled releases.
+  await page.route(origin + updatesPath + '?*', async (route) => {
+    const response = await route.fetch();
+    const report = await response.json();
+    await route.fulfill({
+      response,
+      json: { ...report, running: { ...report.running, version: '0.1.0' } },
+    });
+  });
+  async function refreshMigration() {
+    const result = page.waitForResponse((response) =>
+      response.url().includes(updatesPath + '?mode=manual'),
+    );
+    await checkNow.click();
+    return (await result).json();
+  }
+  await updatePanel.getByRole('checkbox', { name: 'Use preview channel (next)' }).uncheck();
+  rateLimited = false;
+  assert.deepEqual((await refreshMigration()).projectTechnologies, ['vite']);
+  await dialog.getByRole('button', { name: 'Upgrade guide' }).click();
+  const target = dialog.getByRole('combobox', { name: 'Update to' });
+  await target.locator('option[value="0.1.2"]').waitFor({ state: 'attached' });
+  assert.equal(await target.inputValue(), manifest.version);
+  assert.equal(await target.locator('option[value="0.1.0"]').count(), 0);
+  const required = dialog.getByRole('region', { name: 'Required changes' });
+  const otherNotes = dialog.getByRole('region', { name: 'Other changes' });
+  const breaking = required.getByText(/Renamed the development-only source attributes/);
+  const migration = required.getByText(/Configure .*remoteAccess/);
+  const restart = required.getByText(/Stop and start the app’s development server/);
+  const showAll = dialog.getByRole('checkbox', { name: 'Show all changes' });
+  const tailwind = otherNotes.getByText(/Edit Tailwind motion definitions/);
+  const mcp = otherNotes.getByText(/See recent MCP activity/);
+  const setup = otherNotes.getByText(/can preview and apply the Vite plugin setup/);
+  await dialog.getByText('Release notes unavailable · v0.1.2', { exact: true }).waitFor();
+  await otherNotes.getByText(/Initial Tenaoshi release/).waitFor();
+  await setup.waitFor();
+  await breaking.waitFor();
+  await migration.waitFor();
+  await restart.waitFor();
+  assert.equal(await tailwind.count(), 0);
+  assert.equal(await mcp.count(), 0);
+  await showAll.check();
+  await tailwind.waitFor();
+  await mcp.waitFor();
+  await breaking.waitFor();
+  await migration.waitFor();
+  await restart.waitFor();
+  await showAll.uncheck();
+  await target.selectOption('0.1.2');
+  await otherNotes.getByText(/Initial Tenaoshi release/).waitFor();
+  assert.equal(await breaking.count(), 0, 'Updates only include releases up to the destination');
+  await restart.waitFor();
+  await target.selectOption(manifest.version);
+  await breaking.waitFor();
+  await migration.waitFor();
+
+  await writeFile(
+    projectManifest,
+    JSON.stringify({ dependencies: { next: '^16.0.0', tailwindcss: '^4.0.0' } }),
+  );
+  assert.deepEqual((await refreshMigration()).projectTechnologies, ['next', 'tailwind']);
+  await otherNotes.getByText('Local signals · Next.js, Tailwind', { exact: true }).waitFor();
+  await tailwind.waitFor();
+  assert.equal(await mcp.count(), 0);
+  await writeFile(join(root, '.mcp.json'), '{}');
+  assert.deepEqual((await refreshMigration()).projectTechnologies, ['next', 'tailwind', 'mcp']);
+  await mcp.waitFor();
+  await breaking.waitFor();
+
+  await writeFile(projectManifest, 'invalid package.json');
+  await rm(join(root, '.mcp.json'));
+  assert.deepEqual((await refreshMigration()).projectTechnologies, []);
+  await otherNotes.getByText(/^Unverified · Vite, Astro, Next.js, Tailwind, MCP/).waitFor();
+  assert.equal(await showAll.isChecked(), true);
+  await setup.waitFor();
+  await tailwind.waitFor();
+  await mcp.waitFor();
+  await breaking.waitFor();
+  await migration.waitFor();
+  await restart.waitFor();
+
+  rateLimited = true;
+  await refreshMigration();
+  await dialog.getByText('The published version list is from a previous check.').waitFor();
+  await dialog.getByText('Could not verify that the release history is complete.').waitFor();
+  await dialog.getByText('Release notes unavailable · v0.1.2', { exact: true }).waitFor();
+  await breaking.waitFor();
+  await migration.waitFor();
+  assert.equal(
+    await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth),
+    true,
+    'The upgrade guide fits the 320 px viewport',
+  );
+  console.log(
+    'PASS: upgrade ranges, local project signals, all changes, missing and stale history, and required actions in Chromium.',
+  );
+
+  await page.unroute(origin + updatesPath + '?*');
+  await writeFile(projectManifest, JSON.stringify({ devDependencies: { vite: '^6.0.0' } }));
+  rateLimited = false;
+  publishFuture = true;
+  historyUnavailable = true;
+  const futureReport = await refreshMigration();
+  assert.equal(futureReport.running.version, manifest.version);
+  assert.equal(futureReport.history.value.includes(future), false);
+  assert.equal(futureReport.history.previous, true);
+  assert.equal(releaseNotes.releases[0].version, manifest.version);
+  assert.ok(releaseNotes.releases.every(({ version }) => version !== future));
+  const futureBreaking = required.getByText('Rename the preview option.', { exact: true });
+  const futureMigration = required.getByText('Migrate the preview settings before restarting.', {
+    exact: true,
+  });
+  const backportBreaking = required.getByText('Remove the old stylesheet option.', { exact: true });
+  await futureBreaking.waitFor();
+  await futureMigration.waitFor();
+  await dialog.getByText('Could not verify that the release history is complete.').waitFor();
+  assert.equal(await target.inputValue(), future);
+  assert.equal(await backportBreaking.count(), 0);
+
+  historyUnavailable = false;
+  await refreshMigration();
+  await backportBreaking.waitFor();
+  assert.equal(await target.inputValue(), future);
+  assert.equal(await showAll.isChecked(), false);
+  assert.equal(await breaking.count(), 0);
+  await dialog
+    .getByText(`Release notes unavailable · v${missingFuture}`, { exact: true })
+    .waitFor();
+  await target.selectOption(backport);
+  await backportBreaking.waitFor();
+  assert.equal(await futureBreaking.count(), 0);
+  await target.selectOption(future);
+
+  rateLimited = true;
+  await refreshMigration();
+  await dialog.getByText('Some release notes are from a previous check.').waitFor();
+  await futureBreaking.waitFor();
+  await futureMigration.waitFor();
+  await restart.waitFor();
+  console.log(
+    'PASS: an unmodified running editor shows required notes from newer publication tags and keeps cached notes after a network failure.',
   );
 } finally {
   globalThis.fetch = liveFetch;

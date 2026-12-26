@@ -2,12 +2,10 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
+import { tscBin } from './typescript-cli.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const require = createRequire(import.meta.url);
-const compiler = require.resolve('typescript/bin/tsc');
 const projects = [];
 
 // The `packages:` list in pnpm-workspace.yaml holds one `- dir/*` pattern per line.
@@ -45,7 +43,7 @@ for (const project of projects) {
   console.log(`Typechecking ${path.relative(root, project) || 'root'}...`);
   const result = spawnSync(
     process.execPath,
-    [compiler, '-p', config, '--noEmit', '--noUnusedLocals', '--noUnusedParameters'],
+    [tscBin, '-p', config, '--noEmit', '--noUnusedLocals', '--noUnusedParameters'],
     {
       cwd: root,
       stdio: 'inherit',
@@ -65,7 +63,8 @@ console.log('Typechecking dist typings...');
 const typingsResult = spawnSync(
   process.execPath,
   [
-    compiler,
+    tscBin,
+    '--ignoreConfig',
     '--noEmit',
     '--strict',
     '--skipLibCheck',

@@ -212,19 +212,30 @@ export function inspectConfig(source: string, astro: boolean, target?: ViteTarge
   return 'review';
 }
 
+export function readProjectManifest(manifest: string): {
+  dependencies: Record<string, unknown>;
+  devCommand: unknown;
+} {
+  const pkg = JSON.parse(readFileSync(manifest, 'utf8'));
+  if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) throw new Error();
+  return {
+    dependencies: { ...pkg.dependencies, ...pkg.devDependencies },
+    devCommand: pkg.scripts?.dev,
+  };
+}
+
 export function diagnose(directory: string, target?: ViteTarget) {
   const root = resolve(directory);
   const manifest = join(root, 'package.json');
   if (!existsSync(manifest))
     return result('missing', 'Run doctor in the app directory containing package.json.');
-  let pkg;
+  let deps;
+  let dev;
   try {
-    pkg = JSON.parse(readFileSync(manifest, 'utf8'));
-    if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) throw new Error();
+    ({ dependencies: deps, devCommand: dev } = readProjectManifest(manifest));
   } catch {
     return result('review', 'Check that package.json is readable and contains a JSON object.');
   }
-  const deps = { ...pkg.dependencies, ...pkg.devDependencies };
   const astro = !!deps.astro;
   if (!deps.next && !astro && !deps.vite && !deps['vite-plus'])
     return result(
@@ -282,7 +293,6 @@ export function diagnose(directory: string, target?: ViteTarget) {
   const base = astro ? 'astro.config.' : 'vite.config.';
   // Only certify commands known to use this directory. Quoting, shell
   // wrappers and positional roots can all change which file is loaded.
-  const dev = pkg.scripts?.dev;
   const command = astro ? /^astro\s+dev$/ : /^(?:vite(?:\s+(?:dev|serve))?|vp\s+dev)$/;
   if (typeof dev === 'string' && !command.test(dev.trim()))
     return result(

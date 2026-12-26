@@ -15,7 +15,7 @@ import { planInstall, readInstalledEntry, removalTarget } from './mcp-install.js
 const help = `Usage:
   tenaoshi mcp install --client <name> --scope <scope> --url <editor-url> [--dry-run]
   tenaoshi mcp remove --client <name> --scope <scope> [--dry-run]
-  tenaoshi mcp doctor --client <name> --scope <scope> --url <editor-url>
+  tenaoshi mcp doctor --client <name> --scope <scope> --url <editor-url> [--elicitation-check <id>]
 
 Clients: claude (Claude Code), codex, cursor, vscode (VS Code Copilot), manual.
 Scopes: project (current directory), user (all projects for the current user).
@@ -76,6 +76,7 @@ export async function runMcp(
         scope: { type: 'string' },
         url: { type: 'string' },
         'dry-run': { type: 'boolean' },
+        'elicitation-check': { type: 'string' },
       },
     }).values;
   } catch {
@@ -91,7 +92,8 @@ export async function runMcp(
     !client ||
     (scope !== 'project' && scope !== 'user') ||
     (remove ? values.url !== undefined : !values.url) ||
-    (doctor && values['dry-run'])
+    (doctor && values['dry-run']) ||
+    (!doctor && values['elicitation-check'] !== undefined)
   ) {
     print(help);
     return false;
@@ -126,7 +128,7 @@ export async function runMcp(
         }
       }
       const connected = await checkEndpoint(url!, print);
-      printClientCheck(client, print);
+      await printClientCheck(client, url!, values['elicitation-check'], print);
       return matches && connected;
     }
 

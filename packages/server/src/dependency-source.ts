@@ -1,14 +1,10 @@
 import * as path from 'node:path';
 import { parse } from '@babel/parser';
-import traverseModule, { type TraverseOptions } from '@babel/traverse';
+import traverse from '@babel/traverse';
 import * as t from '@babel/types';
 import type { DependencyKind, DependencyLocation, DependencyNode } from '@tenaoshi/core';
 import { parseStylesheet } from './css-rule-mutations.js';
 
-type Traverse = (node: t.Node, options: TraverseOptions) => void;
-const traverse =
-  (traverseModule as unknown as { default?: Traverse }).default ??
-  (traverseModule as unknown as Traverse);
 export const graphModule = /\.[jt]sx?$/i;
 export const graphStyle = /\.(?:css|scss)$/i;
 export const graphFile = /\.(?:[jt]sx?|css|scss|html|astro)$/i;
@@ -113,7 +109,6 @@ export function parseDependencySource(file: string, absolute: string, source: st
     const ast = parse(source, {
       sourceType: 'unambiguous',
       plugins: file.endsWith('.ts') ? ['typescript'] : ['jsx', 'typescript'],
-      createImportExpressions: true,
     });
     traverse(ast, {
       ImportDeclaration({ node: statement }) {
@@ -149,7 +144,12 @@ export function parseDependencySource(file: string, absolute: string, source: st
           ref('re-export', jsxLocation(statement), { specifier: statement.source.value });
         } else if (t.isExportNamedDeclaration(statement)) {
           for (const spec of statement.specifiers) {
-            if (!t.isExportSpecifier(spec) || spec.exportKind === 'type') continue;
+            if (
+              !t.isExportSpecifier(spec) ||
+              spec.exportKind === 'type' ||
+              !t.isIdentifier(spec.local)
+            )
+              continue;
             const binding = entry.scope.getBinding(spec.local.name)?.path.parentPath?.node;
             if (t.isImportDeclaration(binding) && binding.importKind !== 'type')
               ref(

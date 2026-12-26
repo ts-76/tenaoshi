@@ -18,3 +18,6 @@ export {
   setHistoryLimit,
   HistoryStore,
 } from './history-manager.js';
+
+export { installedBuild, isRegistryDependency } from './build-identity.js';
+export { lookupUpdateVersion, updateStatus } from './update-check.js';

@@ -1,9 +1,7 @@
-import traverseModule, { type NodePath } from '@babel/traverse';
+import traverse, { type NodePath } from '@babel/traverse';
 import * as t from '@babel/types';
 import { tsxParser } from './tsx-parser.js';
 import { CLASS_HELPERS } from './class-expression.js';
-
-const traverse = (traverseModule as any).default || traverseModule;
 
 export interface CssModuleSource {
   /** Relative import specifier, resolved from the JSX source file by the caller. */
@@ -43,7 +41,8 @@ export function cssModuleSources(code: string, line: number, column: number): Cs
       const declaration = binding?.path.parentPath;
       if (
         !(binding?.path.isImportDefaultSpecifier() || binding?.path.isImportNamespaceSpecifier()) ||
-        !binding.constant ||
+        // Babel 8 marks live imports non-constant even without any local assignments.
+        binding.constantViolations.length > 0 ||
         !declaration?.isImportDeclaration() ||
         declaration.node.importKind === 'type'
       )

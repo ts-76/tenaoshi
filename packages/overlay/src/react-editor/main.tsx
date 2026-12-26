@@ -7,6 +7,7 @@ import { GitReview } from './git-review.js';
 import { ImageAssets } from './image-assets.js';
 import { DesignTokens } from './design-tokens.js';
 import { PreviewAccess } from './preview-access.js';
+import { DetachedLivePreview, LivePreviewControl, useLivePreview } from './live-preview.js';
 import { WatchAst } from './watch-ast.js';
 import { BoardMove } from './board-move.js';
 import { ViewportSizes } from './viewport-sizes.js';
@@ -35,6 +36,7 @@ import {
   useSyncExternalStore,
   type CSSProperties,
   type Ref,
+  type ReactNode,
 } from 'react';
 import {
   workspace,
@@ -68,7 +70,6 @@ import { Theme } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
 import {
   Columns3,
-  ExternalLink,
   File,
   Lock,
   Hand,
@@ -396,6 +397,7 @@ function Canvas({
   split,
   setSplit,
   compact,
+  livePreviewControl,
 }: {
   ref: Ref<{ openPage(path: string): boolean }>;
   editor: EditorSession;
@@ -409,6 +411,7 @@ function Canvas({
   split: PreviewSplit;
   setSplit: (next: PreviewSplit) => void;
   compact: boolean;
+  livePreviewControl: ReactNode;
 }) {
   const t = useMessages();
 
@@ -887,22 +890,7 @@ function Canvas({
           value={moveMode}
           onChange={(mode) => setMoveMode(mode === 'absolute' ? 'absolute' : 'auto')}
         />
-        <IconButton
-          label={t('Open Live Preview')}
-          tooltip={t('Open Live Preview in a new tab')}
-          size="sm"
-          variant="ghost"
-          icon={<Icon icon={ExternalLink} size="sm" />}
-          isDisabled={!snapshot.previewReady}
-          onClick={() => {
-            const url = comparisonUrl(
-              editor.livePreviewBase,
-              snapshot.previewPath,
-              snapshot.previewSuffix,
-            );
-            window.open(url, '_blank', 'noopener,noreferrer');
-          }}
-        />
+        {livePreviewControl}
         <IconButton
           isDisabled={!!layout || compact}
           label={t('Compare viewports')}
@@ -1327,6 +1315,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
     document.documentElement.lang = language;
   }, [language]);
   const snapshot = useSyncExternalStore(editor.subscribe, editor.getSnapshot);
+  const livePreview = useLivePreview(editor.previewUrl, snapshot);
   const palette = useRef<CommandPaletteHandle>(null);
   const stagedControls = useRef<StagedReviewHandle>(null);
   const canvas = useRef<{ openPage(path: string): boolean }>(null);
@@ -1823,32 +1812,56 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
           </>
         }
         content={
-          <Canvas
-            ref={canvas}
-            layout={layout}
-            setLayout={setLayout}
-            editor={editor}
-            viewport={config.viewport}
-            snapshot={snapshot}
-            styleScope={styleScope}
-            split={split}
-            setSplit={setSplit}
-            compact={compact}
-            onViewportChange={setPreviewViewport}
-            annotations={
-              config.annotationsUrl && rightTab === 'annotations'
-                ? {
-                    notes: annotations,
-                    center,
-                    placing: placing && !annotations.pending,
-                    onPlace: (point, size) => {
-                      void composeAnnotation(point, size);
-                    },
-                    onSelect: focusAnnotation,
-                  }
-                : undefined
-            }
-          />
+          <div className="live-preview-layout" data-placement={livePreview.placement}>
+            <Canvas
+              ref={canvas}
+              layout={layout}
+              setLayout={setLayout}
+              editor={editor}
+              viewport={config.viewport}
+              snapshot={snapshot}
+              styleScope={styleScope}
+              split={split}
+              setSplit={setSplit}
+              compact={compact}
+              livePreviewControl={
+                <>
+                  <LivePreviewControl
+                    placement={livePreview.selectedPlacement}
+                    ready={snapshot.previewReady}
+                    change={livePreview.change}
+                    openTab={() =>
+                      window.open(
+                        comparisonUrl(
+                          editor.livePreviewBase,
+                          snapshot.previewPath,
+                          snapshot.previewSuffix,
+                        ),
+                        '_blank',
+                        'noopener,noreferrer',
+                      )
+                    }
+                  />
+                  {livePreview.blockerNotice}
+                </>
+              }
+              onViewportChange={setPreviewViewport}
+              annotations={
+                config.annotationsUrl && rightTab === 'annotations'
+                  ? {
+                      notes: annotations,
+                      center,
+                      placing: placing && !annotations.pending,
+                      onPlace: (point, size) => {
+                        void composeAnnotation(point, size);
+                      },
+                      onSelect: focusAnnotation,
+                    }
+                  : undefined
+              }
+            />
+            {livePreview.pane}
+          </div>
         }
         end={
           <>
@@ -1985,15 +1998,20 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
   );
 }
 
-const config = JSON.parse(document.getElementById('editor-config')!.textContent!) as EditorConfig;
-loadWorkspace(config.workspaceId);
-void openDraftStorage(config.workspaceId, config.token).then((drafts) => {
-  const editor = createEditorSession(config, location, drafts);
-  const stop = editor.start();
-  window.addEventListener('pagehide', (event) => {
-    if (!event.persisted) stop();
+const livePreviewRoot = document.getElementById('live-preview-root');
+if (livePreviewRoot) {
+  createRoot(livePreviewRoot).render(<DetachedLivePreview />);
+} else {
+  const config = JSON.parse(document.getElementById('editor-config')!.textContent!) as EditorConfig;
+  loadWorkspace(config.workspaceId);
+  void openDraftStorage(config.workspaceId, config.token).then((drafts) => {
+    const editor = createEditorSession(config, location, drafts);
+    const stop = editor.start();
+    window.addEventListener('pagehide', (event) => {
+      if (!event.persisted) stop();
+    });
+    createRoot(document.getElementById('editor-root')!).render(
+      <Editor editor={editor} config={config} />,
+    );
   });
-  createRoot(document.getElementById('editor-root')!).render(
-    <Editor editor={editor} config={config} />,
-  );
-});
+}

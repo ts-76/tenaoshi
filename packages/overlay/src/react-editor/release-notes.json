@@ -55,7 +55,8 @@
           {
             "en": "Edit Tailwind motion definitions and their `motion-safe` utilities together.",
             "ja": "Tailwind のモーション定義と対応する `motion-safe` ユーティリティをまとめて編集できます。",
-            "prs": [173]
+            "prs": [173],
+            "targets": ["tailwind"]
           },
           {
             "en": "Review duplicate CSS declarations and replacements of literal values with design tokens.",
@@ -66,7 +67,8 @@
             "en": "See recent MCP activity and submitted batches in Annotations.",
             "ja": "「注釈」で最近の MCP の操作と送信された変更セットを確認できます。",
             "prs": [216],
-            "feature": "annotations"
+            "feature": "annotations",
+            "targets": ["mcp"]
           }
         ],
         "improvements": [
@@ -83,7 +85,8 @@
           {
             "en": "Through MCP, agents can propose JSX edits, inspect computed styles, search design tokens and components, and measure overflow at several widths.",
             "ja": "エージェントは MCP 経由で JSX の変更を提案し、計算済みスタイルの確認、トークンやコンポーネントの検索、複数の幅でのはみ出し計測ができます。",
-            "prs": [148, 211, 213, 214]
+            "prs": [148, 211, 213, 214],
+            "targets": ["mcp"]
           },
           {
             "en": "More controls and recovery messages are available in Japanese.",
@@ -93,7 +96,8 @@
           {
             "en": "The `tenaoshi` command can preview and apply the Vite plugin setup to a static config. The bundled setup skill covers npm installation and Next.js App Router.",
             "ja": "`tenaoshi` コマンドで、静的な Vite 設定へのプラグイン追加を確認してから適用できます。同梱のセットアップスキルは npm からのインストールと Next.js App Router に対応しました。",
-            "prs": [133, 162]
+            "prs": [133, 162],
+            "targets": ["vite", "next"]
           },
           {
             "en": "Files modified from Glide identify their origin, and `NOTICE` lists the remaining files.",
@@ -119,7 +123,8 @@
           {
             "en": "The editor, WebSocket and MCP endpoint accept only local connections by default, even with `--host`. Configure `remoteAccess` if you access the editor through a published container port.",
             "ja": "エディター、WebSocket、MCP エンドポイントは、`--host` を使っていても既定で同じマシンからの接続だけを受け付けます。コンテナの公開ポート経由でエディターを使う場合は `remoteAccess` を設定してください。",
-            "prs": [250]
+            "prs": [250],
+            "migration": true
           }
         ]
       }
@@ -152,7 +157,8 @@
           {
             "en": "Add canvas annotations, send MCP batches, and review and apply agent proposals.",
             "ja": "キャンバスに注釈を付けて MCP 経由でまとめて送り、エージェントの変更提案をレビューして適用できます。",
-            "prs": [35, 51, 101]
+            "prs": [35, 51, 101],
+            "targets": ["mcp"]
           }
         ],
         "improvements": [

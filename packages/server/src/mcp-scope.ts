@@ -27,24 +27,32 @@ const answer = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('decline') }),
   z.strictObject({ action: z.literal('cancel') }),
 ]);
+const status = z.enum(['manual', 'accept', 'decline', 'cancel']);
 const output = z.object({
-  status: z.enum(['manual', 'accept', 'decline', 'cancel']),
+  status,
   scope: scope.nullable(),
   message: z.string(),
   expectedDigest: z.string(),
+  elicitationCheck: z.uuid(),
 });
-function result(value: z.infer<typeof output>) {
-  return {
-    structuredContent: value,
-    content: [{ type: 'text' as const, text: JSON.stringify(value) }],
-  };
-}
 
 // The HTTP transport constructs a new MCP server on every request. Keep
 // bounded, single-use handles in the project route, never in client input.
 export function createScopePrompt(store: AnnotationStore) {
   const pending = new Map<string, { key: string; expires: number }>();
-  return (server: McpServer) =>
+  const observations = new Map<string, { status: z.infer<typeof status>; expires: number }>();
+  function result(value: Omit<z.infer<typeof output>, 'elicitationCheck'>) {
+    const elicitationCheck = randomUUID();
+    if (observations.size >= 128) observations.delete(observations.keys().next().value!);
+    observations.set(elicitationCheck, { status: value.status, expires: Date.now() + 600000 });
+    const observed = { ...value, elicitationCheck };
+    return {
+      structuredContent: observed,
+      content: [{ type: 'text' as const, text: JSON.stringify(observed) }],
+    };
+  }
+
+  const register = (server: McpServer) =>
     server.registerTool(
       'confirm_edit_scope',
       {
@@ -137,4 +145,13 @@ export function createScopePrompt(store: AnnotationStore) {
         });
       },
     );
+
+  return {
+    register,
+    observedStatus(check: string | undefined) {
+      if (!check || !z.uuid().safeParse(check).success) return null;
+      const observation = observations.get(check);
+      return observation && Date.now() < observation.expires ? observation.status : null;
+    },
+  };
 }

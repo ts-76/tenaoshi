@@ -18,7 +18,7 @@ import type { Duplex } from 'stream';
 import * as fs from 'fs';
 import { createHash, randomUUID, randomBytes, timingSafeEqual } from 'node:crypto';
 import { homedir } from 'node:os';
-import { getEditorHTML } from '@tenaoshi/overlay';
+import { getEditorHTML, getLivePreviewHTML, livePreviewWindowPath } from '@tenaoshi/overlay';
 import {
   buildComponentTree,
   TenaoshiConfig,
@@ -49,6 +49,7 @@ import { getEditorAsset } from './editor-assets.js';
 import { maintainRegistryFile } from './registry-file.js';
 import { previewListening, projectHealth } from './project-health.js';
 import { UpdateChecks } from './update-check.js';
+import { migrationProject } from './migration-project.js';
 import type { EditCallback, EditChange } from '@tenaoshi/core';
 
 interface SocketDraft {
@@ -576,23 +577,32 @@ export class TenaoshiServer {
               res.writeHead(400).end();
               return;
             }
-            void updates
-              .report(this.projectPaths.root, mode, requestUrl.searchParams.get('preview') === '1')
-              .then(
-                (report) => {
-                  res
-                    .writeHead(200, {
-                      'Content-Type': 'application/json; charset=utf-8',
-                      'Cache-Control': 'no-store',
-                      'X-Content-Type-Options': 'nosniff',
-                    })
-                    .end(JSON.stringify(report));
-                },
-                () => res.writeHead(500).end(),
-              );
+            const root = this.projectPaths.root;
+            const preview = requestUrl.searchParams.get('preview') === '1';
+            void updates.report(root, mode, preview, { includeHistory: true }).then(
+              (report) => {
+                res
+                  .writeHead(200, {
+                    'Content-Type': 'application/json; charset=utf-8',
+                    'Cache-Control': 'no-store',
+                    'X-Content-Type-Options': 'nosniff',
+                  })
+                  .end(
+                    JSON.stringify({
+                      ...report,
+                      projectTechnologies: migrationProject(root),
+                    }),
+                  );
+              },
+              () => res.writeHead(500).end(),
+            );
             return;
           }
-          if (pathname === '/__tenaoshi/api/annotations' || pathname === '/__tenaoshi/mcp') {
+          if (
+            pathname === '/__tenaoshi/api/annotations' ||
+            pathname === '/__tenaoshi/mcp' ||
+            pathname === '/__tenaoshi/mcp/elicitation'
+          ) {
             if (!editorHost || !annotationListener) {
               res.writeHead(404);
               res.end('Not found.');
@@ -611,6 +621,17 @@ export class TenaoshiServer {
               res.writeHead(500);
               res.end('Editor asset is missing. Reinstall Tenaoshi.');
             }
+            return;
+          }
+          if (pathname === livePreviewWindowPath && editorHost) {
+            res.writeHead(200, {
+              'Content-Type': 'text/html; charset=utf-8',
+              'X-Content-Type-Options': 'nosniff',
+              'X-Frame-Options': 'DENY',
+              'Cache-Control': 'no-store',
+              'Referrer-Policy': 'no-referrer',
+            });
+            res.end(getLivePreviewHTML());
             return;
           }
 

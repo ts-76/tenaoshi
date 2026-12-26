@@ -21,7 +21,7 @@ pnpm dlx tenaoshi playground
 1. Open the URL after `[Tenaoshi] Editor:`. Choose **Desktop** and **Instant**.
 2. Click **First edit** in the preview, set **Width** to `240` and press Enter.
 3. Check that `card.css` changes from `180px` to `240px` and `App.jsx` stays unchanged.
-4. Choose **Open Live Preview**. Reload only the new tab and verify the button is still 240px wide.
+4. Choose **Open Live Preview**, then **Open in new tab**. Reload only the new tab and verify the button is still 240px wide.
 5. Return to the original editor tab and click **Undo**. Verify that the button in both tabs and the width in `card.css` return to `180px`.
 6. Switch to **Mobile** to see the smaller button margin. Open **Design tokens** and try changing `--button-accent`. Select the button, open **Annotations**, and use **Annotate layer** to create a local draft.
 
@@ -55,6 +55,42 @@ JSON for an issue report. Clear any sections you want to leave out, then copy
 the JSON or save it locally. The report includes selected environment and
 connection details, diagnostic states, error codes and the duration of the most
 recent check. Copying and saving happen in the browser.
+
+## Update an installed app
+
+Run these commands with a Tenaoshi CLI that includes `update`. In an npm project, use
+`npm exec --no -- tenaoshi` in place of `pnpm exec tenaoshi`.
+
+```sh
+pnpm exec tenaoshi update --check
+pnpm exec tenaoshi update --dry-run
+pnpm exec tenaoshi update --to 1.2.3
+```
+
+`--check` shows the installed version and npm latest. `--dry-run` shows the target app,
+dependency change, lockfile and commands. Both leave project files and dependencies untouched.
+Run from the target app or pass its directory as the first argument when several workspace apps
+declare Tenaoshi. Omit `--to` to choose npm latest. An exact published version also lets you opt
+into a prerelease or select an older release.
+
+Apply and rollback support npm projects with `package-lock.json` and pnpm projects with a shared
+`pnpm-lock.yaml`. Commit the workspace manifests, workspace definition, and shared lockfile
+before applying. After you approve, Tenaoshi resolves the new lockfile in a temporary directory,
+checks the selected release against public npm integrity metadata, rechecks the project files,
+and installs from the approved manifest and lockfile with lifecycle scripts disabled. The install
+refreshes workspace dependencies. Local dependencies, shrinkwrap, and package-manager hooks
+require manual updates.
+
+After applying, run the printed `doctor` command and restart the app and any separate editor
+process. To restore the prior manifest and lockfile, use the printed `update . --rollback <id>`
+command from the same app with a CLI that includes `update`. If the target release has an older
+CLI, invoke a CLI that supports rollback using its absolute path. Rollback asks for confirmation
+and checks both files against the update receipt before reinstalling and verifying the restored version.
+
+On install failure, Tenaoshi restores the project files it can still identify as its own changes.
+If a file changed externally, compare it with the printed recovery copies before merging changes.
+Use the printed frozen install command to repair the dependency directory after the manifest and
+lockfile agree. Recovery copies live in the current Git worktree's metadata directory.
 
 ## Preview a React + Vite setup
 
@@ -150,6 +186,10 @@ Find a submitted request by the first eight characters of its batch ID. Once all
 If the intended scope is unclear, call `confirm_edit_scope` for an open, submitted JSX annotation. Pass `batchId`, `annotationId` and the exact `file`, `selector` and `media` from one unique `read_annotation_styles` rule. Use `null` for base styles.
 
 MCP 2026-07-28 clients advertising form elicitation can ask whether to isolate the selected element (`selected`) or target every match of the rule (`shared`). Resume with the same arguments and the single-use request state within ten minutes. Check the target label and annotation text before choosing. A decline or cancellation returned by the form automatically marks only that annotation as `needs_review` with the reason. For `manual`, ask in chat and wait. If the user declines or cancels in chat, call `report_annotation_results` with `needs_review`, a reason and no changes for that annotation. Continue processing other requests. A choice only guides the proposal. Review and approve the diff in the editor before applying it.
+
+To check what happened with your client, run `confirm_edit_scope` there and ask the agent for the `elicitationCheck` value from its tool result. In the same project, rerun `tenaoshi mcp doctor` with the same client, scope and editor URL, adding `--elicitation-check <id>` within ten minutes. The running editor reports whether the tool asked the client to confirm the scope in chat or received a form response. Check the client window to see whether it displayed the chat question or the form. Without a matching result, doctor displays `unverified`. The check records only the outcome in memory and expires when the editor restarts.
+
+The Tools, Resources and Prompts counts come from the diagnostic client. Reload the project in your own client, approve the workspace or server if prompted and check the client’s tool list. Check whether you can invoke `inspect_selection` from the client’s prompt picker. Claude Code documents MCP prompt commands. The VS Code Copilot harness reads native project settings from `.mcp.json` and omits the editor’s MCP prompt picker. [Claude Code prompts](https://code.claude.com/docs/en/mcp#use-mcp-prompts-as-commands) · [VS Code Copilot MCP integration](https://code.visualstudio.com/api/extension-guides/ai/mcp#prompts)
 
 ### Check horizontal overflow at several widths
 

@@ -15,9 +15,11 @@
     "dev": "tsc --watch"
   },
   "dependencies": {
-    "@tenaoshi/core": "workspace:^"
+    "@tenaoshi/core": "workspace:^",
+    "semver": "^7.8.6"
   },
   "devDependencies": {
-    "typescript": "^5.4.2"
+    "@types/semver": "^7.8.0",
+    "typescript": "^7.1.2"
   }
 }

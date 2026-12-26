@@ -18,6 +18,7 @@ import { inspectDeclarations } from './declaration-trace.js';
 import { inspectorRules } from './inspector-rules.js';
 import { getAnnotationPoint } from './annotation-anchor.js';
 import { installCanvasGestureForwarding, canvasNavigationKey } from './canvas-gestures.js';
+import { livePreviewBridge, livePreviewFrameName } from './live-preview-bridge.js';
 
 /**
  * The bridge script for the app page in the editor iframe. The Vite plugin puts it in the page
@@ -34,6 +35,13 @@ export function buildBridgeScript(
   // Replacer functions insert the names literally; a replacement string would expand `$&`.
   // An SSR layout can wait for a client effect before the editor touches hydrated DOM.
   const start = `(function(start){
+    if (window !== window.top && window.name === ${JSON.stringify(livePreviewFrameName)}) {
+      if (!window.__tenaoshi_initialized__) {
+        window.__tenaoshi_initialized__ = true;
+        (${livePreviewBridge.toString()})();
+      }
+      return;
+    }
     if (document.documentElement?.hasAttribute?.('data-tenaoshi-defer') &&
         !document.querySelector('meta[name="tenaoshi-build-error"]') && !window.__tenaoshiHydrated)
       window.addEventListener('tenaoshi:hydrated', start, { once: true });

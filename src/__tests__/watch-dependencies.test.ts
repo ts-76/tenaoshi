@@ -35,7 +35,10 @@ function fixture() {
     ].join('\n'),
   );
   write('src/loop.ts', "import './Button';");
-  write('src/index.ts', "export { Button } from './Button';");
+  write(
+    'src/index.ts',
+    "import { Button as LocalButton } from './Button'; export { LocalButton as Button };",
+  );
   write(
     'src/pages/one.tsx',
     "import { Button as Action } from '@/index'; export default () => <Action/>;",

@@ -1,24 +1,25 @@
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { useLanguage } from './language.js';
 import data from './release-notes.json' with { type: 'json' };
+import { MigrationGuide } from './migration-guide.js';
+import { releases, sections, type ReleaseNote } from './migration-notes.js';
 import './whats-new.css';
 import { UpdateNotice, updateNotification, useUpdateNotice } from './update-notice.js';
 
 declare const __TENAOSHI_VERSION__: string;
 const currentVersion = __TENAOSHI_VERSION__;
-const { releases, headings } = data;
+const { headings } = data;
 const current = releases.find((release) => release.version === currentVersion);
 const versions = current
   ? [current, ...releases.filter((release) => release !== current)]
   : releases;
-const sections = Object.keys(headings) as (keyof typeof headings)[];
 const storagePrefix = 'tenaoshi.whats-new.read.';
-
-type ReleaseNote = { en: string; ja: string; prs: number[]; feature?: string };
 
 const labels = {
   en: {
     title: "What's New",
+    history: 'Release history',
+    migration: 'Upgrade guide',
     version: 'Release',
     current: 'Running',
     unread: 'Unread',
@@ -29,6 +30,8 @@ const labels = {
   },
   ja: {
     title: 'リリース履歴',
+    history: '版ごとの変更',
+    migration: '移行ガイド',
     version: 'リリース',
     current: '実行中',
     unread: '未読',
@@ -82,6 +85,7 @@ export function WhatsNew({
   const notes = useRef<HTMLDivElement>(null);
   const [read, setRead] = useState(readVersions);
   const [selected, setSelected] = useState(versions[0]?.version ?? '');
+  const [view, setView] = useState<'history' | 'migration'>('history');
   const release = versions.find(({ version }) => version === selected);
   const unread = versions.filter(({ version }) => !read.has(version)).length;
   const updates = useUpdateNotice(token);
@@ -105,6 +109,29 @@ export function WhatsNew({
     }
   }
 
+  function renderNote(note: ReleaseNote) {
+    return (
+      <>
+        <NoteText text={note[language]} />
+        {note.prs.length > 0 && (
+          <span className="whats-new-prs"> {note.prs.map((pr) => `#${pr}`).join(', ')}</span>
+        )}
+        {note.feature === 'annotations' && openAnnotations && (
+          <button
+            type="button"
+            className="whats-new-action"
+            onClick={() => {
+              dialog.current?.close();
+              openAnnotations();
+            }}
+          >
+            {t.annotations}
+          </button>
+        )}
+      </>
+    );
+  }
+
   return (
     <>
       <button
@@ -119,7 +146,7 @@ export function WhatsNew({
         onClick={() => {
           dialog.current?.showModal();
           close.current?.focus();
-          markRead(selected);
+          if (view === 'history') markRead(selected);
           updates.check();
         }}
       >
@@ -153,8 +180,38 @@ export function WhatsNew({
           </header>
           <div className="whats-new-notes" ref={notes}>
             <UpdateNotice notice={updates} />
-            {!current && <p>{t.missing.replace('{version}', currentVersion)}</p>}
-            {release && (
+            <div className="whats-new-views">
+              <button
+                type="button"
+                aria-pressed={view === 'history'}
+                onClick={() => {
+                  setView('history');
+                  markRead(selected);
+                }}
+              >
+                {t.history}
+              </button>
+              <button
+                type="button"
+                aria-pressed={view === 'migration'}
+                onClick={() => setView('migration')}
+              >
+                {t.migration}
+              </button>
+            </div>
+            {view === 'migration' && (
+              <MigrationGuide
+                runningVersion={currentVersion}
+                report={updates.report}
+                preview={updates.preview}
+                failed={updates.failed}
+                renderNote={renderNote}
+              />
+            )}
+            {view === 'history' && !current && (
+              <p>{t.missing.replace('{version}', currentVersion)}</p>
+            )}
+            {view === 'history' && release && (
               <>
                 <div className="whats-new-version">
                   <label>
@@ -179,34 +236,14 @@ export function WhatsNew({
                   <time dateTime={release.date}>{release.date}</time>
                 </div>
                 {sections.map((section) => {
-                  const entries: ReleaseNote[] = release.notes[section];
+                  const entries = release.notes[section] ?? [];
                   if (!entries.length) return null;
                   return (
                     <section key={section}>
                       <h3>{headings[section][language]}</h3>
                       <ul>
                         {entries.map((note) => (
-                          <li key={note.en}>
-                            <NoteText text={note[language]} />
-                            {note.prs.length > 0 && (
-                              <span className="whats-new-prs">
-                                {' '}
-                                {note.prs.map((pr) => `#${pr}`).join(', ')}
-                              </span>
-                            )}
-                            {note.feature === 'annotations' && openAnnotations && (
-                              <button
-                                type="button"
-                                className="whats-new-action"
-                                onClick={() => {
-                                  dialog.current?.close();
-                                  openAnnotations();
-                                }}
-                              >
-                                {t.annotations}
-                              </button>
-                            )}
-                          </li>
+                          <li key={note.en}>{renderNote(note)}</li>
                         ))}
                       </ul>
                     </section>
