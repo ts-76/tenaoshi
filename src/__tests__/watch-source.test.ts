@@ -181,6 +181,59 @@ test('keeps a changed staged sibling tied to the writer remap', async () => {
   expect(project.read()).toContain('<button>A</button><button>B</button>');
 });
 
+test('attaches staged CSS impact only to the edited declaration and base scope', async () => {
+  const project = await startTestProject();
+  const file = 'app.css';
+  project.write(
+    file,
+    '.target { width: 120px; height: 45px; } .other { width: 110px; } ' +
+      '@media (min-width: 600px) { .target { width: 180px; } }\n',
+  );
+  const client = await project.connect();
+  const target = { kind: 'css', file, selector: '.target', property: 'width', media: null };
+  const edit = project.edit(
+    { type: 'css-rule', value: { ...target, value: '144px' } },
+    '.target',
+    file,
+  );
+  const draftId = 'css-impact-draft';
+  client.send(
+    JSON.stringify({
+      type: 'capture-staged-source',
+      draftId,
+      files: [{ filePath: file, expectedDigest: edit.expectedDigest }],
+    }),
+  );
+  const inspect = async (overrides: object) =>
+    (
+      await request(
+        client,
+        {
+          type: 'watch-source',
+          requestId: 'css-impact',
+          draftId,
+          edits: [edit],
+          target: { ...target, ...overrides },
+        },
+        'source-preview',
+      )
+    ).watch.staged;
+  expect((await inspect({})).changes[0].impact).toMatchObject({
+    property: 'width',
+    after: '144px',
+  });
+  for (const overrides of [
+    { property: 'height' },
+    { selector: '.other' },
+    { media: '(min-width:600px)' },
+  ]) {
+    const result = await inspect(overrides);
+    expect(result.node).toBeDefined();
+    expect(result.changes).toHaveLength(1);
+    expect(result.changes[0].impact).toBeUndefined();
+  }
+});
+
 test.each([
   { replacement: '<button>Revised A</button>', follows: true, duplicate: false },
   { replacement: '<button>B</button><button>Revised A</button>', follows: false, duplicate: false },

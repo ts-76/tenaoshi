@@ -25,7 +25,7 @@ const App = () => (
   </main>
 );
 createRoot(document.querySelector('#app')).render(<App />);`;
-const css = '.sample {\n  width: 120px;\n  height: 45px;\n}\n';
+const css = '.sample {\n  width: 120px; height: 45px;\n}\n';
 const buttonSource = `import React from 'react';
 import styles from './Button.module.css';
 import './loop'; import './tokens.css';
@@ -222,6 +222,21 @@ createRoot(document.querySelector('#app')).render(<><Button /><Button /><button 
     assert.equal(await read('app.css'), css);
     if (action === 'Discard changes') {
       await view('Dependencies');
+      const inspectProperty = async (property) => {
+        await page.getByRole('combobox', { name: 'Inspect property' }).click();
+        await page.getByRole('option', { name: property, exact: true }).click();
+        await button('Watch CSS declaration').click();
+      };
+      await inspectProperty('height');
+      await drawer.getByText('.sample · height', { exact: true }).waitFor();
+      await button('Measure page impact', drawer).click();
+      await drawer
+        .getByText(
+          'Page comparison needs a single literal change to a shared class or CSS variable.',
+        )
+        .waitFor();
+      await inspectProperty('width');
+      await drawer.getByText('.sample · width', { exact: true }).waitFor();
       await button('Measure page impact', drawer).click();
       const compare = async (path) => {
         await drawer.getByLabel('Page path').fill(path);
@@ -273,7 +288,7 @@ createRoot(document.querySelector('#app')).render(<><Button /><Button /><button 
   await view('Source');
   await line(3, 'width: 135px;');
   await button('Pin target', drawer).click();
-  await write('app.css', css.replace('  width: 120px;\n', ''));
+  await write('app.css', css.replace('width: 120px; ', ''));
   await drawer.getByText(/Stale result.*CSS declaration is missing/).waitFor();
   await line(3, 'width: 135px;');
   assert.equal(await button('Copy position', drawer).isDisabled(), true);

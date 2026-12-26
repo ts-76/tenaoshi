@@ -13,7 +13,12 @@ import {
   type WatchVersion,
 } from '@tenaoshi/core';
 import type { AnnotationStore } from './annotation-store.js';
-import { editableStylesheet, findRule, parseStylesheet } from './css-rule-mutations.js';
+import {
+  editableStylesheet,
+  findRule,
+  parseStylesheet,
+  selectorKey,
+} from './css-rule-mutations.js';
 import type { HistoryStore } from './history-manager.js';
 import { contentDigest, type MutationService } from './mutation-service.js';
 import type { ProjectPaths } from './project-paths.js';
@@ -306,9 +311,18 @@ export function readWatchSource(
       : draft.result.error);
   const stagedVersion =
     draft?.inspected && version('staged', draft.inspected, undefined, draft.inspected.remaps);
-  const impact =
+  const stagedImpact =
     !stagedError && draft?.result.success && draft.result.files.length === 1
       ? draft.result.files.find((change) => change.file === file)?.impact
+      : undefined;
+  // literalCssPatch only compares existing top-level declarations.
+  const impact =
+    stagedImpact &&
+    target.kind === 'css' &&
+    target.media === null &&
+    target.property === stagedImpact.property &&
+    selectorKey(target.selector) === selectorKey(stagedImpact.selector)
+      ? stagedImpact
       : undefined;
   const proposals: WatchVersion[] = [];
   if (options.annotations && options.batch) {
