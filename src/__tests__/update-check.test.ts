@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { installedBuild, restartStatus } from '../../packages/server/src/build-identity.js';
 import { UpdateChecks, updateStatus } from '../../packages/server/src/update-check.js';
+import releaseNotes from '../../packages/overlay/src/react-editor/release-notes.json' with { type: 'json' };
 
 const base = 'a'.repeat(40);
 const head = 'b'.repeat(40);
@@ -13,10 +14,15 @@ const repo = 'https://github.com/ts-76/tenaoshi';
 const registry = 'https://registry.npmjs.org';
 const github = 'https://api.github.com/repos/ts-76/tenaoshi';
 const latestUrl = registry + '/tenaoshi/latest';
+const historyUrl = registry + '/tenaoshi';
 const nextUrl = registry + '/tenaoshi/next';
 const mainUrl = github + '/git/ref/heads/main';
 const compareUrl = github + '/compare/' + base + '...' + head + '?per_page=1';
 const attestationsUrl = registry + '/-/npm/v1/attestations/tenaoshi%401.1.0';
+const tagNotes = (version: string) =>
+  'https://raw.githubusercontent.com/ts-76/tenaoshi/refs/tags/v' +
+  version +
+  '/packages/overlay/src/react-editor/release-notes.json';
 
 let root: string;
 let app: string;
@@ -45,7 +51,9 @@ function install(directory: string, packageVersion: string, commit: string) {
 function publicResponses(responses: Record<string, unknown>) {
   const fetch = vi.fn(async (url: string, options: RequestInit) => {
     expect(options.redirect).toBe('error');
-    expect(options.headers).toEqual({ Accept: 'application/json' });
+    expect(options.headers).toEqual({
+      Accept: url === historyUrl ? 'application/vnd.npm.install-v1+json' : 'application/json',
+    });
     if (!Object.hasOwn(responses, url)) throw new Error('Offline');
     const response = responses[url];
     return typeof response === 'number'
@@ -138,6 +146,118 @@ describe('build and distribution comparison', () => {
 });
 
 describe('public update checks', () => {
+  it.each([
+    { preview: false, selected: '9.1.0', other: '9.2.0-rc.1' },
+    { preview: true, selected: '9.2.0-rc.1', other: '9.1.0' },
+  ])(
+    'uses the selected channel when history is unavailable (preview: $preview)',
+    async ({ preview, selected, other }) => {
+      const entry = {
+        version: selected,
+        date: '2027-01-01',
+        notes: { breaking: [{ en: 'Move the settings.', ja: '設定を移行します。', prs: [] }] },
+      };
+      const fetch = publicResponses({
+        [latestUrl]: version('9.1.0'),
+        [nextUrl]: version('9.2.0-rc.1'),
+        [historyUrl]: 503,
+        [mainUrl]: { object: { sha: base } },
+        [tagNotes(selected)]: { headings: releaseNotes.headings, releases: [entry] },
+      });
+      const checker = new UpdateChecks(cache);
+      const options = { includeHistory: true };
+      expect((await checker.report(app, 'local', preview, options)).releaseNotes?.value).toEqual(
+        [],
+      );
+      expect(fetch).not.toHaveBeenCalled();
+
+      const report = await checker.report(app, 'auto', preview, options);
+      expect(report.history?.value).toBeUndefined();
+      expect(report.releaseNotes?.value).toEqual([entry]);
+      const calls = fetch.mock.calls.map(([url]) => url);
+      expect(calls).toContain(tagNotes(selected));
+      expect(calls).not.toContain(tagNotes(other));
+      expect(calls.includes(nextUrl)).toBe(preview);
+
+      fetch.mockClear();
+      const cached = await new UpdateChecks(cache).report(app, 'local', preview, options);
+      expect(cached.history?.value).toBeUndefined();
+      expect(cached.releaseNotes?.value).toEqual([entry]);
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it('validates tagged notes and serves only published versions, with local cache fallback', async () => {
+    const entry = (version: string) => ({
+      version,
+      date: '2027-01-01',
+      notes: { breaking: [{ en: 'Move the settings.', ja: '設定を移行します。', prs: [] }] },
+    });
+    const published = ['9.1.0', '9.0.1', '9.0.0', '9.2.0-rc.1'];
+    const fetch = publicResponses({
+      [tagNotes('9.1.0')]: {
+        headings: releaseNotes.headings,
+        releases: [entry('9.1.0'), entry('9.0.1'), entry('9.1.1')],
+      },
+      [tagNotes('9.0.0')]: {
+        headings: releaseNotes.headings,
+        releases: [
+          { ...entry('9.0.0'), notes: { breaking: [{ en: 'Missing Japanese', prs: [] }] } },
+        ],
+      },
+    });
+    const checker = new UpdateChecks(cache);
+    expect(await checker.publishedNotes('local', published, false)).toEqual({
+      value: [],
+      previous: false,
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    const loaded = await checker.publishedNotes('auto', published, false);
+    expect(loaded).toEqual({ value: [entry('9.1.0'), entry('9.0.1')], previous: false });
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([tagNotes('9.1.0'), tagNotes('9.0.0')]);
+    expect(await new UpdateChecks(cache).publishedNotes('local', published, false)).toEqual(loaded);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    publicResponses({ [tagNotes('9.1.0')]: 429, [tagNotes('9.0.0')]: 404 });
+    expect(await checker.publishedNotes('manual', published, false)).toEqual({
+      ...loaded,
+      previous: true,
+    });
+
+    const deadline = new AbortController();
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) =>
+      ms === 5000 ? deadline.signal : timeout(ms),
+    );
+    const slow = vi.fn(async (_url: string) => {
+      deadline.abort();
+      return new Response(null, { status: 429 });
+    });
+    vi.stubGlobal('fetch', slow);
+    expect(await checker.publishedNotes('manual', ['9.3.0', ...published], false)).toEqual({
+      ...loaded,
+      previous: true,
+    });
+    expect(slow.mock.calls).toEqual([[tagNotes('9.3.0'), expect.any(Object)]]);
+  });
+
+  it('uses a separate npm history cache and preserves versions after a failed refresh', async () => {
+    const fetch = publicResponses({
+      [historyUrl]: { name: 'tenaoshi', versions: { '1.1.0': {}, '1.0.0': {} } },
+    });
+    const checker = new UpdateChecks(cache);
+    expect(await checker.publishedVersions('local')).toEqual({});
+    expect(fetch).not.toHaveBeenCalled();
+    const first = await checker.publishedVersions('auto');
+    expect(first.value).toEqual(['1.1.0', '1.0.0']);
+    expect(await new UpdateChecks(cache).publishedVersions('auto')).toEqual(first);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    publicResponses({ [historyUrl]: 429 });
+    expect(await checker.publishedVersions('manual')).toMatchObject({
+      value: first.value,
+      previous: true,
+    });
+  });
+
   it('uses published provenance to distinguish main-only commits and only checks next on request', async () => {
     install(join(root, 'node_modules/tenaoshi'), '1.1.0', base);
     const statement = {

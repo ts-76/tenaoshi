@@ -77,7 +77,7 @@ function stampOf(files: string[]): string {
     .join('|');
 }
 
-function tailwindPackage(root: string): { dir: string; major: number } | null {
+export function tailwindPackage(root: string): { dir: string; major: number } | null {
   try {
     const pkgPath = createRequire(path.join(root, 'package.json')).resolve(
       'tailwindcss/package.json',
