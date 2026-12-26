@@ -1928,6 +1928,10 @@ export function tenaoshiBridge(
       var visibleOnly = e.data.visibleOnly === true;
       var common = nodes[0] && nodes[0].parentElement;
       var supported = !!common;
+      var visibleLeft = 0;
+      var visibleTop = 0;
+      var visibleRight = window.innerWidth;
+      var visibleBottom = window.innerHeight;
       for (var ancestor = common; ancestor; ancestor = ancestor.parentElement) {
         var parentStyle = window.getComputedStyle(ancestor);
         if (
@@ -1937,6 +1941,23 @@ export function tenaoshiBridge(
           Number(parentStyle.zoom || 1) !== 1
         )
           supported = false;
+        if (visibleOnly && ancestor !== document.documentElement) {
+          var clipX = parentStyle.overflowX !== 'visible';
+          var clipY = parentStyle.overflowY !== 'visible';
+          if (clipX || clipY) {
+            var bounds = ancestor.getBoundingClientRect();
+            var left = bounds.left + ancestor.clientLeft;
+            var top = bounds.top + ancestor.clientTop;
+            if (clipX) {
+              visibleLeft = Math.max(visibleLeft, left);
+              visibleRight = Math.min(visibleRight, left + ancestor.clientWidth);
+            }
+            if (clipY) {
+              visibleTop = Math.max(visibleTop, top);
+              visibleBottom = Math.min(visibleBottom, top + ancestor.clientHeight);
+            }
+          }
+        }
       }
       nodes.forEach(function (node, index) {
         if (!supported || !node || node.parentElement !== common || !(node instanceof HTMLElement))
@@ -1954,10 +1975,8 @@ export function tenaoshiBridge(
           visibleOnly &&
           (rect.width <= 0 ||
             rect.height <= 0 ||
-            rect.right <= 0 ||
-            rect.bottom <= 0 ||
-            rect.left >= window.innerWidth ||
-            rect.top >= window.innerHeight ||
+            Math.max(rect.left, visibleLeft) >= Math.min(rect.right, visibleRight) ||
+            Math.max(rect.top, visibleTop) >= Math.min(rect.bottom, visibleBottom) ||
             node.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) === false)
         )
           return;
