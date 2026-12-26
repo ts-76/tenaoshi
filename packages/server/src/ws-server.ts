@@ -3,6 +3,7 @@ import { DirectToken } from './direct-token.js';
 import { GitReview } from './git-review.js';
 import { PreviewReads } from './preview-reads.js';
 import { readWatchSource } from './watch-source.js';
+import { DependencyIndex } from './dependency-index.js';
 import { getRequestListener } from '@hono/node-server';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
@@ -367,6 +368,7 @@ export class TenaoshiServer {
   private config: TenaoshiConfig;
   private editCallbacks: EditCallback[] = [];
   private projectPaths: ProjectPaths;
+  private dependencies: DependencyIndex;
   private mutations: MutationService;
   private history = new HistoryStore();
   private notifiedTransactions = new Set<string>();
@@ -408,6 +410,7 @@ export class TenaoshiServer {
     projectRoot = process.cwd(),
   ) {
     this.projectPaths = new ProjectPaths(projectRoot);
+    this.dependencies = new DependencyIndex(this.projectPaths);
     this.mutations = new MutationService(this.projectPaths.root, {
       onPersist: (diffs, operations, annotationIds, guided) => {
         if (!diffs.length) return;
@@ -695,7 +698,10 @@ export class TenaoshiServer {
         const notifyExternalSource = (filePath: string) => {
           // A later external restore may contain the same bytes as an earlier editor write.
           this.lastSelfWrites.delete(normalizePathKey(filePath));
-          if (/\.(?:[cm]?[jt]sx?|s?css|vue|svelte|astro|html)$/i.test(filePath))
+          if (
+            /\.(?:[cm]?[jt]sx?|s?css|vue|svelte|astro|html)$/i.test(filePath) ||
+            /^(?:tsconfig|jsconfig)\.json$/.test(path.basename(filePath))
+          )
             this.broadcast({
               type: 'external-source-change',
               file: path.relative(this.projectPaths.root, filePath),
@@ -936,6 +942,20 @@ export class TenaoshiServer {
                 ].includes(message.type)
               ) {
                 await this.handleSourceMutation(ws, message, staged?.review);
+                return;
+              }
+
+              if (message.type === 'watch-dependencies') {
+                const { requestId, query } = message;
+                if (typeof requestId !== 'string' || !/^[\w-]{1,128}$/.test(requestId)) return;
+                const reply = (result: object) =>
+                  ws.send(JSON.stringify({ type: 'source-preview', requestId, ...result }));
+                try {
+                  const dependencies = this.dependencies.read(query);
+                  reply({ success: true, files: [], dependencies });
+                } catch (error) {
+                  reply({ success: false, ...errorReply(error) });
+                }
                 return;
               }
 

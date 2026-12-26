@@ -327,6 +327,7 @@ export function readWatchSource(
   return {
     file,
     absolute,
+    savedDigest: resolved?.digest ?? contentDigest(saved),
     anchor: resolved,
     saved: write?.after === saved ? withChanges(savedVersion, write) : savedVersion,
     staged: stagedVersion

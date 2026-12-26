@@ -34,6 +34,23 @@ test('reads saved JSX and staged JSX from their respective source versions', asy
     location: { line: 3, column: 5, endLine: 3 },
   });
   expect(initial.saved.lines[2]).toEqual({ number: 3, text: '    <button id="one">One</button>' });
+  const root = await request(
+    client,
+    {
+      type: 'watch-dependencies',
+      requestId: 'dependency-test',
+      query: {
+        direction: 'dependencies',
+        location: { file: initial.file, line: 3, column: 5 },
+        digest: initial.savedDigest,
+      },
+    },
+    'source-preview',
+  );
+  expect(root).toMatchObject({
+    success: true,
+    dependencies: { node: { location: { file: 'App.tsx' } }, total: 0 },
+  });
   const edit = {
     ...project.edit({ type: 'text', value: 'Staged text' }),
     line: 3,

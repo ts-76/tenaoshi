@@ -22,6 +22,8 @@ import {
   type ComponentOwner,
   type InspectorRule,
   type DeclarationTrace,
+  type DependencyBranch,
+  type DependencyQuery,
   type EditorShortcut,
   type ErrorReply,
   type HistoryReceipt,
@@ -99,7 +101,7 @@ import {
 
 type SavedRemap = SelectionRemap & { newDigest: string };
 
-type PreviewReply = SourcePreviewResult & { watch?: WatchSource };
+type PreviewReply = SourcePreviewResult & { watch?: WatchSource; dependencies?: DependencyBranch };
 
 type Point = { x: number; y: number };
 type ContainerHit = Point & { parentId: string; display?: string; own?: Point };
@@ -4153,6 +4155,12 @@ export function createEditorSession(
       if (!result.success) throw new Error(result.error);
       if (!result.watch) throw new Error('Watch AST is unavailable.');
       return result.watch;
+    },
+    async readDependencies(query: DependencyQuery, signal: AbortSignal) {
+      const result = await requestDiff({ type: 'watch-dependencies', query }, signal);
+      if (!result.success) throw new Error(result.error);
+      if (!result.dependencies) throw new Error('Dependencies are unavailable.');
+      return result.dependencies;
     },
     onCommandPalette(open: () => void) {
       commandPaletteListeners.add(open);
