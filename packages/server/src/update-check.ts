@@ -37,9 +37,12 @@ async function getJson(url: string, absent = false) {
   return response.json();
 }
 
-async function npmVersion(tag: 'latest' | 'next') {
-  const data = await getJson(registry + '/tenaoshi/' + tag, tag === 'next');
-  if (data === null && tag === 'next') return null;
+async function npmVersion(selector: string) {
+  const data = await getJson(
+    registry + '/tenaoshi/' + encodeURIComponent(selector),
+    selector === 'next',
+  );
+  if (data === null && selector === 'next') return null;
   if (data?.name !== 'tenaoshi') throw new Error('Unexpected registry package.');
   const upstream = data.repository?.url === 'git+' + repository + '.git';
   return published.parse({
@@ -47,6 +50,18 @@ async function npmVersion(tag: 'latest' | 'next') {
     sha: upstream ? commitSha(data.gitHead) : undefined,
     provenance: upstream && !!data.dist?.attestations?.provenance,
   });
+}
+
+// The CLI needs a fresh public answer without writing a cache or consulting GitHub.
+export async function lookupUpdateVersion(version?: string) {
+  if (version !== undefined && valid(version) !== version)
+    throw new Error('Specify an exact published version, for example 1.2.3.');
+  const release = published.parse(await npmVersion(version ?? 'latest'));
+  if (version !== undefined && release.version !== version)
+    throw new Error('The registry did not return the requested version.');
+  if (version === undefined && prerelease(release.version))
+    throw new Error('npm latest is a prerelease. Specify its exact version to opt in.');
+  return release;
 }
 
 async function sourceCommit(release: Publication) {
