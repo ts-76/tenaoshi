@@ -278,14 +278,14 @@ export function colorToken(
   theme: TailwindTheme,
   preferred: string[] = [],
 ): string | null {
-  const target = parseSrgb(value, true);
+  const expression = value.trim();
+  const target = parseSrgb(expression, true);
   const order = [...new Set([...preferred, ...theme.projectColors, ...theme.colors.keys()])];
   let withOpacity: string | null = null;
   for (const name of order) {
     const raw = theme.colors.get(name);
     if (!raw || ['current', 'inherit'].includes(name)) continue;
-    if (/^oklch\(/i.test(value.trim()) && raw.trim().toLowerCase() === value.trim().toLowerCase())
-      return name;
+    if (/^oklch\(/i.test(expression) && raw.trim() === expression) return name;
     const color = parseSrgb(raw, true);
     if (!color || !target) continue;
     const sameRgb =

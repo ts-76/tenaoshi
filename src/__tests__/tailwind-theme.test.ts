@@ -280,6 +280,23 @@ describe('Color parsing', () => {
     expect(colorToken('#ff0000', theme, ['wide-red'])).toBe('brand');
   });
 
+  test('preserves custom property case when matching relative OKLCH', () => {
+    const theme = defaultTailwindTheme();
+    const lower = 'oklch(from var(--brand) l c h)';
+    const upper = 'oklch(from var(--Brand) l c h)';
+    theme.colors.set('accent', upper);
+    expect(colorToken(lower, theme)).toBeNull();
+    expect(colorToken(' ' + upper + ' ', theme)).toBe('accent');
+
+    const jsx = '<button className="px-4 bg-accent">Go</button>';
+    expect(
+      edit(jsx, { type: 'class', property: 'backgroundColor', value: lower }, theme),
+    ).toContain('className="px-4 bg-[oklch(from_var(--brand)_l_c_h)]"');
+    expect(
+      edit(jsx, { type: 'class', property: 'backgroundColor', value: upper }, theme),
+    ).toContain('className="px-4 bg-accent"');
+  });
+
   test('default theme names classify but never match a value', () => {
     expect(colorToken('#ef4444', defaultTailwindTheme())).toBeNull();
     expect(colorToken('#ffffff', defaultTailwindTheme())).toBe('white');
