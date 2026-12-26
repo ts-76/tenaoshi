@@ -8,6 +8,7 @@ import { createServer } from 'vite';
 import { TenaoshiServer } from '../dist/index.js';
 import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
 import { pollPreview } from './acceptance-poll.mjs';
+import { dockLivePreview } from './acceptance-live-preview.mjs';
 
 const root = await mkdtemp(fileURLToPath(new URL('../.live-preview-', import.meta.url)));
 const appFile = join(root, 'App.tsx');
@@ -27,11 +28,15 @@ let vite, editor, browser;
 const preview = (owner) => owner.locator('iframe[title="Live app"]');
 const canvas = (owner) => owner.locator('iframe[title="App preview"]');
 const currentFrame = async (locator) => (await locator.elementHandle()).contentFrame();
-const path = async (locator) =>
-  (await currentFrame(locator)).evaluate(
-    () => location.pathname.replace(/^\/__tenaoshi_proxy__(?=\/|$)/, '') || '/',
+// URL follow replaces the iframe. Resolve its current document for each assertion.
+const appDocument = (locator) => locator.contentFrame().locator('html');
+const path = (locator) =>
+  appDocument(locator).evaluate(
+    (root) =>
+      root.ownerDocument.location.pathname.replace(/^\/__tenaoshi_proxy__(?=\/|$)/, '') || '/',
   );
-const scroll = async (locator) => (await currentFrame(locator)).evaluate(() => scrollY);
+const scroll = (locator) =>
+  appDocument(locator).evaluate((root) => root.ownerDocument.defaultView.scrollY);
 const check = async (actual, expected) =>
   assert.equal(await pollPreview(actual, (value) => value === expected), expected);
 
@@ -314,8 +319,8 @@ try {
     await currentFrame(preview(popup))
   ).evaluate(() => history.pushState(null, '', '/return-route?access_token=popup-secret#frag'));
   await input(preview(popup)).fill('unsent popup form');
-  await btn('Dock preview', popup).click();
-  await previewHeading().waitFor();
+  await dockLivePreview(popup);
+  await previewHeading().getByText('Saved heading', { exact: true }).waitFor();
   assert.equal(await path(preview(page)), '/return-route');
   assert.equal(
     await (await currentFrame(preview(page))).evaluate(() => location.search + location.hash),

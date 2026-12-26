@@ -9,6 +9,7 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { pollPreview } from './acceptance-poll.mjs';
+import { dockLivePreview } from './acceptance-live-preview.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tenaoshi-next-')));
@@ -192,8 +193,11 @@ try {
   assert.equal(await heading.textContent(), 'First Next edit');
   await detached.getByRole('checkbox', { name: 'Follow URL' }).check();
   await liveHeading.getByText('First Next edit', { exact: true }).waitFor();
-  await detached.getByRole('button', { name: 'Dock preview' }).click();
-  await page.frameLocator('iframe[title="Live app"]').getByRole('heading').waitFor();
+  await dockLivePreview(detached);
+  await page
+    .frameLocator('iframe[title="Live app"]')
+    .getByRole('heading', { name: 'First Next edit', exact: true })
+    .waitFor();
   await page.getByRole('button', { name: 'Open Live Preview' }).click();
   await page.getByRole('button', { name: 'Close Live Preview' }).click();
   assert.deepEqual(errors, []);
