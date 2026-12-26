@@ -147,11 +147,22 @@ async function reviewRecovery(
   }
   const deferredFields: DraftProperty[] = [];
   const pendingTargets = new Map<string, Layer[]>();
-  const matches = validFields.map((field) => ({
-    field,
-    manual: !!choices[propertyDraftKey(field)],
-    match: editor.matchDraftTarget(chosenTarget(field)),
-  }));
+  const blockedDestinations = new Set<string>();
+  const matches = await Promise.all(
+    validFields.map(async (field) => {
+      const key = propertyDraftKey(field);
+      const manual = !!choices[key];
+      const match = editor.matchDraftTarget(chosenTarget(field));
+      if (
+        manual &&
+        field.target.path === readyPage &&
+        match.layer &&
+        !(await editor.verifyManualDraftDestination({ ...field, target: match.target }))
+      )
+        blockedDestinations.add(key);
+      return { field, manual, match };
+    }),
+  );
   const occupied = new Set(
     matches.flatMap(({ field, manual, match }) =>
       !manual && field.target.path === readyPage && match.layer
@@ -165,6 +176,7 @@ async function reviewRecovery(
       if (
         field.target.path !== readyPage ||
         !match.layer ||
+        blockedDestinations.has(propertyDraftKey(field)) ||
         (manual && occupied.has(destinationKey(field, match.layer.instanceId)))
       ) {
         deferredFields.push({ ...field, target: manual ? field.target : match.target });
@@ -211,6 +223,7 @@ async function reviewRecovery(
     deferredFields,
     deferredSelection,
     pendingTargets,
+    blockedDestinations,
     occupied,
     layer,
   };
@@ -243,6 +256,7 @@ export function DraftRecovery({
   const [layerOptions, setLayerOptions] = useState<{
     candidates: Map<string, Layer[]>;
     occupied: Set<string>;
+    blocked: Set<string>;
   }>();
   const [replacementBlock, setReplacementBlock] = useState<{
     fields: DraftProperty[];
@@ -291,9 +305,14 @@ export function DraftRecovery({
     setReplacementBlock(undefined);
     try {
       const result = await reviewRecovery(editor, draft, notes, store, choices);
-      setLayerOptions({ candidates: result.pendingTargets, occupied: result.occupied });
+      setLayerOptions({
+        candidates: result.pendingTargets,
+        occupied: result.occupied,
+        blocked: result.blockedDestinations,
+      });
       setConflicts(result.conflicts);
       setInputConflicts(result.inputConflicts);
+      if (result.blockedDestinations.size) return;
       if (
         (result.conflicts.length || result.inputConflicts.length) &&
         (choice === 'review' ||
@@ -420,6 +439,14 @@ export function DraftRecovery({
             })}
           </select>
         </label>
+        {layerOptions?.blocked.has(key) && (
+          <span role="alert" className="staged-error">
+            {' '}
+            {t(
+              'The saved write destination could not be verified for this layer. The input is still saved.',
+            )}
+          </span>
+        )}
       </p>
     );
   }

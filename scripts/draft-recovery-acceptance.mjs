@@ -13,15 +13,15 @@ const fixture = await mkdtemp(fileURLToPath(new URL('../.draft-fixture-', import
 const original = `import React from 'react';
 import { createRoot } from 'react-dom/client';
 import './app.css';
-function TwinTargets() {
+function TwinTargets({ differentRules }) {
   return <main>
     {['First twin', 'Second twin'].map(name => (
-      <button key={name} className="target">{name}</button>
+      <button key={name} className={differentRules && name === 'Second twin' ? 'alternate' : 'target'}>{name}</button>
     ))}
   </main>;
 }
 createRoot(document.getElementById('root')).render(
-  location.pathname.endsWith('/twins') ? <TwinTargets /> : <main>
+  ['twins', 'mixed-twins'].includes(location.pathname.split('/').at(-1)) ? <TwinTargets differentRules={location.pathname.endsWith('/mixed-twins')} /> : <main>
     {!(location.pathname.endsWith('/second') && localStorage.getItem('draft-fixture-hide-target')) && (
       <button className={location.pathname.endsWith('/alternate') ? 'alternate' : 'target'}>Draft target</button>
     )}<input aria-label="App secret" />
@@ -701,6 +701,95 @@ try {
   assert.equal(await otherSheet(), css);
   await twins.close();
   console.log('PASS inputs for JSX siblings remain separate after one disappears');
+
+  const mixed = await context.newPage();
+  await mixed.addInitScript(() => {
+    window.addEventListener(
+      'message',
+      (event) => {
+        if (
+          !window.withheldDraftRules ||
+          event.data?.type !== 'tenaoshi:inspector-rules-result' ||
+          !Array.isArray(event.data.rules)
+        )
+          return;
+        window.withheldDraftRules += 1;
+        event.data.rules = [];
+      },
+      true,
+    );
+  });
+  await mixed.goto(origin);
+  const mixedPreview = mixed.frameLocator('iframe[title="App preview"]');
+  const mixedWidth = mixed
+    .getByRole('textbox', { name: 'Width', exact: true })
+    .and(mixed.locator(':enabled'));
+  const mixedLayer = (name) => mixed.locator('.layer-select').filter({ hasText: name }).last();
+  await mixedPreview.locator('body').evaluate(() => window.location.assign('/mixed-twins'));
+  await mixedLayer('First twin').click();
+  await mixedWidth.fill('160');
+  await mixedLayer('Second twin').click();
+  await mixedWidth.waitFor();
+  assert.equal(
+    await pollPreview(
+      () => mixedWidth.inputValue(),
+      (value) => value === '210px',
+    ),
+    '210px',
+  );
+  await mixed.reload();
+  await getButton('Review recovered draft', mixed).click();
+  const mixedDialog = mixed.getByRole('dialog', { name: 'Review recovered draft' });
+  const restoreMixed = mixedDialog.getByRole('button', { name: 'Restore draft', exact: true });
+  await restoreMixed.click();
+  const mixedChoice = mixedDialog.getByRole('combobox', {
+    name: 'Layer for width 160',
+    exact: true,
+  });
+  const selectMixed = async (label) =>
+    mixedChoice.selectOption(
+      await mixedChoice.getByRole('option', { name: label }).getAttribute('value'),
+    );
+  const blockedDestination = mixedDialog
+    .getByRole('alert')
+    .filter({ hasText: 'The saved write destination could not be verified' });
+  await selectMixed(/Second twin/);
+  await restoreMixed.click();
+  await blockedDestination.waitFor();
+  assert.match(JSON.stringify(await persisted(mixed)), /"value":"160"/);
+  assert.equal(await otherSheet(), css);
+  await mixed.evaluate(() => {
+    window.withheldDraftRules = 1;
+  });
+  await selectMixed(/First twin/);
+  await restoreMixed.click();
+  await blockedDestination.waitFor();
+  assert.ok(await mixed.evaluate(() => window.withheldDraftRules > 1));
+  assert.match(JSON.stringify(await persisted(mixed)), /"value":"160"/);
+  await mixed.evaluate(() => {
+    window.withheldDraftRules = 0;
+  });
+  await restoreMixed.click();
+  await mixedDialog.waitFor({ state: 'hidden' });
+  await mixedLayer('First twin').click();
+  assert.equal(
+    await pollPreview(
+      () => mixedWidth.inputValue(),
+      (value) => value === '160',
+    ),
+    '160',
+  );
+  await mixedLayer('Second twin').click();
+  assert.equal(
+    await pollPreview(
+      () => mixedWidth.inputValue(),
+      (value) => value === '210px',
+    ),
+    '210px',
+  );
+  assert.equal(await otherSheet(), css);
+  await mixed.close();
+  console.log('PASS manual recovery keeps mismatched and unverifiable CSS destinations pending');
 
   const destinations = await context.newPage();
   await destinations.goto(origin);

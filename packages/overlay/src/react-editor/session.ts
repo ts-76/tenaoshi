@@ -1,5 +1,5 @@
 import type { SavedStaged } from './staged.js';
-import type { DraftSelection, DraftStorage } from './draft-storage.js';
+import type { DraftProperty, DraftSelection, DraftStorage } from './draft-storage.js';
 import { mixedStyleRoutes } from './mixed-styles.js';
 import { translate } from './language.js';
 import { confirmAction } from './confirm-dialog.js';
@@ -45,6 +45,7 @@ import {
   newRuleKey,
   resolveNewRule,
   resolveStyleDestination,
+  ruleKey,
   unresolvedDestination,
   mixedStyleReason,
   type StyleDestination,
@@ -3929,6 +3930,53 @@ export function createEditorSession(
       return findLayers(snapshot.layers, target.source).filter(
         (layer) => !snapshot.protection.invisible.has(layer.instanceId),
       );
+    },
+    async verifyManualDraftDestination(field: DraftProperty) {
+      const { target, scope, property } = field;
+      const before = snapshot;
+      const width = frame?.clientWidth;
+      const ref = sourceRef(target.source);
+      if (!width || !ref || ref.file !== target.file || property === 'text') return false;
+      try {
+        const saved = JSON.parse(scope) as unknown;
+        if (
+          !Array.isArray(saved) ||
+          saved[0] !== JSON.stringify(['auto', null, null, width]) ||
+          saved[1] !== 'css'
+        )
+          return false;
+        const context = await readAutoStyleContext(
+          { ...ref, expectedDigest: target.digest },
+          target.instanceId,
+          width,
+        );
+        if (
+          context.cascadeIncomplete ||
+          context.sources.tailwind.available ||
+          context.sources.editScopes ||
+          context.sources.stylex.length ||
+          context.sources.cssModules.length ||
+          before.previewDocumentId !== snapshot.previewDocumentId ||
+          before.styleRulesRevision !== snapshot.styleRulesRevision ||
+          before.previewStylesRevision !== snapshot.previewStylesRevision ||
+          frame?.clientWidth !== width ||
+          !matchDraftTarget(target).layer
+        )
+          return false;
+        const destination = resolveStyleDestination(context, property);
+        return (
+          destination?.kind === 'css' &&
+          ruleKey(destination.destination.rule) === saved[2] &&
+          !destinationReadOnly(destination, property) &&
+          field.revisions.some(
+            ({ file, digest }) =>
+              file === destination.destination.source.file &&
+              digest === destination.destination.source.digest,
+          )
+        );
+      } catch {
+        return false;
+      }
     },
     recoveryFile(source?: string) {
       return source ? sourceRef(source)?.file : undefined;

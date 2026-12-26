@@ -7,6 +7,8 @@ export const japanese: Readonly<Record<string, string>> = {
     '元のレイヤーを特定できない入力があります。同じソースから複数のレイヤーが描画されるため、その入力は退避したままです。',
   'Layer for {0} {1}': '{0} {1} の復元先レイヤー',
   'Choose a layer': 'レイヤーを選択',
+  'The saved write destination could not be verified for this layer. The input is still saved.':
+    'このレイヤーで元の保存先を確認できませんでした。入力は退避したままです。',
   'To use the saved values, first apply or discard the following items to switch writeback modes.':
     '退避した値で置き換えるには、先に次の項目を確定または破棄して、保存方法を切り替えてください。',
   'Some properties have both a current and a saved input.':
