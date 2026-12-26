@@ -14,9 +14,10 @@ import type { EditorSnapshot } from './editor-model.js';
 import { detailError, useMessages } from './language.js';
 import type { EditorSession } from './session.js';
 import { SourceDiff } from './staged-controls.js';
+import { WatchDependencies } from './watch-dependencies.js';
 import './watch-ast.css';
 
-const views = ['Changes', 'Source', 'AST'] as const;
+const views = ['Changes', 'Source', 'AST', 'Dependencies'] as const;
 type View = (typeof views)[number];
 type Version = 'Saved' | 'Staged' | 'AI proposal';
 
@@ -338,10 +339,18 @@ function WatchDetails({
           {fallback ? t('Stale result. {0}', detailError(error)) : detailError(error)}
         </p>
       )}
-      {displayed && (
-        <WatchContent view={view} version={view === 'Changes' && active ? active : displayed} />
+      {view === 'Dependencies' ? (
+        <WatchDependencies
+          editor={editor}
+          source={open && source?.saved.node ? source : undefined}
+          sourceUrl={vscodeLocation}
+        />
+      ) : (
+        displayed && (
+          <WatchContent view={view} version={view === 'Changes' && active ? active : displayed} />
+        )
       )}
-      {!displayed && !analysis.updating && !error && (
+      {view !== 'Dependencies' && !displayed && !analysis.updating && !error && (
         <p>
           {t(
             mode === 'Staged'

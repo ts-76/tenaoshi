@@ -128,3 +128,16 @@
 .watch-ast-tree code {
   overflow-wrap: anywhere;
 }
+
+.watch-dependencies .watch-actions {
+  margin-block: 6px;
+}
+
+.watch-dependencies .watch-ast-tree > li {
+  border-block-start: 1px solid var(--editor-border);
+  padding-block: 6px;
+}
+
+.watch-dependencies :is(a, small, button) {
+  overflow-wrap: anywhere;
+}

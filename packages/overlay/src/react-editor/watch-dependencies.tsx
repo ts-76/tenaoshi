@@ -1,0 +1,241 @@
+import { useEffect, useMemo, useState } from 'react';
+import type {
+  DependencyBranch,
+  DependencyDirection,
+  DependencyKind,
+  DependencyNode,
+  DependencyQuery,
+  WatchSource,
+} from '@tenaoshi/core';
+import { detailError, useMessages } from './language.js';
+import type { EditorSession } from './session.js';
+
+const kinds = {
+  import: 'Import',
+  're-export': 'Re-export',
+  jsx: 'JSX use',
+  stylesheet: 'Stylesheet',
+  declaration: 'CSS declaration',
+  override: 'Possible override',
+  token: 'Token',
+  route: 'Route candidate',
+  dynamic: 'Dynamic reference',
+} as const satisfies Record<DependencyKind, string>;
+
+function useBranch(editor: EditorSession, query: DependencyQuery | undefined, refresh: number) {
+  const [reply, setReply] = useState<{
+    query: DependencyQuery;
+    refresh: number;
+    branch?: DependencyBranch;
+    error?: string;
+  }>();
+  useEffect(() => {
+    if (!query) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void editor.readDependencies(query, signal).then(
+      (branch) => {
+        if (!signal.aborted) setReply({ query, refresh, branch });
+      },
+      (e) => {
+        if (!signal.aborted) setReply({ query, refresh, error: detailError(e.message) });
+      },
+    );
+    return () => controller.abort();
+  }, [editor, query, refresh]);
+  return query && reply?.query === query && reply.refresh === refresh ? reply : undefined;
+}
+
+export function WatchDependencies({
+  editor,
+  source,
+  sourceUrl,
+}: {
+  editor: EditorSession;
+  source?: WatchSource;
+  sourceUrl: (file: string, line: number, column: number) => string;
+}) {
+  const t = useMessages();
+  const [direction, setDirection] = useState<DependencyDirection>('dependencies');
+  const [kind, setKind] = useState<DependencyKind | ''>('');
+  const [depth, setDepth] = useState(4);
+  const [offset, setOffset] = useState(0);
+  const [trail, setTrail] = useState<DependencyNode[]>([]);
+  const [origin, setOrigin] = useState<DependencyNode>();
+  const [refresh, setRefresh] = useState(0);
+  const focus = trail.at(-1) ?? origin;
+  const rootOffset = focus ? 0 : offset;
+  const rootQuery = useMemo<DependencyQuery | undefined>(() => {
+    const position = source?.saved.node?.location;
+    if (source && position)
+      return {
+        direction,
+        kind: kind || undefined,
+        offset: rootOffset,
+        location: { file: source.file, line: position.line, column: position.column },
+        digest: source.savedDigest,
+      };
+  }, [source, direction, kind, rootOffset]);
+  const root = useBranch(editor, rootQuery, refresh);
+  const revision = root?.branch?.revision;
+  const childQuery = useMemo<DependencyQuery | undefined>(() => {
+    if (focus && revision !== undefined)
+      return { id: focus.id, revision, direction, kind: kind || undefined, offset };
+  }, [focus, revision, direction, kind, offset]);
+  const child = useBranch(editor, childQuery, refresh);
+  const shown = focus && root?.branch ? child : root;
+  const branch = shown?.branch;
+  const exhausted = trail.length >= depth - 1;
+  function navigate(nodes: DependencyNode[]) {
+    setTrail(nodes);
+    setOffset(0);
+  }
+  function nodeLink(node: DependencyNode) {
+    const { file, line, column } = node.location;
+    return (
+      <a href={sourceUrl(node.absolute, line, column)} title={file + ':' + line + ':' + column}>
+        {node.label}
+      </a>
+    );
+  }
+  return (
+    <section className="watch-dependencies" aria-label={t('Dependencies')}>
+      <p>{t('Static candidates from saved source')}</p>
+      <div className="watch-actions">
+        <label>
+          {t('Direction')}{' '}
+          <select
+            value={direction}
+            onChange={(event) => {
+              setDirection(event.target.value as DependencyDirection);
+              setOrigin(focus);
+              navigate([]);
+            }}
+          >
+            <option value="dependencies">{t('Depends on')}</option>
+            <option value="dependents">{t('Used by')}</option>
+          </select>
+        </label>
+        <label>
+          {t('Relationship')}{' '}
+          <select
+            value={kind}
+            onChange={(event) => {
+              setKind(event.target.value as DependencyKind | '');
+              setOffset(0);
+            }}
+          >
+            <option value="">{t('All types')}</option>
+            {Object.entries(kinds).map(([value, label]) => (
+              <option value={value} key={value}>
+                {t(label)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {t('Depth')}{' '}
+          <select
+            value={depth}
+            onChange={(event) => {
+              const limit = Number(event.target.value);
+              setDepth(limit);
+              navigate(trail.slice(0, limit - 1));
+            }}
+          >
+            {[1, 2, 3, 4, 5, 6, 7, 8].map((value) => (
+              <option key={value}>{value}</option>
+            ))}
+          </select>
+        </label>
+        <button type="button" disabled={!rootQuery} onClick={() => setRefresh(refresh + 1)}>
+          {t('Refresh dependencies')}
+        </button>
+      </div>
+      {(origin || !!trail.length) && (
+        <nav aria-label={t('Dependency path')} className="watch-actions">
+          <button
+            type="button"
+            onClick={() => {
+              setOrigin(undefined);
+              navigate([]);
+            }}
+          >
+            {t('Start')}
+          </button>
+          {origin && (
+            <button type="button" disabled={!trail.length} onClick={() => navigate([])}>
+              {origin.label}
+            </button>
+          )}
+          {trail.map((node, index) => (
+            <button
+              type="button"
+              key={node.id}
+              disabled={index === trail.length - 1}
+              onClick={() => navigate(trail.slice(0, index + 1))}
+            >
+              {node.label}
+            </button>
+          ))}
+        </nav>
+      )}
+      {rootQuery && !shown && <p role="status">{t('Reading dependencies…')}</p>}
+      {shown?.error && <p role="status">{shown.error}</p>}
+      {branch && (
+        <>
+          <p>
+            {nodeLink(branch.node)} · {t('{0} static relationships', branch.total)}
+            {' · '}
+            {t('{0} direct JSX references', branch.jsxReferences)}
+          </p>
+          {branch.limited && <p role="status">{t('Some project files could not be indexed.')}</p>}
+          {branch.total === 0 && <p>{t('No matching relationships.')}</p>}
+          {exhausted && branch.total > 0 && <p>{t('Depth limit reached.')}</p>}
+          <ul className="watch-ast-tree">
+            {branch.neighbors.map(({ node, edge }, index) => {
+              const cycle =
+                (origin ?? root?.branch?.node)?.id === node.id ||
+                trail.some(({ id }) => id === node.id);
+              const site = edge.site.file + ':' + edge.site.line + ':' + edge.site.column;
+              const sourceNode = direction === 'dependencies' ? branch.node : node;
+              return (
+                <li key={offset + index}>
+                  <span>{nodeLink(node)}</span>
+                  <small>
+                    {t(kinds[edge.kind])}
+                    {edge.label && ' · ' + edge.label}
+                    {edge.status === 'unverified' && ' · ' + t('Unverified')}
+                    {cycle && ' · ' + t('Cycle')}
+                  </small>
+                  <div className="watch-actions">
+                    <a href={sourceUrl(sourceNode.absolute, edge.site.line, edge.site.column)}>
+                      {site}
+                    </a>
+                    {!cycle && !exhausted && node.kind !== 'unresolved' && (
+                      <button type="button" onClick={() => navigate([...trail, node])}>
+                        {t('Expand {0}', node.label)}
+                      </button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="watch-actions">
+            {offset > 0 && (
+              <button type="button" onClick={() => setOffset(Math.max(0, offset - 32))}>
+                {t('Previous relationships')}
+              </button>
+            )}
+            {offset + branch.neighbors.length < branch.total && (
+              <button type="button" onClick={() => setOffset(offset + branch.neighbors.length)}>
+                {t('More relationships')}
+              </button>
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
