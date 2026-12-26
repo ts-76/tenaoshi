@@ -348,8 +348,76 @@ try {
   assert.equal(await page.locator('.save-hint').count(), 0);
   assert.equal(writes, 1);
 
+  // A stored draft can be opened on a route that does not render its target yet.
+  const missingTargetSource = await readFile(file, 'utf8');
+  const extraHeading = frame.getByRole('heading', { name: 'New target', exact: true });
+  await extraHeading.click();
+  await selectionReady();
+  await selectedText('New target');
+  await writeback.selectOption('staged');
+  await title('Recovered after the target appears');
+  await btn('Review changes').waitFor();
+  await heading.click();
+  await selectedText('Preview recovery');
+  await page.reload();
+  await heading.waitFor();
+  const showExtraTarget = async (visible) => {
+    const current = await previewFrame();
+    if (new URL(current.url()).searchParams.has('extra') === visible) return;
+    const navigated = page.waitForEvent('framenavigated', (candidate) => candidate === current);
+    await current.evaluate((show) => {
+      const url = new URL(location.href);
+      if (show) url.searchParams.set('extra', '1');
+      else url.searchParams.delete('extra');
+      location.assign(url);
+    }, visible);
+    await navigated;
+  };
+  await showExtraTarget(false);
+  await heading.waitFor();
+  assert.equal(await extraHeading.count(), 0);
+  await btn('Review recovered draft').click();
+  const recovery = page.getByRole('dialog', { name: 'Review recovered draft' });
+  await recovery.getByRole('button', { name: 'Restore draft', exact: true }).click();
+  await recovery.waitFor({ state: 'hidden' }).catch(async (error) => {
+    throw new Error(await recovery.innerText(), { cause: error });
+  });
+  await btn('Review changes').click();
+  const recoveredReview = page.getByRole('dialog', { name: 'Source changes' });
+  await recoveredReview.getByRole('button', { name: 'Apply changes', exact: true }).click();
+  await recoveredReview
+    .getByText('A staged preview target could not be matched.', {
+      exact: false,
+    })
+    .waitFor();
+  assert.equal(await readFile(file, 'utf8'), missingTargetSource);
+  assert.equal(writes, 1);
+  await recoveredReview.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await showExtraTarget(true);
+  await frame
+    .getByRole('heading', { name: 'Recovered after the target appears', exact: true })
+    .waitFor();
+  await btn('Review changes').click();
+  await recoveredReview.getByRole('button', { name: 'Apply changes', exact: true }).click();
+  const appliedRecovered = missingTargetSource.replace(
+    '>New target<',
+    '>Recovered after the target appears<',
+  );
+  assert.equal(
+    await pollPreview(
+      () => readFile(file, 'utf8'),
+      (value) => value === appliedRecovered,
+    ),
+    appliedRecovered,
+  );
+  assert.equal(writes, 2);
+  console.log('PASS a restored draft is applied once after its target becomes visible');
+
+  await writeback.selectOption('instant');
   await heading.click();
   await selectionReady();
+  await selectedText('Preview recovery');
   loseAcknowledgement = true;
   await title('Saved once');
   const saved = (await readFile(file, 'utf8')).replace('Preview recovery', 'Saved once');
@@ -362,7 +430,7 @@ try {
   );
   await unmatched.waitFor();
   await frame.getByRole('heading', { name: 'Saved once', exact: true }).waitFor();
-  assert.equal(writes, 2);
+  assert.equal(writes, 3);
   assert.equal(await page.locator('.save-hint').count(), 0);
 
   // A rendered layer can consist entirely of paint, with no text or media.
