@@ -103,6 +103,7 @@ export function CommandPalette({
   const paths = useRef(new Map<string, string>());
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [hasSearched, setHasSearched] = useState(false);
   const [recent, setRecent] = useState(() => readRecentCommands(config.workspaceId));
   const [scan, setScan] = useState<Scan>({ status: 'idle' });
   const [activeId, setActiveId] = useState<string>();
@@ -125,7 +126,7 @@ export function CommandPalette({
 
   useEffect(() => () => catalogRequest.current?.abort(), []);
 
-  const includeLayers = !!query.trim() || recent.some((id) => id.startsWith('["layer",'));
+  const includeLayers = hasSearched || recent.some((id) => id.startsWith('["layer",'));
   const entries = useMemo(() => {
     if (!open) return [];
     const pages = new Map(paths.current);
@@ -179,6 +180,7 @@ export function CommandPalette({
     }
     setActiveId(undefined);
     setQuery('');
+    setHasSearched(false);
     setFeedback('');
     setExcerpt(undefined);
     setOpen(true);
@@ -401,7 +403,9 @@ export function CommandPalette({
                 composing.current = false;
               }}
               onChange={(event) => {
-                setQuery(event.target.value);
+                const value = event.target.value;
+                setQuery(value);
+                if (!hasSearched && value.trim()) setHasSearched(true);
                 setActiveId(undefined);
                 setFeedback('');
                 const list = document.getElementById(listId);
