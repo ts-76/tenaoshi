@@ -98,6 +98,7 @@ export function CommandPalette({
   const search = useRef<HTMLInputElement>(null);
   const excerptHeading = useRef<HTMLHeadingElement>(null);
   const pending = useRef<AbortController | null>(null);
+  const catalogRequest = useRef<AbortController | null>(null);
   const composing = useRef(false);
   const paths = useRef(new Map<string, string>());
   const [open, setOpen] = useState(false);
@@ -122,20 +123,9 @@ export function CommandPalette({
     seen.set(path, title);
   }, [previewPath, previewReady, title]);
 
-  useEffect(() => {
-    if (!open || scan.status !== 'loading') return;
-    const controller = new AbortController();
-    void loadProjectCatalog(config, controller.signal).then(
-      (catalog) => {
-        if (!controller.signal.aborted) setScan({ status: 'ready', catalog });
-      },
-      () => {
-        if (!controller.signal.aborted) setScan({ status: 'failed' });
-      },
-    );
-    return () => controller.abort();
-  }, [config, open, scan.status]);
+  useEffect(() => () => catalogRequest.current?.abort(), []);
 
+  const includeLayers = !!query.trim() || recent.some((id) => id.startsWith('["layer",'));
   const entries = useMemo(() => {
     if (!open) return [];
     const pages = new Map(paths.current);
@@ -143,8 +133,8 @@ export function CommandPalette({
     for (const page of layout?.pages ?? []) {
       if (!pages.has(page.path)) pages.set(page.path, '');
     }
-    return paletteEntries(layers, previewPath, pages, catalog, recent);
-  }, [open, layers, previewPath, previewReady, title, layout, catalog, recent]);
+    return paletteEntries(includeLayers ? layers : [], previewPath, pages, catalog, recent);
+  }, [open, includeLayers, layers, previewPath, previewReady, title, layout, catalog, recent]);
   const results = useMemo(() => searchPalette(entries, query, recent), [entries, query, recent]);
   const selectedIndex = results.findIndex((entry) => entry.id === activeId);
   const waitingForRecent =
@@ -175,6 +165,18 @@ export function CommandPalette({
     const saved = readRecentCommands(config.workspaceId);
     setRecent((values) => [...new Set([...saved, ...values])].slice(0, 12));
     setScan({ status: config.annotationsUrl ? 'loading' : 'idle' });
+    if (config.annotationsUrl) {
+      const controller = new AbortController();
+      catalogRequest.current = controller;
+      void loadProjectCatalog(config, controller.signal).then(
+        (catalog) => {
+          if (!controller.signal.aborted) setScan({ status: 'ready', catalog });
+        },
+        () => {
+          if (!controller.signal.aborted) setScan({ status: 'failed' });
+        },
+      );
+    }
     setActiveId(undefined);
     setQuery('');
     setFeedback('');
@@ -187,6 +189,8 @@ export function CommandPalette({
   useImperativeHandle(ref, () => ({ open: show }));
 
   function close() {
+    catalogRequest.current?.abort();
+    catalogRequest.current = null;
     pending.current?.abort();
     pending.current = null;
     setBusy(false);
