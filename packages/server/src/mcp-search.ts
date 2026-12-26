@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { scanSourceFile } from '@tenaoshi/core';
+import { scanSourceFile, scanJsxSource, type ComponentBucket } from '@tenaoshi/core';
+import { contentDigest } from './mutation-service.js';
 import { maxScanBytes } from './inline-style-scan.js';
 import type { ProjectPaths } from './project-paths.js';
 import { scanDesignTokens } from './design-tokens.js';
@@ -25,12 +26,45 @@ export function searchTokens(paths: ProjectPaths, query: string, limit: number) 
   };
 }
 
+type ComponentHit = Pick<
+  ComponentBucket,
+  'name' | 'exportType' | 'exportName' | 'exportNames' | 'line' | 'column'
+>;
+type ComponentCache = Map<string, { digest: string; hits: ComponentHit[] }>;
+const lastScan = new WeakMap<ProjectPaths, ComponentCache>();
+
 export function searchComponents(paths: ProjectPaths, query: string, limit: number) {
   const term = query.toLowerCase();
   const items = [];
   let skipped = 0,
     remaining = maxScanBytes,
     entries = 0;
+  // Re-read authorized files on every search, including equal-size external edits.
+  // Only keep compact symbol data from the last scan, never source or JSX trees.
+  const previous = lastScan.get(paths);
+  const current: ComponentCache = new Map();
+  lastScan.set(paths, current);
+  function components(absolute: string): ComponentHit[] {
+    if (!/\.[jt]sx?$/i.test(absolute)) return scanSourceFile(absolute);
+    const source = fs.readFileSync(absolute, 'utf8');
+    const digest = contentDigest(source);
+    const cached = previous?.get(absolute);
+    const hits =
+      cached?.digest === digest
+        ? cached.hits
+        : scanJsxSource(absolute, source).map(
+            ({ name, exportType, exportName, exportNames, line, column }) => ({
+              name,
+              exportType,
+              exportName,
+              exportNames,
+              line,
+              column,
+            }),
+          );
+    current.set(absolute, { digest, hits });
+    return hits;
+  }
   // Scan current files, not a potentially stale or user-edited registry JSON.
   const folders = [''];
   while (folders.length) {
@@ -71,7 +105,7 @@ export function searchComponents(paths: ProjectPaths, query: string, limit: numb
             exportNames,
             line,
             column,
-          } of scanSourceFile(absolute)) {
+          } of components(absolute)) {
             for (const exportName of exportNames?.length ? exportNames : [primary]) {
               if (!name.toLowerCase().includes(term) && !exportName?.toLowerCase().includes(term))
                 continue;

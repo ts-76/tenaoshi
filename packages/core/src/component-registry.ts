@@ -391,14 +391,7 @@ function collectJsxFromFunction(functionPath: any, filePath: string): RegistryEl
   return elements;
 }
 
-function scanJsxFile(filePath: string): ComponentBucket[] {
-  let code: string;
-  try {
-    code = fs.readFileSync(filePath, 'utf-8');
-  } catch {
-    return [];
-  }
-
+export function scanJsxSource(filePath: string, code: string): ComponentBucket[] {
   let ast: ParseResult<File>;
   try {
     ast = parseBabel(code, { sourceType: 'module', plugins: ['jsx', 'typescript'] });
@@ -781,7 +774,8 @@ export function scanSourceFile(filePath: string): ComponentBucket[] {
     if (ext === '.svelte') return scanSvelteFile(filePath);
     if (ext === '.astro') return scanAstroFile(filePath);
     if (ext === '.html') return scanHtmlFile(filePath);
-    if (['.jsx', '.tsx', '.js', '.ts'].includes(ext)) return scanJsxFile(filePath);
+    if (['.jsx', '.tsx', '.js', '.ts'].includes(ext))
+      return scanJsxSource(filePath, fs.readFileSync(filePath, 'utf8'));
   } catch (e) {
     console.warn(`[Tenaoshi registry] Failed to scan ${filePath}: ${e}`);
   }
