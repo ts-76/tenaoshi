@@ -2,6 +2,7 @@
 export interface InspectorRule {
   file: string;
   selector: string;
+  compiled?: { file: string; selector: string; media: string | null };
   media: string | null;
   matchesViewport?: true;
   /** Active non-width media still participates in the cascade. */

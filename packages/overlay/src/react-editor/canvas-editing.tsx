@@ -456,7 +456,7 @@ export function CanvasEditing({
       editor.setCanvasStylePreview(
         resize.target,
         resize.preview.styles,
-        resize.styleScope.previewRules(resize.preview.styles),
+        resize.styleScope.previewRules(resize.preview.styles, resize.target.inlineStyle),
       );
       void inspectLanding(resize);
       setOffset(resize.preview.offset);

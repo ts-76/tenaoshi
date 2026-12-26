@@ -604,7 +604,7 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
       tailwindScope,
       chooseTailwindScope,
       target,
-      previewRules(styles: Partial<Record<StyleProperty, string>>) {
+      previewRules(styles: Partial<Record<StyleProperty, string>>, inlineStyle?: string) {
         if (state) return [];
         const previewContext: DestinationContext = {
           ...context,
@@ -617,14 +617,37 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
             selector: string;
             media: string | null;
             styles: Record<string, string>;
+            targetOnly?: true;
           }
         >();
         for (const [property, value] of Object.entries(styles)) {
           const route = resolveStyleDestination(previewContext, property);
-          if (route?.kind !== 'css' || value === undefined) continue;
-          const { file, selector, media } = route.destination.rule;
+          if (!route || value === undefined || destinationReadOnly(route, property)) continue;
+          const inline = inlineOverrides(inlineDeclarations(inlineStyle), camelToKebab(property));
+          const rule = route.kind === 'css' ? route.destination.rule : undefined;
+          const address = rule?.compiled ?? rule;
+          const condition =
+            route.kind === 'css'
+              ? route.destination.rule.media
+              : route.kind === 'stylex'
+                ? route.condition.media
+                : route.kind === 'new-rule'
+                  ? route.media
+                  : route.breakpoint && breakpoint
+                    ? `(min-width: ${breakpoint.minWidth}px)`
+                    : undefined;
+          const media = address?.media ?? condition?.replace(/^@media\s+/, '') ?? null;
+          const targetOnly = inline || !address;
+          const file = targetOnly ? '' : address.file;
+          const selector = targetOnly ? '' : address.selector;
           const key = JSON.stringify([file, selector, media]);
-          const group = groups.get(key) ?? { file, selector, media, styles: {} };
+          const group = groups.get(key) ?? {
+            file,
+            selector,
+            media,
+            styles: {},
+            ...(targetOnly && { targetOnly: true as const }),
+          };
           group.styles[property] = value;
           groups.set(key, group);
         }

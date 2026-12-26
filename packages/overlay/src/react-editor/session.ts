@@ -3420,6 +3420,7 @@ export function createEditorSession(
       selector: string;
       media: string | null;
       styles: Record<string, string>;
+      targetOnly?: true;
     }[],
   ) {
     const identity = {

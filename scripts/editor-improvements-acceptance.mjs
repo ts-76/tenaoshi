@@ -693,6 +693,14 @@ async function runAcceptance() {
         '@media (min-width:800px) { .chip { width:300px } }',
       ].join('');
     await writeFile(join(root, 'app.css'), responsiveCss);
+    await writeFile(join(root, 'resize.module.css'), '.moduleButton { width:140px; height:30px }');
+    const resizeSource = source
+      .replace("import './app.css'", "import './app.css'\nimport resize from './resize.module.css'")
+      .replace(
+        '<h1 className="card">',
+        '<button>New rule target</button><button className={resize.moduleButton}>Module target</button><button className="shared-resize" style={{width:140}}>Inline target</button><button className="shared-resize">Inline sibling</button><h1 className="card">',
+      );
+
     await btn('Page boards').click();
     await settings.getByLabel('Path 1').fill('/');
     await settings.getByLabel('Width 1').fill('600');
@@ -727,7 +735,7 @@ async function runAcceptance() {
     await expectDimensions(wide, '300x70');
     await select('Static child');
     const handle = btn('Resize from the bottom-right edge').and(page.locator(':enabled'));
-    await handle.hover();
+    await handle.click({ trial: true });
     const handleBox = await handle.boundingBox();
     assert.ok(handleBox);
     const scale = await board.evaluate(
@@ -754,8 +762,60 @@ async function runAcceptance() {
     await expectDimensions(child, '200x70');
     await expectDimensions(narrow, '200x50');
     await expectDimensions(wide, '300x70');
-    await expectFile(responsiveCss, 'app.css');
+    const sourceResizeCss = responsiveCss + '.shared-resize { width:100px }';
+    await writeFile(join(root, 'app.css'), sourceResizeCss);
+    await writeFile(join(root, 'App.tsx'), resizeSource);
+    await frame.getByRole('button', { name: 'New rule target', exact: true }).waitFor();
+    for (const name of ['New rule target', 'Module target', 'Inline target']) {
+      const selected = frame.getByRole('button', { name, exact: true });
+      const matchingFrame = page.frameLocator('.comparison-board iframe[style*="width: 500px"]');
+      const matching = matchingFrame.getByRole('button', { name, exact: true });
+      const sibling = matchingFrame.getByRole('button', { name: 'Inline sibling', exact: true });
+      const widthOf = (target) => target.evaluate((element) => element.offsetWidth);
+      const originalWidth = await widthOf(matching);
+      await select(name);
+      const resize = btn('Resize from the right edge').and(page.locator(':enabled'));
+      await resize.hover();
+      const box = await resize.boundingBox();
+      assert.ok(box);
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 24 * scale, y, { steps: 4 });
+      try {
+        const observedWidth = await pollPreview(
+          () => widthOf(selected),
+          (width) => width > originalWidth,
+        );
+        assert.ok(observedWidth > originalWidth, name);
+        assert.equal(
+          await pollPreview(
+            () => widthOf(matching),
+            (width) => width === observedWidth,
+          ),
+          observedWidth,
+          name,
+        );
+        assert.equal(await widthOf(sibling), 100);
+      } finally {
+        await page.keyboard.press('Escape');
+        await page.mouse.up();
+      }
+      assert.equal(
+        await pollPreview(
+          () => widthOf(matching),
+          (width) => width === originalWidth,
+        ),
+        originalWidth,
+        name,
+      );
+    }
+    await expectFile(resizeSource, 'App.tsx');
+    await expectFile(sourceResizeCss, 'app.css');
     await writeFile(join(root, 'app.css'), css);
+    await writeFile(join(root, 'App.tsx'), source);
+    await rm(join(root, 'resize.module.css'));
     await btn('Page boards').click();
     await btn('Exit page boards').click();
     await page.locator('.comparison-board').waitFor({ state: 'detached' });

@@ -95,9 +95,15 @@ export function tenaoshiBridge(
   var comparisonInstantText = createPreviewOverrides();
   var comparisonStyles = new Set<{ style: CSSStyleDeclaration }>();
   var comparisonPreviewUrl: string | undefined;
+  var comparisonStyleElement: HTMLStyleElement | undefined;
+  var comparisonStyleTarget: Element | undefined;
   function clearComparisonStyles() {
     for (const element of comparisonStyles) previewOverrides.clearStyle(element, 'canvas');
     comparisonStyles.clear();
+    comparisonStyleElement?.remove();
+    comparisonStyleTarget?.removeAttribute('data-tenaoshi-resize-preview');
+    comparisonStyleElement = undefined;
+    comparisonStyleTarget = undefined;
   }
   var previewDocumentId = Math.random().toString(36).slice(2);
   function postToEditor(message, origin) {
@@ -1635,6 +1641,38 @@ export function tenaoshiBridge(
           declarations.set(key, matches);
         });
         for (const rule of operation.rules) {
+          if (rule.targetOnly) {
+            if (rule.media && !window.matchMedia(rule.media).matches) continue;
+            const inlineStyles = {};
+            const scopedStyles = {};
+            for (const [name, value] of Object.entries(rule.styles)) {
+              const property = name.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
+              if (target.style?.getPropertyValue(property)) inlineStyles[property] = value;
+              else scopedStyles[property] = value;
+            }
+            if (Object.keys(inlineStyles).length) {
+              previewOverrides.applyStyle(target, inlineStyles, 'canvas', true);
+              comparisonStyles.add(target);
+            }
+            if (Object.keys(scopedStyles).length) {
+              if (!comparisonStyleElement) {
+                comparisonStyleElement = document.createElement('style');
+                comparisonStyleTarget = target;
+                target.setAttribute('data-tenaoshi-resize-preview', '');
+                document.head.appendChild(comparisonStyleElement);
+              }
+              const sheet = comparisonStyleElement.sheet;
+              if (sheet) {
+                const index = sheet.insertRule(
+                  '[data-tenaoshi-resize-preview] {}',
+                  sheet.cssRules.length,
+                );
+                const declaration = { style: (sheet.cssRules[index] as CSSStyleRule).style };
+                previewOverrides.applyStyle(declaration, scopedStyles, 'canvas');
+              }
+            }
+            continue;
+          }
           const matches = declarations.get(JSON.stringify([rule.file, rule.selector, rule.media]));
           if (matches?.length !== 1) continue;
           const declaration = { style: matches[0] };

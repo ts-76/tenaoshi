@@ -787,7 +787,11 @@ export function authoredCssRules(
     if (matches.length === 1) {
       const [key, candidate] = matches[0];
       authored.delete(key);
-      result.push({ ...candidate, rule: { ...rule, ...candidate.rule } });
+      const { file, selector, media } = rule;
+      result.push({
+        ...candidate,
+        rule: { ...rule, ...candidate.rule, compiled: { file, selector, media } },
+      });
     } else if (rule.cascade) result.push({ rule, cascadeOnly: true });
   }
   return [...result, ...authored.values()];
