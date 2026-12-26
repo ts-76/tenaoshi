@@ -304,6 +304,18 @@ export function hasLogicalAlias(property: string) {
   });
 }
 
+export function possiblePreviewNames(name: string) {
+  // Sideways modes use the same aliases as vertical modes, swapping inline
+  // start and end when necessary. Both directions are already included.
+  return [
+    ...new Set(
+      ['horizontal-tb', 'vertical-rl', 'vertical-lr'].flatMap((writingMode) =>
+        ['ltr', 'rtl'].flatMap((direction) => previewNames(name, { writingMode, direction })),
+      ),
+    ),
+  ];
+}
+
 /** Only rank declarations the preview actually matched, independently of the edit target. */
 export function previewOrigin(
   rules: readonly InspectorRule[],

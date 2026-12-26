@@ -2,6 +2,7 @@ import { camelToKebab, type DeclarationTrace, type TraceDeclaration } from '@ten
 import { styleProperties } from './editor-model.js';
 import {
   hasLogicalAlias,
+  possiblePreviewNames,
   previewLonghands,
   previewNames,
   rankDeclarations,
@@ -40,13 +41,12 @@ export async function mixedStyleRoutes(
     return routes;
   const requests = new Map<string, string[][]>();
   for (const property of properties) {
-    if (!flow && hasLogicalAlias(property)) {
-      routes.set(property, null);
-      continue;
-    }
+    const unknownAliases = !flow && hasLogicalAlias(property);
     const key = camelToKebab(property);
-    const names = previewLonghands(key).map((name) => previewNames(name, flow ?? {}));
-    if (traceCssProperties?.has(property)) {
+    const names = previewLonghands(key).map((name) =>
+      unknownAliases ? possiblePreviewNames(name) : previewNames(name, flow ?? {}),
+    );
+    if (unknownAliases || traceCssProperties?.has(property)) {
       requests.set(property, names);
       continue;
     }
@@ -120,7 +120,10 @@ export async function mixedStyleRoutes(
       const trace = traces.get(group[0]);
       if (!trace || context.cascadeIncomplete) return null;
       const winner = rankDeclarations(trace).find((item) => item.status === 'Applied');
-      return winner ? identify(winner.row, property) : null;
+      // The physical declaration wins regardless of flow only if it outranks
+      // the entire set of possible aliases. A logical winner may not apply.
+      if (!winner || (!flow && winner.row.property !== group[0])) return null;
+      return identify(winner.row, property);
     });
     routes.set(property, choices.every((choice) => choice === choices[0]) ? choices[0] : null);
   }

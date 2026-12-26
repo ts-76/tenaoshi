@@ -25,11 +25,13 @@ createRoot(document.querySelector('#app')).render(<main>
   <div className="staged-portrait">Staged portrait</div>
   <section className="flow-host"><div className="flow-width flow-alias">Staged writing mode</div></section>
   <section className="direction-host"><div className="direction-left direction-alias">Staged direction</div></section>
+  <section className="variable-host"><div className="variable-width variable-fallback">Staged variable flow</div></section>
   <div {...stylex.props(styles.card)} className={moduleStyles.card}>Module</div>
 </main>)`;
 const css =
   '.responsive { width: 120px; }\n@media (max-width: 480px) { .responsive { height: 25px; } }\n@media (max-width: 480px) { .early { height: 30px; } }\n.early { width: 120px; }\n.card { width: 120px; }\n@media (max-width: 480px) { .card { width: 96px; } }\n.layout { width: 180px; }\n.staged-high { width: 87px; height: 39px; }\n@media (min-width: calc(1em + 600px)) { main .staged-low { width: 82px; } .staged-high { width: 93px !important; height: 39px; } }\n.staged-portrait { width: 190px; }\n@media (max-width: 600px) and (orientation: portrait) and (max-height: 875px) { .staged-portrait { width: 90px; } }\n' +
-  '.flow-width { width: 70px; }\n.flow-alias { block-size: 90px; }\n.direction-left { padding-left: 12px; }\n.direction-alias { padding-inline-end: 16px; }\n@media (min-width: 800px) { .flow-host { writing-mode: vertical-rl; } .direction-host { direction: rtl; } }\n';
+  '.flow-width { width: 70px; }\n.flow-alias { block-size: 90px; }\n.direction-left { padding-left: 12px; }\n.direction-alias { padding-inline-end: 16px; }\n@media (min-width: 800px) { .flow-host { writing-mode: vertical-rl; } .direction-host { direction: rtl; } }\n' +
+  '.variable-host { writing-mode: var(--review-mode, horizontal-tb); }\n.variable-width { width: 80px !important; }\n.variable-fallback { color: teal; }\n@media (min-width: 800px) { .variable-fallback { block-size: 78px; } }\n';
 const moduleCss = '.card { width: 140px; }\n';
 // Use fixed compiler output so the order can be reversed without installing a toolchain.
 const generated =
@@ -539,6 +541,67 @@ try {
     await apply.click();
     await review.waitFor({ state: 'hidden' });
     await files(css.replace('width: 70px;', 'width: 75px;'));
+    await button('Undo').click();
+    await files();
+
+    const variable = frame.locator('.variable-width');
+    await choose('Viewport', 'iPhone 14');
+    await select('Staged variable flow');
+    await saveTo('.variable-width');
+    assert.equal(
+      await variable.evaluate((el) => getComputedStyle(el).writingMode),
+      'horizontal-tb',
+    );
+    await width.fill('85');
+    await width.press('Enter');
+    await choose('Viewport', 'Laptop');
+    assert.equal(
+      await variable.evaluate((el) => getComputedStyle(el).writingMode),
+      'horizontal-tb',
+    );
+    await button('Review changes').click();
+    await apply.click();
+    await review.waitFor({ state: 'hidden' });
+    await files(css.replace('width: 80px !important;', 'width: 85px !important;'));
+    await button('Undo').click();
+    await files();
+
+    await choose('Viewport', 'iPhone 14');
+    await select('Staged variable flow');
+    await saveTo('.variable-width');
+    await width.fill('89');
+    await width.press('Enter');
+    await choose('Viewport', 'Laptop');
+    await button('Review changes').click();
+    const changeVariableRule = (property, value, priority = 'important') =>
+      variable.evaluate(
+        (el, { property, value, priority }) => {
+          const rule = [...el.ownerDocument.styleSheets]
+            .flatMap((sheet) => [...sheet.cssRules])
+            .find((rule) => rule.selectorText === '.variable-fallback');
+          if (value) rule.style.setProperty(property, value, priority);
+          else rule.style.removeProperty(property);
+        },
+        { property, value, priority },
+      );
+    async function cancelVariableChange(current) {
+      await apply.click();
+      await confirm.getByText(current).waitFor();
+      await files();
+      await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await review.getByText('1 staged edit', { exact: true }).waitFor();
+      assert.match(await review.innerText(), /89px/);
+      await files();
+    }
+    await changeVariableRule('width', '83px');
+    await cancelVariableChange(/Current: .*\.variable-fallback/);
+    await changeVariableRule('width', null);
+    await changeVariableRule('block-size', '83px');
+    await cancelVariableChange(/Current: Unavailable/);
+    await changeVariableRule('block-size', '83px', '');
+    await apply.click();
+    await review.waitFor({ state: 'hidden' });
+    await files(css.replace('width: 80px !important;', 'width: 89px !important;'));
     await button('Undo').click();
     await files();
     console.log(

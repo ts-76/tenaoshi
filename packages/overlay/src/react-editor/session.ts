@@ -2288,10 +2288,11 @@ export function createEditorSession(
           // An unchanged winner can still be inherited by the staged rule.
           // Keep the normal writeback routing unless the live CSS winner moved.
           for (const { property, liveRoute } of group) {
+            const route = routes.get(property);
             if (
               liveRoute !== undefined &&
-              routes.get(property) === liveRoute &&
-              (flow || !hasLogicalAlias(property))
+              route === liveRoute &&
+              (route !== null || flow || !hasLogicalAlias(property))
             )
               routes.delete(property);
           }
