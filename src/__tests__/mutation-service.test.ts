@@ -1070,8 +1070,10 @@ test('remaps JSX on the same line as a changed local shared base', async () => {
   expect(read(filePath)).toContain('"p-10"');
 });
 
-test('a missing cva barrel remains visible as a conflict alongside the captured draft', () => {
+test('a missing cva barrel preserves the captured draft diff and rejects a previous approval', async () => {
   const f = cvaFixture();
+  const approval = f.service.reviewStaged(f.draft, [f.operation]).reviewed;
+  expect(approval).toBeDefined();
   fs.unlinkSync(path.join(f.root, 'barrel.ts'));
   const { result, reviewed } = f.service.reviewStaged(f.draft, [f.operation]);
   expect(reviewed).toBeUndefined();
@@ -1083,6 +1085,9 @@ test('a missing cva barrel remains visible as a conflict alongside the captured 
       draft: [expect.objectContaining({ file: 'styles.ts' })],
     },
   });
+  const applied = await f.service.execute('apply-after-barrel-removal', [f.operation], approval);
+  expect(applied.success).toBe(false);
+  expect(f.read('styles.ts')).toBe(f.sources['styles.ts']);
 });
 
 test('review captures both definitions when external cva recipes are composed', async () => {
@@ -1160,6 +1165,10 @@ test('a mutated JSX rest spread hides the explicit shared cva scope', () => {
   ]);
   expect(inspected.editScopes?.sharedBases).toEqual([]);
   expect(inspected.editScopes?.variants).toEqual([]);
+  const draft = f.service.beginStaged();
+  f.service.captureStaged(draft, [operation, ...operation.change.cvaTarget!.dependencies]);
+  expect(f.service.reviewStaged(draft, [operation]).reviewed).toBeUndefined();
+  expect(f.read('styles.ts')).toBe(f.sources['styles.ts']);
 });
 
 test('an imported cva recipe can forward className to a component from an outer Usage scope', () => {
