@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { Console } from 'node:console';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { arch, cpus, loadavg, platform, release, totalmem } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -7,6 +8,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { pollPreview } from './acceptance-poll.mjs';
+
+// The in-process Vite and editor servers also write to the global console.
+globalThis.console = new Console({ stdout: process.stderr, stderr: process.stderr });
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const dist = resolve(process.env.TENAOSHI_BENCH_DIST ?? join(repo, 'dist'));
@@ -163,6 +167,7 @@ export function ${name}() {
   vite = await createServer({
     root,
     configFile: false,
+    clearScreen: false,
     plugins: [tenaoshiSourceStamping({ editor: false })],
     server: { host: '127.0.0.1', port: 0 },
   });
@@ -379,5 +384,5 @@ const report = JSON.stringify(
 if (process.env.TENAOSHI_BENCH_REPORT) {
   await writeFile(process.env.TENAOSHI_BENCH_REPORT, report + '\n');
 } else {
-  console.log(report);
+  process.stdout.write(report + '\n');
 }
