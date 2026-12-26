@@ -4,16 +4,6 @@ export function measureSelectionVisuals(element: Element) {
   const rect = element.getBoundingClientRect();
   const visible = rect.width > 0 && rect.height > 0 && styles.visibility === 'visible';
 
-  function luminance(value: string) {
-    const match = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(value);
-    if (!match) return null;
-    const [r, g, b] = match.slice(1).map((channel) => {
-      const value = Number(channel) / 255;
-      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  }
-
   function contrast() {
     if (
       !visible ||
@@ -22,6 +12,27 @@ export function measureSelectionVisuals(element: Element) {
       )
     )
       return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (!context) return null;
+    const pixel = context;
+    function luminance(value: string) {
+      pixel.fillStyle = 'transparent';
+      pixel.fillStyle = value;
+      const color = String(pixel.fillStyle);
+      // Canvas serializes opaque legacy colors as hex and modern colors in CSS syntax.
+      if (color.startsWith('rgba(') || color.includes('/')) return null;
+      pixel.clearRect(0, 0, 1, 1);
+      pixel.fillRect(0, 0, 1, 1);
+      const [red, green, blue, alpha] = pixel.getImageData(0, 0, 1, 1).data;
+      if (alpha !== 255) return null;
+      const [r, g, b] = [red, green, blue].map((channel) => {
+        const value = channel / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
     const foreground = luminance(styles.color);
     if (foreground === null) return null;
     let background: number | null = null;
@@ -88,16 +99,15 @@ export function measureSelectionVisuals(element: Element) {
     return area;
   }
 
+  function visibleScrollOverflow(clientSize: number, scrollSize: number, overflow: string) {
+    if (!visible || clientSize <= 0) return null;
+    return overflow === 'visible' ? Math.max(0, scrollSize - clientSize) : 0;
+  }
+
   return {
     contrastRatio: contrast(),
-    overflowX:
-      visible && element.clientWidth && styles.overflowX === 'visible'
-        ? Math.max(0, element.scrollWidth - element.clientWidth)
-        : null,
-    overflowY:
-      visible && element.clientHeight && styles.overflowY === 'visible'
-        ? Math.max(0, element.scrollHeight - element.clientHeight)
-        : null,
+    overflowX: visibleScrollOverflow(element.clientWidth, element.scrollWidth, styles.overflowX),
+    overflowY: visibleScrollOverflow(element.clientHeight, element.scrollHeight, styles.overflowY),
     siblingOverlapArea: overlap(),
   };
 }

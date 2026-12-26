@@ -317,29 +317,62 @@ async function runAcceptance() {
       baselineId: baseline.baselineId,
       expected,
     });
-  // Use an opaque background so the contrast comparison has a known input.
+  const originalHeadingStyle = await heading.getAttribute('style');
   await heading.evaluate((el) => {
-    el.style.backgroundColor = 'white';
+    el.style.cssText +=
+      ';width:100px;height:100px;position:relative;overflow:hidden;background-color:white;color:oklch(20% 0 0)';
+    const child = document.createElement('span');
+    child.dataset.overflowFixture = '';
+    child.style.cssText = 'position:absolute;top:0;left:0;width:160px;height:160px';
+    el.append(child);
   });
-  const visualBaseline = await tool('measure_selection', {
-    ...(await targetArgs()),
-    properties: ['color'],
-  });
+  const measureVisual = async () => tool('measure_selection', await targetArgs());
+  const verifyVisual = async (baselineId) =>
+    tool('verify_selection', { ...(await targetArgs()), baselineId });
+  const hidden = await measureVisual();
   await heading.evaluate((el) => {
-    el.style.backgroundColor = 'rgb(18, 52, 86)';
+    el.style.overflow = 'visible';
+    el.style.color = 'oklch(98% 0 0)';
   });
-  const visual = await tool('verify_selection', {
-    ...(await targetArgs()),
-    baselineId: visualBaseline.baselineId,
-  });
+  const exposed = await measureVisual();
+  const visual = await verifyVisual(hidden.baselineId);
   assert.equal(visual.passed, true);
   const contrast = visual.visualChanges.find((row) => row.metric === 'contrastRatio');
   assert.ok(contrast.before > 4.5);
-  assert.equal(contrast.after, 1);
+  assert.ok(contrast.after >= 1 && contrast.after < 1.2);
   assert.equal(contrast.status, 'regressed');
   await heading.evaluate((el) => {
-    el.style.removeProperty('background-color');
+    el.style.overflow = 'hidden';
   });
+  const reclipped = await verifyVisual(exposed.baselineId);
+  assert.equal(reclipped.passed, true);
+  for (const metric of ['overflowX', 'overflowY']) {
+    assert.deepEqual(
+      visual.visualChanges.find((row) => row.metric === metric),
+      {
+        metric,
+        before: 0,
+        after: 60,
+        delta: 60,
+        status: 'regressed',
+      },
+    );
+    assert.deepEqual(
+      reclipped.visualChanges.find((row) => row.metric === metric),
+      {
+        metric,
+        before: 60,
+        after: 0,
+        delta: -60,
+        status: 'improved',
+      },
+    );
+  }
+  await heading.evaluate((el, style) => {
+    el.querySelector('[data-overflow-fixture]').remove();
+    if (style === null) el.removeAttribute('style');
+    else el.setAttribute('style', style);
+  }, originalHeadingStyle);
   for (const index of [0, 1]) {
     await page.getByRole('button', { name: 'Design tokens', exact: true }).click();
     await tokens.getByRole('button', { name: /--accent/ }).click();

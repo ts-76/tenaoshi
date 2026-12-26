@@ -104,7 +104,11 @@ export const outputs = {
     passed: z.boolean(),
     visualChanges: z.array(
       z.object({
-        metric: z.enum(['contrastRatio', 'overflowX', 'overflowY', 'siblingOverlapArea']),
+        metric: z
+          .enum(['contrastRatio', 'overflowX', 'overflowY', 'siblingOverlapArea'])
+          .describe(
+            'Overflow measures the visible excess of scroll extent over client size in px. Overhang outside the scroll extent, such as some negative start margins, is excluded.',
+          ),
         before: z.number().nullable(),
         after: z.number().nullable(),
         delta: z.number().nullable(),

@@ -539,7 +539,7 @@ export function createAnnotationRoutes(options: {
         'verify_selection',
         {
           description:
-            'After approval or Undo, use fresh get_selection IDs and the original baselineId. Compare exact computed strings. Omitted expectations must match the baseline. Also compare advisory contrast ratio, visible overflow in px, and maximum sibling box overlap in px² when measurable. Visual observations do not affect the computed-style pass result.',
+            'After approval or Undo, use fresh get_selection IDs and the original baselineId. Compare exact computed strings. Omitted expectations must match the baseline. Also compare advisory contrast ratio, visible scroll overflow in px, and maximum sibling box overlap in px² when measurable. Visual observations do not affect the computed-style pass result.',
           inputSchema: target.extend({
             baselineId: id,
             expected: z
