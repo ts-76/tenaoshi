@@ -2,6 +2,7 @@ import {
   MAX_STAGED_FILES,
   MAX_STAGED_OPERATIONS,
   type AppendModuleClassChange,
+  type CvaEditTarget,
   type HistoryReceipt,
   type SourcePreviewFile,
   type StylexChange,
@@ -28,6 +29,7 @@ export interface StagedEdit {
         breakpoint?: string;
         pseudoState?: StyleState;
         variant?: Variant;
+        cvaTarget?: CvaEditTarget;
       }
     | StylexChange
     | AppendModuleClassChange
@@ -203,6 +205,10 @@ export function createStagedChanges(options: {
               change.pseudoState,
               change.variant?.group,
               change.variant?.option,
+              change.cvaTarget?.kind,
+              change.cvaTarget?.definition,
+              change.cvaTarget?.dependencies,
+              change.cvaTarget?.imports,
             ]
           : change.type === 'stylex'
             ? [change.variable, change.key, change.condition?.pseudo, change.condition?.media]
@@ -306,18 +312,15 @@ export function createStagedChanges(options: {
         `Review up to ${MAX_STAGED_OPERATIONS} staged edits before making more changes.`,
       );
     }
-    if (new Set(edits.map((item) => item.file)).size > MAX_STAGED_FILES) {
+    const capture = captureFiles(edits);
+    if (capture.length > MAX_STAGED_FILES) {
       throw new Error(`Review up to ${MAX_STAGED_FILES} source files before staging another file.`);
     }
     if (new TextEncoder().encode(JSON.stringify(edits)).byteLength > 128 * 1024) {
       throw new Error('Review the current draft before staging more text or styles.');
     }
     draftId ??= crypto.randomUUID();
-    options.capture(draftId, [
-      ...new Map(
-        edits.map(({ file, expectedDigest }) => [file, { filePath: file, expectedDigest }]),
-      ).values(),
-    ]);
+    options.capture(draftId, capture);
     drafts.clear();
     for (const [key, draft] of next) {
       drafts.set(key, draft);
@@ -404,6 +407,7 @@ export function createStagedChanges(options: {
     breakpoint?: string,
     pseudoState?: StyleState,
     variant?: Variant,
+    cvaTarget?: CvaEditTarget,
   ) {
     const key = keyOf({
       ...edit,
@@ -414,6 +418,7 @@ export function createStagedChanges(options: {
         breakpoint,
         pseudoState,
         variant,
+        cvaTarget,
         value: {},
       },
     });
@@ -633,14 +638,7 @@ export function createStagedChanges(options: {
     tailwindValues,
     recapture() {
       if (draftId)
-        options.capture(draftId, [
-          ...new Map(
-            [...drafts.values()].map(({ edit }) => [
-              edit.file,
-              { filePath: edit.file, expectedDigest: edit.expectedDigest },
-            ]),
-          ).values(),
-        ]);
+        options.capture(draftId, captureFiles([...drafts.values()].map(({ edit }) => edit)));
     },
     previewTargets() {
       return [...drafts.values()].flatMap(({ targets }) => targets);
@@ -659,3 +657,18 @@ export function createStagedChanges(options: {
 }
 
 export type StagedChanges = ReturnType<typeof createStagedChanges>;
+
+function captureFiles(edits: StagedEdit[]) {
+  const files = new Map<string, { filePath: string; expectedDigest: string }>();
+  for (const { file, expectedDigest, change } of edits) {
+    for (const ref of [
+      { filePath: file, expectedDigest },
+      ...(change.type === 'style' ? (change.cvaTarget?.dependencies ?? []) : []),
+    ]) {
+      if (files.has(ref.filePath) && files.get(ref.filePath)?.expectedDigest !== ref.expectedDigest)
+        throw new Error('A cva source changed. Select the scope again.');
+      files.set(ref.filePath, ref);
+    }
+  }
+  return [...files.values()];
+}

@@ -3,6 +3,7 @@ import {
   camelToKebab,
   styleStatePattern,
   baseStyleSelector as baseSelector,
+  type CvaEditTarget,
   type InspectorRule,
   type StyleSources,
   type StylesheetCandidate,
@@ -57,17 +58,24 @@ export function tailwindScopeOptions(sources?: StyleSources): ScopeOption[] {
       reason:
         usage.reason ?? (!usage.expectedDigest ? 'The usage revision is unavailable.' : undefined),
     })),
+    ...(scopes.sharedBases ?? []).map((cvaTarget) => ({
+      value: JSON.stringify(['cva-base', cvaTarget.definition]),
+      label: `Shared base · ${cvaTarget.definition}`,
+      cvaTarget,
+    })),
     ...scopes.variants.map((variant) => ({
       value: JSON.stringify(['variant', variant.definition, variant.group, variant.option]),
       label:
         `Every <${scopes.component} ${variant.group}=${JSON.stringify(variant.option)}>` +
         (variant.shared ? ` · Shared ${variant.definition}` : ''),
       variant,
+      cvaTarget: variant.cvaTarget,
     })),
   ];
 }
 
 export interface ScopeOption {
+  cvaTarget?: CvaEditTarget;
   value: string;
   label: string;
   reason?: string;

@@ -5,8 +5,10 @@
  * records whether it applies only under a runtime condition.
  */
 
+import type { Binding } from '@babel/traverse';
 import * as t from '@babel/types';
 import generate from '@babel/generator';
+import { isCvaFactory, staticCvaArguments, type ExternalCvaDefinition } from './cva-resolver.js';
 
 export const CLASS_HELPERS = new Set([
   'cn',
@@ -21,6 +23,56 @@ export const CLASS_HELPERS = new Set([
 /** The scope of the edited element, used to find cva definitions. */
 export interface BindingScope {
   getBinding(name: string): any;
+}
+
+export function immutableProps(
+  binding: Binding,
+  checked = new Set<Binding>(),
+  protectedKey?: string,
+): boolean {
+  if (!binding.constant) return false;
+  if (checked.has(binding)) return true;
+  checked.add(binding);
+  return binding.referencePaths.every((ref) => {
+    const parent = ref.parentPath;
+    if (parent?.isMemberExpression() && parent.node.object === ref.node) {
+      const key =
+        !parent.node.computed && t.isIdentifier(parent.node.property)
+          ? parent.node.property.name
+          : t.isStringLiteral(parent.node.property)
+            ? parent.node.property.value
+            : undefined;
+      if (protectedKey && key !== undefined && key !== protectedKey) return true;
+      const use = parent.parentPath;
+      return !(
+        (use?.isAssignmentExpression() && use.node.left === parent.node) ||
+        use?.isUpdateExpression() ||
+        use?.isUnaryExpression({ operator: 'delete' })
+      );
+    }
+    if (
+      parent?.isVariableDeclarator() &&
+      parent.node.init === ref.node &&
+      t.isIdentifier(parent.node.id)
+    ) {
+      const alias = parent.scope.getBinding(parent.node.id.name);
+      return !!alias && immutableProps(alias, checked, protectedKey);
+    }
+    if (parent?.isCallExpression() && parent.node.arguments[0] === ref.node) {
+      const callee = parent.node.callee;
+      return !(
+        t.isMemberExpression(callee) &&
+        !callee.computed &&
+        t.isIdentifier(callee.object) &&
+        ['Object', 'Reflect'].includes(callee.object.name) &&
+        t.isIdentifier(callee.property) &&
+        ['assign', 'defineProperty', 'defineProperties', 'deleteProperty', 'set'].includes(
+          callee.property.name,
+        )
+      );
+    }
+    return true;
+  });
 }
 
 export interface ClassToken {
@@ -42,6 +94,11 @@ export interface ClassPiece {
   /** The cva variant option the piece belongs to, such as `size: "lg"`. */
   variant?: VariantOption;
   cvaVariant?: boolean;
+  externalCva?: ExternalCvaDefinition;
+  cvaCall?: t.CallExpression;
+  cvaName?: string;
+  cvaInvocation?: t.CallExpression;
+  literal?: t.StringLiteral;
   /** Whether a new class can be written into this piece. */
   canAdd: boolean;
   /** Drop the classes `keep` rejects. `add` takes the first dropped class's place, or joins the piece. */
@@ -55,6 +112,8 @@ export interface VariantOption {
 
 export interface ClassExpression {
   pieces: ClassPiece[];
+  repeatedCvaCalls: Set<t.CallExpression>;
+  unresolvedCalls?: boolean;
   /** Puts a class string before the other arguments of the outermost helper call. */
   prepend?: (classes: string) => void;
 }
@@ -119,11 +178,16 @@ interface Origin {
   lockedBy?: string;
   variant?: VariantOption;
   cvaVariant?: boolean;
+  externalCva?: ExternalCvaDefinition;
+  cvaCall?: t.CallExpression;
+  cvaName?: string;
+  cvaInvocation?: t.CallExpression;
 }
 
 function literalPiece(node: t.StringLiteral, origin: Origin, list?: any[]): ClassPiece {
   return {
     tokens: tokensOf(node.value, false, false),
+    literal: node,
     ...origin,
     canAdd: true,
     rewrite(keep, add) {
@@ -169,20 +233,29 @@ export function cvaDefinition(
   name: string,
   scope?: BindingScope,
 ): { call: t.CallExpression; usedElsewhere: boolean } | null {
-  const binding = scope?.getBinding(name);
-  const node = binding?.constant ? binding.path?.node : null;
-  if (
-    !t.isVariableDeclarator(node) ||
-    !t.isCallExpression(node.init) ||
-    !t.isIdentifier(node.init.callee, { name: 'cva' })
-  )
-    return null;
-  // `VariantProps<typeof buttonVariants>` names the type only; every other reference, export included, uses the classes.
-  const uses = (binding.referencePaths ?? []).filter(
-    (ref: any) => !ref.parentPath?.isTSTypeQuery(),
-  );
-  const exported = !!binding.path.parentPath?.parentPath?.isExportNamedDeclaration();
-  return { call: node.init, usedElsewhere: exported || uses.length !== 1 };
+  let binding = scope?.getBinding(name);
+  const visited = new Set<unknown>();
+  let usedElsewhere = false;
+  while (binding?.constant && !visited.has(binding) && visited.size < 16) {
+    visited.add(binding);
+    const node = binding.path?.node;
+    if (!t.isVariableDeclarator(node) || !t.isIdentifier(node.id)) return null;
+    const uses = (binding.referencePaths ?? []).filter(
+      (ref: any) => !ref.parentPath?.isTSTypeQuery(),
+    );
+    const exported =
+      binding.path.parentPath?.parentPath?.isExportNamedDeclaration() ||
+      uses.some(
+        (ref: any) =>
+          ref.parentPath?.isExportSpecifier() || ref.parentPath?.isExportDefaultDeclaration(),
+      );
+    usedElsewhere ||= !!exported || uses.length !== 1;
+    if (t.isCallExpression(node.init) && isCvaFactory(node.init.callee, binding.path.scope, true))
+      return { call: node.init, usedElsewhere };
+    if (binding.kind !== 'const' || !t.isIdentifier(node.init)) return null;
+    binding = binding.path.scope.getBinding(node.init.name);
+  }
+  return null;
 }
 
 export function propertyName(prop: t.ObjectProperty): string | null {
@@ -191,28 +264,40 @@ export function propertyName(prop: t.ObjectProperty): string | null {
     ? prop.key.name
     : t.isStringLiteral(prop.key)
       ? prop.key.value
-      : null;
+      : t.isNumericLiteral(prop.key)
+        ? String(prop.key.value)
+        : null;
 }
 
 /** Read the class lists of a className expression. Unreadable parts, such as `className`, are skipped. */
 export function readClassExpression(
   expression: t.Expression,
   scope?: BindingScope,
+  resolveExternal?: (name: string, scope: BindingScope) => ExternalCvaDefinition | undefined,
 ): ClassExpression {
-  const result: ClassExpression = { pieces: [] };
+  const result: ClassExpression = { pieces: [], repeatedCvaCalls: new Set() };
   const seen = new Set<t.Node>();
 
   const visitCva = (
     { call, usedElsewhere }: { call: t.CallExpression; usedElsewhere: boolean },
     name: string,
     condition: string | undefined,
+    invocation: t.CallExpression,
+    externalCva?: ExternalCvaDefinition,
   ) => {
-    if (seen.has(call)) return;
+    if (seen.has(call)) {
+      result.repeatedCvaCalls.add(call);
+      return;
+    }
     seen.add(call);
     const at = (when?: string, variant?: VariantOption, cvaVariant = false): Origin => ({
       condition: when,
       shared: true,
       cvaVariant,
+      cvaCall: call,
+      cvaName: name,
+      cvaInvocation: invocation,
+      ...(externalCva ? { externalCva } : {}),
       ...(usedElsewhere ? { lockedBy: name } : {}),
       ...(variant ? { variant } : {}),
     });
@@ -313,7 +398,25 @@ export function readClassExpression(
       }
     } else if (t.isCallExpression(node) && t.isIdentifier(node.callee)) {
       const definition = cvaDefinition(node.callee.name, scope);
-      if (definition) visitCva(definition, node.callee.name, origin.condition);
+      const external =
+        !definition && scope ? resolveExternal?.(node.callee.name, scope) : undefined;
+      const resolved = definition ?? external;
+      if (!resolved && resolveExternal) result.unresolvedCalls = true;
+      if (resolved) {
+        visitCva(resolved, node.callee.name, origin.condition, node, external);
+        const args = node.arguments[0];
+        if (resolveExternal && staticCvaArguments(node) && t.isObjectExpression(args)) {
+          for (const field of args.properties) {
+            if (
+              t.isObjectProperty(field) &&
+              ['class', 'className'].includes(propertyName(field) ?? '')
+            )
+              visit(field.value, origin);
+          }
+        }
+      }
+    } else if (t.isCallExpression(node) && resolveExternal) {
+      result.unresolvedCalls = true;
     }
   };
 

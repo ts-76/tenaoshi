@@ -2159,8 +2159,10 @@ export function createEditorSession(
       }
       return { ref: { file, line, column, expectedDigest } };
     }
+    if (scope.cvaTarget && !snapshot.stagedMode)
+      throw new Error('Choose Staged mode to review this shared cva edit.');
     const variant = scope.variant && { group: scope.variant.group, option: scope.variant.option };
-    return { ref, variant };
+    return { ref, variant, cvaTarget: scope.cvaTarget };
   }
 
   function stagedTailwindValues(
@@ -2172,8 +2174,8 @@ export function createEditorSession(
   ) {
     if (!snapshot.hasDraft) return {};
     try {
-      const { ref, variant } = tailwindTarget(target, sources, choice);
-      return staged.tailwindValues(ref, breakpoint, state, variant);
+      const { ref, variant, cvaTarget } = tailwindTarget(target, sources, choice);
+      return staged.tailwindValues(ref, breakpoint, state, variant, cvaTarget);
     } catch {
       return {};
     }
@@ -2308,7 +2310,13 @@ export function createEditorSession(
             inlineHas: (property) =>
               group.some((check) => check.property === property && check.inline),
             tailwindValues: (breakpoint, pseudo) =>
-              staged.tailwindValues(scope?.usage ?? ref, breakpoint, pseudo, variant),
+              staged.tailwindValues(
+                scope?.usage ?? ref,
+                breakpoint,
+                pseudo,
+                variant,
+                scope?.cvaTarget,
+              ),
             stylexValues: (destination) =>
               staged.stylexValues(ref, destination.source, destination.condition),
           };
@@ -2530,7 +2538,7 @@ export function createEditorSession(
         context.tailwindScope,
       );
       if (!selected) throw new Error(reason);
-      if (selected.usage || selected.variant)
+      if (selected.usage || selected.variant || selected.cvaTarget)
         throw new Error(
           'Moving inline styles would also change the shared definition. Choose Definition first.',
         );
@@ -2605,7 +2613,7 @@ export function createEditorSession(
     if (destination.kind === 'tailwind') {
       const tailwind = target
         ? tailwindTarget(target, context.sources, context.tailwindScope)
-        : { ref, variant: undefined };
+        : { ref, variant: undefined, cvaTarget: undefined };
       const write = (
         value: Record<string, string>,
         breakpoint?: string,
@@ -2620,6 +2628,7 @@ export function createEditorSession(
             breakpoint,
             pseudoState,
             variant: tailwind.variant,
+            cvaTarget: tailwind.cvaTarget,
           },
         });
       if (scoped && preserve.length) write(baseValues);

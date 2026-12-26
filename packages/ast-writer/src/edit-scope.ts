@@ -6,11 +6,12 @@
  */
 
 import { parse as babelParse } from '@babel/parser';
-import traverse, { type NodePath } from '@babel/traverse';
+import traverse, { type Binding, type NodePath } from '@babel/traverse';
 import * as t from '@babel/types';
 import {
   CLASS_HELPERS,
   cvaDefinition,
+  immutableProps,
   propertyName,
   readClassExpression,
   type BindingScope,
@@ -18,6 +19,9 @@ import {
 } from './class-expression.js';
 import type { ActiveVariant } from '@tenaoshi/core';
 import { restWithout } from './writer.js';
+import type { ExternalCvaDefinition } from './cva-resolver.js';
+
+type ResolveCva = (name: string, scope: BindingScope) => ExternalCvaDefinition | undefined;
 
 function elementAt(source: string, line: number, column: number) {
   const ast = babelParse(source, { sourceType: 'module', plugins: ['jsx', 'typescript'] });
@@ -35,33 +39,112 @@ function elementAt(source: string, line: number, column: number) {
   return found;
 }
 
+function isPropsParameter(binding: Binding) {
+  const fn = binding.scope.path;
+  if (!fn.isFunction()) return false;
+  const param = fn.node.params[0];
+  if (
+    param !== binding.path.node &&
+    !(t.isAssignmentPattern(param) && param.left === binding.path.node)
+  )
+    return false;
+  if (
+    (fn.isFunctionDeclaration() || fn.isFunctionExpression()) &&
+    fn.node.id &&
+    /^[A-Z_$]/.test(fn.node.id.name)
+  )
+    return true;
+  let current: NodePath = fn;
+  while (
+    current.parentPath?.isCallExpression() &&
+    current.parentPath.node.arguments[0] === current.node
+  ) {
+    const callee = current.parentPath.node.callee;
+    const wrapper = t.isIdentifier(callee)
+      ? callee.name
+      : t.isMemberExpression(callee) &&
+          !callee.computed &&
+          t.isIdentifier(callee.object, { name: 'React' }) &&
+          t.isIdentifier(callee.property)
+        ? callee.property.name
+        : undefined;
+    if (wrapper !== 'memo' && wrapper !== 'forwardRef') return false;
+    current = current.parentPath;
+  }
+  const parent = current.parentPath;
+  return !!(
+    parent?.isExportDefaultDeclaration() ||
+    (parent?.isVariableDeclarator() &&
+      t.isIdentifier(parent.node.id) &&
+      /^[A-Z_$]/.test(parent.node.id.name))
+  );
+}
+
 /** A direct props object or a constant alias of it. */
-function propsObject(scope: BindingScope, name: string, allowRest = false, depth = 0): boolean {
+function propsObject(scope: BindingScope, name: string, depth = 0): boolean {
   const binding = scope.getBinding(name);
-  if (!binding?.constant || depth > 4) return false;
+  if (!binding || depth > 4 || !immutableProps(binding)) return false;
   const node = binding.path?.node;
   if (binding.kind === 'param') {
     return (
-      t.isIdentifier(node) ||
-      (t.isAssignmentPattern(node) && t.isIdentifier(node.left)) ||
-      (allowRest &&
-        t.isObjectPattern(node) &&
-        node.properties.some(
-          (prop) => t.isRestElement(prop) && t.isIdentifier(prop.argument, { name }),
-        ))
+      isPropsParameter(binding) &&
+      (t.isIdentifier(node) || (t.isAssignmentPattern(node) && t.isIdentifier(node.left)))
     );
   }
   return (
+    binding.kind === 'const' &&
     t.isVariableDeclarator(node) &&
     t.isIdentifier(node.id, { name }) &&
     t.isIdentifier(node.init) &&
-    propsObject(binding.path.scope, node.init.name, allowRest, depth + 1)
+    propsObject(binding.path.scope, node.init.name, depth + 1)
   );
+}
+
+function propsSpread(
+  scope: BindingScope,
+  name: string,
+  key = 'className',
+  depth = 0,
+): 'forwards' | 'omits' | undefined {
+  const binding = scope.getBinding(name);
+  if (!binding || depth > 4 || !immutableProps(binding)) return;
+  const declaration = binding.path.node;
+  if (propsObject(scope, name)) return 'forwards';
+  if (
+    binding.kind === 'const' &&
+    t.isVariableDeclarator(declaration) &&
+    t.isIdentifier(declaration.id, { name }) &&
+    t.isIdentifier(declaration.init)
+  )
+    return propsSpread(binding.path.scope, declaration.init.name, key, depth + 1);
+  const pattern = t.isVariableDeclarator(declaration)
+    ? declaration.id
+    : t.isAssignmentPattern(declaration)
+      ? declaration.left
+      : declaration;
+  if (!t.isObjectPattern(pattern)) return;
+  const rest = pattern.properties.at(-1);
+  if (!t.isRestElement(rest) || !t.isIdentifier(rest.argument, { name })) return;
+  if (binding.kind === 'param') {
+    if (!isPropsParameter(binding)) return;
+  } else if (
+    binding.kind !== 'const' ||
+    !t.isVariableDeclarator(declaration) ||
+    !t.isIdentifier(declaration.init) ||
+    !propsObject(binding.path.scope, declaration.init.name)
+  )
+    return;
+  const keys = pattern.properties
+    .slice(0, -1)
+    .map((property) => (t.isObjectProperty(property) ? propertyName(property) : null));
+  if (keys.includes(key)) return 'omits';
+  if (keys.every((key) => key !== null)) return 'forwards';
 }
 
 function propReference(
   node: t.Node,
   scope: BindingScope,
+  depth = 0,
 ): { name: string; fallback?: t.Expression } | undefined {
   if (
     t.isMemberExpression(node) &&
@@ -71,17 +154,30 @@ function propReference(
     if (!node.computed && t.isIdentifier(node.property)) return { name: node.property.name };
     if (t.isStringLiteral(node.property)) return { name: node.property.value };
   }
-  if (!t.isIdentifier(node)) return;
+  if (!t.isIdentifier(node) || depth > 4) return;
   const binding = scope.getBinding(node.name);
   if (!binding?.constant) return;
+  if (binding.kind === 'param' && !isPropsParameter(binding)) return;
   const declaration = binding.path?.node;
-  const pattern = t.isVariableDeclarator(declaration) ? declaration.id : declaration;
+  if (
+    binding.kind === 'const' &&
+    t.isVariableDeclarator(declaration) &&
+    t.isIdentifier(declaration.id, { name: node.name }) &&
+    declaration.init
+  ) {
+    return propReference(declaration.init, binding.path.scope, depth + 1);
+  }
+  const pattern = t.isVariableDeclarator(declaration)
+    ? declaration.id
+    : t.isAssignmentPattern(declaration)
+      ? declaration.left
+      : declaration;
   if (
     !t.isObjectPattern(pattern) ||
     (binding.kind !== 'param' &&
       (!t.isVariableDeclarator(declaration) ||
         !t.isIdentifier(declaration.init) ||
-        !propsObject(scope, declaration.init.name)))
+        !propsObject(binding.path.scope, declaration.init.name)))
   )
     return;
   for (const prop of pattern.properties) {
@@ -94,7 +190,7 @@ function propReference(
   }
 }
 
-function forwardsExpression(node: t.Node, scope: BindingScope): boolean {
+function forwardsExpression(node: t.Node, scope: BindingScope, resolve?: ResolveCva): boolean {
   if (propReference(node, scope)?.name === 'className') return true;
   if (t.isTemplateLiteral(node))
     return node.expressions.some((expression, index) => {
@@ -103,21 +199,43 @@ function forwardsExpression(node: t.Node, scope: BindingScope): boolean {
       return (
         ((index === 0 && !before) || /\s$/.test(before)) &&
         ((index === node.expressions.length - 1 && !after) || /^\s/.test(after)) &&
-        forwardsExpression(expression, scope)
+        forwardsExpression(expression, scope, resolve)
       );
     });
   if (t.isArrayExpression(node))
-    return node.elements.some((item) => item && forwardsExpression(item, scope));
+    return node.elements.some((item) => item && forwardsExpression(item, scope, resolve));
   if (!t.isCallExpression(node) || !t.isIdentifier(node.callee)) return false;
   if (CLASS_HELPERS.has(node.callee.name)) {
-    return node.arguments.some((argument) => forwardsExpression(argument, scope));
+    return node.arguments.some((argument) => forwardsExpression(argument, scope, resolve));
   }
   const argument = node.arguments[0];
-  if (!cvaDefinition(node.callee.name, scope) || !t.isObjectExpression(argument)) return false;
-  return ['class', 'className'].some((key) => {
-    const field = objectField(argument, key);
-    return !!field && forwardsExpression(field, scope);
-  });
+  if (!(cvaDefinition(node.callee.name, scope) ?? resolve?.(node.callee.name, scope))) return false;
+  if (t.isIdentifier(argument)) return propsSpread(scope, argument.name) === 'forwards';
+  if (!t.isObjectExpression(argument)) return false;
+  return ['class', 'className'].some((key) => forwardsCvaField(argument, key, scope, resolve));
+}
+
+function forwardsCvaField(
+  object: t.ObjectExpression,
+  name: string,
+  scope: BindingScope,
+  resolve?: ResolveCva,
+): boolean {
+  for (let index = object.properties.length - 1; index >= 0; index--) {
+    const property = object.properties[index];
+    if (t.isSpreadElement(property)) {
+      const argument = property.argument;
+      const origin = t.isIdentifier(argument) ? propsSpread(scope, argument.name, name) : undefined;
+      if (origin === 'omits') continue;
+      return name === 'className' && origin === 'forwards';
+    }
+    if (property.computed) return false;
+    const key = property.key;
+    if (t.isIdentifier(key, { name }) || t.isStringLiteral(key, { value: name })) {
+      return t.isObjectProperty(property) && forwardsExpression(property.value, scope, resolve);
+    }
+  }
+  return false;
 }
 
 function objectField(object: t.ObjectExpression, name: string) {
@@ -131,11 +249,16 @@ function objectField(object: t.ObjectExpression, name: string) {
  * as `cn(base, className)`, `props.className` or a `{...props}` spread do. A class
  * added where the component is used only reaches the element when this holds.
  */
-export function forwardsClassName(source: string, line: number, column: number): boolean {
-  return elementForwardsClassName(elementAt(source, line, column));
+export function forwardsClassName(
+  source: string,
+  line: number,
+  column: number,
+  resolve?: ResolveCva,
+): boolean {
+  return elementForwardsClassName(elementAt(source, line, column), resolve);
 }
 
-function elementForwardsClassName(element: NodePath<t.JSXElement>): boolean {
+function elementForwardsClassName(element: NodePath<t.JSXElement>, resolve?: ResolveCva): boolean {
   const attributes = element.get('openingElement').get('attributes');
   const index = attributes.reduce(
     (index, attr, next) =>
@@ -151,15 +274,18 @@ function elementForwardsClassName(element: NodePath<t.JSXElement>): boolean {
   for (const spread of spreads.reverse()) {
     if (!spread.isJSXSpreadAttribute()) continue;
     const { argument } = spread.node;
-    if (restWithout(spread.node, 'className', spread.scope)) continue;
-    if (t.isIdentifier(argument) && propsObject(spread.scope, argument.name, true)) return true;
-    return false; // An unknown spread can override className.
+    const origin = t.isIdentifier(argument) ? propsSpread(spread.scope, argument.name) : undefined;
+    if (origin === 'omits' || restWithout(spread.node, 'className', spread.scope)) continue;
+    return origin === 'forwards';
   }
-  return t.isJSXExpressionContainer(value) && forwardsExpression(value.expression, element.scope);
+  return (
+    t.isJSXExpressionContainer(value) &&
+    forwardsExpression(value.expression, element.scope, resolve)
+  );
 }
 
 /** Inspect both the usage's own write target and the next forwarding link. */
-export function inspectUsage(source: string, line: number, column: number) {
+export function inspectUsage(source: string, line: number, column: number, resolve?: ResolveCva) {
   const element = elementAt(source, line, column);
   const name = element.node.openingElement.name;
   if (!t.isJSXMemberExpression(name) && (!t.isJSXIdentifier(name) || !/^[A-Z_$]/.test(name.name))) {
@@ -192,7 +318,7 @@ export function inspectUsage(source: string, line: number, column: number) {
       reason = 'This usage has a className expression that Tenaoshi cannot edit.';
     }
   }
-  return { forwards: elementForwardsClassName(element), reason };
+  return { forwards: elementForwardsClassName(element, resolve), reason };
 }
 
 /**
@@ -204,6 +330,7 @@ export function activeVariants(
   line: number,
   column: number,
   props: Record<string, unknown>,
+  resolveExternal?: ResolveCva,
 ): ActiveVariant[] {
   const element = elementAt(source, line, column);
   const attribute = element.node.openingElement.attributes.find(
@@ -220,7 +347,9 @@ export function activeVariants(
   let ambiguous = false;
   const visit = (node: t.Node) => {
     if (t.isCallExpression(node) && t.isIdentifier(node.callee)) {
-      const definition = cvaDefinition(node.callee.name, element.scope);
+      const definition =
+        cvaDefinition(node.callee.name, element.scope) ??
+        resolveExternal?.(node.callee.name, element.scope);
       if (definition && seen.has(definition.call)) ambiguous = true;
       if (definition && !seen.has(definition.call)) {
         seen.add(definition.call);
@@ -242,10 +371,20 @@ export function activeVariants(
   visit(attribute.value.expression);
   // Only options that hold a class string can be edited.
   if (ambiguous) return [];
-  const editable = readClassExpression(attribute.value.expression, element.scope).pieces;
+  const editable = readClassExpression(
+    attribute.value.expression,
+    element.scope,
+    resolveExternal,
+  ).pieces;
   return result.filter((option) => {
+    const external = editable.some(
+      (piece) => piece.externalCva && piece.cvaName === option.definition,
+    );
     const matches = editable.filter(
-      (piece) => piece.variant?.group === option.group && piece.variant.option === option.option,
+      (piece) =>
+        piece.variant?.group === option.group &&
+        piece.variant.option === option.option &&
+        (!external || piece.cvaName === option.definition),
     );
     return (
       matches.length === 1 &&

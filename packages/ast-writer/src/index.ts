@@ -32,3 +32,6 @@ export { stylexSources, stylexPropertyValues, mutateStylex, updateStylexSource }
 export type { StylexRef, StylexValue, StylexPropertyValue, StylexCondition } from './stylex.js';
 export { tailwindClassProperties, type TailwindClassProperty } from './writer.js';
 export { activeVariants, forwardsClassName, inspectUsage } from './edit-scope.js';
+
+export { editCvaTarget, inspectCvaTargets } from './writer.js';
+export { parseCvaSource, resolveExternalCva, type LoadCvaSource } from './cva-resolver.js';

@@ -345,3 +345,13 @@ test('size, axis gap and axis margin classes count as setting part of a property
     }),
   ).toContain('className={cn("gap-y-4", active && "gap-x-6")}');
 });
+
+test('only rest writes that could change className block a class edit', () => {
+  const source = (key: string) => `function Button({ className, ...rest }) {
+    rest[${key}] = true;
+    return <button className="p-2" {...rest} />;
+  }`;
+  expect(edit(source('"disabled"'), '<button', padding())).toContain('p-4');
+  expect(() => edit(source('"className"'), '<button', padding())).toThrow(/spread/);
+  expect(() => edit(source('key'), '<button', padding())).toThrow(/spread/);
+});

@@ -59,11 +59,28 @@ export interface ComponentOwner {
   root: boolean;
 }
 
+export interface CvaImportResolution {
+  from: string;
+  specifier: string;
+  file: string;
+}
+
+export interface CvaEditTarget {
+  definition: string;
+  kind: 'base' | 'variant';
+  group?: string;
+  option?: string;
+  definitionFile?: string;
+  imports?: CvaImportResolution[];
+  dependencies: { filePath: string; expectedDigest: string }[];
+}
+
 export interface ActiveVariant {
   group: string;
   option: string;
   definition: string;
   shared: boolean;
+  cvaTarget?: CvaEditTarget;
 }
 
 export interface StyleScopeLocation {
@@ -82,6 +99,7 @@ export interface ComponentEditScopes {
   component: string;
   usages: ComponentUsageSource[];
   variants: ActiveVariant[];
+  sharedBases?: CvaEditTarget[];
 }
 
 /** A stylesheet the inspected file imports, in import order. */
