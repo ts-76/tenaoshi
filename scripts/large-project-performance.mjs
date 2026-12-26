@@ -26,18 +26,18 @@ const sheet = '.target { display: block; width: 80px; }\n';
 const leaf = (index) => `<span>Record ${String(index).padStart(4, '0')}</span>`;
 const samples = [];
 const loadBefore = loadavg();
-const scratch = join(repo, '.tmp');
-await mkdir(scratch, { recursive: true });
-const root = await mkdtemp(join(scratch, 'large-project-'));
-let vite, editor, browser;
-let browserVersion;
-let heap;
 const selectionSoakCount = Number(process.env.TENAOSHI_BENCH_SELECTIONS ?? 20);
 assert.ok(
   Number.isSafeInteger(selectionSoakCount) &&
     selectionSoakCount >= 2 &&
     selectionSoakCount % 2 === 0,
 );
+const scratch = join(repo, '.tmp');
+await mkdir(scratch, { recursive: true });
+const root = await mkdtemp(join(scratch, 'large-project-'));
+let vite, editor, browser;
+let browserVersion;
+let heap;
 try {
   const put = (file, source) => writeFile(join(root, file), source);
   const readSheet = () => readFile(join(root, 'style.css'), 'utf8');
@@ -346,7 +346,7 @@ export function ${name}() {
       await showGraph();
       const graph = drawer.getByRole('region', { name: 'Dependencies' });
       await graph.getByText(/static relationships/).waitFor();
-      await graph.getByText(/1 rendered instances/).waitFor();
+      await graph.getByText(/\b1 rendered instances/).waitFor();
       await rendered();
     });
     await drawer.getByRole('button', { name: 'Close', exact: true }).click();
@@ -389,6 +389,7 @@ export function ${name}() {
     if ((i + 1) % 100 === 0 && i + 1 < selectionSoakCount) {
       await rendered();
       heap.checkpoints.push({ selections: i + 1, ...(await heapUsed()) });
+      console.error('Completed %d/%d selections', i + 1, selectionSoakCount);
     }
   }
   await rendered();
