@@ -502,6 +502,9 @@ export class MutationService {
       names.filter((name) => /^[a-z_][\w-]*$/i.test(name)).map((name) => [name, 0]),
     );
     if (!counts.size) return [];
+    // A file with none of the candidate strings cannot contain a matching
+    // token. Bound the prefilter so larger candidate sets use one token scan.
+    const candidates = counts.size <= 8 ? [...counts.keys()] : undefined;
     const pending = [this.projectRoot];
     let budget = 16 * 1024 * 1024;
     try {
@@ -545,7 +548,9 @@ export class MutationService {
             budget -= fs.statSync(file).size;
             if (budget < 0) return [];
             // A token outside a class attribute is enough to make ownership uncertain.
-            for (const token of fs.readFileSync(file, 'utf8').matchAll(/[\w-]+/g)) {
+            const source = fs.readFileSync(file, 'utf8');
+            if (candidates && !candidates.some((name) => source.includes(name))) continue;
+            for (const token of source.matchAll(/[\w-]+/g)) {
               const count = counts.get(token[0]);
               if (count === 0) counts.set(token[0], 1);
               else if (count === 1) counts.delete(token[0]);
