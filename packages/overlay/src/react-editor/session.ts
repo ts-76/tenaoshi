@@ -274,7 +274,7 @@ export function createEditorSession(
   let replayStaged = false;
   let inlineEditEpoch = 0;
   const sourcePreviews = new Map<string, { finish(result?: PreviewReply): void }>();
-  let treeSignature = '';
+  let previousTreeJson = '';
   let selectionRevision: { instanceId: string; source: string; digest: string } | undefined;
   let selectionToRestore:
     | {
@@ -1385,9 +1385,9 @@ export function createEditorSession(
       } else if (data.stylesChanged) {
         update({ previewStylesRevision: snapshot.previewStylesRevision + 1 });
       }
-      const signature = JSON.stringify(data.tree);
-      if (signature !== treeSignature) {
-        treeSignature = signature;
+      const treeJson = JSON.stringify(data.tree);
+      if (treeJson !== previousTreeJson) {
+        previousTreeJson = treeJson;
         // Only the primary node emits a deselection. A render can remove multiple
         // selected rows at once, including secondary rows that never send a message.
         if (snapshot.selectedIds.length > 1) {
