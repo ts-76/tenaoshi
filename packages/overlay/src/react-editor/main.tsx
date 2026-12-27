@@ -1120,6 +1120,7 @@ function Canvas({
                     {/* A mounted iframe's src change would add a shared history entry. */}
                     <iframe
                       key={board.url}
+                      sandbox="allow-scripts allow-same-origin"
                       data-comparison-preview
                       inert
                       tabIndex={-1}
