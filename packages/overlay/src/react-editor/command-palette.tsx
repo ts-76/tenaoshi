@@ -70,6 +70,32 @@ function waitForPreview(
   });
 }
 
+function usePaletteCatalog(config: EditorConfig) {
+  const catalogRequest = useRef<AbortController | null>(null);
+  const [scan, setScan] = useState<Scan>({ status: 'idle' });
+  useEffect(() => () => catalogRequest.current?.abort(), []);
+  function cancelCatalog() {
+    catalogRequest.current?.abort();
+    catalogRequest.current = null;
+  }
+  function loadCatalog() {
+    setScan({ status: config.annotationsUrl ? 'loading' : 'idle' });
+    if (config.annotationsUrl) {
+      const controller = new AbortController();
+      catalogRequest.current = controller;
+      void loadProjectCatalog(config, controller.signal).then(
+        (catalog) => {
+          if (!controller.signal.aborted) setScan({ status: 'ready', catalog });
+        },
+        () => {
+          if (!controller.signal.aborted) setScan({ status: 'failed' });
+        },
+      );
+    }
+  }
+  return { scan, loadCatalog, cancelCatalog };
+}
+
 function usePaletteResults({
   snapshot,
   layout,
@@ -151,6 +177,65 @@ function PaletteStatus({
   );
 }
 
+function paletteOptionId(listId: string, index: number) {
+  return listId + '-' + index;
+}
+
+function PaletteResults({
+  listId,
+  results,
+  snapshot,
+  recentVisible,
+  busy,
+  activeIndex,
+  onChoose,
+}: {
+  listId: string;
+  results: PaletteEntry[];
+  snapshot: EditorSnapshot;
+  recentVisible: boolean;
+  busy: boolean;
+  activeIndex: number;
+  onChoose(entry: PaletteEntry): void;
+}) {
+  const language = useLanguage();
+  const label = (key: string) => paletteText(language, key);
+  return (
+    <>
+      {' '}
+      {recentVisible && <p className="command-palette-section">{label('Recently used')}</p>}
+      <ul
+        id={listId}
+        role="listbox"
+        aria-label={label(recentVisible ? 'Recently used' : 'Search results')}
+        aria-busy={busy}
+      >
+        {results.map((entry, index) => {
+          const reason = paletteBlock(entry, snapshot);
+          return (
+            <li
+              key={entry.id}
+              id={paletteOptionId(listId, index)}
+              role="option"
+              aria-selected={index === activeIndex}
+              aria-disabled={!!reason}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => onChoose(entry)}
+            >
+              <span className="command-palette-item">
+                <strong>{paletteTitle(entry, language)}</strong>
+                {entry.detail && <small title={entry.detail}>{entry.detail}</small>}
+                {reason && <small className="command-palette-reason">{label(reason)}</small>}
+              </span>
+              <span className="command-palette-category">{label(entry.category)}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
 export function CommandPalette({
   ref,
   config,
@@ -179,14 +264,14 @@ export function CommandPalette({
   const search = useRef<HTMLInputElement>(null);
   const excerptHeading = useRef<HTMLHeadingElement>(null);
   const pending = useRef<AbortController | null>(null);
-  const catalogRequest = useRef<AbortController | null>(null);
+  const { scan, loadCatalog, cancelCatalog } = usePaletteCatalog(config);
   const composing = useRef(false);
 
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [hasSearched, setHasSearched] = useState(false);
   const [recent, setRecent] = useState(() => readRecentCommands(config.workspaceId));
-  const [scan, setScan] = useState<Scan>({ status: 'idle' });
+
   const [activeId, setActiveId] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
@@ -205,9 +290,7 @@ export function CommandPalette({
     activeId,
   });
   const active = results[activeIndex];
-  const optionId = (index: number) => listId + '-' + index;
 
-  useEffect(() => () => catalogRequest.current?.abort(), []);
   useLayoutEffect(() => {
     if (!open) return;
     if (excerpt) excerptHeading.current?.focus();
@@ -216,7 +299,9 @@ export function CommandPalette({
 
   useLayoutEffect(() => {
     if (!excerpt && activeId && active?.id === activeId)
-      document.getElementById(listId + '-' + activeIndex)?.scrollIntoView({ block: 'nearest' });
+      document
+        .getElementById(paletteOptionId(listId, activeIndex))
+        ?.scrollIntoView({ block: 'nearest' });
   }, [activeId, active?.id, activeIndex, excerpt, listId]);
 
   function show() {
@@ -226,19 +311,7 @@ export function CommandPalette({
     previousFocus.current = current instanceof HTMLElement ? current : null;
     const saved = readRecentCommands(config.workspaceId);
     setRecent((values) => [...new Set([...saved, ...values])].slice(0, 12));
-    setScan({ status: config.annotationsUrl ? 'loading' : 'idle' });
-    if (config.annotationsUrl) {
-      const controller = new AbortController();
-      catalogRequest.current = controller;
-      void loadProjectCatalog(config, controller.signal).then(
-        (catalog) => {
-          if (!controller.signal.aborted) setScan({ status: 'ready', catalog });
-        },
-        () => {
-          if (!controller.signal.aborted) setScan({ status: 'failed' });
-        },
-      );
-    }
+    loadCatalog();
     setActiveId(undefined);
     setQuery('');
     setHasSearched(false);
@@ -252,8 +325,7 @@ export function CommandPalette({
   useImperativeHandle(ref, () => ({ open: show }));
 
   function close() {
-    catalogRequest.current?.abort();
-    catalogRequest.current = null;
+    cancelCatalog();
     pending.current?.abort();
     pending.current = null;
     setBusy(false);
@@ -452,7 +524,7 @@ export function CommandPalette({
               aria-controls={listId}
               aria-expanded="true"
               aria-autocomplete="list"
-              aria-activedescendant={active ? optionId(activeIndex) : undefined}
+              aria-activedescendant={active ? paletteOptionId(listId, activeIndex) : undefined}
               placeholder={label('Search commands and targets')}
               value={query}
               spellCheck={false}
@@ -473,38 +545,18 @@ export function CommandPalette({
                 if (list) list.scrollTop = 0;
               }}
             />
-            {recentVisible && <p className="command-palette-section">{label('Recently used')}</p>}
-            <ul
-              id={listId}
-              role="listbox"
-              aria-label={label(recentVisible ? 'Recently used' : 'Search results')}
-              aria-busy={scan.status === 'loading' || busy}
-            >
-              {results.map((entry, index) => {
-                const reason = paletteBlock(entry, snapshot);
-                return (
-                  <li
-                    key={entry.id}
-                    id={optionId(index)}
-                    role="option"
-                    aria-selected={index === activeIndex}
-                    aria-disabled={!!reason}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => {
-                      setActiveId(entry.id);
-                      void execute(entry);
-                    }}
-                  >
-                    <span className="command-palette-item">
-                      <strong>{paletteTitle(entry, language)}</strong>
-                      {entry.detail && <small title={entry.detail}>{entry.detail}</small>}
-                      {reason && <small className="command-palette-reason">{label(reason)}</small>}
-                    </span>
-                    <span className="command-palette-category">{label(entry.category)}</span>
-                  </li>
-                );
-              })}
-            </ul>
+            <PaletteResults
+              listId={listId}
+              results={results}
+              snapshot={snapshot}
+              recentVisible={recentVisible}
+              busy={scan.status === 'loading' || busy}
+              activeIndex={activeIndex}
+              onChoose={(entry) => {
+                setActiveId(entry.id);
+                void execute(entry);
+              }}
+            />
             <PaletteStatus scan={scan} empty={!results.length} feedback={feedback} />
           </>
         )}
