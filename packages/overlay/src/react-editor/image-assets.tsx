@@ -6,6 +6,7 @@ import { Button } from '@astryxdesign/core/Button';
 import type { EditorConfig } from '../editor-html.js';
 import { canInsert, type EditorSnapshot, type Selection } from './editor-model.js';
 import type { EditorSession } from './session.js';
+import { imagePath } from './image-path.js';
 import './image-assets.css';
 
 export function ImageAssets({
@@ -24,7 +25,7 @@ export function ImageAssets({
   useEffect(() => setHost(launch.current?.closest('.workbench') ?? document.body), []);
   const dialog = useRef<HTMLDialogElement>(null);
   const [target, setTarget] = useState<Selection>();
-  const [scan, setScan] = useState<{ images: string[]; limited: boolean }>();
+  const [scan, setScan] = useState<{ images: { url: string; path: string }[]; limited: boolean }>();
   const [failed, setFailed] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   const [embed, setEmbed] = useState(false);
@@ -113,7 +114,7 @@ export function ImageAssets({
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not load images.');
-      setScan(result);
+      setScan({ images: result.images.map(imagePath), limited: result.limited });
     } catch (e) {
       setError(String(e));
     } finally {
@@ -282,10 +283,8 @@ export function ImageAssets({
                 )}
                 <div className="image-grid">
                   {scan?.images
-                    .filter((url) =>
-                      decodeURIComponent(url).toLowerCase().includes(query.trim().toLowerCase()),
-                    )
-                    .map((url) => (
+                    .filter(({ path }) => path.toLowerCase().includes(query.trim().toLowerCase()))
+                    .map(({ url, path }) => (
                       <button
                         key={url}
                         type="button"
@@ -304,7 +303,7 @@ export function ImageAssets({
                           referrerPolicy="no-referrer"
                           src={new URL(url.slice(1), editor.previewUrl).href}
                         />
-                        {decodeURIComponent(url.slice(1))}
+                        {path.slice(1)}
                         {failed.includes(url) && t(' (unavailable)')}
                       </button>
                     ))}
