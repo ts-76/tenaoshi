@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
 import { IconButton } from '@astryxdesign/core/IconButton';
@@ -262,6 +262,17 @@ export function DraftRecovery({
     fields: DraftProperty[];
     staged: boolean;
   }>();
+  const savedAt = offer?.savedAt;
+  const formattedSavedAt = useMemo(
+    () =>
+      savedAt === undefined
+        ? undefined
+        : new Intl.DateTimeFormat(language, {
+            dateStyle: 'medium',
+            timeStyle: 'short',
+          }).format(savedAt),
+    [language, savedAt],
+  );
   const view = store?.getView();
   const blockedByGuide = (draft: SavedDraft) =>
     !!editor.staged.getSnapshot().guide &&
@@ -498,12 +509,7 @@ export function DraftRecovery({
               <header>
                 <div>
                   <h2 id="draft-recovery-title">{t('Review recovered draft')}</h2>
-                  <p>
-                    {new Intl.DateTimeFormat(language, {
-                      dateStyle: 'medium',
-                      timeStyle: 'short',
-                    }).format(offer.savedAt)}
-                  </p>
+                  <p>{formattedSavedAt}</p>
                   <p>
                     {t(
                       'Drafts are kept in this browser tab for 7 days. Choose Discard to delete this draft now.',
