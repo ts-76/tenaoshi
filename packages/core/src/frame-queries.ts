@@ -12,7 +12,7 @@ export function createFrameQueries(
   attributes: { source: string; selected: string; hover: string },
 ) {
   const doc = win.document;
-  const containers = [
+  const containers = new Set([
     'div',
     'main',
     'section',
@@ -27,17 +27,13 @@ export function createFrameQueries(
     'fieldset',
     'li',
     'td',
-  ];
+  ]);
 
   /** The single selected authored container when the point is inside it: drawing in a frame targets the frame. */
   function selectedContainerAt(x: number, y: number) {
     const marked = doc.querySelectorAll('[' + attributes.selected + ']');
     const chosen = marked.length === 1 ? marked[0] : null;
-    if (
-      !chosen ||
-      !chosen.hasAttribute(attributes.source) ||
-      containers.indexOf(chosen.localName) < 0
-    )
+    if (!chosen || !chosen.hasAttribute(attributes.source) || !containers.has(chosen.localName))
       return null;
     const box = chosen.getBoundingClientRect();
     return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom ? chosen : null;
@@ -62,7 +58,7 @@ export function createFrameQueries(
     let stamped = selectedContainerAt(x, y) || doc.elementFromPoint(x, y);
     while (
       stamped &&
-      (!stamped.hasAttribute(attributes.source) || containers.indexOf(stamped.localName) < 0)
+      (!stamped.hasAttribute(attributes.source) || !containers.has(stamped.localName))
     )
       stamped = stamped.parentElement;
     if (!stamped) return null;
