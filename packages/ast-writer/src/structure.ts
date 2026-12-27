@@ -1360,19 +1360,21 @@ export function mutateStructure(
   const index = parent.children.indexOf(child);
   if ((change.type === 'delete' || change.type === 'duplicate') && change.sources) {
     const nodes = change.sources.map(resolve);
-    if (
-      nodes.length < 2 ||
-      !nodes.includes(target) ||
-      new Set(nodes).size !== nodes.length ||
-      nodes.some((node) => !parent.children.includes(node))
-    ) {
+    const remaining = new Set<t.Node>(nodes);
+    const indices: number[] = [];
+    if (nodes.length >= 2 && remaining.has(target) && remaining.size === nodes.length) {
+      for (const [position, node] of parent.children.entries()) {
+        if (remaining.delete(node)) indices.push(position);
+        if (!remaining.size) break;
+      }
+    }
+    if (indices.length !== nodes.length || nodes.length < 2) {
       throw new Error(
         'INVALID_TARGET: Select distinct direct JSX siblings including the primary layer.',
       );
     }
     // Resolve before editing and work backwards so gaps and unselected siblings stay in place.
-    const indices = nodes.map((node) => parent.children.indexOf(node)).sort((a, b) => b - a);
-    for (const position of indices) {
+    for (const position of indices.reverse()) {
       if (change.type === 'delete') parent.children.splice(position, 1);
       else
         parent.children.splice(
