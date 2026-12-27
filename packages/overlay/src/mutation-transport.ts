@@ -125,13 +125,17 @@ export function createMutationTransport(options: TransportOptions) {
       cancelQueue();
       return;
     }
+    if (!queue.length) return;
     const remaps = message.selectionRemaps || [];
     const deleted = new Set(message.deletedSourceIds || []);
     try {
+      const firstDigest = new Map<string, string>();
+      for (const item of completed.message.edits ?? []) {
+        if (!firstDigest.has(item.file)) firstDigest.set(item.file, item.expectedDigest);
+      }
       for (const request of queue)
         for (const edit of request.message.edits || []) {
-          const prior = completed.message.edits?.find((item: any) => item.file === edit.file);
-          if (!prior || edit.expectedDigest !== prior.expectedDigest) continue;
+          if (edit.expectedDigest !== firstDigest.get(edit.file)) continue;
           const mapReference = (source: string) => {
             const parsed = options.mapping.parse(source, edit.file);
             if (!parsed) throw new Error('The queued target could not be remapped safely.');
