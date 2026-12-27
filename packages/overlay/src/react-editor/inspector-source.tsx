@@ -7,7 +7,7 @@ import {
   summarizeDestination,
 } from './destination-summary.js';
 import type { EditBlock } from './edit-recovery.js';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Selector } from '@astryxdesign/core/Selector';
 import {
@@ -843,8 +843,13 @@ export function useInspectorSource(
     scope.state,
     scope.width,
   ]);
-  const currentSourceKey = useRef(sourceKey);
-  currentSourceKey.current = sourceKey;
+  const currentSourceKey = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    currentSourceKey.current = sourceKey;
+    return () => {
+      currentSourceKey.current = null;
+    };
+  }, [sourceKey]);
   const editIn = useRef<HTMLDivElement>(null);
   const scopeControl = useRef<HTMLDivElement>(null);
   const resolve = (property: string) => resolveStyleDestination(destinationContext, property);
