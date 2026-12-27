@@ -1,4 +1,4 @@
-import { baseStyleSelector } from '@tenaoshi/core';
+import { baseStyleSelector, camelToKebab } from '@tenaoshi/core';
 import { createSourceMapping } from '../source-mapping.js';
 import type { Selection } from './editor-model.js';
 import {
@@ -76,6 +76,7 @@ export function summarizeDestination(
     file: target.kind === 'css' ? target.destination.source.file : target.file,
     line: target.kind === 'css' ? target.destination.source.ruleLine : undefined,
     selector: rule.selector,
+    declaration: target.kind === 'css' ? (target.declaration ?? camelToKebab(property)) : undefined,
     media: rule.media ?? undefined,
     state,
     scope: scope === 'shared' ? scope : dedicated || newClass ? 'element' : 'unverified',
@@ -91,7 +92,7 @@ export const impactMessage = {
 export type DestinationDescription = Omit<
   NonNullable<ReturnType<typeof summarizeDestination>>,
   'target'
->;
+> & { declaration?: string };
 
 export function destinationKey(summary: ReturnType<typeof summarizeDestination>) {
   if (!summary) return '';
@@ -111,6 +112,7 @@ export function formatDestinationSummary(
   return [
     location,
     summary.selector,
+    summary.declaration,
     summary.state ?? t('Default'),
     summary.media ?? t('Base'),
     t(impactMessage[summary.scope]),

@@ -3101,9 +3101,10 @@ export function createEditorSession(
     staged.stageMany(
       edits.map((edit) => ({
         edit,
-        destinations: checks.filter(({ property }) => {
+        destinations: checks.filter(({ property, description }) => {
           const { change } = edit;
-          if (change.type === 'css-rule') return change.value.property === camelToKebab(property);
+          if (change.type === 'css-rule')
+            return change.value.property === (description.declaration ?? camelToKebab(property));
           if (change.type === 'style') return Object.hasOwn(change.value, property);
           if (change.type === 'stylex') return Object.hasOwn(change.styles, property);
           return false;
