@@ -3,13 +3,20 @@
  * Compiler-based Svelte template edits. Elements are found by the exact position
  * of their opening tag in the parsed template, never by a text search.
  */
-import { parse } from 'svelte/compiler';
+import { createRequire } from 'node:module';
 import { formattingWhitespace, indexSourceLines, mergeInlineStyle } from '@tenaoshi/core';
+
+const require = createRequire(import.meta.url);
+
+function parseTemplate(code: string) {
+  const compiler: typeof import('svelte/compiler') = require('svelte/compiler');
+  return compiler.parse(code, { modern: true });
+}
 
 function elements(code: string): any[] {
   let root: any;
   try {
-    root = parse(code, { modern: true });
+    root = parseTemplate(code);
   } catch {
     throw new Error('UNSUPPORTED_OPERATION: A valid Svelte component is required.');
   }
@@ -48,7 +55,7 @@ function escape(value: string): string {
 function replace(code: string, start: number, end: number, text: string): string {
   const result = code.slice(0, start) + text + code.slice(end);
   try {
-    parse(result, { modern: true });
+    parseTemplate(result);
   } catch {
     throw new Error('INVALID_OUTPUT: The edit produced an invalid Svelte component.');
   }

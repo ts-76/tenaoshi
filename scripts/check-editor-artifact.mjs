@@ -2,8 +2,26 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { getEditorHTML } from '../dist/index.js';
+import { registerHooks } from 'node:module';
 import './check-mcp-cli-artifact.mjs';
+
+const compilerImports = new Set();
+const compilerHook = registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === '@vue/compiler-sfc' || specifier === 'svelte/compiler') {
+      compilerImports.add(specifier);
+    }
+    return nextResolve(specifier, context);
+  },
+});
+let getEditorHTML;
+try {
+  ({ getEditorHTML } = await import('../dist/index.js'));
+  await import('../dist/vite-plugin.js');
+  assert.deepEqual([...compilerImports], [], 'Loading the editor must defer template compilers');
+} finally {
+  compilerHook.deregister();
+}
 
 // Run after vp run build. This verifies the bundled served editor, not a fresh install.
 const html = getEditorHTML({ defaultViewport: { width: 800, height: 600 } }, 'token', {
