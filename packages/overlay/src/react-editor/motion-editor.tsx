@@ -139,50 +139,21 @@ export function MotionEditor({
                 {t('Apply to')}
                 <select value={index} onChange={(e) => reset(options, Number(e.target.value))}>
                   {options.map((o, i) => (
-                    <option key={i} value={i}>
+                    <option key={JSON.stringify([o.file, o.source, o.selector, o.entry])} value={i}>
                       {o.selector} · {o.file.split('/').pop()}
                     </option>
                   ))}
                 </select>
               </label>
-              {option.version ? (
-                <small>
-                  {option.version === 3
-                    ? 'theme.extend.animation + theme.extend.keyframes'
-                    : '@theme'}{' '}
-                  · {option.source}
-                  <br />
-                  {t(
-                    'Add {0} to {1}',
-                    'motion-safe:animate-' +
-                      motionUtility(
-                        { name, duration: Number(duration), easing, loop },
-                        option.existing,
-                      ),
-                    target?.source ?? '',
-                  )}
-                </small>
-              ) : (
-                <small>
-                  {t(
-                    option.count === 1
-                      ? '{0} matching element on this page.'
-                      : '{0} matching elements on this page.',
-                    option.count,
-                  )}{' '}
-                  {t('Other pages using this class also change.')}
-                </small>
-              )}
-              <label>
-                {t('Keyframes')}
-                <select value={name} onChange={(e) => rename(e.target.value)}>
-                  {option.available.map((key) => (
-                    <option key={key} value={key}>
-                      {option.authored.includes(key) ? '@keyframes ' + key : t(labels[key])}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <MotionDestination
+                option={option}
+                source={target?.source ?? ''}
+                name={name}
+                duration={Number(duration)}
+                easing={easing}
+                loop={loop}
+              />
+              <Keyframes option={option} name={name} rename={rename} />
               <label>
                 {t('Duration (ms)')}
                 <input
@@ -296,5 +267,70 @@ export function MotionEditor({
         </footer>
       </dialog>
     </div>
+  );
+}
+
+function MotionDestination({
+  option,
+  source,
+  name,
+  duration,
+  easing,
+  loop,
+}: {
+  option: Options[number];
+  source: string;
+  name: string;
+  duration: number;
+  easing: string;
+  loop: boolean;
+}) {
+  const t = useMessages();
+  return option.version ? (
+    <small>
+      {option.version === 3 ? 'theme.extend.animation + theme.extend.keyframes' : '@theme'} ·{' '}
+      {option.source}
+      <br />
+      {t(
+        'Add {0} to {1}',
+        'motion-safe:animate-' + motionUtility({ name, duration, easing, loop }, option.existing),
+        source,
+      )}
+    </small>
+  ) : (
+    <small>
+      {t(
+        option.count === 1
+          ? '{0} matching element on this page.'
+          : '{0} matching elements on this page.',
+        option.count,
+      )}{' '}
+      {t('Other pages using this class also change.')}
+    </small>
+  );
+}
+
+function Keyframes({
+  option,
+  name,
+  rename,
+}: {
+  option: Options[number];
+  name: string;
+  rename: (value: string) => void;
+}) {
+  const t = useMessages();
+  const authored = new Set(option.authored);
+  return (
+    <label>
+      {t('Keyframes')}
+      <select value={name} onChange={(e) => rename(e.target.value)}>
+        {option.available.map((key) => (
+          <option key={key} value={key}>
+            {authored.has(key) ? '@keyframes ' + key : t(labels[key])}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
