@@ -166,13 +166,29 @@ class SplicePrinter {
       )
         fail();
     }
-    const origins = next.map((item) => (item ? prev.indexOf(item.original) : -1));
+    // Keep indexOf's first match, but avoid allocating a map for short lists.
+    const positions = prev.length > 32 ? new Map<object, number>() : null;
+    if (positions) {
+      prev.forEach((item, index) => {
+        if (!positions.has(item)) positions.set(item, index);
+      });
+    }
+    const origins = next.map((item) => {
+      if (!item) return -1;
+      return positions ? (positions.get(item.original) ?? -1) : prev.indexOf(item.original);
+    });
     const kept = origins.filter((index) => index >= 0);
     if (kept.some((index, i) => i > 0 && index <= kept[i - 1])) fail();
     next.forEach((item, index) => {
       if (origins[index] >= 0) this.diff(item, prev[origins[index]], old);
     });
-    const removed = prev.map((_, index) => index).filter((index) => !kept.includes(index));
+    // Kept indices are strictly increasing, so a single pass finds every gap.
+    const removed: number[] = [];
+    let cursor = 0;
+    prev.forEach((_, index) => {
+      if (kept[cursor] === index) cursor++;
+      else removed.push(index);
+    });
     const added = next.flatMap((item, index) => (item && origins[index] < 0 ? [index] : []));
     if (!removed.length && !added.length) return;
 
