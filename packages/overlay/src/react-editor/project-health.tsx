@@ -30,64 +30,22 @@ type Row = {
 };
 type Report = Awaited<ReturnType<EditorSession['readProjectHealth']>>;
 
-export function ProjectHealth({
-  editor,
-  snapshot,
-  sharing,
-}: {
-  editor: EditorSession;
-  snapshot: EditorSnapshot;
-  sharing: boolean;
-}) {
-  const t = useMessages();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const heading = useId();
-  const [open, setOpen] = useState(false);
-  const [refresh, setRefresh] = useState(0);
-  const [read, setRead] = useState<Report | null>();
-  const lastCheckMs = useRef<number | undefined>(undefined);
-  const [exportData, setExportData] = useState<DiagnosticReportData>();
-  const report = read ?? undefined;
-  const error = read === null;
-  const busy = open && snapshot.connection === 'ready' && read === undefined;
-  const instance = snapshot.selection?.instanceId;
-  useEffect(() => {
-    setRead(undefined);
-    if (!open || snapshot.connection !== 'ready') return;
-    const controller = new AbortController();
-    const started = performance.now();
-    function finish(current: Report | null) {
-      if (controller.signal.aborted) return;
-      lastCheckMs.current = performance.now() - started;
-      setRead(current);
-    }
-    void editor.readProjectHealth(controller.signal).then(finish, () => finish(null));
-    return () => controller.abort();
-  }, [
-    editor,
-    open,
-    refresh,
-    snapshot.connection,
-    instance,
-    snapshot.selection?.source,
-    snapshot.selectedIds.length,
-    snapshot.previewReady,
-    snapshot.previewDocumentId,
-    snapshot.sourceReady,
-  ]);
-
+function diagnosticRows(
+  snapshot: EditorSnapshot,
+  report: Report | undefined,
+  previewConnected: boolean,
+  hasSourceIds: boolean,
+  sharing: boolean,
+  t: ReturnType<typeof useMessages>,
+): Row[] {
   const server = report?.server;
-  const previewConnected =
-    snapshot.previewReady &&
-    server?.previewListening === true &&
-    !!snapshot.previewDocumentId &&
-    report?.bridge?.documentId === snapshot.previewDocumentId;
+  const instance = snapshot.selection?.instanceId;
   const hotUpdateAttempted = previewConnected && report?.bridge?.hotUpdateAttempted === true;
   const css = previewConnected ? report?.css : undefined;
   // Without a mapped selection the server can only check the project directory.
   const writable = snapshot.selection && !snapshot.sourceReady ? 'unverified' : server?.writable;
-  const hasSourceIds = open && previewConnected && editor.hasPreviewSourceIds();
-  const rows: Row[] = [
+
+  return [
     {
       id: 'configuration',
       label: 'Static configuration (doctor)',
@@ -230,6 +188,69 @@ export function ProjectHealth({
       detail: server?.version ?? t('The running package version could not be read.'),
     },
   ];
+}
+
+export function ProjectHealth({
+  editor,
+  snapshot,
+  sharing,
+}: {
+  editor: EditorSession;
+  snapshot: EditorSnapshot;
+  sharing: boolean;
+}) {
+  const t = useMessages();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useId();
+  const [open, setOpen] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const [read, setRead] = useState<Report | null>();
+  const lastCheckMs = useRef<number | undefined>(undefined);
+  const [exportData, setExportData] = useState<DiagnosticReportData>();
+  const report = read ?? undefined;
+  const error = read === null;
+  const busy = open && snapshot.connection === 'ready' && read === undefined;
+  const instance = snapshot.selection?.instanceId;
+  useEffect(() => {
+    setRead(undefined);
+    if (!open || snapshot.connection !== 'ready') return;
+    const controller = new AbortController();
+    const started = performance.now();
+    function finish(current: Report | null) {
+      if (controller.signal.aborted) return;
+      lastCheckMs.current = performance.now() - started;
+      setRead(current);
+    }
+    void editor.readProjectHealth(controller.signal).then(finish, () => finish(null));
+    return () => controller.abort();
+  }, [
+    editor,
+    open,
+    refresh,
+    snapshot.connection,
+    instance,
+    snapshot.selection?.source,
+    snapshot.selectedIds.length,
+    snapshot.previewReady,
+    snapshot.previewDocumentId,
+    snapshot.sourceReady,
+  ]);
+
+  const server = report?.server;
+  const previewConnected =
+    snapshot.previewReady &&
+    server?.previewListening === true &&
+    !!snapshot.previewDocumentId &&
+    report?.bridge?.documentId === snapshot.previewDocumentId;
+  const rows = diagnosticRows(
+    snapshot,
+    report,
+    previewConnected,
+    open && previewConnected && editor.hasPreviewSourceIds(),
+    sharing,
+    t,
+  );
+
   return (
     <>
       <IconButton
