@@ -25,7 +25,7 @@ type Duplicates = {
 type Site = { file: string; line: number; label: string; id: string | null };
 type Token = Site & { name: string; value: string; theme: boolean; kind?: string };
 type Scan = {
-  definitions: Token[];
+  definitions: (Token & { rowKey: string })[];
   migrations: (Site & { value: string; key: string })[];
   choices: Record<string, string[]>;
   uses: Record<string, Site[]>;
@@ -149,8 +149,11 @@ function DuplicateChoices({
         <p>{t('Partial scan. Some files or matches are omitted.')}</p>
       )}
       {!duplicates.items.length && <p>{t('No duplicate declarations found.')}</p>}
-      {duplicates.items.map((item, i) => (
-        <label key={i} className="duplicate-choice">
+      {duplicates.items.map((item) => (
+        <label
+          key={item.id ?? JSON.stringify([item.file, item.earlier, item.later])}
+          className="duplicate-choice"
+        >
           <input
             type="radio"
             name="css-duplicate"
@@ -343,8 +346,17 @@ export function DesignTokens({
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not load tokens.');
-      if (mode === 'scan') setScan(result);
-      else if (mode === 'duplicates') setDuplicates(result);
+      if (mode === 'scan') {
+        // Read-only declarations can share a file, line and name. Use the position
+        // in this immutable scan, before filtering, when no edit ID is available.
+        setScan({
+          ...result,
+          definitions: result.definitions.map((item: Token, position: number) => ({
+            ...item,
+            rowKey: item.id ?? 'readonly-' + position,
+          })),
+        });
+      } else if (mode === 'duplicates') setDuplicates(result);
       else if (mode === 'preview') {
         if (!result.files.length) throw new Error('No source changes.');
         setFiles(result.files);
@@ -486,11 +498,11 @@ export function DesignTokens({
                 />
                 <ScanNotice scan={scan} />
                 {!filtered?.length && <p>{t('No matching definitions.')}</p>}
-                {filtered?.map((item, index) => (
+                {filtered?.map((item) => (
                   <button
                     type="button"
                     className="token-row"
-                    key={index}
+                    key={item.rowKey}
                     onClick={() => {
                       setToken(item);
                       setTarget(item.id ?? '');
