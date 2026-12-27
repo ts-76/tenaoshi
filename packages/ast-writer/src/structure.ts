@@ -1495,23 +1495,26 @@ export function mutateStructure(
         );
       attributes.push(t.jsxAttribute(t.jsxIdentifier(autoLayoutMarker), t.stringLiteral('')));
     }
-    const selected = change.sources.map(resolve);
-    if (!selected.includes(target))
+    const nodes = change.sources.map(resolve);
+    const selected = new Set<t.Node>(nodes);
+    if (!selected.has(target))
       throw new Error('INVALID_TARGET: The group must include the selected target.');
+    const positions = new Map<t.Node, number>();
+    parent.children.forEach((node, position) => {
+      if (selected.has(node)) positions.set(node, position);
+    });
+    // Only indirect children need slot validation (including dormant workspace elements).
     if (
-      new Set(selected).size !== selected.length ||
-      selected.some((node) => parentOf(node) !== parent)
+      selected.size !== nodes.length ||
+      nodes.some((node) => !positions.has(node) && parentOf(node) !== parent)
     )
       throw new Error('INVALID_TARGET: Group targets must be distinct siblings.');
-    const indices = selected.map((node) => parent.children.indexOf(node)).sort((a, b) => a - b);
+    const indices = nodes.map((node) => positions.get(node) ?? -1).sort((a, b) => a - b);
     const first = indices[0],
       last = indices[indices.length - 1];
     const children = parent.children.slice(first, last + 1);
     if (
-      children.some(
-        (node) =>
-          !selected.includes(node as t.JSXElement) && !(t.isJSXText(node) && !node.value.trim()),
-      )
+      children.some((node) => !selected.has(node) && !(t.isJSXText(node) && !node.value.trim()))
     ) {
       throw new Error(
         'UNSUPPORTED_OPERATION: Group only adjacent siblings without interleaved expressions or text.',
