@@ -1071,6 +1071,7 @@ export function AnnotationReview({
                     {review.groups.length > 1 && !group.error && (
                       <input
                         type="checkbox"
+                        aria-labelledby={'approval-' + group.id}
                         checked={review.selected.includes(group.id)}
                         disabled={pending || !group.files.length}
                         onChange={() => notes.toggleGroup(group.id)}
