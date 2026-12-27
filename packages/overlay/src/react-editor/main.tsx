@@ -27,6 +27,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
@@ -518,7 +519,8 @@ function Canvas({
     setWidthDraft(null);
     setWidthError(false);
   }
-  useEffect(() => observeSizes(syncSizes), [preset]);
+  const syncObservedSizes = useEffectEvent(syncSizes);
+  useEffect(() => observeSizes(() => syncObservedSizes()), []);
   const baseWidth =
     preset.width ?? (preset.value === 'custom' ? (customWidth ?? viewport.width) : viewport.width);
   const baseHeight = preset.height ?? viewport.height;
