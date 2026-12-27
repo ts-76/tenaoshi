@@ -98,10 +98,11 @@ export function useCanvasNavigation({
   multiple,
   select,
 }: Options) {
+  const [savedView] = useState(() => drafts?.getView());
   const [view, setView] = useState<{ zoom: number | null; anchor?: Anchor }>({
-    zoom: drafts?.getView()?.zoom ?? null,
+    zoom: savedView?.zoom ?? null,
   });
-  const initial = useRef(drafts?.getView());
+  const initial = useRef(savedView);
   const [handOn, setHand] = useState(false);
   const [wasPlacing, setWasPlacing] = useState(placing);
   if (placing !== wasPlacing) {
