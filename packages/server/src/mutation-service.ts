@@ -265,7 +265,7 @@ export class MutationService {
     setTimeout(() => this.uploads.delete(key), 60000).unref();
     return key;
   }
-  private completed = new Map<string, { signature: string; result: MutationResult }>();
+  private completed = new Map<string, { requestKey: string; result: MutationResult }>();
   readonly projectRoot: string;
   private paths: ProjectPaths;
   restoreApprovals?: (ids: string[], applied: boolean) => void;
@@ -716,7 +716,7 @@ export class MutationService {
         {
           contents: changes.map((change) => change.content),
           annotationIds,
-          signature: contentDigest(JSON.stringify(changes)),
+          requestKey: contentDigest(JSON.stringify(changes)),
         },
       );
     });
@@ -1276,10 +1276,10 @@ export class MutationService {
     expectedEntryId?: string,
   ): Promise<MutationResult> {
     const run = this.queue.then(() => {
-      const signature = `history:${JSON.stringify([action, revision, expectedEntryId])}`;
+      const requestKey = `history:${JSON.stringify([action, revision, expectedEntryId])}`;
       const previous = this.completed.get(transactionId);
       if (previous) {
-        if (previous.signature !== signature)
+        if (previous.requestKey !== requestKey)
           throw new Error('TRANSACTION_CONFLICT: This ID belongs to another request.');
         return previous.result;
       }
@@ -1306,7 +1306,7 @@ export class MutationService {
       return this.apply(transactionId, operations, {
         contents: plan.writes.map((diff) => diff.after),
         confirm: () => plan.confirm(this.restoreApprovals),
-        signature,
+        requestKey,
       });
     });
     this.queue = run.catch(() => undefined);
@@ -1803,7 +1803,7 @@ export class MutationService {
       contents: string[];
       confirm?: () => void;
       annotationIds?: readonly string[];
-      signature: string;
+      requestKey: string;
     },
     reviewed?: ReviewedStagedSource | null,
   ): MutationResult {
@@ -1823,10 +1823,10 @@ export class MutationService {
     try {
       if (!transactionId || !operations.length)
         throw new Error('INVALID_TRANSACTION: A transaction needs an ID and operations.');
-      const signature = restoration?.signature || contentDigest(JSON.stringify(operations));
+      const requestKey = restoration?.requestKey || contentDigest(JSON.stringify(operations));
       const previous = this.completed.get(transactionId);
       if (previous) {
-        if (previous.signature !== signature)
+        if (previous.requestKey !== requestKey)
           throw new Error('TRANSACTION_CONFLICT: This ID belongs to another request.');
         return previous.result;
       }
@@ -1963,7 +1963,7 @@ export class MutationService {
         deletedSourceIds,
         ...(reviewed?.guided && historyReceipt && { historyReceipt }),
       };
-      this.completed.set(transactionId, { signature, result });
+      this.completed.set(transactionId, { requestKey, result });
       // Results are kept only so a retried request gets the same answer; drop the oldest in a long session.
       if (this.completed.size > 200) this.completed.delete(this.completed.keys().next().value!);
       return result;
