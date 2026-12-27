@@ -235,6 +235,7 @@ export class GitReview {
             '--',
           )
         ).split('\0');
+        const selectedPaths = new Set(paths);
         const changed: string[] = [];
         for (let i = 0; i < records.length - 1; i += 2) {
           const [before, after] = records[i].slice(1).split(' ');
@@ -242,7 +243,7 @@ export class GitReview {
             throw Error('Review submodules in your terminal.');
           changed.push(records[i + 1]);
         }
-        if (changed.length !== paths.length || changed.some((path) => !paths.includes(path)))
+        if (changed.length !== paths.length || changed.some((path) => !selectedPaths.has(path)))
           throw Error(stale);
         const tree = (await isolated('write-tree')).trim();
         const patch = await this.execBytes(
@@ -269,7 +270,7 @@ export class GitReview {
         const current = await this.status();
         if (
           current.revision !== state.revision ||
-          current.files.some((f) => paths.includes(f.path) && ![' ', '?'].includes(f.status[0]))
+          current.files.some((f) => selectedPaths.has(f.path) && ![' ', '?'].includes(f.status[0]))
         )
           throw Error(stale);
         // A normal commit advances HEAD before its tree can be checked. Run the
@@ -342,7 +343,7 @@ export class GitReview {
           const latest = await this.status(true);
           if (
             latest.revision !== state.revision ||
-            latest.files.some((f) => paths.includes(f.path) && ![' ', '?'].includes(f.status[0]))
+            latest.files.some((f) => selectedPaths.has(f.path) && ![' ', '?'].includes(f.status[0]))
           )
             throw Error(stale);
           await copyFile(realIndex, lock);

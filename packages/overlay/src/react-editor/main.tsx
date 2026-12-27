@@ -162,6 +162,21 @@ function findBranch(layers: Layer[], target: string): string[] | null {
   return null;
 }
 
+function expandBranch(
+  closed: Set<string>,
+  branch: string[],
+  layerKeys: ReadonlyMap<string, string>,
+) {
+  let next = closed;
+  for (const id of branch) {
+    const key = layerKeys.get(id);
+    if (key === undefined || !next.has(key)) continue;
+    if (next === closed) next = new Set(closed);
+    next.delete(key);
+  }
+  return next;
+}
+
 function Layers({
   gitConfig,
   editor,
@@ -219,9 +234,8 @@ function Layers({
   if (selectedId !== lastSelected) {
     setLastSelected(selectedId);
     if (selectedId && closed.size) {
-      const branch = findBranch(snapshot.layers, selectedId)?.map((id) => layerKeys.get(id)!);
-      if (branch?.some((id) => closed.has(id)))
-        setClosed(new Set([...closed].filter((id) => !branch.includes(id))));
+      const branch = findBranch(snapshot.layers, selectedId);
+      if (branch) setClosed((previous) => expandBranch(previous, branch, layerKeys));
     }
   }
   useEffect(() => {
@@ -381,11 +395,7 @@ function Layers({
               const branch = findBranch(snapshot.layers, selectedId);
               if (!branch) return;
               setSearch('');
-              setClosed((previous) => {
-                const next = new Set(previous);
-                for (const id of branch) next.delete(layerKeys.get(id)!);
-                return next;
-              });
+              setClosed((previous) => expandBranch(previous, branch, layerKeys));
               setFocusLayer(selectedId);
             }}
           >

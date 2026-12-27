@@ -8,8 +8,8 @@ import './element-comparison.css';
 
 import { comparisonColors, differsFrom } from './comparison-values.js';
 function source(item: ComparisonSample, name: string) {
-  const names = previewNames(name, item);
-  const rows = item.trace.rows.filter((row) => names.includes(row.property));
+  const names = new Set(previewNames(name, item));
+  const rows = item.trace.rows.filter((row) => names.has(row.property));
   const winner = rankDeclarations({ ...item.trace, rows }).find((r) => r.status === 'Applied')?.row;
   if (!winner) return;
   return winner.inline
@@ -33,7 +33,7 @@ export function ElementComparison({
   const [open, setOpen] = useState(false);
   const [revision, setRevision] = useState(0);
   const [base, setBase] = useState(ids[0]);
-  const [excluded, setExcluded] = useState<string[]>([]);
+  const [excluded, setExcluded] = useState<ReadonlySet<string>>(() => new Set());
   const [result, setResult] = useState<Awaited<
     ReturnType<EditorSession['compareElements']>
   > | null>();
@@ -69,14 +69,19 @@ export function ElementComparison({
     );
   }
   const reference = result?.samples.find((s) => s.id === base);
-  const visible = result?.samples.filter((s) => !excluded.includes(s.id)) ?? [];
+  const visible = result?.samples.filter((s) => !excluded.has(s.id)) ?? [];
   const columns = reference ? [reference, ...visible.filter((s) => s !== reference)] : [];
   const names = reference ? Object.keys(reference.values) : [];
   function differs(sample: ComparisonSample, name: string) {
     if (!reference) return false;
     return differsFrom(sample, reference, name, colors);
   }
-  const changed = names.filter((name) => columns.some((s) => differs(s, name)));
+  const changed: string[] = [];
+  const unchanged: string[] = [];
+  for (const name of names) {
+    if (columns.some((s) => differs(s, name))) changed.push(name);
+    else unchanged.push(name);
+  }
   return (
     <>
       <Button
@@ -140,7 +145,10 @@ export function ElementComparison({
                         {s === reference ? (
                           <strong>{t('Reference layer')}</strong>
                         ) : (
-                          <button type="button" onClick={() => setExcluded([...excluded, s.id])}>
+                          <button
+                            type="button"
+                            onClick={() => setExcluded(new Set(excluded).add(s.id))}
+                          >
                             {t('Exclude')}
                           </button>
                         )}
@@ -149,7 +157,7 @@ export function ElementComparison({
                   </tr>
                 </thead>
                 <tbody>
-                  {[...changed, ...names.filter((n) => !changed.includes(n))].map((name) => (
+                  {[...changed, ...unchanged].map((name) => (
                     <tr key={name}>
                       <th scope="row">{name}</th>
                       {columns.map((s) => {
@@ -179,12 +187,12 @@ export function ElementComparison({
                 ))}
               </select>
             </label>
-            {excluded.length > 0 && (
+            {excluded.size > 0 && (
               <Button
-                label={t('Restore excluded ({0})', excluded.length)}
+                label={t('Restore excluded ({0})', excluded.size)}
                 size="sm"
                 variant="ghost"
-                onClick={() => setExcluded([])}
+                onClick={() => setExcluded(new Set())}
               />
             )}
             <Button

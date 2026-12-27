@@ -345,8 +345,19 @@ async function runAcceptance() {
   await button.evaluate((el) =>
     el.nextElementSibling.getAnimations().forEach((animation) => animation.cancel()),
   );
+  // Loading the same stylesheet twice must not duplicate a writable animation target.
+  await button.evaluate(() => {
+    const sheet = document.querySelector('style[data-vite-dev-id$="card.css"]');
+    const duplicate = sheet.cloneNode(true);
+    duplicate.id = 'duplicate-motion-source';
+    sheet.after(duplicate);
+  });
   await openMotion.click({ timeout: 6000 });
   await motion.getByText(/2 matching elements/).waitFor({ timeout: 6000 });
+  assert.deepEqual(await motion.getByLabel('Apply to').locator('option').allTextContents(), [
+    '.card · card.css',
+  ]);
+  await button.evaluate(() => document.querySelector('#duplicate-motion-source').remove());
   await motion.getByLabel('Keyframes').selectOption('tenaoshi-pulse', { timeout: 6000 });
   await motion.getByLabel('Loop').check();
   await motion.getByLabel('Duration (ms)').fill('850');

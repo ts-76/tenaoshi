@@ -216,7 +216,7 @@ async function reviewRecovery(
   });
   return {
     inputConflicts,
-    conflicts: [...conflicts],
+    conflicts,
     staged: restoreStaged,
     annotation: restoreAnnotation,
     fields,
@@ -250,7 +250,7 @@ export function DraftRecovery({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState(false);
   const [waiting, setWaiting] = useState<'unidentified-layer' | 'remaining-inputs'>();
-  const [conflicts, setConflicts] = useState<string[]>([]);
+  const [conflicts, setConflicts] = useState<ReadonlySet<string>>(() => new Set());
   const [inputConflicts, setInputConflicts] = useState<InputConflict[]>([]);
   const [choices, setChoices] = useState<LayerChoices>({});
   const [layerOptions, setLayerOptions] = useState<{
@@ -288,7 +288,7 @@ export function DraftRecovery({
   function openReview() {
     setProblem(false);
     setWaiting(undefined);
-    setConflicts([]);
+    setConflicts(new Set());
     setInputConflicts([]);
     setReplacementBlock(undefined);
     setChoices({});
@@ -334,9 +334,9 @@ export function DraftRecovery({
       setInputConflicts(result.inputConflicts);
       if (result.blockedDestinations.size) return;
       if (
-        (result.conflicts.length || result.inputConflicts.length) &&
+        (result.conflicts.size || result.inputConflicts.length) &&
         (choice === 'review' ||
-          result.conflicts.some((file) => !conflicts.includes(file)) ||
+          [...result.conflicts].some((file) => !conflicts.has(file)) ||
           JSON.stringify(result.inputConflicts) !== JSON.stringify(inputConflicts))
       )
         return;
@@ -572,13 +572,13 @@ export function DraftRecovery({
                     {view.zoom === null ? t('Fit') : Math.round(view.zoom * 100) + '%'}
                   </p>
                 )}
-                {conflicts.length > 0 && (
+                {conflicts.size > 0 && (
                   <div role="alert">
                     <p className="staged-error">
                       {t('These draft items conflict with the current source or editing target.')}
                     </p>
                     <ul>
-                      {conflicts.map((file) => (
+                      {[...conflicts].map((file) => (
                         <li key={file}>{file}</li>
                       ))}
                     </ul>
@@ -665,7 +665,7 @@ export function DraftRecovery({
                   label={t(
                     inputConflicts.length
                       ? 'Replace current inputs with saved values'
-                      : conflicts.length
+                      : conflicts.size
                         ? 'Discard conflicts and restore matching items'
                         : 'Restore draft',
                   )}
@@ -676,7 +676,7 @@ export function DraftRecovery({
                       offer,
                       inputConflicts.length
                         ? 'restore-saved'
-                        : conflicts.length
+                        : conflicts.size
                           ? 'keep-current'
                           : 'review',
                     )

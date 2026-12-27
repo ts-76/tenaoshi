@@ -476,6 +476,7 @@ export function AnnotationPanel({
   const t = useMessages();
 
   const { annotations, composer, pending, selected } = notes;
+  const selectedNotes = new Set(selected);
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
 
@@ -597,7 +598,7 @@ export function AnnotationPanel({
                 <input
                   type="checkbox"
                   aria-label={t('Include annotation {0}', index + 1)}
-                  checked={selected.includes(note.id)}
+                  checked={selectedNotes.has(note.id)}
                   disabled={pending}
                   onChange={() => notes.toggleDraft(note.id)}
                 />
@@ -1031,6 +1032,7 @@ export function AnnotationReview({
 
   const dialog = useRef<HTMLDialogElement>(null);
   const { review, pending } = notes;
+  const selectedGroups = new Set(review?.selected);
   useEffect(() => {
     if (review && !dialog.current?.open) dialog.current?.showModal();
     if (!review && dialog.current?.open) dialog.current?.close();
@@ -1074,7 +1076,7 @@ export function AnnotationReview({
                       <input
                         type="checkbox"
                         aria-labelledby={'approval-' + group.id}
-                        checked={review.selected.includes(group.id)}
+                        checked={selectedGroups.has(group.id)}
                         disabled={pending || !group.files.length}
                         onChange={() => notes.toggleGroup(group.id)}
                       />
@@ -1124,7 +1126,7 @@ export function AnnotationReview({
                     {group.files.length > 1 && (
                       <p>{t('These files are linked and must be applied together.')}</p>
                     )}
-                    {group.cssPart && !review.selected.includes(group.id) ? (
+                    {group.cssPart && !selectedGroups.has(group.id) ? (
                       <p>{t('Pending · excluded from this approval')}</p>
                     ) : (
                       <SourceDiff files={group.files} />
@@ -1147,7 +1149,7 @@ export function AnnotationReview({
                     {(group.css || group.jsx) &&
                       !pending &&
                       !notes.error &&
-                      review.selected.includes(group.id) && (
+                      selectedGroups.has(group.id) && (
                         <CssComparison
                           patch={group.css}
                           jsx={group.jsx}

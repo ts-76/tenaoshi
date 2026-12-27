@@ -52,6 +52,18 @@ function existing({ tag, svg }: Selection): SvgDraft | undefined {
 }
 type InputPoint = Record<'x' | 'y', number | string>;
 type CoordinateRow = InputPoint & { id: number };
+function canEditShape(snapshot: EditorSnapshot, target: Selection, initial: SvgDraft | undefined) {
+  return (
+    canInsert(snapshot) &&
+    snapshot.sourceReady &&
+    !snapshot.selectionLocked &&
+    !snapshot.stagedMode &&
+    target.sharedInstances === 1 &&
+    snapshot.selectedIds.length === 1 &&
+    (target.tag === 'svg' || !!initial)
+  );
+}
+
 export function SvgEditor({
   editor,
   snapshot,
@@ -117,15 +129,7 @@ export function SvgEditor({
         size="sm"
         variant="secondary"
         label={insert ? t('Draw SVG') : t('Edit SVG shape')}
-        isDisabled={
-          !canInsert(snapshot) ||
-          !snapshot.sourceReady ||
-          snapshot.selectionLocked ||
-          snapshot.stagedMode ||
-          target.sharedInstances !== 1 ||
-          snapshot.selectedIds.length !== 1 ||
-          (!insert && !initial)
-        }
+        isDisabled={!canEditShape(snapshot, target, initial)}
         onClick={() => {
           save.current = editor.beginSvg(target);
           fail('');
@@ -251,30 +255,12 @@ export function SvgEditor({
               )}
             </svg>
           </div>
-          <div className="svg-coordinates">
-            {points.map((p, i) => (
-              <div className="svg-row" key={p.id}>
-                <span>{i + 1}</span>
-                {(['x', 'y'] as const).map((k) => (
-                  <label key={k}>
-                    {k.toUpperCase()}{' '}
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      aria-invalid={
-                        !Number.isFinite(coordinate(p[k])) || Math.abs(coordinate(p[k])) > 1e7
-                      }
-                      value={p[k]}
-                      onChange={(e) => update(p.id, { [k]: e.target.value })}
-                    />
-                  </label>
-                ))}
-                {(tool === 'path' || tool === 'polygon') && (
-                  <button onClick={(e) => removePoint(p.id, e.currentTarget)}>{t('Remove')}</button>
-                )}
-              </div>
-            ))}
-          </div>
+          <CoordinateFields
+            points={points}
+            removable={tool === 'path' || tool === 'polygon'}
+            update={update}
+            removePoint={removePoint}
+          />
           {error && <p role="alert">{detailError(error)}</p>}
           <footer>
             <Button
@@ -303,6 +289,46 @@ export function SvgEditor({
           </footer>
         </div>
       </dialog>
+    </div>
+  );
+}
+
+function CoordinateFields({
+  points,
+  removable,
+  update,
+  removePoint,
+}: {
+  points: CoordinateRow[];
+  removable: boolean;
+  update: (id: number, value: Partial<InputPoint>) => void;
+  removePoint: (id: number, button: HTMLButtonElement) => void;
+}) {
+  const t = useMessages();
+  return (
+    <div className="svg-coordinates">
+      {points.map((p, i) => (
+        <div className="svg-row" key={p.id}>
+          <span>{i + 1}</span>
+          {(['x', 'y'] as const).map((k) => (
+            <label key={k}>
+              {k.toUpperCase()}{' '}
+              <input
+                type="text"
+                inputMode="decimal"
+                aria-invalid={
+                  !Number.isFinite(coordinate(p[k])) || Math.abs(coordinate(p[k])) > 1e7
+                }
+                value={p[k]}
+                onChange={(e) => update(p.id, { [k]: e.target.value })}
+              />
+            </label>
+          ))}
+          {removable && (
+            <button onClick={(e) => removePoint(p.id, e.currentTarget)}>{t('Remove')}</button>
+          )}
+        </div>
+      ))}
     </div>
   );
 }

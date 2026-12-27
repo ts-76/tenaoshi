@@ -70,12 +70,25 @@ interface WorkspaceAnnotations {
   batches: BatchRecord[];
 }
 
+function firstBy<T>(items: readonly T[], keyOf: (item: T) => string) {
+  const index = new Map<string, T>();
+  for (const item of items) {
+    const key = keyOf(item);
+    if (!index.has(key)) index.set(key, item);
+  }
+  return index;
+}
+
+function decidedParts(progress: CssProgress) {
+  return new Set([...progress.applied, ...progress.rejected]);
+}
+
 function syncCss(state: WorkspaceAnnotations, progress: CssProgress) {
-  const complete = progress.ids.every(
-    (id) => progress.applied.includes(id) || progress.rejected.includes(id),
-  );
+  const decided = decidedParts(progress);
+  const complete = progress.ids.every((id) => decided.has(id));
+  const notes = new Set(progress.notes);
   for (const note of state.annotations)
-    if (progress.notes.includes(note.id)) {
+    if (notes.has(note.id)) {
       note.status = complete ? 'applied' : 'done';
       note.cssApproval = {
         applied: progress.applied.length,
@@ -597,10 +610,11 @@ export class AnnotationStore {
       cssProgress: _progress,
       ...batch
     }: BatchRecord,
+    byId = firstBy(state.annotations, (note) => note.id),
   ): AnnotationBatch {
     return {
       ...batch,
-      annotations: ids.map((id) => state.annotations.find((note) => note.id === id)!),
+      annotations: ids.map((id) => byId.get(id)!),
     };
   }
 
@@ -623,16 +637,27 @@ export class AnnotationStore {
       }));
   }
 
+  private pendingRecords(state: WorkspaceAnnotations) {
+    const open = new Set<string>();
+    for (const note of state.annotations) {
+      if (note.batchId && (note.status === 'queued' || note.status === 'running'))
+        open.add(note.batchId);
+    }
+    return state.batches.filter((batch) => open.has(batch.id));
+  }
+
+  pendingSummaries() {
+    return this.pendingRecords(this.load())
+      .slice(0, 100)
+      .map(({ id, createdAt, ids }) => ({ batchId: id, createdAt, annotationCount: ids.length }));
+  }
+
   pendingBatches() {
     const state = this.load();
-    const open = new Set(
-      state.annotations
-        .filter((note) => note.status === 'queued' || note.status === 'running')
-        .map((note) => note.batchId),
-    );
-    return state.batches
-      .filter((batch) => open.has(batch.id))
-      .map((batch) => this.describe(state, batch));
+    const pending = this.pendingRecords(state);
+    if (!pending.length) return [];
+    const byId = firstBy(state.annotations, (note) => note.id);
+    return pending.map((batch) => this.describe(state, batch, byId));
   }
 
   begin(id: string) {
@@ -848,24 +873,17 @@ export class AnnotationStore {
     return this.change((state) => {
       const record = this.record(state, batchId);
       const batch = this.describe(state, record);
-      const hasNewResults = results.some((result) =>
-        batch.annotations.some(
-          (note) =>
-            note.id === result?.id && (note.status === 'queued' || note.status === 'running'),
-        ),
-      );
+      const notes = firstBy(batch.annotations, (note) => note.id);
+      function pending(id: string) {
+        const status = notes.get(id)?.status;
+        return status === 'queued' || status === 'running';
+      }
+      const hasNewResults = results.some((result) => pending(result?.id));
       const files = new Map((record.changes ?? []).map((file) => [changeKey(file), file]));
       for (const change of proposed) {
         const prior = files.get(changeKey(change));
         if (
-          (!prior &&
-            (!hasNewResults ||
-              (change.annotationId &&
-                !batch.annotations.some(
-                  (note) =>
-                    note.id === change.annotationId &&
-                    (note.status === 'queued' || note.status === 'running'),
-                )))) ||
+          (!prior && (!hasNewResults || (change.annotationId && !pending(change.annotationId)))) ||
           (prior &&
             (prior.annotationId !== change.annotationId ||
               prior.expectedDigest !== change.expectedDigest ||
@@ -890,7 +908,7 @@ export class AnnotationStore {
         throw new Error('The combined proposal is too large.');
       }
       for (const result of results) {
-        const note = batch.annotations.find((item) => item.id === result?.id);
+        const note = notes.get(result?.id);
         if (!note || (result.status !== 'done' && result.status !== 'needs_review')) {
           throw new Error('Report a valid result for an annotation in this batch.');
         }
@@ -911,12 +929,7 @@ export class AnnotationStore {
             proposed.some((file) => !file.annotationId || file.annotationId === result.id),
         });
       }
-      if (
-        grouped.some(
-          (file) =>
-            !batch.annotations.some((note) => note.id === file.annotationId && note.hasProposal),
-        )
-      )
+      if (grouped.some((file) => !file.annotationId || !notes.get(file.annotationId)?.hasProposal))
         throw new Error('Cannot attach files to a previously completed result.');
       const hasPriorProposal = !!record.changes?.length;
       record.changes = [...files.values()];
@@ -967,6 +980,8 @@ export class AnnotationStore {
       string,
       { progress: CssProgress; label: string; render: (ids: Set<string>) => string }
     >();
+    const progressByKey = firstBy(record.cssProgress ?? [], (p) => p.key);
+    const basesByFile = firstBy(record.sharedBases ?? [], (base) => base.file);
     const reasons = new Map<string, string>();
     for (const [key, items] of new Map(groups)) {
       const change = items[0];
@@ -976,7 +991,7 @@ export class AnnotationStore {
         changes.some((c) => c !== change && c.file === change.file)
       )
         continue;
-      const stored = record.cssProgress?.find((p) => p.key === key);
+      const stored = progressByKey.get(key);
       let original = stored?.original;
       if (original === undefined) {
         try {
@@ -1002,14 +1017,14 @@ export class AnnotationStore {
         rejected: [],
       };
       groups.delete(key);
+      const decided = decidedParts(progress);
       for (const part of plan.parts) {
-        if (progress.applied.includes(part.id) || progress.rejected.includes(part.id)) continue;
+        if (decided.has(part.id)) continue;
         parts.set(part.id, { progress, label: part.label, render: plan.render });
         groups.set(part.id, items);
       }
     }
-    function replacements(keys: string[]) {
-      const selected = new Set(keys);
+    function replacements(selected: Set<string>) {
       const files = new Map<string, AnnotationFileChange>();
       for (const [key, items] of groups) {
         if (!selected.has(key)) continue;
@@ -1023,7 +1038,7 @@ export class AnnotationStore {
             files.set(change.file, { ...change, expectedDigest, content: part.render(current) });
             continue;
           }
-          const base = record.sharedBases?.find((item) => item.file === change.file);
+          const base = basesByFile.get(change.file);
           files.set(
             change.file,
             base
@@ -1043,15 +1058,15 @@ export class AnnotationStore {
       groups,
       parts,
       reasons,
-      pendingJsx: record.pendingJsx,
+      pendingJsx: record.pendingJsx && new Set(record.pendingJsx),
       replacements,
-      approvalIds: (keys: string[]) =>
+      approvalIds: (keys: ReadonlySet<string>) =>
         batch.annotations
           .filter(
             (note) =>
               note.hasProposal &&
               note.status === 'done' &&
-              keys.includes(changes[0].annotationId ? note.id : id),
+              keys.has(changes[0].annotationId ? note.id : id),
           )
           .map((note) => note.id),
     };
@@ -1063,7 +1078,7 @@ export class AnnotationStore {
       .filter(([, changes]) => changes.some((change) => change.file === file))
       .slice(0, 12)
       .flatMap(([key]) =>
-        replacements([key])
+        replacements(new Set([key]))
           .filter((change) => change.file === file)
           .map((change) => ({ ...change, id: key, label: parts.get(key)?.label })),
       );
@@ -1073,8 +1088,8 @@ export class AnnotationStore {
     const { groups, replacements, pendingJsx, parts, reasons } = this.proposal(id);
     return Promise.all(
       [...groups.keys()].map(async (key) => {
-        const canReject = pendingJsx?.includes(key);
-        const changes = replacements([key]);
+        const canReject = pendingJsx?.has(key);
+        const changes = replacements(new Set([key]));
         const result = await this.mutations.previewReplacements(changes);
         if (!result.success)
           return {
@@ -1154,10 +1169,11 @@ export class AnnotationStore {
     )
       throw new Error('Select the independent changes to apply.');
     const keys = selected ?? [...groups.keys()];
-    if (!keys.length || new Set(keys).size !== keys.length || keys.some((key) => !groups.has(key)))
+    const selectedKeys = new Set(keys);
+    if (!keys.length || selectedKeys.size !== keys.length || keys.some((key) => !groups.has(key)))
       throw new Error('Selection changed. Review the remaining groups again.');
-    const proposal = replacements(keys);
-    const ids = approvalIds(keys);
+    const proposal = replacements(selectedKeys);
+    const ids = approvalIds(selectedKeys);
     const selectedParts = keys.filter((key) => parts.has(key));
     const progressList = new Set(selectedParts.map((k) => parts.get(k)!.progress));
     this.applying.add(id);
@@ -1170,12 +1186,10 @@ export class AnnotationStore {
         }
         const approved = batch.approved;
         batch.approved = keys;
-        return (
-          approved === true ||
-          (Array.isArray(approved) &&
-            approved.length === keys.length &&
-            keys.every((key) => approved.includes(key)))
-        );
+        if (approved === true) return true;
+        if (!Array.isArray(approved) || approved.length !== keys.length) return false;
+        const previous = new Set(approved);
+        return keys.every((key) => previous.has(key));
       });
       const alreadyWritten =
         alreadyApproved &&
@@ -1200,9 +1214,10 @@ export class AnnotationStore {
           progress.applied.push(...added);
           syncCss(state, progress);
         }
-        batch.pendingJsx = batch.pendingJsx?.filter((key) => !ids.includes(key));
+        const appliedIds = new Set(ids);
+        batch.pendingJsx = batch.pendingJsx?.filter((key) => !appliedIds.has(key));
         for (const note of state.annotations) {
-          if (ids.includes(note.id)) note.status = 'applied';
+          if (appliedIds.has(note.id)) note.status = 'applied';
         }
       });
     } finally {
