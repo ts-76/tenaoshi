@@ -1286,6 +1286,21 @@ function Canvas({
   );
 }
 
+function canRestoreHistory(
+  snapshot: Snapshot,
+  result?: import('@tenaoshi/core').SourcePreviewResult,
+) {
+  return (
+    !!result &&
+    (result.success || result.code === 'PREVIEW_LIMIT') &&
+    snapshot.connection === 'ready' &&
+    !snapshot.saving &&
+    !snapshot.hasDraft &&
+    !snapshot.interacting &&
+    snapshot.previewReady
+  );
+}
+
 function HistoryRestore({
   editor,
   snapshot,
@@ -1321,15 +1336,7 @@ function HistoryRestore({
         <p role="status">{t('Preparing restore diff…')}</p>
       )}
       <button
-        disabled={
-          !result ||
-          (!result.success && result.code !== 'PREVIEW_LIMIT') ||
-          snapshot.connection !== 'ready' ||
-          snapshot.saving ||
-          snapshot.hasDraft ||
-          snapshot.interacting ||
-          !snapshot.previewReady
-        }
+        disabled={!canRestoreHistory(snapshot, result)}
         onClick={() => void editor.changeHistory(index < currentIndex ? 'undo' : 'redo', index)}
       >
         {t('Restore selected point')}{' '}
