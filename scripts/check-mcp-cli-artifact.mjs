@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
+assert.match(readFileSync(cli, 'utf8'), /^#!\/usr\/bin\/env node\n/);
+if (process.platform !== 'win32') accessSync(cli, constants.X_OK);
 const home = mkdtempSync(join(tmpdir(), 'tenaoshi-mcp-artifact-'));
 try {
   const output = execFileSync(
