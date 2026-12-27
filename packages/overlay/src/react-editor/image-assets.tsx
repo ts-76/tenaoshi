@@ -118,6 +118,77 @@ function ImageGallery({
   );
 }
 
+function ImageUpload({
+  markup,
+  target,
+  pending,
+  choose,
+  local,
+  embed,
+  onDecodeError,
+}: {
+  markup: string;
+  target?: Selection;
+  pending: boolean;
+  choose(file: File): void;
+  local?: LocalImage;
+  embed: boolean;
+  onDecodeError(): void;
+}) {
+  const t = useMessages();
+  const replace = target?.tag === 'img';
+  return markup ? (
+    <div className="image-upload">
+      <p>
+        {t('Insert into selected {0}', target?.tag ?? '')} · {target?.source}
+      </p>
+      <strong>{markup.trimStart().startsWith('<svg') ? 'SVG' : 'HTML'}</strong>
+      <pre style={{ whiteSpace: 'pre-wrap' }}>{markup}</pre>
+    </div>
+  ) : (
+    <div className="image-upload">
+      <label>
+        {t('Choose or drop an image · up to 5 MiB')}
+        <input
+          type="file"
+          accept=".png,.jpg,.jpeg,.gif,.webp,.avif"
+          disabled={pending}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) choose(file);
+            event.target.value = '';
+          }}
+        />
+      </label>
+      {local && (
+        <>
+          <img
+            src={local.url}
+            alt={t('Local preview')}
+            onError={() => {
+              onDecodeError();
+            }}
+          />
+          <p>
+            {embed
+              ? t(
+                  'Embed {0} in JSX · {1} bytes · no files overwritten',
+                  local.file.name,
+                  String(local.file.size),
+                )
+              : t('Save to {0}', 'public/assets/' + local.file.name)}
+          </p>
+          <p>
+            {t(replace ? 'Replace selected {0}' : 'Insert into selected {0}', target?.tag ?? '')} ·{' '}
+            {target?.source}
+          </p>
+          {!embed && <p>{t('Undo restores the JSX and keeps the imported file.')}</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
 export function ImageAssets({
   config,
   editor,
@@ -300,60 +371,18 @@ export function ImageAssets({
               </header>
               <div className="staged-review" aria-busy={pending}>
                 {pending && <p role="status">{t('Working…')}</p>}
-                {markup ? (
-                  <div className="image-upload">
-                    <p>
-                      {t('Insert into selected {0}', target?.tag ?? '')} · {target?.source}
-                    </p>
-                    <strong>{markup.trimStart().startsWith('<svg') ? 'SVG' : 'HTML'}</strong>
-                    <pre style={{ whiteSpace: 'pre-wrap' }}>{markup}</pre>
-                  </div>
-                ) : (
-                  <div className="image-upload">
-                    <label>
-                      {t('Choose or drop an image · up to 5 MiB')}
-                      <input
-                        type="file"
-                        accept=".png,.jpg,.jpeg,.gif,.webp,.avif"
-                        disabled={pending}
-                        onChange={(event) => {
-                          const file = event.target.files?.[0];
-                          if (file) choose(file);
-                          event.target.value = '';
-                        }}
-                      />
-                    </label>
-                    {local && (
-                      <>
-                        <img
-                          src={local.url}
-                          alt={t('Local preview')}
-                          onError={() => {
-                            setError('Cannot decode this image. Choose another file.');
-                            setLocal(undefined);
-                          }}
-                        />
-                        <p>
-                          {embed
-                            ? t(
-                                'Embed {0} in JSX · {1} bytes · no files overwritten',
-                                local.file.name,
-                                String(local.file.size),
-                              )
-                            : t('Save to {0}', 'public/assets/' + local.file.name)}
-                        </p>
-                        <p>
-                          {t(
-                            replace ? 'Replace selected {0}' : 'Insert into selected {0}',
-                            target?.tag ?? '',
-                          )}{' '}
-                          · {target?.source}
-                        </p>
-                        {!embed && <p>{t('Undo restores the JSX and keeps the imported file.')}</p>}
-                      </>
-                    )}
-                  </div>
-                )}
+                <ImageUpload
+                  markup={markup}
+                  target={target}
+                  pending={pending}
+                  choose={choose}
+                  local={local}
+                  embed={embed}
+                  onDecodeError={() => {
+                    setError('Cannot decode this image. Choose another file.');
+                    setLocal(undefined);
+                  }}
+                />
                 <ImageGallery
                   scan={scan}
                   query={query}
