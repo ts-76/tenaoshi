@@ -397,14 +397,7 @@ export function createAnnotationRoutes(options: {
       const revision = z.strictObject({ revision: id });
       const pending = () => ({
         projectId: store.projectId,
-        batches: store
-          .pendingBatches()
-          .slice(0, 100)
-          .map((batch) => ({
-            batchId: batch.id,
-            createdAt: batch.createdAt,
-            annotationCount: batch.annotations.length,
-          })),
+        batches: store.pendingSummaries(),
       });
       function resource(name: string, description: string, read: () => unknown) {
         const mimeType = 'application/json';

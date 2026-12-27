@@ -610,8 +610,8 @@ export class AnnotationStore {
       cssProgress: _progress,
       ...batch
     }: BatchRecord,
+    byId = firstBy(state.annotations, (note) => note.id),
   ): AnnotationBatch {
-    const byId = firstBy(state.annotations, (note) => note.id);
     return {
       ...batch,
       annotations: ids.map((id) => byId.get(id)!),
@@ -637,16 +637,27 @@ export class AnnotationStore {
       }));
   }
 
+  private pendingRecords(state: WorkspaceAnnotations) {
+    const open = new Set<string>();
+    for (const note of state.annotations) {
+      if (note.batchId && (note.status === 'queued' || note.status === 'running'))
+        open.add(note.batchId);
+    }
+    return state.batches.filter((batch) => open.has(batch.id));
+  }
+
+  pendingSummaries() {
+    return this.pendingRecords(this.load())
+      .slice(0, 100)
+      .map(({ id, createdAt, ids }) => ({ batchId: id, createdAt, annotationCount: ids.length }));
+  }
+
   pendingBatches() {
     const state = this.load();
-    const open = new Set(
-      state.annotations
-        .filter((note) => note.status === 'queued' || note.status === 'running')
-        .map((note) => note.batchId),
-    );
-    return state.batches
-      .filter((batch) => open.has(batch.id))
-      .map((batch) => this.describe(state, batch));
+    const pending = this.pendingRecords(state);
+    if (!pending.length) return [];
+    const byId = firstBy(state.annotations, (note) => note.id);
+    return pending.map((batch) => this.describe(state, batch, byId));
   }
 
   begin(id: string) {
