@@ -25,6 +25,9 @@ export function JsxTools({ editor, config }: { editor: EditorSession; config: Ed
     destination?: string;
     jsx?: string;
     body: string;
+    mode: string;
+    slot?: number;
+    component?: Component;
     files: SourcePreviewFile[];
   }>();
   const [file, setFile] = useState('');
@@ -51,7 +54,7 @@ export function JsxTools({ editor, config }: { editor: EditorSession; config: Ed
     wait(true);
     fail('');
     try {
-      const body = JSON.stringify({
+      const payload = {
         action: mode === 'component' ? 'component' : 'jsx',
         component: component && {
           name: component.name,
@@ -63,13 +66,14 @@ export function JsxTools({ editor, config }: { editor: EditorSession; config: Ed
         slot,
         name: mode === 'extract' ? name : undefined,
         apply: false,
-      });
+      };
+      const body = JSON.stringify(payload);
       if (apply && body !== preview?.body) throw Error('Selection changed. Preview again.');
       if (apply && preview?.selection) editor.jsxSelection(preview.selection);
       const response = await fetch(config.annotationsUrl!, {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + config.token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...JSON.parse(body), apply }),
+        body: JSON.stringify({ ...payload, apply }),
       });
       const data = await response.json();
       if (!response.ok) throw Error(data.error);
@@ -84,6 +88,9 @@ export function JsxTools({ editor, config }: { editor: EditorSession; config: Ed
           data.files
             ? {
                 body,
+                mode,
+                slot,
+                component,
                 files: data.files,
                 selection: data.selection,
                 destination: data.destination,
@@ -228,8 +235,7 @@ export function JsxTools({ editor, config }: { editor: EditorSession; config: Ed
                   <SourceDiff files={preview.files} />
                   <button
                     onClick={() => {
-                      const { mode, slot, component } = JSON.parse(preview.body);
-                      void run(mode ?? 'component', slot, true, component);
+                      void run(preview.mode, preview.slot, true, preview.component);
                     }}
                   >
                     {t('Apply changes')}
