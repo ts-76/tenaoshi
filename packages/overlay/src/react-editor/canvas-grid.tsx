@@ -67,6 +67,8 @@ function GridDiagram({ styles }: Pick<Selection, 'styles'>) {
   );
 }
 
+type GridDraft = { value: string; origin?: string };
+
 export function CanvasGrid({
   scale,
   selection,
@@ -84,20 +86,18 @@ export function CanvasGrid({
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const [field, setField] = useState<GridField>('gridTemplateColumns');
-  const [origin, setOrigin] = useState<string>();
-  const [draft, setDraft] = useState<string>();
+  const [draft, setDraft] = useState<GridDraft>();
   const [error, setError] = useState('');
   const context = { ...scope, rules: scope.destinations, cssHas: editor.cssHas };
   const fields = Object.keys(gridFields) as GridField[];
   const blocked = fields.filter((name) => gridContainerBlocked(context.matchedRules, name));
   const source = (name: GridField) => gridSource(context, name);
   const target = source(field);
-  const value = draft ?? target?.value ?? '';
+  const value = draft?.value ?? target?.value ?? '';
   const valid = staticGridValue(field, value) && CSS.supports(camelToKebab(field), value);
-  function choose(next: GridField) {
-    setOrigin(undefined);
+  function choose(next: GridField, initial?: GridDraft) {
     setField(next);
-    setDraft(undefined);
+    setDraft(initial);
     setError('');
   }
   async function save() {
@@ -109,9 +109,9 @@ export function CanvasGrid({
         setError('Cannot verify the grid source. Check @container rules and reselect the grid.');
         return;
       }
-      if (origin) {
+      if (draft?.origin) {
         const live = gridSource({ ...context, matchedRules: current.rules }, field);
-        if (!live || gridIdentity(live) !== origin || !dialog.current?.open) {
+        if (!live || gridIdentity(live) !== draft.origin || !dialog.current?.open) {
           setError('The grid source changed. Select the grid again.');
           return;
         }
@@ -134,9 +134,7 @@ export function CanvasGrid({
           scale={scale}
           handles={gridHandles(context, selection.styles)}
           review={(handle, next) => {
-            choose(handle.field);
-            setOrigin(handle.identity);
-            setDraft(next);
+            choose(handle.field, { value: next, origin: handle.identity });
             setOpen(true);
             dialog.current?.showModal();
           }}
@@ -199,7 +197,7 @@ export function CanvasGrid({
               value={value}
               disabled={!target}
               onChange={(e) => {
-                setDraft(e.target.value);
+                setDraft({ ...draft, value: e.target.value });
                 setError('');
               }}
             />
@@ -207,31 +205,7 @@ export function CanvasGrid({
           {open && target && <SharedImpact rule={target.rule} editor={editor} />}
           <footer>
             <div>
-              {scope.cascadeIncomplete ? (
-                <p>
-                  {t(
-                    'Too many matching CSS rules to verify the grid source. Edit the grid in code.',
-                  )}
-                </p>
-              ) : target ? (
-                <>
-                  <p>
-                    {target.rule.selector} · {target.rule.media ?? t('Base')} ·{' '}
-                    {target.rule.file.split(/[\\/]/).at(-1)}
-                  </p>
-                  <p>
-                    {valid
-                      ? t('Applies to all matching elements.')
-                      : t('Enter a static CSS size or track list.')}
-                  </p>
-                </>
-              ) : (
-                <p>
-                  {t(
-                    'Choose an existing static CSS grid declaration in Properties. Dynamic values are read-only.',
-                  )}
-                </p>
-              )}
+              <GridSourceHint incomplete={scope.cascadeIncomplete} target={target} valid={valid} />
               {error && (
                 <p role="alert" className="staged-error">
                   {detailError(error)}
@@ -247,6 +221,43 @@ export function CanvasGrid({
           </footer>
         </form>
       </dialog>
+    </>
+  );
+}
+
+function GridSourceHint({
+  incomplete,
+  target,
+  valid,
+}: {
+  incomplete?: boolean;
+  target: ReturnType<typeof gridSource>;
+  valid: boolean;
+}) {
+  const t = useMessages();
+  if (incomplete)
+    return (
+      <p>{t('Too many matching CSS rules to verify the grid source. Edit the grid in code.')}</p>
+    );
+  if (!target)
+    return (
+      <p>
+        {t(
+          'Choose an existing static CSS grid declaration in Properties. Dynamic values are read-only.',
+        )}
+      </p>
+    );
+  return (
+    <>
+      <p>
+        {target.rule.selector} · {target.rule.media ?? t('Base')} ·{' '}
+        {target.rule.file.split(/[\\/]/).at(-1)}
+      </p>
+      <p>
+        {valid
+          ? t('Applies to all matching elements.')
+          : t('Enter a static CSS size or track list.')}
+      </p>
     </>
   );
 }

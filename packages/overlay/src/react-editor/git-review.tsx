@@ -26,7 +26,7 @@ export function GitReview({
   const t = useMessages();
   const dialog = useRef<HTMLDialogElement>(null);
   const [state, setState] = useState<Status>();
-  const [paths, select] = useState<string[]>([]);
+  const [paths, select] = useState(() => new Set<string>());
   const [preview, show] = useState<{ diff: string; review: string }>();
   const [branch, setBranch] = useState('');
   const [message, setMessage] = useState('');
@@ -53,7 +53,7 @@ export function GitReview({
           operation,
           revision: state?.revision,
           text,
-          paths: operation === 'preview' || operation === 'commit' ? paths : undefined,
+          paths: operation === 'preview' || operation === 'commit' ? [...paths] : undefined,
           review: preview?.review,
         }),
       });
@@ -64,7 +64,7 @@ export function GitReview({
         return;
       }
       setState(data);
-      select([]);
+      select(new Set());
       show(undefined);
       setBranch('');
       setMessage('');
@@ -76,7 +76,7 @@ export function GitReview({
       setBusy(false);
     }
   }
-  const flow = state?.managed;
+
   return (
     <>
       <IconButton
@@ -146,11 +146,12 @@ export function GitReview({
                     <input
                       type="checkbox"
                       disabled={locked || ![' ', '?'].includes(status[0])}
-                      checked={paths.includes(path)}
+                      checked={paths.has(path)}
                       onChange={(e) => {
-                        select(
-                          e.target.checked ? [...paths, path] : paths.filter((p) => p !== path),
-                        );
+                        const next = new Set(paths);
+                        if (e.target.checked) next.add(path);
+                        else next.delete(path);
+                        select(next);
                         show(undefined);
                       }}
                     />
@@ -160,8 +161,8 @@ export function GitReview({
                 ))}
                 <Button
                   size="sm"
-                  label={t('Review diff ({0})', paths.length)}
-                  isDisabled={locked || !paths.length}
+                  label={t('Review diff ({0})', paths.size)}
+                  isDisabled={locked || !paths.size}
                   onClick={() => void request('preview')}
                 />
                 {preview && (
@@ -184,64 +185,13 @@ export function GitReview({
                     </div>
                   </>
                 )}
-                {!flow ? (
-                  <p>{t('To push and open a PR, create a new branch here before committing.')}</p>
-                ) : (
-                  <>
-                    <div className="git-row">
-                      <span>
-                        origin/{state.branch} → {flow.base}
-                      </span>
-                      <Button
-                        size="sm"
-                        label={t('Push branch')}
-                        isDisabled={
-                          locked || state.head === flow.start || flow.pushed === state.head
-                        }
-                        onClick={async () => {
-                          const question = t(
-                            'Push commits {0}…{1} to origin/{2}?',
-                            flow.start.slice(0, 8),
-                            state.head.slice(0, 8),
-                            state.branch,
-                          );
-                          // The request carries this render's revision; the server rejects a newer one.
-                          if (await confirmAction({ question, action: t('Push branch') }))
-                            await request('push');
-                        }}
-                      />
-                    </div>
-                    {flow.url ? (
-                      <a href={flow.url} target="_blank" rel="noreferrer">
-                        {t('View pull request')}
-                      </a>
-                    ) : (
-                      <div className="git-row">
-                        <input
-                          aria-label={t('Pull request title')}
-                          placeholder={t('Pull request title')}
-                          disabled={locked}
-                          value={title}
-                          onChange={(e) => setTitle(e.target.value)}
-                        />
-                        <Button
-                          size="sm"
-                          label={t('Create PR')}
-                          isDisabled={locked || flow.pushed !== state.head || !title.trim()}
-                          onClick={async () => {
-                            const question = t(
-                              'Open a GitHub PR from {0} into {1}?',
-                              state.branch,
-                              flow.base,
-                            );
-                            if (await confirmAction({ question, action: t('Create PR') }))
-                              await request('pr', title);
-                          }}
-                        />
-                      </div>
-                    )}
-                  </>
-                )}
+                <BranchActions
+                  state={state}
+                  locked={locked}
+                  title={title}
+                  setTitle={setTitle}
+                  request={request}
+                />
               </>
             )}
           </div>
@@ -258,6 +208,74 @@ export function GitReview({
           </footer>
         </div>
       </dialog>
+    </>
+  );
+}
+
+function BranchActions({
+  state,
+  locked,
+  title,
+  setTitle,
+  request,
+}: {
+  state: Status;
+  locked: boolean;
+  title: string;
+  setTitle: (value: string) => void;
+  request: (operation: 'push' | 'pr', text?: string) => Promise<void>;
+}) {
+  const t = useMessages();
+  const flow = state.managed;
+  if (!flow)
+    return <p>{t('To push and open a PR, create a new branch here before committing.')}</p>;
+  return (
+    <>
+      <div className="git-row">
+        <span>
+          origin/{state.branch} → {flow.base}
+        </span>
+        <Button
+          size="sm"
+          label={t('Push branch')}
+          isDisabled={locked || state.head === flow.start || flow.pushed === state.head}
+          onClick={async () => {
+            const question = t(
+              'Push commits {0}…{1} to origin/{2}?',
+              flow.start.slice(0, 8),
+              state.head.slice(0, 8),
+              state.branch,
+            );
+            // The request carries this render's revision; the server rejects a newer one.
+            if (await confirmAction({ question, action: t('Push branch') })) await request('push');
+          }}
+        />
+      </div>
+      {flow.url ? (
+        <a href={flow.url} target="_blank" rel="noreferrer">
+          {t('View pull request')}
+        </a>
+      ) : (
+        <div className="git-row">
+          <input
+            aria-label={t('Pull request title')}
+            placeholder={t('Pull request title')}
+            disabled={locked}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+          <Button
+            size="sm"
+            label={t('Create PR')}
+            isDisabled={locked || flow.pushed !== state.head || !title.trim()}
+            onClick={async () => {
+              const question = t('Open a GitHub PR from {0} into {1}?', state.branch, flow.base);
+              if (await confirmAction({ question, action: t('Create PR') }))
+                await request('pr', title);
+            }}
+          />
+        </div>
+      )}
     </>
   );
 }
