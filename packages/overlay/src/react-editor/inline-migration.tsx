@@ -196,71 +196,74 @@ export function InlineMigration({
             />
           </header>
           <div className="staged-review" aria-busy={busy}>
-            {!review && (
-              <BaseRulePicker
-                base={base}
-                allowNew={stylesheets.length > 0}
-                busy={busy}
-                choice={choice}
-                setChoice={setChoice}
-              />
-            )}
-            {!review && choice === newRule && (
+            {review ? (
+              review.files.length ? (
+                <SourceDiff files={review.files} />
+              ) : (
+                <p>{t('No source changes.')}</p>
+              )
+            ) : (
               <>
-                <Selector
-                  label={t('Stylesheet')}
-                  size="sm"
-                  width="100%"
-                  value={file}
-                  isDisabled={busy}
-                  options={stylesheets.map((value) => ({ value, label: value }))}
-                  onChange={(value) => {
-                    setStylesheet(value ?? '');
-                    setClassChoice('');
-                  }}
+                <BaseRulePicker
+                  base={base}
+                  allowNew={stylesheets.length > 0}
+                  busy={busy}
+                  choice={choice}
+                  setChoice={setChoice}
                 />
-                {file && (
-                  <Selector
-                    label={t('Class for new rule')}
-                    size="sm"
-                    width="100%"
-                    value={selector}
-                    isDisabled={busy}
-                    options={[
-                      { value: newClass, label: t('New class for this layer') },
-                      ...mediaClasses.map((value) => ({ value, label: t('Reuse {0}', value) })),
-                    ]}
-                    onChange={(value) => setClassChoice(value ?? '')}
-                  />
-                )}
-              </>
-            )}
-            {!review && source && (
-              <fieldset className="inline-migration-fields" disabled={busy}>
-                <legend>{t('Declarations to move')}</legend>
-                {Object.entries(source.declarations).map(([property, value]) => (
-                  <label key={property}>
-                    <input
-                      type="checkbox"
-                      checked={keys.has(property)}
-                      onChange={(event) => {
-                        const next = new Set(keys);
-                        if (event.currentTarget.checked) next.add(property);
-                        else next.delete(property);
-                        setKeys(next);
+                {choice === newRule && (
+                  <>
+                    <Selector
+                      label={t('Stylesheet')}
+                      size="sm"
+                      width="100%"
+                      value={file}
+                      isDisabled={busy}
+                      options={stylesheets.map((value) => ({ value, label: value }))}
+                      onChange={(value) => {
+                        setStylesheet(value ?? '');
+                        setClassChoice('');
                       }}
                     />
-                    <code>
-                      {camelToKebab(property)}: {value}
-                    </code>
-                  </label>
-                ))}
-              </fieldset>
-            )}
-            {review?.files.length ? (
-              <SourceDiff files={review.files} />
-            ) : (
-              review && <p>{t('No source changes.')}</p>
+                    {file && (
+                      <Selector
+                        label={t('Class for new rule')}
+                        size="sm"
+                        width="100%"
+                        value={selector}
+                        isDisabled={busy}
+                        options={[
+                          { value: newClass, label: t('New class for this layer') },
+                          ...mediaClasses.map((value) => ({ value, label: t('Reuse {0}', value) })),
+                        ]}
+                        onChange={(value) => setClassChoice(value ?? '')}
+                      />
+                    )}
+                  </>
+                )}
+                {source && (
+                  <fieldset className="inline-migration-fields" disabled={busy}>
+                    <legend>{t('Declarations to move')}</legend>
+                    {Object.entries(source.declarations).map(([property, value]) => (
+                      <label key={property}>
+                        <input
+                          type="checkbox"
+                          checked={keys.has(property)}
+                          onChange={(event) => {
+                            const next = new Set(keys);
+                            if (event.currentTarget.checked) next.add(property);
+                            else next.delete(property);
+                            setKeys(next);
+                          }}
+                        />
+                        <code>
+                          {camelToKebab(property)}: {value}
+                        </code>
+                      </label>
+                    ))}
+                  </fieldset>
+                )}
+              </>
             )}
             {error && (
               <p className="staged-error" role="alert">
