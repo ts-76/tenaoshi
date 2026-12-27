@@ -7,7 +7,12 @@ import { GitReview } from './git-review.js';
 import { ImageAssets } from './image-assets.js';
 import { DesignTokens } from './design-tokens.js';
 import { PreviewAccess } from './preview-access.js';
-import { DetachedLivePreview, LivePreviewControl, useLivePreview } from './live-preview.js';
+import {
+  DetachedLivePreview,
+  LivePreviewControl,
+  previewSandbox,
+  useLivePreview,
+} from './live-preview.js';
 import { WatchAst } from './watch-ast.js';
 import { BoardMove } from './board-move.js';
 import { ViewportSizes } from './viewport-sizes.js';
@@ -1056,6 +1061,7 @@ function Canvas({
                       if (layout) checkScheme(e.currentTarget, layout.active, activePage?.scheme);
                     }}
                     key={boardRevision + ':' + (snapshot.previewReload?.revision ?? 0)}
+                    sandbox={previewSandbox(activeUrl)}
                     src={activeUrl}
                     title="App preview"
                     style={{
