@@ -73,8 +73,6 @@ function Impact({
   const [open, setOpen] = useState(false);
   const queried = useClassImpact(editor, rule, open && !preloaded);
   const { name, result } = preloaded ?? queried;
-  const live = result?.live;
-  const scan = result?.scan;
   return (
     <details
       className="shared-impact"
@@ -100,52 +98,8 @@ function Impact({
         <p role="status">{t('Checking preview and source…')}</p>
       ) : (
         <>
-          <p>
-            {live ? (
-              <>
-                {t('Preview snapshot')} ·{' '}
-                {live.path.replace(/^\/__tenaoshi_proxy__(?=\/|$)/, '') || '/'} · {live.width}px ·{' '}
-                {t(live.count === 1 ? '{0} class match' : '{0} class matches', live.count)}
-                {live.examples.length > 0 &&
-                  ' (' +
-                    live.examples.join(', ') +
-                    (live.count > live.examples.length ? ', …' : '') +
-                    ')'}
-                {!live.active && ' · ' + t('Media inactive')}
-              </>
-            ) : (
-              t('Preview unavailable')
-            )}
-          </p>
-          <p>
-            {scan ? (
-              <>
-                {t('Source candidates')} ·{' '}
-                {t(
-                  scan.sites.length === 1 ? '{0} literal JSX use' : '{0} literal JSX uses',
-                  scan.sites.length,
-                )}
-                {(scan.skipped > 0 || scan.limited) && (
-                  <>
-                    {' '}
-                    · {t('Partial scan · {0} skipped', scan.skipped)}{' '}
-                    {scan.limited && t('· scan limit reached')}
-                  </>
-                )}
-              </>
-            ) : (
-              t('Source scan unavailable')
-            )}
-          </p>
-          {scan && scan.sites.length > 0 && (
-            <ul>
-              {scan.sites.map((site, index) => (
-                <li key={index}>
-                  {site.file}:{site.line}
-                </li>
-              ))}
-            </ul>
-          )}
+          <PreviewImpact live={result.live} />
+          <SourceImpact scan={result.scan} />
           <p>
             {t(
               'Matches may be hidden or overridden. Other routes, states, dynamic classes and non-JSX sources are unverified. Reopen to refresh.',
@@ -154,5 +108,72 @@ function Impact({
         </>
       )}
     </details>
+  );
+}
+
+function PreviewImpact({ live }: { live: Result['live'] }) {
+  const t = useMessages();
+  return (
+    <p>
+      {live ? (
+        <>
+          {t('Preview snapshot')} · {live.path.replace(/^\/__tenaoshi_proxy__(?=\/|$)/, '') || '/'}{' '}
+          · {live.width}px ·{' '}
+          {t(live.count === 1 ? '{0} class match' : '{0} class matches', live.count)}
+          {live.examples.length > 0 &&
+            ' (' +
+              live.examples.join(', ') +
+              (live.count > live.examples.length ? ', …' : '') +
+              ')'}
+          {!live.active && ' · ' + t('Media inactive')}
+        </>
+      ) : (
+        t('Preview unavailable')
+      )}
+    </p>
+  );
+}
+
+function SourceImpact({ scan }: { scan: Result['scan'] }) {
+  const t = useMessages();
+  // Multiple JSX attributes can share a line. Only number occurrences within that location.
+  const occurrences = new Map<string, number>();
+  const locations = (scan?.sites ?? []).map(({ file, line }) => {
+    const location = file + ':' + line;
+    const occurrence = occurrences.get(location) ?? 0;
+    occurrences.set(location, occurrence + 1);
+    return { location, key: location + ':' + occurrence };
+  });
+  return (
+    <>
+      {' '}
+      <p>
+        {scan ? (
+          <>
+            {t('Source candidates')} ·{' '}
+            {t(
+              scan.sites.length === 1 ? '{0} literal JSX use' : '{0} literal JSX uses',
+              scan.sites.length,
+            )}
+            {(scan.skipped > 0 || scan.limited) && (
+              <>
+                {' '}
+                · {t('Partial scan · {0} skipped', scan.skipped)}{' '}
+                {scan.limited && t('· scan limit reached')}
+              </>
+            )}
+          </>
+        ) : (
+          t('Source scan unavailable')
+        )}
+      </p>
+      {locations.length > 0 && (
+        <ul>
+          {locations.map(({ key, location }) => (
+            <li key={key}>{location}</li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }

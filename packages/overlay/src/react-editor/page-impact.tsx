@@ -71,6 +71,11 @@ function Picker({
       });
     return () => controller.abort();
   }, [editor, path]);
+  // Comparison uses only the route and width, even when boards differ in theme or height.
+  const boards = new Map<string, PageLayout['pages'][number]>();
+  for (const page of layout?.pages ?? []) {
+    boards.set(JSON.stringify({ path: page.path, width: page.width }), page);
+  }
   const options = [
     ...new Set(
       [
@@ -112,8 +117,8 @@ function Picker({
             <option value="" disabled>
               {t('Choose a page')}
             </option>
-            {layout?.pages.map((page, index) => (
-              <option key={index} value={JSON.stringify(page)}>
+            {Array.from(boards, ([value, page]) => (
+              <option key={value} value={value}>
                 {page.path} · {page.width}px
               </option>
             ))}

@@ -29,7 +29,10 @@ async function runAcceptance() {
     join(root, 'index.html'),
     '<html><head></head><body><div id="app"></div><script type="module" src="/App.tsx"></script></body></html>',
   );
-  await writeFile(join(root, 'Other.tsx'), 'export default () => <aside className="chip"/>');
+  await writeFile(
+    join(root, 'Other.tsx'),
+    'export default () => <><aside className="chip"/><span className="chip"/></>',
+  );
   const implicitCss =
     '@scope { @container (min-width:1px) { :scope > .destination { grid-template-columns:48px 1fr } } }';
   await writeFile(join(root, 'implicit.css'), implicitCss);
@@ -642,6 +645,52 @@ async function runAcceptance() {
   await checkOrigin();
   for (const axis of ['x', 'y'])
     await page.locator('.canvas-guide[data-axis=' + axis + ']').press('Delete');
+  diagnostics.step('page impact candidates by route and width');
+  {
+    // Keep the light and dark 390px boards. Edit at 700px to target the base CSS rule.
+    await btn('Page boards').click();
+    await settings.getByLabel('Path 2').fill('/');
+    await btn('Add board').click();
+    await settings.getByLabel('Path 3').fill('/');
+    await settings.getByLabel('Width 3').fill('700');
+    await settings.getByRole('radio', { name: 'Edit Board 3', exact: true }).check();
+    await btn('Apply boards').click();
+    await settings.waitFor({ state: 'hidden' });
+    assert.equal(
+      await pollPreview(
+        () => child.evaluate((el) => el.offsetWidth),
+        (w) => w === 180,
+      ),
+      180,
+    );
+    await select('Static child');
+    await page.locator('.property-overview').filter({ hasText: 'app.css' }).waitFor();
+    const saveMode = page.getByLabel('Writeback mode');
+    await saveMode.selectOption('staged');
+    const field = page.getByRole('textbox', { name: 'Width', exact: true });
+    await field.fill('155');
+    await field.press('Enter');
+    await btn('Review changes').click();
+    const picker = page.getByRole('dialog', { name: 'Source changes' }).locator('.page-impact');
+    const candidates = picker.getByLabel('Page candidate');
+    await candidates.waitFor();
+    assert.deepEqual(
+      (await candidates.locator('option').allTextContents()).filter((label) =>
+        label.startsWith('/ · '),
+      ),
+      ['/ · 390px', '/ · 700px'],
+    );
+    await candidates.selectOption({ label: '/ · 390px' });
+    const size = picker.getByLabel('Width (px)');
+    assert.equal(await size.inputValue(), '390');
+    await size.fill('768');
+    await candidates.selectOption({ label: '/' });
+    assert.equal(await size.inputValue(), '768');
+    await btn('Discard changes').click();
+    await saveMode.selectOption('instant');
+    await expectFile(css, 'app.css');
+    console.log('PASS page impact deduplicates themes, retains widths and preserves manual width');
+  }
   await btn('Page boards').click();
   await btn('Exit page boards').click();
   await page.locator('.comparison-board').waitFor({ state: 'detached' });
@@ -1022,7 +1071,9 @@ async function runAcceptance() {
   await details.locator('> summary').click();
   await details.locator('.shared-impact summary').click();
   await details.getByText(/390px · 2 class matches/).waitFor();
-  await details.getByText('Other.tsx:1').waitFor();
+  const detailsSites = details.locator('.shared-impact').getByText('Other.tsx:1', { exact: true });
+  await detailsSites.first().waitFor();
+  assert.equal(await detailsSites.count(), 2);
   await details.locator('> summary').click();
   await frame.locator('#also').evaluate((el) => el.remove());
   await expectFile(css, 'app.css');
@@ -1096,7 +1147,9 @@ async function runAcceptance() {
   const review = page.getByRole('dialog', { name: 'Source changes' });
   await review.locator('.shared-impact summary').click();
   await review.getByText(/1 class match /).waitFor();
-  await review.getByText('Other.tsx:1').waitFor();
+  const reviewSites = review.locator('.shared-impact').getByText('Other.tsx:1', { exact: true });
+  await reviewSites.first().waitFor();
+  assert.equal(await reviewSites.count(), 2);
   await btn('Discard changes').click();
   await draft.waitFor({ state: 'hidden' });
   assert.ok(!(await history.innerText()).includes('201px'));
