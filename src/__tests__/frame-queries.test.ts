@@ -132,10 +132,10 @@ test('the bridge answers a query from the editor with the same id', () => {
       ResizeObserver: window.ResizeObserver,
     },
   );
-  const message = (origin: string) => ({
+  const message = (origin: string, id = 7, query = 'first-container') => ({
     source: parent,
     origin,
-    data: { type: 'tenaoshi:query', id: 7, query: 'first-container', payload: {} },
+    data: { type: 'tenaoshi:query', id, query, payload: {} },
   });
   for (const listener of listeners.message || []) listener(message('http://evil.test'));
   expect(sent.filter((item) => item.type === 'tenaoshi:query-result')).toEqual([]);
@@ -148,6 +148,16 @@ test('the bridge answers a query from the editor with the same id', () => {
       result: { parentId: 'App.tsx:3:5' },
     },
   ]);
+
+  const updated = element('section', 'App.tsx:8:3');
+  document.querySelectorAll = () => [updated];
+  for (const listener of listeners.message || [])
+    listener(message('http://127.0.0.1:5173', 8, 'sources'));
+  expect(sent.at(-1)).toMatchObject({
+    type: 'tenaoshi:query-result',
+    id: 8,
+    result: ['App.tsx:8:3'],
+  });
 });
 
 test('a point inside the single selected container targets it, even under another element', () => {
