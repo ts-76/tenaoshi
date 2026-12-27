@@ -7,7 +7,15 @@ import {
   summarizeDestination,
 } from './destination-summary.js';
 import type { EditBlock } from './edit-recovery.js';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Selector } from '@astryxdesign/core/Selector';
 import {
@@ -435,7 +443,12 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
   const [found, setFound] = useState<ScopeResult>();
   const [choice, setChoice] = useState<{ layer: string; value: string }>();
 
+  const direction = selection?.styles.direction;
+  const writingMode = selection?.styles.writingMode;
+  const readSelection = useEffectEvent(() => selection);
+
   useEffect(() => {
+    const selection = readSelection();
     if (!selection || !instance || !request) return;
     const controller = new AbortController();
     const { signal } = controller;
@@ -467,7 +480,7 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
           matchedRules,
           cascadeIncomplete: preview?.cascadeIncomplete,
         },
-        selection.styles,
+        { direction, writingMode },
         (names) => editor.declarationTrace(instance, names, state, signal),
       );
       if (signal.aborted) return;
@@ -490,7 +503,16 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
       });
     })();
     return () => controller.abort();
-  }, [editor, instance, request, width, state, snapshot.previewStylesRevision]);
+  }, [
+    editor,
+    instance,
+    request,
+    width,
+    state,
+    snapshot.previewStylesRevision,
+    direction,
+    writingMode,
+  ]);
 
   const result = found?.request === request ? found : undefined;
   const destinations = result?.rules ?? noRules;

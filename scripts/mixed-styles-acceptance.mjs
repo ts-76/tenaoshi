@@ -19,6 +19,7 @@ const styles = stylex.create({ card: { width: 180 } })
 createRoot(document.querySelector('#app')).render(<main>
   <div className="layout row">Layout sample</div>
   <div className="card w-12 hover:w-16">Utility</div>
+  <div className="flow-mixed w-12">Mixed flow</div>
   <div className="responsive w-12 hover:w-16">Responsive</div>
   <div className="early w-12">Earlier</div>
   <div className="staged-low staged-high">Staged destination</div>
@@ -31,7 +32,7 @@ createRoot(document.querySelector('#app')).render(<main>
 const css =
   '.responsive { width: 120px; }\n@media (max-width: 480px) { .responsive { height: 25px; } }\n@media (max-width: 480px) { .early { height: 30px; } }\n.early { width: 120px; }\n.card { width: 120px; }\n@media (max-width: 480px) { .card { width: 96px; } }\n.layout { width: 180px; }\n.staged-high { width: 87px; height: 39px; }\n@media (min-width: calc(1em + 600px)) { main .staged-low { width: 82px; } .staged-high { width: 93px !important; height: 39px; } }\n.staged-portrait { width: 190px; }\n@media (max-width: 600px) and (orientation: portrait) and (max-height: 875px) { .staged-portrait { width: 90px; } }\n' +
   '.flow-width { width: 70px; }\n.flow-alias { block-size: 90px; }\n.direction-left { padding-left: 12px; }\n.direction-alias { padding-inline-end: 16px; }\n@media (min-width: 800px) { .flow-host { writing-mode: vertical-rl; } .direction-host { direction: rtl; } }\n' +
-  '.variable-host { writing-mode: var(--review-mode, horizontal-tb); }\n.variable-width { width: 80px !important; }\n.variable-fallback { color: teal; }\n@media (min-width: 800px) { .variable-fallback { block-size: 78px; } }\n';
+  '.variable-host { writing-mode: var(--review-mode, horizontal-tb); }\n.variable-width { width: 80px !important; }\n.variable-fallback { color: teal; }\n@media (min-width: 800px) { .variable-fallback { block-size: 78px; } }\n.flow-mixed { block-size: 90px !important; }\n';
 const moduleCss = '.card { width: 140px; }\n';
 // Use fixed compiler output so the order can be reversed without installing a toolchain.
 const generated =
@@ -128,6 +129,21 @@ try {
     );
   }
   try {
+    await select('Mixed flow');
+    await width.focus();
+    await saveTo('Tailwind');
+    await width.fill('53');
+    const mixedFlow = frame.locator('.flow-mixed');
+    await mixedFlow.evaluate((el) => {
+      el.style.width = '64px';
+    });
+    await details.getByText('64px', { exact: true }).first().waitFor();
+    assert.equal(await width.inputValue(), '53');
+    await mixedFlow.evaluate((el) => {
+      el.style.removeProperty('width');
+      el.style.writingMode = 'vertical-rl';
+    });
+    await saveTo('.flow-mixed');
     await select('Layout sample');
     await saveTo('app.css');
     const display = page.getByRole('combobox', { name: 'Display', exact: true });
