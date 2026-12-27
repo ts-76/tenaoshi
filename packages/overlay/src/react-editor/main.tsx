@@ -1286,6 +1286,58 @@ function Canvas({
   );
 }
 
+function HistoryRestore({
+  editor,
+  snapshot,
+  target,
+  result,
+}: {
+  editor: EditorSession;
+  snapshot: Snapshot;
+  target: string;
+  result?: import('@tenaoshi/core').SourcePreviewResult;
+}) {
+  const t = useMessages();
+  const { stack, currentIndex } = snapshot.history ?? { stack: [], currentIndex: -1 };
+  const index = target === 'start' ? -1 : stack.findIndex((entry) => entry.id === target);
+  if ((target !== 'start' && index < 0) || index === currentIndex) return null;
+  const between = stack.slice(Math.min(index, currentIndex) + 1, Math.max(index, currentIndex) + 1);
+  if (!between.length) return null;
+  return (
+    <>
+      <p>
+        {index < currentIndex ? t('Undo') : t('Redo')} {between.length} steps ·{' '}
+        {[...new Set(between.flatMap((e) => e.diffs.map((d) => d.file)))].join(', ')}
+      </p>
+      {result ? (
+        result.success ? (
+          <SourceDiff files={result.files} />
+        ) : (
+          <p role="alert">
+            {result.error} Review affected files in your code editor before restoring.
+          </p>
+        )
+      ) : (
+        <p role="status">{t('Preparing restore diff…')}</p>
+      )}
+      <button
+        disabled={
+          !result ||
+          (!result.success && result.code !== 'PREVIEW_LIMIT') ||
+          snapshot.connection !== 'ready' ||
+          snapshot.saving ||
+          snapshot.hasDraft ||
+          snapshot.interacting ||
+          !snapshot.previewReady
+        }
+        onClick={() => void editor.changeHistory(index < currentIndex ? 'undo' : 'redo', index)}
+      >
+        {t('Restore selected point')}{' '}
+      </button>
+    </>
+  );
+}
+
 function HistoryPanel({ editor, snapshot }: { editor: EditorSession; snapshot: Snapshot }) {
   const t = useMessages();
 
@@ -1321,9 +1373,6 @@ function HistoryPanel({ editor, snapshot }: { editor: EditorSession; snapshot: S
       .catch((error) => ({ success: false as const, error: String(error) }));
     choose((current) => (current === request ? { ...request, result } : current));
   }
-  const index = target === 'start' ? -1 : stack.findIndex((entry) => entry.id === target);
-  const valid = target === 'start' || index >= 0;
-  const between = stack.slice(Math.min(index, currentIndex) + 1, Math.max(index, currentIndex) + 1);
   return (
     <details className="session-history" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>{t('History')}</summary>
@@ -1363,40 +1412,13 @@ function HistoryPanel({ editor, snapshot }: { editor: EditorSession; snapshot: S
             <small>{entry?.diffs.map((d) => d.file).join(', ')}</small>
           </button>
         ))}
-        {valid && between.length > 0 && (
-          <>
-            <p>
-              {index < currentIndex ? t('Undo') : t('Redo')} {between.length} steps ·{' '}
-              {[...new Set(between.flatMap((e) => e.diffs.map((d) => d.file)))].join(', ')}
-            </p>
-            {point?.result ? (
-              point.result.success ? (
-                <SourceDiff files={point.result.files} />
-              ) : (
-                <p role="alert">
-                  {point.result.error} Review affected files in your code editor before restoring.
-                </p>
-              )
-            ) : (
-              <p role="status">{t('Preparing restore diff…')}</p>
-            )}
-            <button
-              disabled={
-                !point?.result ||
-                (!point.result.success && point.result.code !== 'PREVIEW_LIMIT') ||
-                snapshot.connection !== 'ready' ||
-                snapshot.saving ||
-                snapshot.hasDraft ||
-                snapshot.interacting ||
-                !snapshot.previewReady
-              }
-              onClick={() =>
-                void editor.changeHistory(index < currentIndex ? 'undo' : 'redo', index)
-              }
-            >
-              {t('Restore selected point')}{' '}
-            </button>
-          </>
+        {target !== undefined && (
+          <HistoryRestore
+            editor={editor}
+            snapshot={snapshot}
+            target={target}
+            result={point?.result}
+          />
         )}
         {snapshot.actionError && <p role="alert">{notice(snapshot.actionError)}</p>}
       </section>
