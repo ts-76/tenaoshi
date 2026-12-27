@@ -19,6 +19,8 @@ const styles = stylex.create({ card: { width: 180 } })
 createRoot(document.querySelector('#app')).render(<main>
   <div className="layout row">Layout sample</div>
   <div className="card w-12 hover:w-16">Utility</div>
+  <div className="flow-mixed w-12">Mixed flow</div>
+  <div className="staged-flow w-12">Reviewed flow</div>
   <div className="responsive w-12 hover:w-16">Responsive</div>
   <div className="early w-12">Earlier</div>
   <div className="staged-low staged-high">Staged destination</div>
@@ -31,7 +33,7 @@ createRoot(document.querySelector('#app')).render(<main>
 const css =
   '.responsive { width: 120px; }\n@media (max-width: 480px) { .responsive { height: 25px; } }\n@media (max-width: 480px) { .early { height: 30px; } }\n.early { width: 120px; }\n.card { width: 120px; }\n@media (max-width: 480px) { .card { width: 96px; } }\n.layout { width: 180px; }\n.staged-high { width: 87px; height: 39px; }\n@media (min-width: calc(1em + 600px)) { main .staged-low { width: 82px; } .staged-high { width: 93px !important; height: 39px; } }\n.staged-portrait { width: 190px; }\n@media (max-width: 600px) and (orientation: portrait) and (max-height: 875px) { .staged-portrait { width: 90px; } }\n' +
   '.flow-width { width: 70px; }\n.flow-alias { block-size: 90px; }\n.direction-left { padding-left: 12px; }\n.direction-alias { padding-inline-end: 16px; }\n@media (min-width: 800px) { .flow-host { writing-mode: vertical-rl; } .direction-host { direction: rtl; } }\n' +
-  '.variable-host { writing-mode: var(--review-mode, horizontal-tb); }\n.variable-width { width: 80px !important; }\n.variable-fallback { color: teal; }\n@media (min-width: 800px) { .variable-fallback { block-size: 78px; } }\n';
+  '.variable-host { writing-mode: var(--review-mode, horizontal-tb); }\n.variable-width { width: 80px !important; }\n.variable-fallback { color: teal; }\n@media (min-width: 800px) { .variable-fallback { block-size: 78px; } }\n.flow-mixed { block-size: 90px !important; }\n.staged-flow { inline-size: 80px !important; block-size: 90px !important; }\n';
 const moduleCss = '.card { width: 140px; }\n';
 // Use fixed compiler output so the order can be reversed without installing a toolchain.
 const generated =
@@ -128,6 +130,40 @@ try {
     );
   }
   try {
+    await select('Mixed flow');
+    await width.focus();
+    await saveTo('Tailwind');
+    await width.fill('53');
+    const mixedFlow = frame.locator('.flow-mixed');
+    await mixedFlow.evaluate((el) => {
+      el.style.width = '64px';
+    });
+    await details.getByText('64px', { exact: true }).first().waitFor();
+    assert.equal(await width.inputValue(), '53');
+    await mixedFlow.evaluate((el) => {
+      el.style.removeProperty('width');
+      el.style.writingMode = 'vertical-rl';
+    });
+    await saveTo('.flow-mixed');
+    const mixedWidth = (expected) =>
+      pollPreview(
+        () => mixedFlow.evaluate((el) => el.offsetWidth),
+        (value) => value === expected,
+      );
+    assert.equal(await mixedWidth(90), 90);
+    await width.fill('101');
+    await width.press('Enter');
+    await files(css.replace('block-size: 90px !important', 'block-size: 101px !important'));
+    assert.equal(await mixedWidth(101), 101);
+    await mixedFlow.evaluate((el) => el.ownerDocument.defaultView.location.reload());
+    assert.equal(await mixedWidth(48), 48);
+    await mixedFlow.evaluate((el) => {
+      el.style.writingMode = 'vertical-rl';
+    });
+    assert.equal(await mixedWidth(101), 101);
+    await button('Undo').click();
+    await files();
+    assert.equal(await mixedWidth(90), 90);
     await select('Layout sample');
     await saveTo('app.css');
     const display = page.getByRole('combobox', { name: 'Display', exact: true });
@@ -456,6 +492,49 @@ try {
     await files(css.replace('93px !important; height: 39px;', '104px !important; height: 49px;'));
     await button('Undo').click();
     await files();
+
+    await choose('Viewport', 'Desktop');
+    await select('Reviewed flow');
+    await width.focus();
+    await saveTo('.staged-flow');
+    const reviewedFlow = frame.locator('.staged-flow');
+    const flowCss = css.replace('inline-size: 80px !important', 'inline-size: 101px !important');
+    await width.fill('101');
+    await width.press('Enter');
+    await button('Review changes').click();
+    await review.getByText('1 staged edit', { exact: true }).waitFor();
+    await reviewedFlow.evaluate((el) => {
+      el.style.writingMode = 'vertical-rl';
+    });
+    await apply.click();
+    await confirm.getByText(/Reviewed: .*inline-size/).waitFor();
+    await confirm.getByText(/Current: .*block-size/).waitFor();
+    await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await files();
+    await apply.click();
+    await confirm.getByRole('button', { name: 'Apply reviewed diff' }).click();
+    await review.waitFor({ state: 'hidden' });
+    await files(flowCss);
+    assert.equal(await reviewedFlow.evaluate((el) => el.offsetWidth), 90);
+    await button('Undo').click();
+    await files();
+    await reviewedFlow.evaluate((el) => {
+      el.style.removeProperty('writing-mode');
+    });
+    await select('Reviewed flow');
+    await width.focus();
+    await saveTo('.staged-flow');
+    await width.fill('101');
+    await width.press('Enter');
+    await button('Review changes').click();
+    await review.getByText('1 staged edit', { exact: true }).waitFor();
+    await apply.click();
+    await review.waitFor({ state: 'hidden' });
+    assert.equal(await confirm.isVisible(), false);
+    await files(flowCss);
+    await button('Undo').click();
+    await files();
+    await choose('Viewport', 'iPhone 14');
 
     await select('Staged portrait');
     await saveTo('orientation: portrait');

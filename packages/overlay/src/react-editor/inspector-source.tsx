@@ -41,6 +41,7 @@ import {
   overlappingInlineDeclarations,
   equivalentProperties,
   inlineDeclarations,
+  kebabToCamel,
   inlineOverrides,
   editIsOverridden,
   previewOrigin,
@@ -405,7 +406,7 @@ type ScopeResult = {
   rules: CssDestination[];
   options: SourceOption[];
   matchedRules: InspectorRule[];
-  mixedRoutes: ReadonlyMap<string, string | null>;
+  mixedRoutes: NonNullable<DestinationContext['mixedRoutes']>;
   cascadeIncomplete?: boolean;
   stylesheets: string[];
   error?: string;
@@ -443,7 +444,12 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
   const [found, setFound] = useState<ScopeResult>();
   const [choice, setChoice] = useState<{ layer: string; value: string }>();
 
+  const direction = selection?.styles.direction;
+  const writingMode = selection?.styles.writingMode;
+  const readSelection = useEffectEvent(() => selection);
+
   useEffect(() => {
+    const selection = readSelection();
     if (!selection || !instance || !request) return;
     const controller = new AbortController();
     const { signal } = controller;
@@ -475,7 +481,7 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
           matchedRules,
           cascadeIncomplete: preview?.cascadeIncomplete,
         },
-        selection.styles,
+        { direction, writingMode },
         (names) => editor.declarationTrace(instance, names, state, signal),
       );
       if (signal.aborted) return;
@@ -498,7 +504,16 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
       });
     })();
     return () => controller.abort();
-  }, [editor, instance, request, width, state, snapshot.previewStylesRevision]);
+  }, [
+    editor,
+    instance,
+    request,
+    width,
+    state,
+    snapshot.previewStylesRevision,
+    direction,
+    writingMode,
+  ]);
 
   const result = found?.request === request ? found : undefined;
   const destinations = result?.rules ?? noRules;
@@ -696,7 +711,9 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
             ...(targetOnly && { targetOnly: true as const }),
             ...(blockedBy.length && { blockedBy }),
           };
-          group.styles[property] = value;
+          group.styles[
+            route.kind === 'css' && route.declaration ? kebabToCamel(route.declaration) : property
+          ] = value;
           if (stylexValue !== undefined) (group.stylexValues ??= {})[property] = stylexValue;
           groups.set(key, group);
         }

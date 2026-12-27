@@ -24,11 +24,27 @@ export type StyleDestination =
     }
   | { kind: 'tailwind'; breakpoint?: string; state?: StyleState }
   | { kind: 'stylex'; source: StylexStyleSource; condition: { pseudo?: string; media?: string } }
-  | { kind: 'css'; destination: CssDestination; appliedState?: StyleState };
+  | {
+      kind: 'css';
+      destination: CssDestination;
+      appliedState?: StyleState;
+      declaration?: string;
+    };
+
+export type MixedStyleRoute = string | { rule: string; declaration: string } | null;
+
+export function sameMixedStyleRoute(
+  left: MixedStyleRoute | undefined,
+  right: MixedStyleRoute | undefined,
+) {
+  if (!left || !right || typeof left === 'string' || typeof right === 'string')
+    return left === right;
+  return left.rule === right.rule && left.declaration === right.declaration;
+}
 
 export interface DestinationContext {
   preferred: string;
-  mixedRoutes?: ReadonlyMap<string, string | null>;
+  mixedRoutes?: ReadonlyMap<string, MixedStyleRoute>;
   tailwindScope?: string;
   width: number;
   state?: StyleState;
@@ -572,11 +588,21 @@ export function resolveStyleDestination(
   if (route === null) return;
   if (route === 'tailwind') return tailwind;
   if (route !== undefined) {
-    const winner = context.rules.find(({ rule }) => ruleKey(rule) === route);
+    const key = typeof route === 'string' ? route : route.rule;
+    const winner = context.rules.find(({ rule }) => ruleKey(rule) === key);
     if (!winner) return;
     // In a simulated state, an unlayered base declaration can still win
     // over a layered state utility. Only Auto has verified that exact source.
     const appliedState = state && !selectorStates(winner.rule.selector).length ? state : undefined;
+    if (typeof route !== 'string') {
+      const target: StyleDestination = {
+        kind: 'css',
+        destination: winner,
+        appliedState,
+        declaration: route.declaration,
+      };
+      return destinationReadOnly(target, property, state) ? undefined : target;
+    }
     const target = appliedState ? winner : cssTarget(winner, rules, state);
     const verified = (destination: CssDestination): StyleDestination =>
       appliedState ? { kind: 'css', destination, appliedState } : css(destination);
@@ -710,7 +736,10 @@ export function destinationReadOnly(
       return 'No authored :' + state + ' rule is available for this source.';
     if (!state && selectorStates(rule.selector).length)
       return 'Select the state for this authored rule.';
-    return source.readOnly?.[camelToKebab(property)] ?? source.readOnly?.[property];
+    return (
+      source.readOnly?.[destination.declaration ?? camelToKebab(property)] ??
+      source.readOnly?.[property]
+    );
   }
   if (destination.kind === 'stylex') {
     const value = destination.source.values.find(

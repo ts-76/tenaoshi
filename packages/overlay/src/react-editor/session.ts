@@ -51,6 +51,7 @@ import {
   newRuleKey,
   resolveNewRule,
   resolveStyleDestination,
+  sameMixedStyleRoute,
   ruleKey,
   unresolvedDestination,
   mixedStyleReason,
@@ -2391,7 +2392,7 @@ export function createEditorSession(
             const route = routes.get(property);
             if (
               liveRoute !== undefined &&
-              route === liveRoute &&
+              sameMixedStyleRoute(route, liveRoute) &&
               (route !== null || flow || !hasLogicalAlias(property))
             )
               routes.delete(property);
@@ -2583,8 +2584,20 @@ export function createEditorSession(
       destination = dedicatedInlineDestination(context, destination);
       if (!destination) throw new Error('Choose an authored stylesheet for this layer’s styles.');
     }
+    const declarations = new Map<string, string>();
     for (const property of properties) {
-      const reason = destinationReadOnly(destination, property, context.state);
+      const route =
+        destination.kind === 'css' ? resolveStyleDestination(routing, property) : undefined;
+      const matched =
+        route?.kind === 'css' &&
+        destination.kind === 'css' &&
+        route.destination === destination.destination
+          ? route
+          : destination;
+      const reason = destinationReadOnly(matched, property, context.state);
+      if (matched.kind === 'css' && matched.declaration && matched === route) {
+        declarations.set(property, matched.declaration);
+      }
       if (reason) throw new Error(reason);
     }
     const edited = new Set(properties.map(camelToKebab));
@@ -2733,9 +2746,10 @@ export function createEditorSession(
         create: boolean,
         baseOf?: { selector: string; media: string | null },
         priorities?: string[],
+        propertyNames?: ReadonlyMap<string, string>,
       ) => {
         for (const [index, [property, value]] of Object.entries(declarations).entries()) {
-          const name = camelToKebab(property);
+          const name = propertyNames?.get(property) ?? camelToKebab(property);
           edits.push(
             cssEdit(targetSource, selector, media, name, value, {
               ...(create &&
@@ -2803,7 +2817,16 @@ export function createEditorSession(
         destination !== original && original.kind === 'css'
           ? original.destination.source.important
           : undefined;
-      write(source, rule.selector, rule.media, values, createBase, undefined, priorities);
+      write(
+        source,
+        rule.selector,
+        rule.media,
+        values,
+        createBase,
+        undefined,
+        priorities,
+        declarations,
+      );
     }
     return edits;
   }
@@ -2922,7 +2945,10 @@ export function createEditorSession(
     if (context.preferred === 'auto' && context.matchedRules) {
       const mixedRoutes = await readRoutes(context);
       for (const property of properties) {
-        if (context.mixedRoutes && context.mixedRoutes.get(property) !== mixedRoutes.get(property))
+        if (
+          context.mixedRoutes &&
+          !sameMixedStyleRoute(context.mixedRoutes.get(property), mixedRoutes.get(property))
+        )
           throw new Error(mixedStyleReason);
       }
       context = { ...context, mixedRoutes };
@@ -3075,9 +3101,10 @@ export function createEditorSession(
     staged.stageMany(
       edits.map((edit) => ({
         edit,
-        destinations: checks.filter(({ property }) => {
+        destinations: checks.filter(({ property, description }) => {
           const { change } = edit;
-          if (change.type === 'css-rule') return change.value.property === camelToKebab(property);
+          if (change.type === 'css-rule')
+            return change.value.property === (description.declaration ?? camelToKebab(property));
           if (change.type === 'style') return Object.hasOwn(change.value, property);
           if (change.type === 'stylex') return Object.hasOwn(change.styles, property);
           return false;

@@ -11,6 +11,8 @@ import {
   authoredCssRules,
   propertyShorthands,
   ruleKey,
+  sameMixedStyleRoute,
+  type MixedStyleRoute,
   type DestinationContext,
 } from './style-destinations.js';
 
@@ -28,7 +30,7 @@ export async function mixedStyleRoutes(
   properties: readonly string[] = styleProperties,
   traceCssProperties?: ReadonlySet<string>,
 ) {
-  const routes = new Map<string, string | null>();
+  const routes = new Map<string, MixedStyleRoute>();
   const { sources, rules, matchedRules, width } = context;
   if (!sources || context.preferred !== 'auto') return routes;
   const classes = sources.tailwind.available ? sources.tailwind.classes : [];
@@ -79,7 +81,7 @@ export async function mixedStyleRoutes(
     if (methods.size > 1) requests.set(property, names);
   }
 
-  function identify(row: TraceDeclaration, property: string) {
+  function identify(row: TraceDeclaration, property: string, alias?: string): MixedStyleRoute {
     if (row.inline || row.property === 'all') return null;
     const matches = authoredCssRules(
       [
@@ -98,7 +100,11 @@ export async function mixedStyleRoutes(
     const css = mapped && rules.filter((item) => ruleKey(item.rule) === ruleKey(mapped.rule));
     if (css?.length) {
       if (row.readOnly || css.length !== 1 || css[0].source.readOnly?.[row.property]) return null;
-      return ruleKey(css[0].rule);
+      const rule = ruleKey(css[0].rule);
+      if (alias === row.property) {
+        return css[0].source.declarations[alias] == null ? null : { rule, declaration: alias };
+      }
+      return rule;
     }
     // A utility must name the exact authored class. A generated StyleX hash
     // alone cannot establish which stylex.create key emitted the declaration.
@@ -128,9 +134,13 @@ export async function mixedStyleRoutes(
       // The physical declaration wins regardless of flow only if it outranks
       // the entire set of possible aliases. A logical winner may not apply.
       if (!winner || (!flow && winner.row.property !== group[0])) return null;
-      return identify(winner.row, property);
+      const alias = flow && groups.length === 1 && group[1] !== group[0] ? group[1] : undefined;
+      return identify(winner.row, property, alias);
     });
-    routes.set(property, choices.every((choice) => choice === choices[0]) ? choices[0] : null);
+    routes.set(
+      property,
+      choices.every((choice) => sameMixedStyleRoute(choice, choices[0])) ? choices[0] : null,
+    );
   }
   return routes;
 }

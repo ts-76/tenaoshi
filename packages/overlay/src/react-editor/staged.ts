@@ -10,6 +10,7 @@ import {
   type SourcePreviewResult,
   type StagedConflict,
 } from '@tenaoshi/core';
+import type { MixedStyleRoute } from './style-destinations.js';
 import type { DestinationDescription } from './destination-summary.js';
 
 type Variant = { group: string; option: string };
@@ -71,7 +72,7 @@ export interface StagedDestinationCheck {
   tailwindScope?: string;
   property: string;
   inline: boolean;
-  liveRoute?: string | null;
+  liveRoute?: MixedStyleRoute;
   key: string;
   description: DestinationDescription;
 }
