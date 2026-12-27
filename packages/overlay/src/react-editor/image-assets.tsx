@@ -9,6 +9,186 @@ import type { EditorSession } from './session.js';
 import { imagePath } from './image-path.js';
 import './image-assets.css';
 
+type LocalImage = { file: File; url: string };
+
+function imageFileError(file: File | null, clipboard: boolean) {
+  if (clipboard && file && file.size > 512 * 1024) {
+    return 'Clipboard images must be at most 512 KiB. Use file upload for images up to 5 MiB.';
+  }
+  if (
+    !file ||
+    !/\.(png|jpe?g|webp|gif|avif)$/i.test(file.name) ||
+    !file.size ||
+    file.size > 5 * 1024 * 1024
+  ) {
+    return 'Choose one PNG, JPEG, WebP, GIF or AVIF image up to 5 MiB.';
+  }
+  return '';
+}
+
+async function prepareImage(
+  config: EditorConfig,
+  previewUrl: string,
+  src: string,
+  local?: LocalImage,
+): Promise<string> {
+  const preview = new Image();
+  preview.referrerPolicy = 'no-referrer';
+  preview.src = local?.url ?? new URL(src.slice(1), previewUrl).href;
+  await preview.decode();
+  let url = src;
+  if (local) {
+    const response = await fetch(config.annotationsUrl!, {
+      method: 'PUT',
+      headers: {
+        Authorization: 'Bearer ' + config.token,
+        'X-Tenaoshi-Image': encodeURIComponent(local.file.name),
+        'Content-Type': 'application/octet-stream',
+      },
+      body: local.file,
+    });
+    const result = await response.json();
+    if (!response.ok || typeof result.src !== 'string')
+      throw Error(result.error || 'Could not import image.');
+    url = result.src;
+  }
+  return url;
+}
+
+type ImageScan = { images: ReturnType<typeof imagePath>[]; limited: boolean };
+
+function ImageGallery({
+  scan,
+  query,
+  setQuery,
+  pending,
+  failed,
+  src,
+  previewUrl,
+  onChoose,
+  onFailure,
+}: {
+  scan?: ImageScan;
+  query: string;
+  setQuery(query: string): void;
+  pending: boolean;
+  failed: string[];
+  src: string;
+  previewUrl: string;
+  onChoose(url: string): void;
+  onFailure(url: string): void;
+}) {
+  const t = useMessages();
+  return (
+    <>
+      {' '}
+      {scan && (
+        <label>
+          {t('Search images by name')}{' '}
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+      )}
+      {scan?.limited && <p>{t('Only part of public/ is shown. The scan reached its limit.')}</p>}
+      <div className="image-grid">
+        {scan?.images
+          .filter(({ path }) => path.toLowerCase().includes(query.trim().toLowerCase()))
+          .map(({ url, path }) => (
+            <button
+              key={url}
+              type="button"
+              disabled={pending || failed.includes(url)}
+              aria-pressed={src === url}
+              onClick={() => {
+                onChoose(url);
+              }}
+            >
+              <img
+                alt=""
+                loading="lazy"
+                onError={() => onFailure(url)}
+                referrerPolicy="no-referrer"
+                src={new URL(url.slice(1), previewUrl).href}
+              />
+              {path.slice(1)}
+              {failed.includes(url) && t(' (unavailable)')}
+            </button>
+          ))}
+      </div>
+    </>
+  );
+}
+
+function ImageUpload({
+  markup,
+  target,
+  pending,
+  choose,
+  local,
+  embed,
+  onDecodeError,
+}: {
+  markup: string;
+  target?: Selection;
+  pending: boolean;
+  choose(file: File): void;
+  local?: LocalImage;
+  embed: boolean;
+  onDecodeError(): void;
+}) {
+  const t = useMessages();
+  const replace = target?.tag === 'img';
+  return markup ? (
+    <div className="image-upload">
+      <p>
+        {t('Insert into selected {0}', target?.tag ?? '')} · {target?.source}
+      </p>
+      <strong>{markup.trimStart().startsWith('<svg') ? 'SVG' : 'HTML'}</strong>
+      <pre style={{ whiteSpace: 'pre-wrap' }}>{markup}</pre>
+    </div>
+  ) : (
+    <div className="image-upload">
+      <label>
+        {t('Choose or drop an image · up to 5 MiB')}
+        <input
+          type="file"
+          accept=".png,.jpg,.jpeg,.gif,.webp,.avif"
+          disabled={pending}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) choose(file);
+            event.target.value = '';
+          }}
+        />
+      </label>
+      {local && (
+        <>
+          <img
+            src={local.url}
+            alt={t('Local preview')}
+            onError={() => {
+              onDecodeError();
+            }}
+          />
+          <p>
+            {embed
+              ? t(
+                  'Embed {0} in JSX · {1} bytes · no files overwritten',
+                  local.file.name,
+                  String(local.file.size),
+                )
+              : t('Save to {0}', 'public/assets/' + local.file.name)}
+          </p>
+          <p>
+            {t(replace ? 'Replace selected {0}' : 'Insert into selected {0}', target?.tag ?? '')} ·{' '}
+            {target?.source}
+          </p>
+          {!embed && <p>{t('Undo restores the JSX and keeps the imported file.')}</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
 export function ImageAssets({
   config,
   editor,
@@ -25,7 +205,7 @@ export function ImageAssets({
   useEffect(() => setHost(launch.current?.closest('.workbench') ?? document.body), []);
   const dialog = useRef<HTMLDialogElement>(null);
   const [target, setTarget] = useState<Selection>();
-  const [scan, setScan] = useState<{ images: { url: string; path: string }[]; limited: boolean }>();
+  const [scan, setScan] = useState<ImageScan>();
   const [failed, setFailed] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   const [embed, setEmbed] = useState(false);
@@ -36,7 +216,7 @@ export function ImageAssets({
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const replace = target?.tag === 'img';
-  const [local, setLocal] = useState<{ file: File; url: string }>();
+  const [local, setLocal] = useState<LocalImage>();
   useEffect(
     () => () => {
       if (local) URL.revokeObjectURL(local.url);
@@ -54,17 +234,9 @@ export function ImageAssets({
     setSrc('');
     setLocal(undefined);
     setError('');
-    if (clipboard && file && file.size > 512 * 1024) {
-      setError('Clipboard images must be at most 512 KiB. Use file upload for images up to 5 MiB.');
-      return;
-    }
-    if (
-      !file ||
-      !/\.(png|jpe?g|webp|gif|avif)$/i.test(file.name) ||
-      !file.size ||
-      file.size > 5 * 1024 * 1024
-    ) {
-      setError('Choose one PNG, JPEG, WebP, GIF or AVIF image up to 5 MiB.');
+    const problem = imageFileError(file, clipboard);
+    if (problem || !file) {
+      setError(problem);
       return;
     }
     setLocal({ file, url: URL.createObjectURL(file) });
@@ -131,26 +303,7 @@ export function ImageAssets({
         dialog.current?.close();
         return;
       }
-      const preview = new Image();
-      preview.referrerPolicy = 'no-referrer';
-      preview.src = local?.url ?? new URL(src.slice(1), editor.previewUrl).href;
-      await preview.decode();
-      let url = src;
-      if (local) {
-        const response = await fetch(config.annotationsUrl!, {
-          method: 'PUT',
-          headers: {
-            Authorization: 'Bearer ' + config.token,
-            'X-Tenaoshi-Image': encodeURIComponent(local.file.name),
-            'Content-Type': 'application/octet-stream',
-          },
-          body: local.file,
-        });
-        const result = await response.json();
-        if (!response.ok || typeof result.src !== 'string')
-          throw Error(result.error || 'Could not import image.');
-        url = result.src;
-      }
+      const url = await prepareImage(config, editor.previewUrl, src, local);
       await editor.writeImage(
         target,
         url,
@@ -218,96 +371,33 @@ export function ImageAssets({
               </header>
               <div className="staged-review" aria-busy={pending}>
                 {pending && <p role="status">{t('Working…')}</p>}
-                {markup ? (
-                  <div className="image-upload">
-                    <p>
-                      {t('Insert into selected {0}', target?.tag ?? '')} · {target?.source}
-                    </p>
-                    <strong>{markup.trimStart().startsWith('<svg') ? 'SVG' : 'HTML'}</strong>
-                    <pre style={{ whiteSpace: 'pre-wrap' }}>{markup}</pre>
-                  </div>
-                ) : (
-                  <div className="image-upload">
-                    <label>
-                      {t('Choose or drop an image · up to 5 MiB')}
-                      <input
-                        type="file"
-                        accept=".png,.jpg,.jpeg,.gif,.webp,.avif"
-                        disabled={pending}
-                        onChange={(event) => {
-                          const file = event.target.files?.[0];
-                          if (file) choose(file);
-                          event.target.value = '';
-                        }}
-                      />
-                    </label>
-                    {local && (
-                      <>
-                        <img
-                          src={local.url}
-                          alt={t('Local preview')}
-                          onError={() => {
-                            setError('Cannot decode this image. Choose another file.');
-                            setLocal(undefined);
-                          }}
-                        />
-                        <p>
-                          {embed
-                            ? t(
-                                'Embed {0} in JSX · {1} bytes · no files overwritten',
-                                local.file.name,
-                                String(local.file.size),
-                              )
-                            : t('Save to {0}', 'public/assets/' + local.file.name)}
-                        </p>
-                        <p>
-                          {t(
-                            replace ? 'Replace selected {0}' : 'Insert into selected {0}',
-                            target?.tag ?? '',
-                          )}{' '}
-                          · {target?.source}
-                        </p>
-                        {!embed && <p>{t('Undo restores the JSX and keeps the imported file.')}</p>}
-                      </>
-                    )}
-                  </div>
-                )}
-                {scan && (
-                  <label>
-                    {t('Search images by name')}{' '}
-                    <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
-                  </label>
-                )}
-                {scan?.limited && (
-                  <p>{t('Only part of public/ is shown. The scan reached its limit.')}</p>
-                )}
-                <div className="image-grid">
-                  {scan?.images
-                    .filter(({ path }) => path.toLowerCase().includes(query.trim().toLowerCase()))
-                    .map(({ url, path }) => (
-                      <button
-                        key={url}
-                        type="button"
-                        disabled={pending || failed.includes(url)}
-                        aria-pressed={src === url}
-                        onClick={() => {
-                          setLocal(undefined);
-                          setSrc(url);
-                          setError('');
-                        }}
-                      >
-                        <img
-                          alt=""
-                          loading="lazy"
-                          onError={() => setFailed((current) => [...current, url])}
-                          referrerPolicy="no-referrer"
-                          src={new URL(url.slice(1), editor.previewUrl).href}
-                        />
-                        {path.slice(1)}
-                        {failed.includes(url) && t(' (unavailable)')}
-                      </button>
-                    ))}
-                </div>
+                <ImageUpload
+                  markup={markup}
+                  target={target}
+                  pending={pending}
+                  choose={choose}
+                  local={local}
+                  embed={embed}
+                  onDecodeError={() => {
+                    setError('Cannot decode this image. Choose another file.');
+                    setLocal(undefined);
+                  }}
+                />
+                <ImageGallery
+                  scan={scan}
+                  query={query}
+                  setQuery={setQuery}
+                  pending={pending}
+                  failed={failed}
+                  src={src}
+                  previewUrl={editor.previewUrl}
+                  onChoose={(url) => {
+                    setLocal(undefined);
+                    setSrc(url);
+                    setError('');
+                  }}
+                  onFailure={(url) => setFailed((current) => [...current, url])}
+                />
               </div>
               <footer>
                 <div className="image-description">

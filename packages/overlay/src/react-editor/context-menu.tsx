@@ -105,7 +105,7 @@ export function ContextMenu({
     >
       {items.map(({ action, label, key, separated }) => (
         <Fragment key={action}>
-          {separated && <div className="tenaoshi-structure-separator" role="separator" />}
+          {separated && <hr className="tenaoshi-structure-separator" />}
           <button
             type="button"
             role="menuitem"

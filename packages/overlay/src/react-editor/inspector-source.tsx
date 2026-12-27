@@ -97,6 +97,72 @@ function editLabel(target?: StyleDestination) {
   }
 }
 
+function propertyWatchTarget(
+  editor: EditorSession,
+  selection: Selection,
+  context: DestinationContext,
+  property: StyleProperty,
+  destination?: StyleDestination,
+): WatchTarget | undefined {
+  const css = destination?.kind === 'css' ? destination.destination : undefined;
+  const key = camelToKebab(property);
+
+  if (css) {
+    const authored = [key, ...propertyShorthands(property)].find((name) =>
+      Object.hasOwn(css.source.declarations, name),
+    );
+    // Every declaration in this rule shares its selector and media condition.
+    const declaration = authored ?? Object.keys(css.source.declarations)[0];
+    if (declaration)
+      return {
+        kind: 'css',
+        file: css.source.file,
+        selector: css.rule.selector,
+        media: css.rule.media,
+        property: declaration,
+      };
+  } else if (destination?.kind === 'tailwind' || destination?.kind === 'stylex') {
+    const usage =
+      destination.kind === 'tailwind'
+        ? componentScope(tailwindScopeOptions(context.sources), context.tailwindScope).selected
+            ?.usage
+        : undefined;
+    return editor.watchJsx(
+      usage ? `${usage.file}:${usage.line}:${usage.column}` : selection.source,
+    );
+  }
+}
+
+function responsiveOverride(
+  editor: EditorSession,
+  context: DestinationContext,
+  property: StyleProperty,
+  access: NonNullable<FieldContext['styleAccess']>,
+  moving: boolean,
+  destination?: StyleDestination,
+) {
+  const css = destination?.kind === 'css' ? destination.destination : undefined;
+  const key = camelToKebab(property);
+  const base = css?.rule.media
+    ? context.rules.find(
+        ({ rule }) =>
+          rule.file === css.rule.file && rule.selector === css.rule.selector && !rule.media,
+      )
+    : css;
+  const value = css && editor.cssValues(css)[key];
+  const canRemove =
+    css?.rule.media &&
+    css.rule.matchesViewport &&
+    !context.state &&
+    !moving &&
+    !access.reason?.(property) &&
+    css.source.declarations[key] != null &&
+    value != null;
+  const shared =
+    canRemove && css?.rule.media && editor.sharedOverrideWidths(css.rule.media, context.width);
+  return { base, value, canRemove, shared };
+}
+
 function PropertyDetails({
   editor,
   disabled,
@@ -157,48 +223,15 @@ function PropertyDetails({
   const [error, setError] = useState('');
   const css = destination?.kind === 'css' ? destination.destination : undefined;
   const key = camelToKebab(property);
-  let graphTarget: WatchTarget | undefined;
-  if (css) {
-    const authored = [key, ...propertyShorthands(property)].find((name) =>
-      Object.hasOwn(css.source.declarations, name),
-    );
-    // Every declaration in this rule shares its selector and media condition.
-    const declaration = authored ?? Object.keys(css.source.declarations)[0];
-    if (declaration)
-      graphTarget = {
-        kind: 'css',
-        file: css.source.file,
-        selector: css.rule.selector,
-        media: css.rule.media,
-        property: declaration,
-      };
-  } else if (destination?.kind === 'tailwind' || destination?.kind === 'stylex') {
-    const usage =
-      destination.kind === 'tailwind'
-        ? componentScope(tailwindScopeOptions(context.sources), context.tailwindScope).selected
-            ?.usage
-        : undefined;
-    graphTarget = editor.watchJsx(
-      usage ? `${usage.file}:${usage.line}:${usage.column}` : selection.source,
-    );
-  }
-  const base = css?.rule.media
-    ? context.rules.find(
-        ({ rule }) =>
-          rule.file === css.rule.file && rule.selector === css.rule.selector && !rule.media,
-      )
-    : css;
-  const value = css && editor.cssValues(css)[key];
-  const canRemove =
-    css?.rule.media &&
-    css.rule.matchesViewport &&
-    !context.state &&
-    !moving &&
-    !access.reason?.(property) &&
-    css.source.declarations[key] != null &&
-    value != null;
-  const shared =
-    canRemove && css?.rule.media && editor.sharedOverrideWidths(css.rule.media, context.width);
+  const graphTarget = propertyWatchTarget(editor, selection, context, property, destination);
+  const { base, value, canRemove, shared } = responsiveOverride(
+    editor,
+    context,
+    property,
+    access,
+    moving,
+    destination,
+  );
   async function removeOverride() {
     setSaving(true);
     setError('');

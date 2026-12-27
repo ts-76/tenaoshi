@@ -33,6 +33,7 @@
   color: var(--editor-muted);
 }
 .tenaoshi-structure-separator {
+  border: 0;
   block-size: 1px;
   margin: 4px -4px;
   background: var(--editor-border);

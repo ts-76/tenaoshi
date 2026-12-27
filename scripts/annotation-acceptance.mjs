@@ -256,6 +256,12 @@ async function runAcceptance() {
   // The only consumer is the root itself. Inheriting --canvas must not
   // count body descendants as changed when their backgrounds stay clear.
   await page.getByRole('button', { name: 'Design tokens', exact: true }).click();
+  const canvasToken = tokens.getByRole('button', { name: /--canvas/ });
+  const canvasRow = await canvasToken.elementHandle();
+  await tokens.getByLabel('Filter tokens').fill('--canvas');
+  await tokens.getByRole('button', { name: /--accent/ }).waitFor({ state: 'hidden' });
+  assert.ok(await canvasToken.evaluate((row, original) => row === original, canvasRow));
+  await canvasRow.dispose();
   await tokens.getByRole('button', { name: /--canvas/ }).click();
   await tokens.getByLabel('New value').fill('#445566');
   await tokens.getByRole('button', { name: 'Review change' }).click();
@@ -1138,6 +1144,17 @@ async function runAcceptance() {
   assert.equal(await diagnostics.getByRole('checkbox', { checked: true }).count(), 2);
   await diagnostics.getByRole('checkbox', { name: /Hardcoded color · color: blue/ }).uncheck();
   assert.ok(await inline.getByRole('button', { name: 'Copy agent prompt (1)' }).isEnabled());
+  await inline.getByRole('button', { name: 'Rescan', exact: true }).click();
+  await diagnostics.getByRole('checkbox', { name: /Hardcoded color · color: blue/ }).waitFor();
+  assert.equal(await diagnostics.getByRole('checkbox', { checked: true }).count(), 0);
+  await selectAll.click();
+  await page.keyboard.press('Escape');
+  await inline.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: 'Find inline styles…', exact: true }).click();
+  await first.waitFor();
+  assert.equal(await rows.getByRole('checkbox', { checked: true }).count(), 0);
+  await inline.getByRole('button', { name: 'Diagnostics (2)' }).click();
+  await selectAll.click();
   await inline.getByRole('button', { name: 'Show all inline styles' }).click();
   assert.equal(await rows.getByRole('checkbox', { checked: true }).count(), 0);
   await selectAll.click();

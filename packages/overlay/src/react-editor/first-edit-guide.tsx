@@ -118,6 +118,28 @@ function readProgress(key: string): Progress {
   return { status: 'new' };
 }
 
+function activeStep(
+  snapshot: EditorSnapshot,
+  draft: ReturnType<EditorSession['staged']['getSnapshot']>,
+  saved: boolean,
+  historyChanged: boolean,
+) {
+  if (snapshot.connection !== 'ready' || !snapshot.previewReady) return 'connecting';
+  if (saved) return historyChanged ? 'history' : 'saved';
+  if (snapshot.interacting) return 'interaction';
+  if (snapshot.selectedIds.length > 1) return 'single';
+  if (!snapshot.selection) return 'select';
+  if (snapshot.selectionLocked) return 'locked';
+  if (snapshot.selection.sharedInstances !== 1) return 'shared';
+  if (!snapshot.sourceReady) return 'unavailable';
+  if (!draft.count) return 'change';
+  const { review } = draft;
+  if (review.status === 'loading') return 'preparing';
+  if (review.status === 'idle' || review.status === 'stale') return 'destination';
+  if (review.status !== 'ready' || review.conflict) return 'recover';
+  return review.files.length ? 'compare' : 'noChange';
+}
+
 export function useFirstEditGuide({
   editor,
   snapshot,
@@ -195,50 +217,24 @@ export function useFirstEditGuide({
   let instruction = text.intro;
   let action = null;
   if (active) {
-    if (snapshot.connection !== 'ready' || !snapshot.previewReady) {
-      instruction = text.connecting;
-    } else if (receipt) {
-      instruction = historyChanged ? text.history : text.saved;
-      if (!historyChanged)
-        action = (
-          <Button
-            label={text.undo}
-            size="sm"
-            isDisabled={snapshot.saving || !snapshot.history || snapshot.interacting}
-            onClick={() => void undo()}
-          />
-        );
-    } else if (snapshot.interacting) {
-      instruction = text.interaction;
-    } else if (snapshot.selectedIds.length > 1) {
-      instruction = text.single;
-    } else if (!snapshot.selection) {
-      instruction = text.select;
-    } else if (snapshot.selectionLocked) {
-      instruction = text.locked;
-    } else if (snapshot.selection.sharedInstances !== 1) {
-      instruction = text.shared;
-    } else if (!snapshot.sourceReady) {
-      instruction = text.unavailable;
-    } else if (!draft.count) {
-      instruction = text.change;
-      if (openProperties)
-        action = <Button label={text.properties} size="sm" onClick={openProperties} />;
-    } else if (draft.review.status === 'loading') {
-      instruction = text.preparing;
-    } else if (draft.review.status === 'idle' || draft.review.status === 'stale') {
-      instruction = text.destination;
+    const step = activeStep(snapshot, draft, !!receipt, !!historyChanged);
+    instruction = text[step];
+    if (step === 'saved') {
+      action = (
+        <Button
+          label={text.undo}
+          size="sm"
+          isDisabled={snapshot.saving || !snapshot.history || snapshot.interacting}
+          onClick={() => void undo()}
+        />
+      );
+    } else if (step === 'change' && openProperties) {
+      action = <Button label={text.properties} size="sm" onClick={openProperties} />;
+    } else if (step === 'destination') {
       action = <Button label={text.inspect} size="sm" onClick={() => void staged.review()} />;
-    } else if (
-      draft.review.status === 'ready' &&
-      !draft.review.conflict &&
-      !draft.review.files.length
-    ) {
-      instruction = text.noChange;
+    } else if (step === 'noChange') {
       action = <Button label={text.discard} size="sm" onClick={staged.discard} />;
-    } else {
-      instruction =
-        draft.review.status === 'ready' && !draft.review.conflict ? text.compare : text.recover;
+    } else if (step === 'compare' || step === 'recover') {
       action = (
         <Button label={text.review} size="sm" isDisabled={draft.applying} onClick={openReview} />
       );

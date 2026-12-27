@@ -25,7 +25,7 @@ type Duplicates = {
 type Site = { file: string; line: number; label: string; id: string | null };
 type Token = Site & { name: string; value: string; theme: boolean; kind?: string };
 type Scan = {
-  definitions: Token[];
+  definitions: (Token & { rowKey: string })[];
   migrations: (Site & { value: string; key: string })[];
   choices: Record<string, string[]>;
   uses: Record<string, Site[]>;
@@ -33,6 +33,271 @@ type Scan = {
   skipped: number;
 };
 const location = (site: Site) => site.file + ':' + site.line + ' · ' + site.label;
+
+type TokenRequestMode = 'scan' | 'duplicates' | 'preview' | 'apply';
+function tokenRequest(
+  mode: TokenRequestMode,
+  duplicates: boolean,
+  migrating: boolean,
+  target: string,
+  value: string,
+) {
+  if (mode === 'scan') return { action: 'scan-tokens' };
+  if (mode === 'duplicates') return { action: 'scan-duplicates' };
+  const apply = mode === 'apply';
+  if (duplicates) return { action: 'remove-duplicate', target, apply };
+  if (migrating) return { action: 'migrate-token', target, definition: value, apply };
+  return { action: 'edit-token', target, value, apply };
+}
+
+function MigrationFields({
+  scan,
+  pending,
+  target,
+  value,
+  onTarget,
+  onValue,
+}: {
+  scan: Scan;
+  pending: boolean;
+  target: string;
+  value: string;
+  onTarget(id: string): void;
+  onValue(value: string): void;
+}) {
+  const t = useMessages();
+  const literal = scan.migrations.find((item) => item.id === target);
+  const choices = literal
+    ? scan.definitions.filter((d) => d.id && scan.choices[literal.key].includes(d.id))
+    : [];
+  return (
+    <>
+      <label>
+        {t('CSS declaration')}
+        <select
+          disabled={pending}
+          value={target}
+          onChange={(e) => {
+            onTarget(e.target.value);
+          }}
+        >
+          <option value="" disabled>
+            {t('Choose a declaration')}
+          </option>
+          {scan.migrations.map((site) => (
+            <option key={site.id} value={site.id!}>
+              {location(site)} · {site.value}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        {t('Existing token')}
+        <select
+          disabled={!literal || pending}
+          value={value}
+          onChange={(e) => {
+            onValue(e.target.value);
+          }}
+        >
+          <option value="" disabled>
+            {t('Choose a token')}
+          </option>
+          {choices.map((d) => (
+            <option key={d.id} value={d.id!}>
+              var({d.name}) · {d.value} · {location(d)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p>
+        {t(
+          'Only tokens in the same stylesheet are shown. Check for runtime overrides before applying.',
+        )}
+      </p>
+    </>
+  );
+}
+
+function ScanNotice({ scan }: { scan?: Scan }) {
+  const t = useMessages();
+  if (!scan || (!scan.limited && !scan.skipped)) return null;
+  return (
+    <p>
+      {t('Partial scan · {0} skipped', scan.skipped)}{' '}
+      {scan.limited ? t('· scan limit reached') : ''}
+    </p>
+  );
+}
+
+function DuplicateChoices({
+  duplicates,
+  pending,
+  target,
+  onTarget,
+}: {
+  duplicates: Duplicates;
+  pending: boolean;
+  target: string;
+  onTarget(id: string): void;
+}) {
+  const t = useMessages();
+  return (
+    <>
+      {' '}
+      {(duplicates.limited || duplicates.skipped > 0) && (
+        <p>{t('Partial scan. Some files or matches are omitted.')}</p>
+      )}
+      {!duplicates.items.length && <p>{t('No duplicate declarations found.')}</p>}
+      {duplicates.items.map((item) => (
+        <label
+          key={item.id ?? JSON.stringify([item.file, item.earlier, item.later])}
+          className="duplicate-choice"
+        >
+          <input
+            type="radio"
+            name="css-duplicate"
+            disabled={!item.id || pending}
+            checked={item.id === target}
+            onChange={() => {
+              onTarget(item.id!);
+            }}
+          />
+          <span>
+            <strong>{item.selector}</strong> · <code>{item.declaration}</code>
+            <small>
+              {item.file} ·{' '}
+              {item.id
+                ? t('Remove {0} · Keep {1}', item.earlier, item.later)
+                : t('Read only · {0} and {1}', item.earlier, item.later)}
+            </small>
+          </span>
+        </label>
+      ))}
+    </>
+  );
+}
+
+function TokenEditor({
+  token,
+  sites,
+  scan,
+  target,
+  value,
+  pending,
+  disabled,
+  files,
+  impactContext,
+  onAllow,
+  onTarget,
+  onValue,
+}: {
+  token: Token;
+  sites: Site[];
+  scan?: Scan;
+  target: string;
+  value: string;
+  pending: boolean;
+  disabled: boolean;
+  files?: SourcePreviewFile[];
+  impactContext: ImpactContext;
+  onAllow(id: string): void;
+  onTarget(id: string): void;
+  onValue(value: string): void;
+}) {
+  const t = useMessages();
+  return (
+    <>
+      <p>
+        {t('Current value')} · {token.value}
+      </p>
+      {token.id && target === token.id && (
+        <details>
+          <summary>{t('MCP permission · proposals by default')}</summary>
+          <p>
+            {t(
+              'Allow one direct change to this definition and all its uses. Give the agent the exact label below for apply_permitted_token. The permission ends after one attempt, after 60 seconds or on disconnect. Independent of preview sharing. External agents retain their own filesystem permissions.',
+            )}
+          </p>
+          <button
+            disabled={disabled}
+            onClick={() => {
+              onAllow(token.id!);
+            }}
+          >
+            {t('Allow for 60 seconds')} · {token.name} · {token.file}:{token.line}
+          </button>
+        </details>
+      )}
+      {!token.id && (
+        <p>
+          {t(
+            'This definition is read-only. Dynamic or scoped definitions must be edited in source.',
+          )}
+        </p>
+      )}
+      <label>
+        {t('Apply to')}
+        <select
+          disabled={pending}
+          value={target}
+          onChange={(e) => {
+            onTarget(e.target.value);
+          }}
+        >
+          <option value={token.id ?? ''} disabled={!token.id}>
+            {t('Shared definition')} · {location(token)}
+          </option>
+          {sites.map((site, index) => (
+            <option key={index} disabled={!site.id} value={site.id ?? 'readonly-' + index}>
+              {t('One reference')} · {location(site)}
+              {site.id ? '' : t(' (read-only)')}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p>
+        {target === token.id
+          ? t('Changes the definition for all consumers, including uses outside this scan.')
+          : t(
+              'Replaces only this source reference with a literal. Repeated instances share that source.',
+            )}
+      </p>
+      <label>
+        {t('New value')}
+        <input
+          value={value}
+          placeholder={t('#2563eb or 1rem')}
+          disabled={!target || pending}
+          onChange={(e) => {
+            onValue(e.target.value);
+          }}
+        />
+      </label>
+      {(!files || target !== token.id) && (
+        <p>
+          {t(
+            'Preview impact unverified · Inheritance and overrides may change which definition applies. Other routes and dynamic uses may be missing.',
+          )}
+        </p>
+      )}
+      <ScanNotice scan={scan} />
+      {files && target === token.id && <PageImpact context={impactContext} files={files} />}
+      {files && <SourceDiff files={files} />}
+      <p>
+        {t(
+          sites.length === 1
+            ? 'Source candidates at scan time · {0} name match across all definitions'
+            : 'Source candidates at scan time · {0} name matches across all definitions',
+          sites.length,
+        )}
+      </p>
+      {sites.map((site, index) => (
+        <p key={index}>{location(site)}</p>
+      ))}
+    </>
+  );
+}
 
 export function DesignTokens({
   impactContext,
@@ -69,7 +334,7 @@ export function DesignTokens({
     setFiles(undefined);
     setError('');
   }
-  async function request(mode: 'scan' | 'duplicates' | 'preview' | 'apply') {
+  async function request(mode: TokenRequestMode) {
     if (pending || disabled) return;
     setPending(true);
     setError('');
@@ -77,22 +342,21 @@ export function DesignTokens({
       const response = await fetch(config.annotationsUrl!, {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + config.token, 'Content-Type': 'application/json' },
-        body: JSON.stringify(
-          mode === 'scan'
-            ? { action: 'scan-tokens' }
-            : mode === 'duplicates'
-              ? { action: 'scan-duplicates' }
-              : duplicates
-                ? { action: 'remove-duplicate', target, apply: mode === 'apply' }
-                : migrating
-                  ? { action: 'migrate-token', target, definition: value, apply: mode === 'apply' }
-                  : { action: 'edit-token', target, value, apply: mode === 'apply' },
-        ),
+        body: JSON.stringify(tokenRequest(mode, !!duplicates, migrating, target, value)),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not load tokens.');
-      if (mode === 'scan') setScan(result);
-      else if (mode === 'duplicates') setDuplicates(result);
+      if (mode === 'scan') {
+        // Read-only declarations can share a file, line and name. Use the position
+        // in this immutable scan, before filtering, when no edit ID is available.
+        setScan({
+          ...result,
+          definitions: result.definitions.map((item: Token, position: number) => ({
+            ...item,
+            rowKey: item.id ?? 'readonly-' + position,
+          })),
+        });
+      } else if (mode === 'duplicates') setDuplicates(result);
       else if (mode === 'preview') {
         if (!result.files.length) throw new Error('No source changes.');
         setFiles(result.files);
@@ -110,11 +374,6 @@ export function DesignTokens({
       ...(item.theme ? (scan?.uses['utility:' + item.name] ?? []) : []),
     ];
   }
-  const literal = scan?.migrations.find((item) => item.id === target);
-  const choices =
-    scan && literal
-      ? scan.definitions.filter((d) => d.id && scan.choices[literal.key].includes(d.id))
-      : [];
   const filtered = scan?.definitions.filter((item) =>
     (item.name + ' ' + item.file + ' ' + item.value).toLowerCase().includes(query.toLowerCase()),
   );
@@ -172,84 +431,35 @@ export function DesignTokens({
             {pending && <p role="status">{t('Reading source…')}</p>}
             {scan && migrating && (
               <>
-                <label>
-                  {t('CSS declaration')}
-                  <select
-                    disabled={pending}
-                    value={target}
-                    onChange={(e) => {
-                      reset();
-                      setTarget(e.target.value);
-                      setValue('');
-                    }}
-                  >
-                    <option value="" disabled>
-                      {t('Choose a declaration')}
-                    </option>
-                    {scan.migrations.map((site) => (
-                      <option key={site.id} value={site.id!}>
-                        {location(site)} · {site.value}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  {t('Existing token')}
-                  <select
-                    disabled={!literal || pending}
-                    value={value}
-                    onChange={(e) => {
-                      reset();
-                      setValue(e.target.value);
-                    }}
-                  >
-                    <option value="" disabled>
-                      {t('Choose a token')}
-                    </option>
-                    {choices.map((d) => (
-                      <option key={d.id} value={d.id!}>
-                        var({d.name}) · {d.value} · {location(d)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <p>
-                  {t(
-                    'Only tokens in the same stylesheet are shown. Check for runtime overrides before applying.',
-                  )}
-                </p>
+                <MigrationFields
+                  scan={scan}
+                  pending={pending}
+                  target={target}
+                  value={value}
+                  onTarget={(id) => {
+                    reset();
+                    setTarget(id);
+                    setValue('');
+                  }}
+                  onValue={(next) => {
+                    reset();
+                    setValue(next);
+                  }}
+                />
                 {files && <SourceDiff files={files} />}
               </>
             )}
             {duplicates && (
               <>
-                {(duplicates.limited || duplicates.skipped > 0) && (
-                  <p>{t('Partial scan. Some files or matches are omitted.')}</p>
-                )}
-                {!duplicates.items.length && <p>{t('No duplicate declarations found.')}</p>}
-                {duplicates.items.map((item, i) => (
-                  <label key={i} className="duplicate-choice">
-                    <input
-                      type="radio"
-                      name="css-duplicate"
-                      disabled={!item.id || pending}
-                      checked={item.id === target}
-                      onChange={() => {
-                        reset();
-                        setTarget(item.id!);
-                      }}
-                    />
-                    <span>
-                      <strong>{item.selector}</strong> · <code>{item.declaration}</code>
-                      <small>
-                        {item.file} ·{' '}
-                        {item.id
-                          ? t('Remove {0} · Keep {1}', item.earlier, item.later)
-                          : t('Read only · {0} and {1}', item.earlier, item.later)}
-                      </small>
-                    </span>
-                  </label>
-                ))}
+                <DuplicateChoices
+                  duplicates={duplicates}
+                  pending={pending}
+                  target={target}
+                  onTarget={(id) => {
+                    reset();
+                    setTarget(id);
+                  }}
+                />
                 {files && <SourceDiff files={files} />}
               </>
             )}
@@ -286,18 +496,13 @@ export function DesignTokens({
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
-                {(scan.limited || scan.skipped > 0) && (
-                  <p>
-                    {t('Partial scan · {0} skipped', scan.skipped)}{' '}
-                    {scan.limited ? t('· scan limit reached') : ''}
-                  </p>
-                )}
+                <ScanNotice scan={scan} />
                 {!filtered?.length && <p>{t('No matching definitions.')}</p>}
-                {filtered?.map((item, index) => (
+                {filtered?.map((item) => (
                   <button
                     type="button"
                     className="token-row"
-                    key={index}
+                    key={item.rowKey}
                     onClick={() => {
                       setToken(item);
                       setTarget(item.id ?? '');
@@ -325,111 +530,29 @@ export function DesignTokens({
               </>
             )}
             {token && (
-              <>
-                <p>
-                  {t('Current value')} · {token.value}
-                </p>
-                {token.id && target === token.id && (
-                  <details>
-                    <summary>{t('MCP permission · proposals by default')}</summary>
-                    <p>
-                      {t(
-                        'Allow one direct change to this definition and all its uses. Give the agent the exact label below for apply_permitted_token. The permission ends after one attempt, after 60 seconds or on disconnect. Independent of preview sharing. External agents retain their own filesystem permissions.',
-                      )}
-                    </p>
-                    <button
-                      disabled={disabled}
-                      onClick={() => {
-                        allow(token.id!);
-                        dialog.current?.close();
-                      }}
-                    >
-                      {t('Allow for 60 seconds')} · {token.name} · {token.file}:{token.line}
-                    </button>
-                  </details>
-                )}
-                {!token.id && (
-                  <p>
-                    {t(
-                      'This definition is read-only. Dynamic or scoped definitions must be edited in source.',
-                    )}
-                  </p>
-                )}
-                <label>
-                  {t('Apply to')}
-                  <select
-                    disabled={pending}
-                    value={target}
-                    onChange={(e) => {
-                      reset();
-                      setTarget(e.target.value);
-                    }}
-                  >
-                    <option value={token.id ?? ''} disabled={!token.id}>
-                      {t('Shared definition')} · {location(token)}
-                    </option>
-                    {uses(token).map((site, index) => (
-                      <option
-                        key={index}
-                        disabled={!site.id}
-                        value={site.id ?? 'readonly-' + index}
-                      >
-                        {t('One reference')} · {location(site)}
-                        {site.id ? '' : t(' (read-only)')}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <p>
-                  {target === token.id
-                    ? t(
-                        'Changes the definition for all consumers, including uses outside this scan.',
-                      )
-                    : t(
-                        'Replaces only this source reference with a literal. Repeated instances share that source.',
-                      )}
-                </p>
-                <label>
-                  {t('New value')}
-                  <input
-                    value={value}
-                    placeholder={t('#2563eb or 1rem')}
-                    disabled={!target || pending}
-                    onChange={(e) => {
-                      reset();
-                      setValue(e.target.value);
-                    }}
-                  />
-                </label>
-                {(!files || target !== token.id) && (
-                  <p>
-                    {t(
-                      'Preview impact unverified · Inheritance and overrides may change which definition applies. Other routes and dynamic uses may be missing.',
-                    )}
-                  </p>
-                )}
-                {scan && (scan.limited || scan.skipped > 0) && (
-                  <p>
-                    {t('Partial scan · {0} skipped', scan.skipped)}{' '}
-                    {scan.limited ? t('· scan limit reached') : ''}
-                  </p>
-                )}
-                {files && target === token.id && (
-                  <PageImpact context={impactContext} files={files} />
-                )}
-                {files && <SourceDiff files={files} />}
-                <p>
-                  {t(
-                    uses(token).length === 1
-                      ? 'Source candidates at scan time · {0} name match across all definitions'
-                      : 'Source candidates at scan time · {0} name matches across all definitions',
-                    uses(token).length,
-                  )}
-                </p>
-                {uses(token).map((site, index) => (
-                  <p key={index}>{location(site)}</p>
-                ))}
-              </>
+              <TokenEditor
+                token={token}
+                sites={uses(token)}
+                scan={scan}
+                target={target}
+                value={value}
+                pending={pending}
+                disabled={disabled}
+                files={files}
+                impactContext={impactContext}
+                onAllow={(id) => {
+                  allow(id);
+                  dialog.current?.close();
+                }}
+                onTarget={(id) => {
+                  reset();
+                  setTarget(id);
+                }}
+                onValue={(next) => {
+                  reset();
+                  setValue(next);
+                }}
+              />
             )}
             {error && (
               <p className="staged-error" role="alert">

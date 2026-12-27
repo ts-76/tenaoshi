@@ -1,5 +1,5 @@
 import { useMessages } from './language.js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
   trustedWindowMessage,
   type AnnotationAnchor,
@@ -107,6 +107,7 @@ export function Comparison({
       );
     }
   }
+  const alignFrames = useEffectEvent(() => move(0));
   // Cleanup cancels the deadline and every per-frame retry stored in the map.
   // react-doctor-disable-next-line react-doctor/effect-needs-cleanup
   useEffect(() => {
@@ -180,7 +181,7 @@ export function Comparison({
         completed.add(target);
         if (completed.size === 2) {
           clearTimeout(timer);
-          if (!measure) move(0);
+          if (!measure) alignFrames();
           setStatus('ready');
         }
       }
