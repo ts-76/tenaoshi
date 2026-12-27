@@ -1013,8 +1013,7 @@ export class AnnotationStore {
         groups.set(part.id, items);
       }
     }
-    function replacements(keys: string[]) {
-      const selected = new Set(keys);
+    function replacements(selected: Set<string>) {
       const files = new Map<string, AnnotationFileChange>();
       for (const [key, items] of groups) {
         if (!selected.has(key)) continue;
@@ -1048,15 +1047,15 @@ export class AnnotationStore {
       groups,
       parts,
       reasons,
-      pendingJsx: record.pendingJsx,
+      pendingJsx: record.pendingJsx && new Set(record.pendingJsx),
       replacements,
-      approvalIds: (keys: string[]) =>
+      approvalIds: (keys: ReadonlySet<string>) =>
         batch.annotations
           .filter(
             (note) =>
               note.hasProposal &&
               note.status === 'done' &&
-              keys.includes(changes[0].annotationId ? note.id : id),
+              keys.has(changes[0].annotationId ? note.id : id),
           )
           .map((note) => note.id),
     };
@@ -1068,7 +1067,7 @@ export class AnnotationStore {
       .filter(([, changes]) => changes.some((change) => change.file === file))
       .slice(0, 12)
       .flatMap(([key]) =>
-        replacements([key])
+        replacements(new Set([key]))
           .filter((change) => change.file === file)
           .map((change) => ({ ...change, id: key, label: parts.get(key)?.label })),
       );
@@ -1078,8 +1077,8 @@ export class AnnotationStore {
     const { groups, replacements, pendingJsx, parts, reasons } = this.proposal(id);
     return Promise.all(
       [...groups.keys()].map(async (key) => {
-        const canReject = pendingJsx?.includes(key);
-        const changes = replacements([key]);
+        const canReject = pendingJsx?.has(key);
+        const changes = replacements(new Set([key]));
         const result = await this.mutations.previewReplacements(changes);
         if (!result.success)
           return {
@@ -1159,10 +1158,11 @@ export class AnnotationStore {
     )
       throw new Error('Select the independent changes to apply.');
     const keys = selected ?? [...groups.keys()];
-    if (!keys.length || new Set(keys).size !== keys.length || keys.some((key) => !groups.has(key)))
+    const selectedKeys = new Set(keys);
+    if (!keys.length || selectedKeys.size !== keys.length || keys.some((key) => !groups.has(key)))
       throw new Error('Selection changed. Review the remaining groups again.');
-    const proposal = replacements(keys);
-    const ids = approvalIds(keys);
+    const proposal = replacements(selectedKeys);
+    const ids = approvalIds(selectedKeys);
     const selectedParts = keys.filter((key) => parts.has(key));
     const progressList = new Set(selectedParts.map((k) => parts.get(k)!.progress));
     this.applying.add(id);
@@ -1175,12 +1175,10 @@ export class AnnotationStore {
         }
         const approved = batch.approved;
         batch.approved = keys;
-        return (
-          approved === true ||
-          (Array.isArray(approved) &&
-            approved.length === keys.length &&
-            keys.every((key) => approved.includes(key)))
-        );
+        if (approved === true) return true;
+        if (!Array.isArray(approved) || approved.length !== keys.length) return false;
+        const previous = new Set(approved);
+        return keys.every((key) => previous.has(key));
       });
       const alreadyWritten =
         alreadyApproved &&
@@ -1205,9 +1203,10 @@ export class AnnotationStore {
           progress.applied.push(...added);
           syncCss(state, progress);
         }
-        batch.pendingJsx = batch.pendingJsx?.filter((key) => !ids.includes(key));
+        const appliedIds = new Set(ids);
+        batch.pendingJsx = batch.pendingJsx?.filter((key) => !appliedIds.has(key));
         for (const note of state.annotations) {
-          if (ids.includes(note.id)) note.status = 'applied';
+          if (appliedIds.has(note.id)) note.status = 'applied';
         }
       });
     } finally {
