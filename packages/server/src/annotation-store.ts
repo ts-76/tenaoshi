@@ -70,6 +70,15 @@ interface WorkspaceAnnotations {
   batches: BatchRecord[];
 }
 
+function firstBy<T>(items: readonly T[], keyOf: (item: T) => string) {
+  const index = new Map<string, T>();
+  for (const item of items) {
+    const key = keyOf(item);
+    if (!index.has(key)) index.set(key, item);
+  }
+  return index;
+}
+
 function syncCss(state: WorkspaceAnnotations, progress: CssProgress) {
   const complete = progress.ids.every(
     (id) => progress.applied.includes(id) || progress.rejected.includes(id),
@@ -598,9 +607,10 @@ export class AnnotationStore {
       ...batch
     }: BatchRecord,
   ): AnnotationBatch {
+    const byId = firstBy(state.annotations, (note) => note.id);
     return {
       ...batch,
-      annotations: ids.map((id) => state.annotations.find((note) => note.id === id)!),
+      annotations: ids.map((id) => byId.get(id)!),
     };
   }
 
@@ -848,24 +858,17 @@ export class AnnotationStore {
     return this.change((state) => {
       const record = this.record(state, batchId);
       const batch = this.describe(state, record);
-      const hasNewResults = results.some((result) =>
-        batch.annotations.some(
-          (note) =>
-            note.id === result?.id && (note.status === 'queued' || note.status === 'running'),
-        ),
-      );
+      const notes = firstBy(batch.annotations, (note) => note.id);
+      function pending(id: string) {
+        const status = notes.get(id)?.status;
+        return status === 'queued' || status === 'running';
+      }
+      const hasNewResults = results.some((result) => pending(result?.id));
       const files = new Map((record.changes ?? []).map((file) => [changeKey(file), file]));
       for (const change of proposed) {
         const prior = files.get(changeKey(change));
         if (
-          (!prior &&
-            (!hasNewResults ||
-              (change.annotationId &&
-                !batch.annotations.some(
-                  (note) =>
-                    note.id === change.annotationId &&
-                    (note.status === 'queued' || note.status === 'running'),
-                )))) ||
+          (!prior && (!hasNewResults || (change.annotationId && !pending(change.annotationId)))) ||
           (prior &&
             (prior.annotationId !== change.annotationId ||
               prior.expectedDigest !== change.expectedDigest ||
@@ -890,7 +893,7 @@ export class AnnotationStore {
         throw new Error('The combined proposal is too large.');
       }
       for (const result of results) {
-        const note = batch.annotations.find((item) => item.id === result?.id);
+        const note = notes.get(result?.id);
         if (!note || (result.status !== 'done' && result.status !== 'needs_review')) {
           throw new Error('Report a valid result for an annotation in this batch.');
         }
@@ -911,12 +914,7 @@ export class AnnotationStore {
             proposed.some((file) => !file.annotationId || file.annotationId === result.id),
         });
       }
-      if (
-        grouped.some(
-          (file) =>
-            !batch.annotations.some((note) => note.id === file.annotationId && note.hasProposal),
-        )
-      )
+      if (grouped.some((file) => !file.annotationId || !notes.get(file.annotationId)?.hasProposal))
         throw new Error('Cannot attach files to a previously completed result.');
       const hasPriorProposal = !!record.changes?.length;
       record.changes = [...files.values()];
