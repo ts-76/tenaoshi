@@ -285,6 +285,7 @@ export function Comparison({
               <strong>{t(label)}</strong>
               <div style={{ width: width * scale, height: 800 * scale, overflow: 'hidden' }}>
                 <iframe
+                  sandbox="allow-scripts allow-same-origin"
                   title={label + (jsx ? ' JSX' : ' CSS')}
                   inert
                   tabIndex={-1}
