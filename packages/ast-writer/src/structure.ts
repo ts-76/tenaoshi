@@ -525,6 +525,8 @@ const flowContainers = new Set([
   'th',
 ]);
 
+const textElements = new Set(textTags);
+const retaggableElements = new Set([...sectioningTags, ...textTags]);
 const inlineTags = new Set([
   ...textTags.filter((tag) => !/^(p|h\d)$/.test(tag)),
   'a',
@@ -781,15 +783,14 @@ export function mutateStructure(
   }
   /** Rename an HTML element when its children and its parent allow the new element. */
   function retag(node: t.JSXElement, tag: string | undefined) {
-    const allowed = [...sectioningTags, ...textTags];
     const name = node.openingElement.name;
-    if (!t.isJSXIdentifier(name) || !allowed.includes(name.name)) {
+    if (!t.isJSXIdentifier(name) || !retaggableElements.has(name.name)) {
       throw new Error('UNSUPPORTED_OPERATION: Only layout and text elements can change their tag.');
     }
-    if (!tag || !allowed.includes(tag))
+    if (!tag || !retaggableElements.has(tag))
       throw new Error('INVALID_OPERATION: Choose a supported tag.');
     if (tag === name.name) return;
-    const narrowsContent = textTags.includes(tag) && !textTags.includes(name.name);
+    const narrowsContent = textElements.has(tag) && !textElements.has(name.name);
     if (
       narrowsContent &&
       node.openingElement.attributes.some(
@@ -804,7 +805,7 @@ export function mutateStructure(
         'UNSUPPORTED_OPERATION: This layer’s children are controlled by props or a spread.',
       );
     }
-    const textOnly = textTags.includes(tag);
+    const textOnly = textElements.has(tag);
     const landmark = tag === 'header' || tag === 'footer';
     traverse(ast, {
       JSXElement(path: NodePath<t.JSXElement>) {
@@ -816,7 +817,7 @@ export function mutateStructure(
           const parentName = parent.node.openingElement.name;
           if (!t.isJSXIdentifier(parentName) || /^[A-Z]/.test(parentName.name)) break;
           const parentNeedsPhrasing =
-            textTags.includes(parentName.name) ||
+            textElements.has(parentName.name) ||
             (inlineTags.has(parentName.name) && parentName.name !== 'a');
           if (
             (direct && restrictedParents.has(parentName.name)) ||
@@ -987,7 +988,7 @@ export function mutateStructure(
             forbiddenFrameAncestor(inner, outer.name, namedForm),
           );
           const phrasing =
-            textTags.includes(outer.name) ||
+            textElements.has(outer.name) ||
             (inlineTags.has(outer.name) && outer.name !== 'a') ||
             outer.name === 'button' ||
             (change.type === 'clipboard-markup' &&
