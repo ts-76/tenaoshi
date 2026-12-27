@@ -52,6 +52,18 @@ function existing({ tag, svg }: Selection): SvgDraft | undefined {
 }
 type InputPoint = Record<'x' | 'y', number | string>;
 type CoordinateRow = InputPoint & { id: number };
+function canEditShape(snapshot: EditorSnapshot, target: Selection, initial: SvgDraft | undefined) {
+  return (
+    canInsert(snapshot) &&
+    snapshot.sourceReady &&
+    !snapshot.selectionLocked &&
+    !snapshot.stagedMode &&
+    target.sharedInstances === 1 &&
+    snapshot.selectedIds.length === 1 &&
+    (target.tag === 'svg' || !!initial)
+  );
+}
+
 export function SvgEditor({
   editor,
   snapshot,
@@ -117,15 +129,7 @@ export function SvgEditor({
         size="sm"
         variant="secondary"
         label={insert ? t('Draw SVG') : t('Edit SVG shape')}
-        isDisabled={
-          !canInsert(snapshot) ||
-          !snapshot.sourceReady ||
-          snapshot.selectionLocked ||
-          snapshot.stagedMode ||
-          target.sharedInstances !== 1 ||
-          snapshot.selectedIds.length !== 1 ||
-          (!insert && !initial)
-        }
+        isDisabled={!canEditShape(snapshot, target, initial)}
         onClick={() => {
           save.current = editor.beginSvg(target);
           fail('');
