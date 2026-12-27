@@ -1,5 +1,5 @@
 import { useMessages } from './language.js';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
   trustedWindowMessage,
   type AnnotationAnchor,
@@ -93,23 +93,21 @@ export function Comparison({
   const after = useRef<HTMLIFrameElement>(null);
   const check = useRef(verify);
   const origin = new URL(url).origin;
-  const move = useCallback(
-    (direction: number) => {
-      for (const frame of [before.current, after.current]) {
-        frame?.contentWindow?.postMessage(
-          {
-            type: 'tenaoshi:comparison-scroll',
-            direction,
-            x: anchor?.x,
-            y: anchor?.y,
-            source: anchor?.source,
-          },
-          origin,
-        );
-      }
-    },
-    [anchor?.x, anchor?.y, anchor?.source, origin],
-  );
+  function move(direction: number) {
+    for (const frame of [before.current, after.current]) {
+      frame?.contentWindow?.postMessage(
+        {
+          type: 'tenaoshi:comparison-scroll',
+          direction,
+          x: anchor?.x,
+          y: anchor?.y,
+          source: anchor?.source,
+        },
+        origin,
+      );
+    }
+  }
+  const alignFrames = useEffectEvent(() => move(0));
   // Cleanup cancels the deadline and every per-frame retry stored in the map.
   // react-doctor-disable-next-line react-doctor/effect-needs-cleanup
   useEffect(() => {
@@ -183,7 +181,7 @@ export function Comparison({
         completed.add(target);
         if (completed.size === 2) {
           clearTimeout(timer);
-          if (!measure) move(0);
+          if (!measure) alignFrames();
           setStatus('ready');
         }
       }
@@ -202,7 +200,7 @@ export function Comparison({
       retries.forEach((id) => window.clearTimeout(id));
       window.removeEventListener('message', receive);
     };
-  }, [url, patch, jsx, measure, measureCascade, width, move]);
+  }, [url, patch, jsx, measure, measureCascade, width]);
   if (status === 'error')
     return (
       <p role="alert" className="staged-error">
