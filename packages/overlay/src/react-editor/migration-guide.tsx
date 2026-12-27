@@ -147,7 +147,7 @@ export function MigrationGuide({
   const other = range.included.flatMap(({ version, notes }) => {
     const groups = sections.flatMap((section) => {
       const entries = (notes[section] ?? []).filter(
-        (note) => !isRequired(section, note) && (showAll || matchesProject(note, detected)),
+        (note) => !isRequired(section, note) && (showAll || matchesProject(note, detectedIds)),
       );
       return entries.length ? [{ section, entries }] : [];
     });

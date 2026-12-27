@@ -10,11 +10,9 @@ export function isRequired(category: ReleaseCategory, note: ReleaseNote) {
   return category === 'breaking' || note.migration === true;
 }
 
-export function matchesProject(note: ReleaseNote, technologies: ProjectTechnology[]) {
+export function matchesProject(note: ReleaseNote, technologies: ReadonlySet<ProjectTechnology>) {
   return (
-    !technologies.length ||
-    !note.targets ||
-    note.targets.some((target) => technologies.includes(target))
+    !technologies.size || !note.targets || note.targets.some((target) => technologies.has(target))
   );
 }
 
