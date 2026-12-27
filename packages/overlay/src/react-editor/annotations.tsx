@@ -4,6 +4,7 @@ import { CssComparison } from './css-comparison.js';
 import {
   startTransition,
   useActionState,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -144,31 +145,34 @@ export function useAnnotations(config: EditorConfig, visible: boolean, editor: E
 
   // The panel polls every 1.5s. Keep the same list when nothing changed so an
   // idle poll does not re-render the whole editor.
-  function receive(list: Annotation[]) {
+  const receive = useCallback((list: Annotation[]) => {
     const body = JSON.stringify(list);
     if (body === received.current) return;
     received.current = body;
     setAnnotations(list);
-  }
+  }, []);
 
-  async function request(command?: Command, signal?: AbortSignal): Promise<Reply> {
-    if (!url) throw new Error('Annotations are unavailable in this editor.');
-    const response = await fetch(url, {
-      method: command ? 'POST' : 'GET',
-      credentials: 'same-origin',
-      headers: {
-        Authorization: `Bearer ${config.token}`,
-        ...(command ? { 'Content-Type': 'application/json' } : {}),
-      },
-      body: command ? JSON.stringify(command) : undefined,
-      signal,
-    });
-    const result = (await response.json().catch(() => undefined)) as Reply | undefined;
-    if (!response.ok || !Array.isArray(result?.annotations)) {
-      throw new Error(result?.error ?? 'Could not load annotations.');
-    }
-    return result;
-  }
+  const request = useCallback(
+    async (command?: Command, signal?: AbortSignal): Promise<Reply> => {
+      if (!url) throw new Error('Annotations are unavailable in this editor.');
+      const response = await fetch(url, {
+        method: command ? 'POST' : 'GET',
+        credentials: 'same-origin',
+        headers: {
+          Authorization: `Bearer ${config.token}`,
+          ...(command ? { 'Content-Type': 'application/json' } : {}),
+        },
+        body: command ? JSON.stringify(command) : undefined,
+        signal,
+      });
+      const result = (await response.json().catch(() => undefined)) as Reply | undefined;
+      if (!response.ok || !Array.isArray(result?.annotations)) {
+        throw new Error(result?.error ?? 'Could not load annotations.');
+      }
+      return result;
+    },
+    [url, config.token],
+  );
 
   const [error, run, pending] = useActionState(async (_: string | undefined, command: Command) => {
     version.current++;
@@ -253,7 +257,7 @@ export function useAnnotations(config: EditorConfig, visible: boolean, editor: E
       controller.abort();
       clearTimeout(timer);
     };
-  }, [url, visible, pending, config.token]);
+  }, [url, visible, pending, request, receive]);
 
   const drafts = annotations.filter((note) => note.status === 'draft').map((note) => note.id);
   const selected = checked ? drafts.filter((id) => checked.has(id)) : drafts;
