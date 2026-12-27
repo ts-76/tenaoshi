@@ -45,7 +45,7 @@ describe('canvas navigation geometry', () => {
 });
 
 describe('serialized preview gesture forwarding', () => {
-  function setup() {
+  function setup(documentId?: string) {
     const parent = { postMessage: vi.fn() };
     const rects = [
       { left: 40, top: 50, right: 90, bottom: 150, width: 50, height: 100 },
@@ -60,6 +60,7 @@ describe('serialized preview gesture forwarding', () => {
     const state = { enabled: true, editorUrl: 'https://editor.test/workbench' };
     const install = runInNewContext(`(${installCanvasGestureForwarding.toString()})`, { URL });
     install(win, {
+      documentId,
       enabled: () => state.enabled,
       editorUrl: () => state.editorUrl,
       selectedAttribute: 'data-test-selected',
@@ -158,6 +159,33 @@ describe('serialized preview gesture forwarding', () => {
         },
         'https://editor.test',
       ]),
+    );
+  });
+
+  it('checks the sender before reading selection request fields', () => {
+    const { dispatch, parent } = setup();
+    const readType = vi.fn(() => canvasSelectionBoundsRequest);
+    const data = Object.defineProperty({}, 'type', { get: readType });
+    dispatch('message', { source: {}, origin: 'https://editor.test', data });
+    dispatch('message', { source: parent, origin: 'https://other.test', data });
+    expect(readType).not.toHaveBeenCalled();
+  });
+
+  it('only measures selection bounds for the active document', () => {
+    const { dispatch, document, parent } = setup('active');
+    const request = (documentId: string) =>
+      dispatch('message', {
+        source: parent,
+        origin: 'https://editor.test',
+        data: { type: canvasSelectionBoundsRequest, documentId },
+      });
+    request('other');
+    expect(document.querySelectorAll).not.toHaveBeenCalled();
+    expect(parent.postMessage).not.toHaveBeenCalled();
+    request('active');
+    expect(parent.postMessage).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ kind: 'selection', documentId: 'active' }),
+      'https://editor.test',
     );
   });
 
