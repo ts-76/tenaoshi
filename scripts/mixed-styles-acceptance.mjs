@@ -144,6 +144,25 @@ try {
       el.style.writingMode = 'vertical-rl';
     });
     await saveTo('.flow-mixed');
+    const mixedWidth = (expected) =>
+      pollPreview(
+        () => mixedFlow.evaluate((el) => el.offsetWidth),
+        (value) => value === expected,
+      );
+    assert.equal(await mixedWidth(90), 90);
+    await width.fill('101');
+    await width.press('Enter');
+    await files(css.replace('block-size: 90px !important', 'block-size: 101px !important'));
+    assert.equal(await mixedWidth(101), 101);
+    await mixedFlow.evaluate((el) => el.ownerDocument.defaultView.location.reload());
+    assert.equal(await mixedWidth(48), 48);
+    await mixedFlow.evaluate((el) => {
+      el.style.writingMode = 'vertical-rl';
+    });
+    assert.equal(await mixedWidth(101), 101);
+    await button('Undo').click();
+    await files();
+    assert.equal(await mixedWidth(90), 90);
     await select('Layout sample');
     await saveTo('app.css');
     const display = page.getByRole('combobox', { name: 'Display', exact: true });

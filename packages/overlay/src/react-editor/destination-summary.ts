@@ -96,7 +96,9 @@ export type DestinationDescription = Omit<
 export function destinationKey(summary: ReturnType<typeof summarizeDestination>) {
   if (!summary) return '';
   const { file, selector, media, state, scope, target, line } = summary;
-  return JSON.stringify([target.kind, file, line, selector, media, state, scope]);
+  const key = [target.kind, file, line, selector, media, state, scope];
+  if (target.kind === 'css' && target.declaration) key.push(target.declaration);
+  return JSON.stringify(key);
 }
 
 export function formatDestinationSummary(

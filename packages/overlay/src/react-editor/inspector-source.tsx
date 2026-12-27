@@ -41,6 +41,7 @@ import {
   overlappingInlineDeclarations,
   equivalentProperties,
   inlineDeclarations,
+  kebabToCamel,
   inlineOverrides,
   editIsOverridden,
   previewOrigin,
@@ -405,7 +406,7 @@ type ScopeResult = {
   rules: CssDestination[];
   options: SourceOption[];
   matchedRules: InspectorRule[];
-  mixedRoutes: ReadonlyMap<string, string | null>;
+  mixedRoutes: NonNullable<DestinationContext['mixedRoutes']>;
   cascadeIncomplete?: boolean;
   stylesheets: string[];
   error?: string;
@@ -710,7 +711,9 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
             ...(targetOnly && { targetOnly: true as const }),
             ...(blockedBy.length && { blockedBy }),
           };
-          group.styles[property] = value;
+          group.styles[
+            route.kind === 'css' && route.declaration ? kebabToCamel(route.declaration) : property
+          ] = value;
           if (stylexValue !== undefined) (group.stylexValues ??= {})[property] = stylexValue;
           groups.set(key, group);
         }
