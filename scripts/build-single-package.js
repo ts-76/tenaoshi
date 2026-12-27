@@ -291,8 +291,11 @@ async function runBuild() {
     'utf8',
   );
   await build({
-    entryPoints: [path.join(projectRoot, 'packages/cli/src/index.ts')],
-    outfile: path.join(distDir, 'cli.js'),
+    entryPoints: { cli: path.join(projectRoot, 'packages/cli/src/index.ts') },
+    outdir: distDir,
+    // Keep chunks beside cli.js for module-relative assets and the package's dist/*.js glob.
+    chunkNames: 'cli-chunk-[hash]',
+    splitting: true,
     bundle: true,
     platform: 'node',
     target: 'node20',
@@ -310,14 +313,8 @@ async function runBuild() {
     plugins: [workspaceGuardPlugin],
   });
 
-  // Strip shebang from the bundled code and prepend a single shebang at the top
-  const cliPath = path.join(distDir, 'cli.js');
-  let cliContent = fs.readFileSync(cliPath, 'utf8');
-  cliContent = cliContent
-    .split('\n')
-    .filter((line) => !line.trim().startsWith('#!/usr/bin/env node'))
-    .join('\n');
-  fs.writeFileSync(cliPath, `#!/usr/bin/env node\n${cliContent}`, 'utf8');
+  // esbuild preserves the entry point's shebang ahead of the banner.
+  fs.chmodSync(path.join(distDir, 'cli.js'), 0o755);
 
   // 3. Vite plugin entry point
   await build({
