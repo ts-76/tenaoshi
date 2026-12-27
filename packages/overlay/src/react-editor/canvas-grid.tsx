@@ -238,7 +238,10 @@ export function CanvasGrid({
                 </p>
               )}
             </div>
-            <button disabled={!enabled || !target || !valid || value.trim() === target.value}>
+            <button
+              type="submit"
+              disabled={!enabled || !target || !valid || value.trim() === target.value}
+            >
               {t('Save grid')}
             </button>
           </footer>

@@ -16,7 +16,7 @@ const id = z.uuid();
 const cssPart = z.string().regex(/^css-[a-f0-9]{64}$/);
 const text = z.string().trim().min(1).max(4000);
 const file = z.string().min(1).max(2048);
-const batchId = z.object({ batchId: id }).strict();
+const batchId = z.strictObject({ batchId: id });
 const viewport = z.strictObject({
   url: z.string().min(1).max(2048),
   viewportWidth: z.number(),

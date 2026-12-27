@@ -474,6 +474,9 @@ export const App = () => <>
     { url: '/', viewportWidth: 390, viewportHeight: 844 },
   );
   const other = f.store.create('Private note', { ...pin, source: 'App.tsx:4:1' });
+  const invalid = await f.tool('begin_annotation_batch', { batchId, unexpected: true });
+  expect(invalid.result.isError).toBe(true);
+  expect(JSON.stringify(invalid.result.content)).toContain('unexpected');
   const batch = (await f.tool('begin_annotation_batch', { batchId })).result.structuredContent;
   expect(JSON.stringify(batch)).not.toMatch(/blue|Private note/);
   const args = { batchId, annotationId: batch.annotations[0].id };
