@@ -1923,9 +1923,10 @@ export function createEditorSession(
           continue;
         }
         const info = styles.motion;
+        const authored = new Set(info.authored);
         const available = info.available.filter((name) => {
           const count = keyframes && Object.hasOwn(keyframes, name) ? keyframes[name] : 0;
-          return info.authored.includes(name) ? count === 1 : count === 0;
+          return authored.has(name) ? count === 1 : count === 0;
         });
         if (!available.length || (info.current && !available.includes(info.current.name))) {
           reason = 'Keyframes are missing or ambiguous on this page.';
