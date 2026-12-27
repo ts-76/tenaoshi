@@ -39,6 +39,11 @@ export async function mixedStyleRoutes(
     !traceCssProperties?.size
   )
     return routes;
+  const firstDestination = new Map<(typeof rules)[number]['rule'], (typeof rules)[number]>();
+  for (const css of rules) {
+    if (!firstDestination.has(css.rule)) firstDestination.set(css.rule, css);
+  }
+  const activeRules = matchedRules ?? rules.map((css) => css.rule);
   const requests = new Map<string, string[][]>();
   for (const property of properties) {
     const unknownAliases = !flow && hasLogicalAlias(property);
@@ -59,8 +64,8 @@ export async function mixedStyleRoutes(
       )
     )
       methods.add('stylex');
-    for (const rule of matchedRules ?? rules.map((css) => css.rule)) {
-      const css = rules.find((item) => item.rule === rule);
+    for (const rule of activeRules) {
+      const css = firstDestination.get(rule);
       if (
         rule.cascade?.properties.some((name) => keys.has(name)) ||
         (css &&
