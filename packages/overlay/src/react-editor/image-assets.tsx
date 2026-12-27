@@ -55,6 +55,69 @@ async function prepareImage(
   return url;
 }
 
+type ImageScan = { images: ReturnType<typeof imagePath>[]; limited: boolean };
+
+function ImageGallery({
+  scan,
+  query,
+  setQuery,
+  pending,
+  failed,
+  src,
+  previewUrl,
+  onChoose,
+  onFailure,
+}: {
+  scan?: ImageScan;
+  query: string;
+  setQuery(query: string): void;
+  pending: boolean;
+  failed: string[];
+  src: string;
+  previewUrl: string;
+  onChoose(url: string): void;
+  onFailure(url: string): void;
+}) {
+  const t = useMessages();
+  return (
+    <>
+      {' '}
+      {scan && (
+        <label>
+          {t('Search images by name')}{' '}
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+      )}
+      {scan?.limited && <p>{t('Only part of public/ is shown. The scan reached its limit.')}</p>}
+      <div className="image-grid">
+        {scan?.images
+          .filter(({ path }) => path.toLowerCase().includes(query.trim().toLowerCase()))
+          .map(({ url, path }) => (
+            <button
+              key={url}
+              type="button"
+              disabled={pending || failed.includes(url)}
+              aria-pressed={src === url}
+              onClick={() => {
+                onChoose(url);
+              }}
+            >
+              <img
+                alt=""
+                loading="lazy"
+                onError={() => onFailure(url)}
+                referrerPolicy="no-referrer"
+                src={new URL(url.slice(1), previewUrl).href}
+              />
+              {path.slice(1)}
+              {failed.includes(url) && t(' (unavailable)')}
+            </button>
+          ))}
+      </div>
+    </>
+  );
+}
+
 export function ImageAssets({
   config,
   editor,
@@ -71,7 +134,7 @@ export function ImageAssets({
   useEffect(() => setHost(launch.current?.closest('.workbench') ?? document.body), []);
   const dialog = useRef<HTMLDialogElement>(null);
   const [target, setTarget] = useState<Selection>();
-  const [scan, setScan] = useState<{ images: { url: string; path: string }[]; limited: boolean }>();
+  const [scan, setScan] = useState<ImageScan>();
   const [failed, setFailed] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   const [embed, setEmbed] = useState(false);
@@ -291,42 +354,21 @@ export function ImageAssets({
                     )}
                   </div>
                 )}
-                {scan && (
-                  <label>
-                    {t('Search images by name')}{' '}
-                    <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
-                  </label>
-                )}
-                {scan?.limited && (
-                  <p>{t('Only part of public/ is shown. The scan reached its limit.')}</p>
-                )}
-                <div className="image-grid">
-                  {scan?.images
-                    .filter(({ path }) => path.toLowerCase().includes(query.trim().toLowerCase()))
-                    .map(({ url, path }) => (
-                      <button
-                        key={url}
-                        type="button"
-                        disabled={pending || failed.includes(url)}
-                        aria-pressed={src === url}
-                        onClick={() => {
-                          setLocal(undefined);
-                          setSrc(url);
-                          setError('');
-                        }}
-                      >
-                        <img
-                          alt=""
-                          loading="lazy"
-                          onError={() => setFailed((current) => [...current, url])}
-                          referrerPolicy="no-referrer"
-                          src={new URL(url.slice(1), editor.previewUrl).href}
-                        />
-                        {path.slice(1)}
-                        {failed.includes(url) && t(' (unavailable)')}
-                      </button>
-                    ))}
-                </div>
+                <ImageGallery
+                  scan={scan}
+                  query={query}
+                  setQuery={setQuery}
+                  pending={pending}
+                  failed={failed}
+                  src={src}
+                  previewUrl={editor.previewUrl}
+                  onChoose={(url) => {
+                    setLocal(undefined);
+                    setSrc(url);
+                    setError('');
+                  }}
+                  onFailure={(url) => setFailed((current) => [...current, url])}
+                />
               </div>
               <footer>
                 <div className="image-description">
