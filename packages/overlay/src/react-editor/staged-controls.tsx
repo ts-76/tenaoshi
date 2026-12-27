@@ -252,6 +252,42 @@ function ConflictDetails({
   );
 }
 
+function ReviewStatus({
+  review,
+  disabled,
+}: {
+  review: StagedSnapshot['review'];
+  disabled?: boolean;
+}) {
+  const t = useMessages();
+  switch (review.status) {
+    case 'idle':
+      return (
+        <p role="status">
+          {disabled
+            ? t('Connect to Tenaoshi to review the draft.')
+            : t('Review the current draft.')}
+        </p>
+      );
+    case 'loading':
+      return <p role="status">{t('Preparing source diff…')}</p>;
+    case 'error':
+      return (
+        <p className="staged-error" role="alert">
+          {notice(review.error)}
+        </p>
+      );
+    case 'stale':
+      return (
+        <p className="staged-error" role="status">
+          {t('Source changed during review. Compare the draft again before applying it.')}
+        </p>
+      );
+    case 'ready':
+      return null;
+  }
+}
+
 function ReviewContent({
   review,
   disabled,
@@ -271,24 +307,7 @@ function ReviewContent({
   const targets = files?.length ? controller.cssTargets() : [];
   return (
     <div className="staged-review" aria-busy={review.status === 'loading'}>
-      {review.status === 'loading' && <p role="status">{t('Preparing source diff…')}</p>}
-      {review.status === 'idle' && (
-        <p role="status">
-          {disabled
-            ? t('Connect to Tenaoshi to review the draft.')
-            : t('Review the current draft.')}
-        </p>
-      )}
-      {review.status === 'error' && (
-        <p className="staged-error" role="alert">
-          {notice(review.error)}
-        </p>
-      )}
-      {review.status === 'stale' && (
-        <p className="staged-error" role="status">
-          {t('Source changed during review. Compare the draft again before applying it.')}
-        </p>
-      )}
+      <ReviewStatus review={review} disabled={disabled} />
       {conflict && <ConflictDetails conflict={conflict} guideConflict={guideConflict} />}
       {files &&
         (files.length ? (
