@@ -66,6 +66,37 @@ const labels = {
   },
 };
 
+function MigrationStatus({
+  range,
+  report,
+  failed,
+}: {
+  range: ReturnType<typeof versionRange>;
+  report?: UpdateReport;
+  failed: boolean;
+}) {
+  const t = labels[useLanguage()];
+  const history = report?.history;
+  const publishedNotes = report?.releaseNotes;
+  return (
+    <div role="status" className="migration-status">
+      {!range.source && <p>{t.unknownSource}</p>}
+      {report?.running?.clean === false && <p>{t.localBuild}</p>}
+      {!range.target && <p>{t.noTarget}</p>}
+      {history?.value && (history.previous || failed) && <p>{t.previous}</p>}
+      {!!publishedNotes?.value?.length && (publishedNotes.previous || failed) && (
+        <p>{t.previousNotes}</p>
+      )}
+      {(!range.verified || history?.previous || failed) && <p>{t.unverified}</p>}
+      {range.missing.length > 0 && (
+        <p>
+          {t.missing} · {range.missing.map((version) => `v${version}`).join(', ')}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function MigrationGuide({
   runningVersion,
   report,
@@ -101,8 +132,9 @@ export function MigrationGuide({
     preview,
   );
   const detected = report?.projectTechnologies ?? [];
+  const detectedIds = new Set(detected);
   const unverified = (Object.keys(technologies) as ProjectTechnology[]).filter(
-    (technology) => !detected.includes(technology) || technology === 'mcp',
+    (technology) => !detectedIds.has(technology) || technology === 'mcp',
   );
   const critical = range.included
     .map(({ version, notes }) => ({
@@ -141,21 +173,7 @@ export function MigrationGuide({
           </label>
         )}
       </div>
-      <div role="status" className="migration-status">
-        {!range.source && <p>{t.unknownSource}</p>}
-        {report?.running?.clean === false && <p>{t.localBuild}</p>}
-        {!range.target && <p>{t.noTarget}</p>}
-        {history?.value && (history.previous || failed) && <p>{t.previous}</p>}
-        {!!publishedNotes?.value?.length && (publishedNotes.previous || failed) && (
-          <p>{t.previousNotes}</p>
-        )}
-        {(!range.verified || history?.previous || failed) && <p>{t.unverified}</p>}
-        {range.missing.length > 0 && (
-          <p>
-            {t.missing} · {range.missing.map((version) => `v${version}`).join(', ')}
-          </p>
-        )}
-      </div>
+      <MigrationStatus range={range} report={report} failed={failed} />
       <section className="migration-required" aria-label={t.required}>
         {critical.length > 0 && <h3>{t.required}</h3>}
         {critical.map(({ version, entries }) => (

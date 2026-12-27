@@ -15,6 +15,21 @@ import {
 } from './workspace-layouts.js';
 import './workspace-layout-picker.css';
 
+function matchesArrangement(
+  savedArrangement: WorkspaceArrangement,
+  arrangement: WorkspaceArrangement,
+) {
+  return (
+    savedArrangement.compact === arrangement.compact &&
+    savedArrangement.split === arrangement.split &&
+    (['layers', 'properties'] as const).every((panel) => {
+      const saved = savedArrangement[panel];
+      const live = arrangement[panel];
+      return saved.shown === live.shown && saved.width === live.width && saved.dock === live.dock;
+    })
+  );
+}
+
 export function WorkspaceLayoutPicker({
   arrangement,
   apply,
@@ -37,15 +52,7 @@ export function WorkspaceLayoutPicker({
   const selected = changed ? undefined : selection;
   // Allow reselecting a modified layout without losing the target for Update and Delete.
   const snapshot = selected ?? layoutPresets.find(({ id }) => id === active);
-  const matchesSnapshot =
-    snapshot &&
-    snapshot.arrangement.compact === arrangement.compact &&
-    snapshot.arrangement.split === arrangement.split &&
-    (['layers', 'properties'] as const).every((panel) => {
-      const saved = snapshot.arrangement[panel];
-      const live = arrangement[panel];
-      return saved.shown === live.shown && saved.width === live.width && saved.dock === live.dock;
-    });
+  const matchesSnapshot = snapshot && matchesArrangement(snapshot.arrangement, arrangement);
   function select(id: string, next: WorkspaceArrangement) {
     setActive(id);
     const saved = layouts.find((layout) => layout.id === id);
