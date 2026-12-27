@@ -1768,12 +1768,13 @@ export function createEditorSession(
       const scale = rect.width / width;
       const source = liveSource(data.source);
       const candidates = findLayers(snapshot.layers, source, true);
+      const selectedIds = new Set(snapshot.selectedIds);
       const selected =
-        candidates.find((layer) => snapshot.selectedIds.includes(layer.instanceId)) ??
+        candidates.find((layer) => selectedIds.has(layer.instanceId)) ??
         (candidates.length === 1
           ? layerPath(snapshot.layers, candidates[0].instanceId)
               ?.reverse()
-              .find((layer) => snapshot.selectedIds.includes(layer.instanceId))
+              .find((layer) => selectedIds.has(layer.instanceId))
           : undefined);
       if (selected || candidates.length === 1) {
         openContextMenu(
@@ -3394,14 +3395,19 @@ export function createEditorSession(
     const files = [...new Set(entries.map(({ ref }) => ref.file))];
     if (files.length > MAX_STAGED_FILES)
       throw new Error(`Select layers in up to ${MAX_STAGED_FILES} files.`);
+    function canSaveSelection() {
+      if (
+        snapshot.saving ||
+        snapshot.interacting ||
+        snapshot.connection !== 'ready' ||
+        ids.length !== snapshot.selectedIds.length
+      )
+        return false;
+      const selected = new Set(snapshot.selectedIds);
+      return ids.every((id) => selected.has(id));
+    }
     await Promise.all(files.map(layerRevision));
-    if (
-      snapshot.saving ||
-      snapshot.interacting ||
-      snapshot.connection !== 'ready' ||
-      ids.length !== snapshot.selectedIds.length ||
-      ids.some((id) => !snapshot.selectedIds.includes(id))
-    ) {
+    if (!canSaveSelection()) {
       throw new Error('The selection changed before Tenaoshi could save. Try again.');
     }
     const created = new Map<string, NewRule>();
@@ -3450,11 +3456,7 @@ export function createEditorSession(
       }
     }
     if (
-      snapshot.saving ||
-      snapshot.interacting ||
-      snapshot.connection !== 'ready' ||
-      ids.length !== snapshot.selectedIds.length ||
-      ids.some((id) => !snapshot.selectedIds.includes(id)) ||
+      !canSaveSelection() ||
       changes.some(({ layer, ref }) => {
         const live = layerPath(snapshot.layers, layer.instanceId)?.at(-1);
         const current = live && sourceRef(liveSource(live.id));
