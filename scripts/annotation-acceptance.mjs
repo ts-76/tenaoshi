@@ -256,6 +256,12 @@ async function runAcceptance() {
   // The only consumer is the root itself. Inheriting --canvas must not
   // count body descendants as changed when their backgrounds stay clear.
   await page.getByRole('button', { name: 'Design tokens', exact: true }).click();
+  const canvasToken = tokens.getByRole('button', { name: /--canvas/ });
+  const canvasRow = await canvasToken.elementHandle();
+  await tokens.getByLabel('Filter tokens').fill('--canvas');
+  await tokens.getByRole('button', { name: /--accent/ }).waitFor({ state: 'hidden' });
+  assert.ok(await canvasToken.evaluate((row, original) => row === original, canvasRow));
+  await canvasRow.dispose();
   await tokens.getByRole('button', { name: /--canvas/ }).click();
   await tokens.getByLabel('New value').fill('#445566');
   await tokens.getByRole('button', { name: 'Review change' }).click();
