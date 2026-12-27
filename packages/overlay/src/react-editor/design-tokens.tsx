@@ -34,6 +34,91 @@ type Scan = {
 };
 const location = (site: Site) => site.file + ':' + site.line + ' · ' + site.label;
 
+type TokenRequestMode = 'scan' | 'duplicates' | 'preview' | 'apply';
+function tokenRequest(
+  mode: TokenRequestMode,
+  duplicates: boolean,
+  migrating: boolean,
+  target: string,
+  value: string,
+) {
+  if (mode === 'scan') return { action: 'scan-tokens' };
+  if (mode === 'duplicates') return { action: 'scan-duplicates' };
+  const apply = mode === 'apply';
+  if (duplicates) return { action: 'remove-duplicate', target, apply };
+  if (migrating) return { action: 'migrate-token', target, definition: value, apply };
+  return { action: 'edit-token', target, value, apply };
+}
+
+function MigrationFields({
+  scan,
+  pending,
+  target,
+  value,
+  onTarget,
+  onValue,
+}: {
+  scan: Scan;
+  pending: boolean;
+  target: string;
+  value: string;
+  onTarget(id: string): void;
+  onValue(value: string): void;
+}) {
+  const t = useMessages();
+  const literal = scan.migrations.find((item) => item.id === target);
+  const choices = literal
+    ? scan.definitions.filter((d) => d.id && scan.choices[literal.key].includes(d.id))
+    : [];
+  return (
+    <>
+      <label>
+        {t('CSS declaration')}
+        <select
+          disabled={pending}
+          value={target}
+          onChange={(e) => {
+            onTarget(e.target.value);
+          }}
+        >
+          <option value="" disabled>
+            {t('Choose a declaration')}
+          </option>
+          {scan.migrations.map((site) => (
+            <option key={site.id} value={site.id!}>
+              {location(site)} · {site.value}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        {t('Existing token')}
+        <select
+          disabled={!literal || pending}
+          value={value}
+          onChange={(e) => {
+            onValue(e.target.value);
+          }}
+        >
+          <option value="" disabled>
+            {t('Choose a token')}
+          </option>
+          {choices.map((d) => (
+            <option key={d.id} value={d.id!}>
+              var({d.name}) · {d.value} · {location(d)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p>
+        {t(
+          'Only tokens in the same stylesheet are shown. Check for runtime overrides before applying.',
+        )}
+      </p>
+    </>
+  );
+}
+
 export function DesignTokens({
   impactContext,
   config,
@@ -69,7 +154,7 @@ export function DesignTokens({
     setFiles(undefined);
     setError('');
   }
-  async function request(mode: 'scan' | 'duplicates' | 'preview' | 'apply') {
+  async function request(mode: TokenRequestMode) {
     if (pending || disabled) return;
     setPending(true);
     setError('');
@@ -77,17 +162,7 @@ export function DesignTokens({
       const response = await fetch(config.annotationsUrl!, {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + config.token, 'Content-Type': 'application/json' },
-        body: JSON.stringify(
-          mode === 'scan'
-            ? { action: 'scan-tokens' }
-            : mode === 'duplicates'
-              ? { action: 'scan-duplicates' }
-              : duplicates
-                ? { action: 'remove-duplicate', target, apply: mode === 'apply' }
-                : migrating
-                  ? { action: 'migrate-token', target, definition: value, apply: mode === 'apply' }
-                  : { action: 'edit-token', target, value, apply: mode === 'apply' },
-        ),
+        body: JSON.stringify(tokenRequest(mode, !!duplicates, migrating, target, value)),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not load tokens.');
@@ -110,11 +185,6 @@ export function DesignTokens({
       ...(item.theme ? (scan?.uses['utility:' + item.name] ?? []) : []),
     ];
   }
-  const literal = scan?.migrations.find((item) => item.id === target);
-  const choices =
-    scan && literal
-      ? scan.definitions.filter((d) => d.id && scan.choices[literal.key].includes(d.id))
-      : [];
   const filtered = scan?.definitions.filter((item) =>
     (item.name + ' ' + item.file + ' ' + item.value).toLowerCase().includes(query.toLowerCase()),
   );
@@ -172,52 +242,21 @@ export function DesignTokens({
             {pending && <p role="status">{t('Reading source…')}</p>}
             {scan && migrating && (
               <>
-                <label>
-                  {t('CSS declaration')}
-                  <select
-                    disabled={pending}
-                    value={target}
-                    onChange={(e) => {
-                      reset();
-                      setTarget(e.target.value);
-                      setValue('');
-                    }}
-                  >
-                    <option value="" disabled>
-                      {t('Choose a declaration')}
-                    </option>
-                    {scan.migrations.map((site) => (
-                      <option key={site.id} value={site.id!}>
-                        {location(site)} · {site.value}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  {t('Existing token')}
-                  <select
-                    disabled={!literal || pending}
-                    value={value}
-                    onChange={(e) => {
-                      reset();
-                      setValue(e.target.value);
-                    }}
-                  >
-                    <option value="" disabled>
-                      {t('Choose a token')}
-                    </option>
-                    {choices.map((d) => (
-                      <option key={d.id} value={d.id!}>
-                        var({d.name}) · {d.value} · {location(d)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <p>
-                  {t(
-                    'Only tokens in the same stylesheet are shown. Check for runtime overrides before applying.',
-                  )}
-                </p>
+                <MigrationFields
+                  scan={scan}
+                  pending={pending}
+                  target={target}
+                  value={value}
+                  onTarget={(id) => {
+                    reset();
+                    setTarget(id);
+                    setValue('');
+                  }}
+                  onValue={(next) => {
+                    reset();
+                    setValue(next);
+                  }}
+                />
                 {files && <SourceDiff files={files} />}
               </>
             )}
