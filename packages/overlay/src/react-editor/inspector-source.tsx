@@ -7,7 +7,15 @@ import {
   summarizeDestination,
 } from './destination-summary.js';
 import type { EditBlock } from './edit-recovery.js';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Selector } from '@astryxdesign/core/Selector';
 import {
@@ -752,6 +760,7 @@ export function useInspectorSource(
   const [generation, refreshInline] = useState(0);
   const instance = selection?.instanceId;
   const source = selection?.source;
+  const previewDigest = selection?.previewDigest;
   const selectionKey = selection && inspectorSelectionKey(selection);
   const [inspected, setInspected] = useState<{ selectionKey: string; property: StyleProperty }>();
   const inspectedProperty =
@@ -760,12 +769,15 @@ export function useInspectorSource(
     if (selectionKey) setInspected({ selectionKey, property });
   };
 
+  const readSelectedInlineStyles = useEffectEvent(() =>
+    selection ? editor.readInlineStyles(selection) : undefined,
+  );
+
   useEffect(() => {
     let current = true;
-    if (selection && selectionKey && ready)
-      void editor
-        .readInlineStyles(selection)
-        .then((value) => {
+    if (selectionKey && ready)
+      void readSelectedInlineStyles()
+        ?.then((value) => {
           if (current) setInline({ ...value, key: selectionKey });
         })
         .catch(() => {
@@ -774,7 +786,7 @@ export function useInspectorSource(
     return () => {
       current = false;
     };
-  }, [editor, instance, source, selectionKey, ready, generation, scope.request]);
+  }, [editor, instance, source, previewDigest, selectionKey, ready, generation, scope.request]);
 
   const draftInline = selection ? editor.inlineValues(selection) : {};
   const inlineSource = inline?.key === selectionKey ? inline : undefined;
