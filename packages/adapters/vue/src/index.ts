@@ -1,6 +1,14 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
-import { parse } from '@vue/compiler-sfc';
+import { createRequire } from 'node:module';
+import type { parse as parseSFC } from '@vue/compiler-sfc';
 import { formattingWhitespace, mergeInlineStyle } from '@tenaoshi/core';
+
+const require = createRequire(import.meta.url);
+
+function parse(...args: Parameters<typeof parseSFC>): ReturnType<typeof parseSFC> {
+  const compiler: typeof import('@vue/compiler-sfc') = require('@vue/compiler-sfc');
+  return compiler.parse(...args);
+}
 
 // compiler-sfc 3.5 template AST locations refer to the complete authored SFC.
 function target(code: string, id: string): any {

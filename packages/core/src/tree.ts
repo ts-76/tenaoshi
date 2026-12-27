@@ -8,7 +8,7 @@ import { parse } from '@babel/parser';
 import traverse from '@babel/traverse';
 import { computeNodeHash, sourceStamp, stampHTMLTemplate } from './utils.js';
 import parseDOMModule from 'html-dom-parser';
-import { parse as parseVueSFC } from '@vue/compiler-sfc';
+import { parseVueSFC } from './vue-compiler.js';
 
 const parseDOM = (parseDOMModule as any).default || parseDOMModule;
 

@@ -23,7 +23,7 @@ import { createRequire } from 'module';
 import { parse as parseBabel, type ParseResult } from '@babel/parser';
 import traverse from '@babel/traverse';
 import type { File } from '@babel/types';
-import { parse as parseVueSFC } from '@vue/compiler-sfc';
+import { parseVueSFC } from './vue-compiler.js';
 import parseDOMModule from 'html-dom-parser';
 import type { FrameworkId } from './types.js';
 import { detectProjectMeta } from './detect.js';
