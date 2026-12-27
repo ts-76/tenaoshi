@@ -138,6 +138,8 @@ export function useCanvasNavigation({
     }
   }, [scene, artboard, sceneSize, scale, view]);
 
+  // Each scroll cancels the previous timer, and cleanup cancels the latest one.
+  // react-doctor-disable-next-line react-doctor/effect-needs-cleanup
   useEffect(() => {
     const area = scene.current;
     if (!area || !sceneSize) return;

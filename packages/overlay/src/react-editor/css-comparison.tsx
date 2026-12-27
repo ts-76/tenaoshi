@@ -107,6 +107,8 @@ export function Comparison({
       );
     }
   }
+  // Cleanup cancels the deadline and every per-frame retry stored in the map.
+  // react-doctor-disable-next-line react-doctor/effect-needs-cleanup
   useEffect(() => {
     const controller = new AbortController();
     const completed = new Set<Window>();
