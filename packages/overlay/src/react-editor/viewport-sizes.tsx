@@ -32,7 +32,7 @@ export function ViewportSizes({
   useLayoutEffect(() => {
     dialog.current?.showModal();
   }, []);
-  const [original, setEditing] = useState(sizes.find((p) => p.value === current.value));
+  const [original, setEditing] = useState(() => sizes.find((p) => p.value === current.value));
   // Keep the original snapshot for concurrent edits. A removed entry can
   // only be saved under a fresh ID, with the form fields left intact.
   const removed = original && !sizes.some((size) => size.value === original.value);
@@ -177,26 +177,7 @@ export function ViewportSizes({
               />
             </label>
           </div>
-          {failed && (
-            <small role="alert">
-              {t('Could not save sizes. Check browser storage and try again.')}
-            </small>
-          )}
-          {removed && (
-            <small role="status">
-              {t('This size was deleted in another tab. Save your changes as a new size.')}
-            </small>
-          )}
-          {conflict && !removed && (
-            <small role="alert">
-              {t('Sizes changed in another tab. Reopen this dialog to review them.')}
-            </small>
-          )}
-          {!valid && (
-            <small role="status">
-              {t('Use a unique name, width 240–4096 and height 120–4096 in whole CSS pixels.')}
-            </small>
-          )}
+          <SizeFeedback failed={failed} removed={!!removed} conflict={conflict} valid={valid} />
         </section>
         <footer>
           {editing && (
@@ -213,5 +194,44 @@ export function ViewportSizes({
         </footer>
       </form>
     </dialog>
+  );
+}
+
+function SizeFeedback({
+  failed,
+  removed,
+  conflict,
+  valid,
+}: {
+  failed: boolean;
+  removed: boolean;
+  conflict: boolean;
+  valid: boolean;
+}) {
+  const t = useMessages();
+  return (
+    <>
+      {' '}
+      {failed && (
+        <small role="alert">
+          {t('Could not save sizes. Check browser storage and try again.')}
+        </small>
+      )}
+      {removed && (
+        <small role="status">
+          {t('This size was deleted in another tab. Save your changes as a new size.')}
+        </small>
+      )}
+      {conflict && !removed && (
+        <small role="alert">
+          {t('Sizes changed in another tab. Reopen this dialog to review them.')}
+        </small>
+      )}
+      {!valid && (
+        <small role="status">
+          {t('Use a unique name, width 240–4096 and height 120–4096 in whole CSS pixels.')}
+        </small>
+      )}
+    </>
   );
 }
