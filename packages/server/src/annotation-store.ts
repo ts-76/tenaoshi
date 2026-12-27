@@ -79,12 +79,16 @@ function firstBy<T>(items: readonly T[], keyOf: (item: T) => string) {
   return index;
 }
 
+function decidedParts(progress: CssProgress) {
+  return new Set([...progress.applied, ...progress.rejected]);
+}
+
 function syncCss(state: WorkspaceAnnotations, progress: CssProgress) {
-  const complete = progress.ids.every(
-    (id) => progress.applied.includes(id) || progress.rejected.includes(id),
-  );
+  const decided = decidedParts(progress);
+  const complete = progress.ids.every((id) => decided.has(id));
+  const notes = new Set(progress.notes);
   for (const note of state.annotations)
-    if (progress.notes.includes(note.id)) {
+    if (notes.has(note.id)) {
       note.status = complete ? 'applied' : 'done';
       note.cssApproval = {
         applied: progress.applied.length,
@@ -965,6 +969,8 @@ export class AnnotationStore {
       string,
       { progress: CssProgress; label: string; render: (ids: Set<string>) => string }
     >();
+    const progressByKey = firstBy(record.cssProgress ?? [], (p) => p.key);
+    const basesByFile = firstBy(record.sharedBases ?? [], (base) => base.file);
     const reasons = new Map<string, string>();
     for (const [key, items] of new Map(groups)) {
       const change = items[0];
@@ -974,7 +980,7 @@ export class AnnotationStore {
         changes.some((c) => c !== change && c.file === change.file)
       )
         continue;
-      const stored = record.cssProgress?.find((p) => p.key === key);
+      const stored = progressByKey.get(key);
       let original = stored?.original;
       if (original === undefined) {
         try {
@@ -1000,8 +1006,9 @@ export class AnnotationStore {
         rejected: [],
       };
       groups.delete(key);
+      const decided = decidedParts(progress);
       for (const part of plan.parts) {
-        if (progress.applied.includes(part.id) || progress.rejected.includes(part.id)) continue;
+        if (decided.has(part.id)) continue;
         parts.set(part.id, { progress, label: part.label, render: plan.render });
         groups.set(part.id, items);
       }
@@ -1021,7 +1028,7 @@ export class AnnotationStore {
             files.set(change.file, { ...change, expectedDigest, content: part.render(current) });
             continue;
           }
-          const base = record.sharedBases?.find((item) => item.file === change.file);
+          const base = basesByFile.get(change.file);
           files.set(
             change.file,
             base
