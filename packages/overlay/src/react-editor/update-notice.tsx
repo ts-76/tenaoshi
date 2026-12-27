@@ -210,6 +210,28 @@ function CheckedValue({
   );
 }
 
+function NpmChannel({ channel, notice }: { channel: 'latest' | 'next'; notice: Notice }) {
+  const t = labels[useLanguage()];
+  const { report, failed, preview } = notice;
+  const result = report?.[channel];
+  const selected = channel === (preview ? 'next' : 'latest');
+  return (
+    <>
+      <dt>npm {channel}</dt>
+      <dd>
+        <CheckedValue result={result} failed={failed}>
+          {result?.value
+            ? 'v' + result.value.version
+            : result?.value === null
+              ? t.missing
+              : t.unavailable}
+          {selected && report && <small>{t.update[report.update]}</small>}
+        </CheckedValue>
+      </dd>
+    </>
+  );
+}
+
 export function UpdateNotice({ notice }: { notice: Notice }) {
   const language = useLanguage();
   const t = labels[language];
@@ -257,28 +279,8 @@ export function UpdateNotice({ notice }: { notice: Notice }) {
           {report?.installed?.local && <small>{t.local}</small>}
           {report && <small>{t.restart[report.restart]}</small>}
         </dd>
-        <dt>npm latest</dt>
-        <dd>
-          <CheckedValue result={report?.latest} failed={failed}>
-            {report?.latest.value ? 'v' + report.latest.value.version : t.unavailable}
-            {!preview && report && <small>{t.update[report.update]}</small>}
-          </CheckedValue>
-        </dd>
-        {preview && (
-          <>
-            <dt>npm next</dt>
-            <dd>
-              <CheckedValue result={report?.next} failed={failed}>
-                {report?.next?.value
-                  ? 'v' + report.next.value.version
-                  : report?.next?.value === null
-                    ? t.missing
-                    : t.unavailable}
-                {report && <small>{t.update[report.update]}</small>}
-              </CheckedValue>
-            </dd>
-          </>
-        )}
+        <NpmChannel channel="latest" notice={notice} />
+        {preview && <NpmChannel channel="next" notice={notice} />}
         <dt>GitHub main</dt>
         <dd>
           <CheckedValue result={report?.main} failed={failed}>
