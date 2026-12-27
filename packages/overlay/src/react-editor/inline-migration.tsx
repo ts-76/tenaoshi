@@ -14,6 +14,54 @@ function ruleKey(rule: InspectorRule) {
 const newRule = 'new';
 const newClass = 'new-class';
 
+function migrationOptions(
+  rules: readonly InspectorRule[],
+  stylesheets: readonly string[],
+  source: InspectorSource | undefined,
+  choice: string,
+  stylesheet: string,
+  classChoice: string,
+) {
+  const base = rules.filter((rule) => rule.media === null);
+  const rule = base.find((rule) => ruleKey(rule) === choice);
+  const file = stylesheets.includes(stylesheet)
+    ? stylesheet
+    : stylesheets.length === 1
+      ? stylesheets[0]
+      : '';
+  const existingBase = new Set(
+    base.filter((rule) => rule.file === file).map((rule) => rule.selector),
+  );
+  const staticClasses = new Set(source?.staticClasses);
+  const mediaClasses = [
+    ...new Set(
+      rules
+        .filter(
+          (rule) =>
+            rule.file === file &&
+            rule.media !== null &&
+            /^\.[a-zA-Z_][\w-]{0,126}$/.test(rule.selector) &&
+            !existingBase.has(rule.selector) &&
+            staticClasses.has(rule.selector.slice(1)),
+        )
+        .map((rule) => rule.selector),
+    ),
+  ];
+  const selector =
+    classChoice === newClass || mediaClasses.includes(classChoice)
+      ? classChoice
+      : mediaClasses.length === 1
+        ? mediaClasses[0]
+        : newClass;
+  const destination: InlineMigrationDestination | undefined = rule
+    ? { kind: 'existing', rule }
+    : choice === newRule && file
+      ? { kind: 'new', file, ...(selector !== newClass && { selector }) }
+      : undefined;
+
+  return { base, file, mediaClasses, selector, destination };
+}
+
 export function InlineMigration({
   editor,
   selection,
@@ -31,7 +79,7 @@ export function InlineMigration({
 
   const dialog = useRef<HTMLDialogElement>(null);
   const [source, setSource] = useState<InspectorSource>();
-  const [keys, setKeys] = useState<string[]>([]);
+  const [keys, setKeys] = useState(() => new Set<string>());
   const [choice, setChoice] = useState('');
   const [stylesheet, setStylesheet] = useState('');
   const [classChoice, setClassChoice] = useState('');
@@ -39,45 +87,18 @@ export function InlineMigration({
     useState<Awaited<ReturnType<EditorSession['previewInlineMigration']>>>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const base = rules.filter((rule) => rule.media === null);
-  const rule = base.find((rule) => ruleKey(rule) === choice);
-  const file = stylesheets.includes(stylesheet)
-    ? stylesheet
-    : stylesheets.length === 1
-      ? stylesheets[0]
-      : '';
-  const existingBase = new Set(
-    base.filter((rule) => rule.file === file).map((rule) => rule.selector),
+  const { base, file, mediaClasses, selector, destination } = migrationOptions(
+    rules,
+    stylesheets,
+    source,
+    choice,
+    stylesheet,
+    classChoice,
   );
-  const mediaClasses = [
-    ...new Set(
-      rules
-        .filter(
-          (rule) =>
-            rule.file === file &&
-            rule.media !== null &&
-            /^\.[a-zA-Z_][\w-]{0,126}$/.test(rule.selector) &&
-            !existingBase.has(rule.selector) &&
-            source?.staticClasses?.includes(rule.selector.slice(1)),
-        )
-        .map((rule) => rule.selector),
-    ),
-  ];
-  const selector =
-    classChoice === newClass || mediaClasses.includes(classChoice)
-      ? classChoice
-      : mediaClasses.length === 1
-        ? mediaClasses[0]
-        : newClass;
-  const destination: InlineMigrationDestination | undefined = rule
-    ? { kind: 'existing', rule }
-    : choice === newRule && file
-      ? { kind: 'new', file, ...(selector !== newClass && { selector }) }
-      : undefined;
 
   function reset() {
     setSource(undefined);
-    setKeys([]);
+    setKeys(new Set());
     setChoice('');
     setStylesheet('');
     setClassChoice('');
@@ -97,7 +118,7 @@ export function InlineMigration({
       if (!properties.length)
         throw new Error('This layer has no authored inline declarations to move.');
       setSource(inline);
-      setKeys(properties);
+      setKeys(new Set(properties));
     } catch (error) {
       setError(
         error instanceof Error ? error.message : 'Tenaoshi could not read the inline styles.',
@@ -112,7 +133,7 @@ export function InlineMigration({
     setBusy(true);
     setError('');
     try {
-      setReview(await editor.previewInlineMigration(selection, source, destination, keys));
+      setReview(await editor.previewInlineMigration(selection, source, destination, [...keys]));
     } catch (error) {
       setError(
         error instanceof Error ? error.message : 'Tenaoshi could not prepare the source diff.',
@@ -175,26 +196,13 @@ export function InlineMigration({
             />
           </header>
           <div className="staged-review" aria-busy={busy}>
-            {!base.length && !stylesheets.length && (
-              <p>{t('Load a project stylesheet to create a base CSS rule.')}</p>
-            )}
-            {!review && (base.length > 0 || stylesheets.length > 0) && (
-              <Selector
-                label={t('Base CSS rule')}
-                size="sm"
-                width="100%"
-                value={choice}
-                isDisabled={busy}
-                options={[
-                  ...base.map((rule) => ({
-                    value: ruleKey(rule),
-                    label: `${rule.selector} · ${rule.file.split(/[\\/]/).at(-1)}`,
-                  })),
-                  ...(stylesheets.length
-                    ? [{ value: newRule, label: t('New base CSS rule…') }]
-                    : []),
-                ]}
-                onChange={(value) => setChoice(value ?? '')}
+            {!review && (
+              <BaseRulePicker
+                base={base}
+                allowNew={stylesheets.length > 0}
+                busy={busy}
+                choice={choice}
+                setChoice={setChoice}
               />
             )}
             {!review && choice === newRule && (
@@ -234,14 +242,12 @@ export function InlineMigration({
                   <label key={property}>
                     <input
                       type="checkbox"
-                      checked={keys.includes(property)}
+                      checked={keys.has(property)}
                       onChange={(event) => {
-                        const checked = event.currentTarget.checked;
-                        setKeys((previous) =>
-                          checked
-                            ? [...previous, property]
-                            : previous.filter((key) => key !== property),
-                        );
+                        const next = new Set(keys);
+                        if (event.currentTarget.checked) next.add(property);
+                        else next.delete(property);
+                        setKeys(next);
                       }}
                     />
                     <code>
@@ -287,7 +293,7 @@ export function InlineMigration({
                 size="sm"
                 variant="primary"
                 isLoading={busy}
-                isDisabled={busy || disabled || !source || !destination || !keys.length}
+                isDisabled={busy || disabled || !source || !destination || !keys.size}
                 onClick={() => void preview()}
               />
             )}
@@ -295,5 +301,39 @@ export function InlineMigration({
         </div>
       </dialog>
     </>
+  );
+}
+
+function BaseRulePicker({
+  base,
+  allowNew,
+  busy,
+  choice,
+  setChoice,
+}: {
+  base: readonly InspectorRule[];
+  allowNew: boolean;
+  busy: boolean;
+  choice: string;
+  setChoice: (choice: string) => void;
+}) {
+  const t = useMessages();
+  if (!base.length && !allowNew)
+    return <p>{t('Load a project stylesheet to create a base CSS rule.')}</p>;
+  const options = base.map((rule) => ({
+    value: ruleKey(rule),
+    label: rule.selector + ' · ' + rule.file.split(/[\\/]/).at(-1),
+  }));
+  if (allowNew) options.push({ value: newRule, label: t('New base CSS rule…') });
+  return (
+    <Selector
+      label={t('Base CSS rule')}
+      size="sm"
+      width="100%"
+      value={choice}
+      isDisabled={busy}
+      options={options}
+      onChange={(value) => setChoice(value ?? '')}
+    />
   );
 }
