@@ -725,6 +725,8 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
     layer,
     request,
     tailwindPreference,
+    editor.cssHas,
+    snapshot.stagedMode,
     selection?.owners?.length,
     chooseTailwindScope,
   ]);
