@@ -34,6 +34,20 @@ function fixture(code = source) {
   return { root, file, history, service, ref, op, read: () => fs.readFileSync(file, 'utf8') };
 }
 
+test('rejects reuse of a completed undo ID with different history arguments', async () => {
+  const f = fixture();
+  const change = await f.service.execute('change', [f.op('<span>A', { type: 'delete' })]);
+  expect(change.success).toBe(true);
+  const restore = (action: 'undo' | 'redo', revision?: string, entryId?: string) =>
+    f.service.restoreHistory('retry', f.history, action, revision, entryId);
+  expect((await restore('undo')).success).toBe(true);
+  await expect(restore('redo')).rejects.toThrow('TRANSACTION_CONFLICT');
+  await expect(restore('undo', 'other')).rejects.toThrow('TRANSACTION_CONFLICT');
+  await expect(restore('undo', undefined, 'other')).rejects.toThrow('TRANSACTION_CONFLICT');
+  expect(f.history.getState().currentIndex).toBe(-1);
+  expect(f.read()).toBe(source);
+});
+
 test.each([
   'delete',
   'duplicate',

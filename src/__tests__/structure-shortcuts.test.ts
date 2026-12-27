@@ -565,6 +565,20 @@ test('clears preview markers when all selected instances are replaced', () => {
   }
 });
 
+test('keeps the layer list when a preview sends an equivalent tree', () => {
+  const primary = layer('primary', 7);
+  const f = connect([primary]);
+  try {
+    const layers = f.editor.getSnapshot().layers;
+    f.preview({ type: 'tenaoshi:dom-tree', tree: [{ ...primary }], rendered: false });
+    expect(f.editor.getSnapshot().layers).toBe(layers);
+    f.preview({ type: 'tenaoshi:dom-tree', tree: [], rendered: false });
+    expect(f.editor.getSnapshot().layers).toEqual([]);
+  } finally {
+    f.stop();
+  }
+});
+
 test('drops an unstamped secondary layer on a tree update without a source render', () => {
   const secondary = { ...layer('secondary', 1), id: 'css:#temporary' };
   const primary = layer('primary', 7);
