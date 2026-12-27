@@ -1,5 +1,4 @@
 import { memo, useSyncExternalStore } from 'react';
-import { Icon, type IconType } from '@astryxdesign/core/Icon';
 import {
   Box,
   ChevronRight,
@@ -17,19 +16,17 @@ import {
   LockOpen,
   MousePointer2,
   Type,
+  type LucideIcon,
 } from 'lucide-react';
 import { layerDisplayName, type Layer, type LayerDropPosition } from './editor-model.js';
 import { message, type Language } from './language.js';
 import type { useLayerReorder } from './layer-reorder.js';
 import type { EditorSession } from './session.js';
 
-// Saving and reordering change controls on every row, but their glyphs usually stay the same.
-const LayerIcon = memo(Icon);
-
 const sectionTag = /^(article|aside|footer|header|main|nav|section)$/;
 const graphicTag = /^(circle|defs|ellipse|g|line|path|polygon|polyline|rect|use)$/;
 
-function layerIcon(tag: string): IconType {
+function layerIcon(tag: string): LucideIcon {
   if (/^h[1-6]$/.test(tag)) return Heading;
   if (/^(p|span|strong|em|label|summary)$/.test(tag)) return Type;
   if (tag === 'a') return Link2;
@@ -105,6 +102,7 @@ export const LayerRow = memo(function LayerRow({
   const primary = Boolean(highlight & Primary);
   const hovered = Boolean(highlight & Hovered);
   const label = layerDisplayName(layer);
+  const TypeIcon = layer.autoLayout ? LayoutList : layerIcon(layer.name);
   return (
     <div
       className="layer-row"
@@ -136,7 +134,7 @@ export const LayerRow = memo(function LayerRow({
           disabled={filtering}
           onClick={() => toggle(layerKey)}
         >
-          <LayerIcon icon={ChevronRight} size="xsm" aria-hidden="true" />
+          <ChevronRight className="layer-control-icon" aria-hidden="true" />
         </button>
       ) : (
         <span className="layer-spacer" aria-hidden="true" />
@@ -152,12 +150,7 @@ export const LayerRow = memo(function LayerRow({
         onClick={(event) => editor.select(layer, event.shiftKey)}
         title={label}
       >
-        <LayerIcon
-          icon={layer.autoLayout ? LayoutList : layerIcon(layer.name)}
-          size="sm"
-          className="layer-type"
-          aria-hidden="true"
-        />
+        <TypeIcon className="layer-type" aria-hidden="true" />
         <span className="layer-label">{label}</span>
       </button>
       {(['locked', 'hidden'] as const).map((key) => {
@@ -165,6 +158,7 @@ export const LayerRow = memo(function LayerRow({
         const active = lock ? locked : hidden;
         const affected = lock ? blocked : invisible;
         const action = lock ? (active ? t('Unlock') : t('Lock')) : active ? t('Show') : t('Hide');
+        const ToggleIcon = lock ? (active ? Lock : LockOpen) : active ? EyeOff : Eye;
         const hint = lock ? t('Editing lock') : t('Preview only · keeps layout');
         return (
           <button
@@ -178,11 +172,7 @@ export const LayerRow = memo(function LayerRow({
             disabled={saving}
             onClick={() => editor.toggleLayer(id, key)}
           >
-            <LayerIcon
-              icon={lock ? (active ? Lock : LockOpen) : active ? EyeOff : Eye}
-              size="xsm"
-              aria-hidden="true"
-            />
+            <ToggleIcon className="layer-control-icon" aria-hidden="true" />
           </button>
         );
       })}
@@ -197,7 +187,7 @@ export const LayerRow = memo(function LayerRow({
           onPointerCancel={reorder.cancel}
           onLostPointerCapture={reorder.cancel}
         >
-          <LayerIcon icon={GripVertical} size="xsm" />
+          <GripVertical className="layer-control-icon" aria-hidden="true" />
         </span>
       )}
     </div>

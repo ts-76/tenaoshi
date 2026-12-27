@@ -333,6 +333,11 @@ body {
   padding: 0 8px 0 0;
   text-align: start;
 }
+.layer-control-icon {
+  flex: none;
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+}
 .layer-select .layer-type {
   flex: none;
   inline-size: 14px;
