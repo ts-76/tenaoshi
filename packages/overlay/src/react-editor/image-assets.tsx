@@ -9,6 +9,52 @@ import type { EditorSession } from './session.js';
 import { imagePath } from './image-path.js';
 import './image-assets.css';
 
+type LocalImage = { file: File; url: string };
+
+function imageFileError(file: File | null, clipboard: boolean) {
+  if (clipboard && file && file.size > 512 * 1024) {
+    return 'Clipboard images must be at most 512 KiB. Use file upload for images up to 5 MiB.';
+  }
+  if (
+    !file ||
+    !/\.(png|jpe?g|webp|gif|avif)$/i.test(file.name) ||
+    !file.size ||
+    file.size > 5 * 1024 * 1024
+  ) {
+    return 'Choose one PNG, JPEG, WebP, GIF or AVIF image up to 5 MiB.';
+  }
+  return '';
+}
+
+async function prepareImage(
+  config: EditorConfig,
+  previewUrl: string,
+  src: string,
+  local?: LocalImage,
+): Promise<string> {
+  const preview = new Image();
+  preview.referrerPolicy = 'no-referrer';
+  preview.src = local?.url ?? new URL(src.slice(1), previewUrl).href;
+  await preview.decode();
+  let url = src;
+  if (local) {
+    const response = await fetch(config.annotationsUrl!, {
+      method: 'PUT',
+      headers: {
+        Authorization: 'Bearer ' + config.token,
+        'X-Tenaoshi-Image': encodeURIComponent(local.file.name),
+        'Content-Type': 'application/octet-stream',
+      },
+      body: local.file,
+    });
+    const result = await response.json();
+    if (!response.ok || typeof result.src !== 'string')
+      throw Error(result.error || 'Could not import image.');
+    url = result.src;
+  }
+  return url;
+}
+
 export function ImageAssets({
   config,
   editor,
@@ -36,7 +82,7 @@ export function ImageAssets({
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const replace = target?.tag === 'img';
-  const [local, setLocal] = useState<{ file: File; url: string }>();
+  const [local, setLocal] = useState<LocalImage>();
   useEffect(
     () => () => {
       if (local) URL.revokeObjectURL(local.url);
@@ -54,17 +100,9 @@ export function ImageAssets({
     setSrc('');
     setLocal(undefined);
     setError('');
-    if (clipboard && file && file.size > 512 * 1024) {
-      setError('Clipboard images must be at most 512 KiB. Use file upload for images up to 5 MiB.');
-      return;
-    }
-    if (
-      !file ||
-      !/\.(png|jpe?g|webp|gif|avif)$/i.test(file.name) ||
-      !file.size ||
-      file.size > 5 * 1024 * 1024
-    ) {
-      setError('Choose one PNG, JPEG, WebP, GIF or AVIF image up to 5 MiB.');
+    const problem = imageFileError(file, clipboard);
+    if (problem || !file) {
+      setError(problem);
       return;
     }
     setLocal({ file, url: URL.createObjectURL(file) });
@@ -131,26 +169,7 @@ export function ImageAssets({
         dialog.current?.close();
         return;
       }
-      const preview = new Image();
-      preview.referrerPolicy = 'no-referrer';
-      preview.src = local?.url ?? new URL(src.slice(1), editor.previewUrl).href;
-      await preview.decode();
-      let url = src;
-      if (local) {
-        const response = await fetch(config.annotationsUrl!, {
-          method: 'PUT',
-          headers: {
-            Authorization: 'Bearer ' + config.token,
-            'X-Tenaoshi-Image': encodeURIComponent(local.file.name),
-            'Content-Type': 'application/octet-stream',
-          },
-          body: local.file,
-        });
-        const result = await response.json();
-        if (!response.ok || typeof result.src !== 'string')
-          throw Error(result.error || 'Could not import image.');
-        url = result.src;
-      }
+      const url = await prepareImage(config, editor.previewUrl, src, local);
       await editor.writeImage(
         target,
         url,
