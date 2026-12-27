@@ -19,7 +19,58 @@ const { outputFiles } = await build({
       import { createElement, startTransition, Suspense } from 'react';
       import { flushSync } from 'react-dom';
       import { createRoot } from 'react-dom/client';
-      import { useInspectorSource } from './packages/overlay/src/react-editor/inspector-source.tsx';
+      import { useInspectorSource, useStyleScope } from './packages/overlay/src/react-editor/inspector-source.tsx';
+
+      export async function runModeSwitch(initialMode) {
+        const snapshot = {
+          selection: { instanceId: 'item', source: 'App.tsx:1:1', styles: {} },
+          selectedIds: ['item'],
+          layers: [],
+          sourceReady: true,
+          connection: 'ready',
+        };
+        const editor = {
+          readStyleSources: async () => ({
+            tailwind: { available: true, classes: [], breakpoints: [] },
+            cssModules: [],
+            stylex: [],
+            editScopes: {
+              component: 'Button',
+              usages: [],
+              variants: [],
+              sharedBases: [{ definition: 'buttonVariants' }],
+            },
+          }),
+          styleRules: async () => ({ rules: [] }),
+          readAuthoredCssRules: async () => [],
+        };
+        const container = document.createElement('div');
+        const root = createRoot(container);
+        let ready;
+        const loaded = new Promise((resolve) => { ready = resolve; });
+        let reason;
+        function Inspector({ stagedMode }) {
+          const scope = useStyleScope(editor, { ...snapshot, stagedMode }, 100);
+          const shared = scope.componentOptions.find((option) => option.cvaTarget);
+          if (shared) {
+            reason = shared.reason ?? null;
+            ready();
+          }
+          return null;
+        }
+        const render = (stagedMode) => flushSync(() =>
+          root.render(createElement(Inspector, { stagedMode })),
+        );
+        try {
+          render(initialMode);
+          await loaded;
+          const before = reason;
+          render(!initialMode);
+          return [before, reason];
+        } finally {
+          root.unmount();
+        }
+      }
 
       export async function run() {
         const selection = { instanceId: 'item', source: 'App.tsx:1:1', sharedInstances: 1 };
@@ -101,6 +152,20 @@ try {
   console.log(
     'Inspector write guard passed suspended render, scope change, save, and unmount checks.',
   );
+  const modeReasons = await page.evaluate(() =>
+    Promise.race([
+      Promise.all([false, true].map((mode) => globalThis.inspectorScopeTest.runModeSwitch(mode))),
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('Mode switch test timed out')), 10000),
+      ),
+    ]),
+  );
+  const instantReason = 'Choose Staged mode to review this shared cva edit.';
+  assert.deepEqual(modeReasons, [
+    [instantReason, null],
+    [null, instantReason],
+  ]);
+  console.log('Shared CVA availability follows mode changes in both directions.');
 } finally {
   await browser.close();
 }
