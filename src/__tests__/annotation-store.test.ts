@@ -34,6 +34,31 @@ function fixture() {
 
 afterEach(() => roots.splice(0).forEach((root) => rmSync(root, { recursive: true, force: true })));
 
+test('limits pending summaries after filtering while preserving full batch and note order', () => {
+  const { root, store } = fixture();
+  const createdAt = '2026-01-01T00:00:00Z';
+  const batches = Array.from({ length: 102 }, (_, i) => ({
+    id: 'batch-' + i,
+    createdAt,
+    ids: ['second-' + i, 'first-' + i],
+  }));
+  const annotations = batches.flatMap(({ id: batchId, ids }, i) => [
+    { id: ids[1], batchId, status: 'done' },
+    { id: ids[0], batchId, status: i === 0 ? 'done' : i === 1 ? 'running' : 'queued' },
+  ]);
+  writeFileSync(
+    join(root, '.tenaoshi-annotations.json'),
+    JSON.stringify({ version: 1, annotations, batches }),
+  );
+
+  const pending = store.pendingBatches();
+  expect(pending.map((batch) => batch.id)).toEqual(batches.slice(1).map((batch) => batch.id));
+  expect(pending[0].annotations.map((note) => note.id)).toEqual(batches[1].ids);
+  expect(store.pendingSummaries()).toEqual(
+    batches.slice(1, 101).map(({ id }) => ({ batchId: id, createdAt, annotationCount: 2 })),
+  );
+});
+
 test('retains draft comments, batches on demand, and reviews, applies and undoes a code proposal', async () => {
   const f = fixture();
   const note = f.store.create('Wrap the action in a section', f.anchor);
