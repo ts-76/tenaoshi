@@ -28,6 +28,7 @@ export function inspectorRules(
 ): InspectorRule[] {
   let result: InspectorRule[] = [];
   const seen = new Set<string>();
+  const knownSheets = stylesheets && new Set(stylesheets);
   // This function runs both as a module and as inlined bridge code.
   function matchingArms(selector: string) {
     if (!selector.includes(',')) return;
@@ -347,8 +348,10 @@ export function inspectorRules(
         add(rules, '', null, undefined, false, false, true);
         continue;
       }
-      if (stylesheets && stylesheets.length < 60 && !stylesheets.includes(file))
+      if (stylesheets && stylesheets.length < 60 && knownSheets && !knownSheets.has(file)) {
+        knownSheets.add(file);
         stylesheets.push(file);
+      }
       const authored =
         /\.css$/i.test(file) && owner?.textContent
           ? authoredTailwindSelectors(owner.textContent, file)
