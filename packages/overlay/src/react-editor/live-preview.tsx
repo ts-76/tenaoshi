@@ -18,6 +18,13 @@ type Dock = 'right' | 'below';
 type Placement = Dock | 'off' | 'window';
 type Scroll = EditorSnapshot['previewScroll'];
 
+// Keep the app’s origin for storage and bridge messages, but prevent it from
+// navigating the editor. A same-origin app could remove its own sandbox.
+export function previewSandbox(url: string) {
+  if (new URL(url).origin === location.origin) return undefined;
+  return 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals allow-pointer-lock allow-presentation allow-orientation-lock allow-storage-access-by-user-activation';
+}
+
 function appUrl(base: string, path: string) {
   // Query strings and fragments can have form values or sign-in parameters.
   // Keep editor routes and ambiguous/encoded path separators out of this frame.
@@ -194,6 +201,7 @@ function useAppFrame({
           ref={frame}
           name={livePreviewFrameName}
           title={t('Live app')}
+          sandbox={previewSandbox(url)}
           src={url}
           referrerPolicy="no-referrer"
           onLoad={connect}
