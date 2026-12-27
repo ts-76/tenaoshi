@@ -13,6 +13,31 @@ const labels: Record<string, string> = {
   'tenaoshi-rise-in': 'Rise in',
   'tenaoshi-pulse': 'Pulse',
 };
+function canEditMotion(snapshot: EditorSnapshot) {
+  return (
+    canInsert(snapshot) &&
+    !snapshot.stagedMode &&
+    snapshot.sourceReady &&
+    snapshot.selectedIds.length === 1 &&
+    !snapshot.selectionLocked
+  );
+}
+function validEntryRange(start: string, end: string) {
+  return (
+    start !== '' &&
+    end !== '' &&
+    Number.isInteger(+start) &&
+    Number.isInteger(+end) &&
+    +start >= 0 &&
+    +start < +end &&
+    +end <= 100
+  );
+}
+function canSaveMotion(option: Options[number] | undefined, error: string, duration: number) {
+  if (!option || (error && !option.version)) return false;
+  return Number.isInteger(duration) && duration >= 100 && duration <= 60000;
+}
+
 export function MotionEditor({
   editor,
   snapshot,
@@ -30,15 +55,7 @@ export function MotionEditor({
   const [scroll, trigger] = useState(false);
   const [start, setStart] = useState('0');
   const [end, setEnd] = useState('100');
-  const invalidRange =
-    scroll &&
-    (!start ||
-      !end ||
-      !Number.isInteger(+start) ||
-      !Number.isInteger(+end) ||
-      +start < 0 ||
-      +start >= +end ||
-      +end > 100);
+  const invalidRange = scroll && !validEntryRange(start, end);
   const [loop, repeat] = useState(false);
   const [easing, ease] = useState('ease-out');
   const [error, fail] = useState('');
@@ -111,13 +128,7 @@ export function MotionEditor({
         size="sm"
         variant="secondary"
         onClick={open}
-        isDisabled={
-          !canInsert(snapshot) ||
-          snapshot.stagedMode ||
-          !snapshot.sourceReady ||
-          snapshot.selectedIds.length !== 1 ||
-          snapshot.selectionLocked
-        }
+        isDisabled={!canEditMotion(snapshot)}
       />
       <dialog
         ref={dialog}
@@ -183,28 +194,13 @@ export function MotionEditor({
                 </label>
               )}
               {scroll ? (
-                <>
-                  <label>
-                    {t('Entry start (%)')}
-                    <input
-                      type="number"
-                      min={0}
-                      max={99}
-                      value={start}
-                      onChange={(e) => setStart(e.target.value)}
-                    />
-                  </label>
-                  <label>
-                    {t('Entry end (%)')}
-                    <input
-                      type="number"
-                      min={1}
-                      max={100}
-                      value={end}
-                      onChange={(e) => setEnd(e.target.value)}
-                    />
-                  </label>
-                </>
+                <EntryRange
+                  start={start}
+                  end={end}
+                  setStart={setStart}
+                  setEnd={setEnd}
+                  invalidRange={invalidRange}
+                />
               ) : (
                 <label>
                   {t('Loop')}
@@ -214,24 +210,6 @@ export function MotionEditor({
                     onChange={(e) => repeat(e.target.checked)}
                   />
                 </label>
-              )}
-              {invalidRange && (
-                <span role="alert">
-                  {t(
-                    'Enter whole percentages from 0 to 100. The start must be earlier than the end.',
-                  )}
-                </span>
-              )}
-              {scroll && (
-                <small>
-                  {CSS.supports(
-                    '(animation-timeline: view()) and (animation-range: entry 0% entry 100%)',
-                  )
-                    ? t('Save and scroll in Preview to scrub the animation in either direction.')
-                    : t(
-                        'Scroll animations are unavailable in this browser. Content stays visible.',
-                      )}
-                </small>
               )}
               <small>
                 {t(
@@ -253,15 +231,7 @@ export function MotionEditor({
           <Button
             label={option?.version && !ready ? t('Review changes') : t('Save animation')}
             size="sm"
-            isDisabled={
-              busy ||
-              !option ||
-              (!!error && !option.version) ||
-              invalidRange ||
-              !Number.isInteger(+duration) ||
-              +duration < 100 ||
-              +duration > 60000
-            }
+            isDisabled={busy || invalidRange || !canSaveMotion(option, error, Number(duration))}
             onClick={save}
           />
         </footer>
@@ -332,5 +302,55 @@ function Keyframes({
         ))}
       </select>
     </label>
+  );
+}
+
+function EntryRange({
+  start,
+  end,
+  setStart,
+  setEnd,
+  invalidRange,
+}: {
+  start: string;
+  end: string;
+  setStart: (value: string) => void;
+  setEnd: (value: string) => void;
+  invalidRange: boolean;
+}) {
+  const t = useMessages();
+  return (
+    <>
+      <label>
+        {t('Entry start (%)')}
+        <input
+          type="number"
+          min={0}
+          max={99}
+          value={start}
+          onChange={(e) => setStart(e.target.value)}
+        />
+      </label>
+      <label>
+        {t('Entry end (%)')}
+        <input
+          type="number"
+          min={1}
+          max={100}
+          value={end}
+          onChange={(e) => setEnd(e.target.value)}
+        />
+      </label>
+      {invalidRange && (
+        <span role="alert">
+          {t('Enter whole percentages from 0 to 100. The start must be earlier than the end.')}
+        </span>
+      )}
+      <small>
+        {CSS.supports('(animation-timeline: view()) and (animation-range: entry 0% entry 100%)')
+          ? t('Save and scroll in Preview to scrub the animation in either direction.')
+          : t('Scroll animations are unavailable in this browser. Content stays visible.')}
+      </small>
+    </>
   );
 }
