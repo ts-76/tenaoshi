@@ -40,6 +40,7 @@ import {
   useState,
   useSyncExternalStore,
   type CSSProperties,
+  type MouseEvent,
   type Ref,
   type ReactNode,
 } from 'react';
@@ -177,42 +178,7 @@ function expandBranch(
   return next;
 }
 
-function Layers({
-  gitConfig,
-  editor,
-  snapshot,
-  revealed,
-}: {
-  editor: EditorSession;
-  snapshot: Snapshot;
-  gitConfig?: EditorConfig;
-  revealed: boolean;
-}) {
-  const t = useMessages();
-  const language = useLanguage();
-
-  const [search, setSearch] = useState('');
-  const [showTools, setShowTools] = useState(false);
-  const [focusLayer, setFocusLayer] = useState<string>();
-  const query = search.trim().toLowerCase();
-  // Runtime instance IDs are random per document. Persist only authored locations
-  // plus their occurrence, never the page text, route, or protection state.
-  const layerKeys = useMemo(() => {
-    const keys = new Map<string, string>();
-    const counts = new Map<string, number>();
-    function visit(nodes: Layer[]) {
-      for (const node of nodes) {
-        const occurrence = counts.get(node.id) ?? 0;
-        counts.set(node.id, occurrence + 1);
-        keys.set(node.instanceId, JSON.stringify([node.id, occurrence]));
-        visit(node.children);
-      }
-    }
-    visit(snapshot.layers);
-    return keys;
-  }, [snapshot.layers]);
-  const [closed, setClosed] = useState<Set<string>>(() => new Set(workspace.closed));
-  useEffect(() => remember({ closed: [...closed] }), [closed]);
+function useLayerReveal(selectedId: string | undefined, query: string, revealed: boolean) {
   const scroll = useRef<HTMLDivElement>(null);
   const pointerSelection = useRef<{
     row: HTMLButtonElement;
@@ -220,24 +186,7 @@ function Layers({
     revealed: boolean;
     expires: number;
   }>(undefined);
-  const targets = useMemo(() => layerMoveTargets(snapshot.layers), [snapshot.layers]);
-  const canReorder =
-    !query &&
-    revealed &&
-    snapshot.connection === 'ready' &&
-    !snapshot.interacting &&
-    !snapshot.saving &&
-    !snapshot.hasDraft;
-  const reorder = useLayerReorder(editor, scroll, canReorder, targets);
-  const selectedId = snapshot.selection?.instanceId;
-  const [lastSelected, setLastSelected] = useState(selectedId);
-  if (selectedId !== lastSelected) {
-    setLastSelected(selectedId);
-    if (selectedId && closed.size) {
-      const branch = findBranch(snapshot.layers, selectedId);
-      if (branch) setClosed((previous) => expandBranch(previous, branch, layerKeys));
-    }
-  }
+  const [focusLayer, setFocusLayer] = useState<string>();
   useEffect(() => {
     const root = scroll.current;
     const row = root?.querySelector<HTMLButtonElement>('.layer-select[data-primary="true"]');
@@ -286,6 +235,71 @@ function Layers({
     setFocusLayer(undefined);
   }, [focusLayer, query, selectedId, revealed]);
 
+  function onClickCapture(event: MouseEvent<HTMLDivElement>) {
+    const row = (event.target as Element).closest<HTMLButtonElement>('.layer-select');
+    pointerSelection.current =
+      row && !row.disabled && event.detail > 0 && !event.shiftKey && row.dataset.primary !== 'true'
+        ? { row, query, revealed, expires: performance.now() + 250 }
+        : undefined;
+  }
+  return { scroll, onClickCapture, focusSelected: setFocusLayer };
+}
+
+function Layers({
+  gitConfig,
+  editor,
+  snapshot,
+  revealed,
+}: {
+  editor: EditorSession;
+  snapshot: Snapshot;
+  gitConfig?: EditorConfig;
+  revealed: boolean;
+}) {
+  const t = useMessages();
+  const language = useLanguage();
+
+  const [search, setSearch] = useState('');
+  const [showTools, setShowTools] = useState(false);
+
+  const query = search.trim().toLowerCase();
+  // Runtime instance IDs are random per document. Persist only authored locations
+  // plus their occurrence, never the page text, route, or protection state.
+  const layerKeys = useMemo(() => {
+    const keys = new Map<string, string>();
+    const counts = new Map<string, number>();
+    function visit(nodes: Layer[]) {
+      for (const node of nodes) {
+        const occurrence = counts.get(node.id) ?? 0;
+        counts.set(node.id, occurrence + 1);
+        keys.set(node.instanceId, JSON.stringify([node.id, occurrence]));
+        visit(node.children);
+      }
+    }
+    visit(snapshot.layers);
+    return keys;
+  }, [snapshot.layers]);
+  const [closed, setClosed] = useState<Set<string>>(() => new Set(workspace.closed));
+  useEffect(() => remember({ closed: [...closed] }), [closed]);
+  const selectedId = snapshot.selection?.instanceId;
+  const { scroll, onClickCapture, focusSelected } = useLayerReveal(selectedId, query, revealed);
+  const targets = useMemo(() => layerMoveTargets(snapshot.layers), [snapshot.layers]);
+  const canReorder =
+    !query &&
+    revealed &&
+    snapshot.connection === 'ready' &&
+    !snapshot.interacting &&
+    !snapshot.saving &&
+    !snapshot.hasDraft;
+  const reorder = useLayerReorder(editor, scroll, canReorder, targets);
+  const [lastSelected, setLastSelected] = useState(selectedId);
+  if (selectedId !== lastSelected) {
+    setLastSelected(selectedId);
+    if (selectedId && closed.size) {
+      const branch = findBranch(snapshot.layers, selectedId);
+      if (branch) setClosed((previous) => expandBranch(previous, branch, layerKeys));
+    }
+  }
   const toggle = useCallback((id: string) => {
     setClosed((previous) => {
       const next = new Set(previous);
@@ -396,7 +410,7 @@ function Layers({
               if (!branch) return;
               setSearch('');
               setClosed((previous) => expandBranch(previous, branch, layerKeys));
-              setFocusLayer(selectedId);
+              focusSelected(selectedId);
             }}
           >
             {t('Find selected layer')} · {snapshot.selection.text || snapshot.selection.tag}
@@ -418,17 +432,7 @@ function Layers({
         className="layer-scroll"
         data-show-tools={showTools}
         ref={scroll}
-        onClickCapture={(event) => {
-          const row = (event.target as Element).closest<HTMLButtonElement>('.layer-select');
-          pointerSelection.current =
-            row &&
-            !row.disabled &&
-            event.detail > 0 &&
-            !event.shiftKey &&
-            row.dataset.primary !== 'true'
-              ? { row, query, revealed, expires: performance.now() + 250 }
-              : undefined;
-        }}
+        onClickCapture={onClickCapture}
         aria-label={t('Canvas layers')}
       >
         {[...snapshot.protection.deepLocks].map(([id, label]) => (
