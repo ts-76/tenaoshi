@@ -403,17 +403,35 @@ function longhandOrigin(
   return winner;
 }
 
-function overlaps(a: string, b: string) {
-  if (a === b || a === 'all' || b === 'all') return true;
-  const footprint = (name: string) =>
-    declarationProperties(name, 'var(--tenaoshi-value)').flatMap(equivalentProperties);
-  const left = footprint(a);
-  const right = footprint(b);
-  return (
-    left.some(
-      (name) => right.includes(name) || propertyShorthands(kebabToCamel(name)).includes(b),
-    ) || right.some((name) => propertyShorthands(kebabToCamel(name)).includes(a))
-  );
+function migrationOverlap(keys: string[]) {
+  const footprints = new Map<string, string[]>();
+  function footprint(name: string) {
+    let names = footprints.get(name);
+    if (!names) {
+      names = declarationProperties(name, 'var(--tenaoshi-value)').flatMap(equivalentProperties);
+      footprints.set(name, names);
+    }
+    return names;
+  }
+
+  // Only overlap is shared across rules. Importance and source order belong to each occurrence.
+  const results = new Map<string, boolean>();
+  return (name: string) => {
+    const cached = results.get(name);
+    if (cached !== undefined) return cached;
+    const affects = keys.some((key) => {
+      if (key === name || key === 'all' || name === 'all') return true;
+      const left = footprint(key);
+      const right = footprint(name);
+      return (
+        left.some(
+          (prop) => right.includes(prop) || propertyShorthands(kebabToCamel(prop)).includes(name),
+        ) || right.some((prop) => propertyShorthands(kebabToCamel(prop)).includes(key))
+      );
+    });
+    results.set(name, affects);
+    return affects;
+  };
 }
 
 export function assertMigrationCascade(
@@ -452,6 +470,7 @@ export function assertMigrationCascade(
   const toSheet = order(file);
   const toOffset = existing?.source.ruleOffset ?? options?.offset;
   const keys = properties.map(camelToKebab);
+  const affects = migrationOverlap(keys);
   const hints = (rule: string) =>
     `(${rule}) would override this value. Choose that rule in Edit styles in.`;
   // Keep every preview occurrence in source order. Only the first addressable
@@ -471,7 +490,6 @@ export function assertMigrationCascade(
     if (rule.media && (options?.baseScope || (!rule.matchesViewport && !rule.matchesMedia)))
       continue;
     const sameRule = index === existingIndex;
-    const affects = (name: string) => keys.some((key) => overlaps(key, name));
     const important = (name: string) =>
       affects(name) &&
       !(
