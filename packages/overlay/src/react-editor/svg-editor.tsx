@@ -51,6 +51,7 @@ function existing({ tag, svg }: Selection): SvgDraft | undefined {
   }
 }
 type InputPoint = Record<'x' | 'y', number | string>;
+type CoordinateRow = InputPoint & { id: number };
 export function SvgEditor({
   editor,
   snapshot,
@@ -61,8 +62,10 @@ export function SvgEditor({
   const t = useMessages();
   const dialog = useRef<HTMLDialogElement>(null);
   const save = useRef<ReturnType<EditorSession['beginSvg']> | null>(null);
+  const nextPointId = useRef(0);
+  const zoomSelect = useRef<HTMLSelectElement>(null);
   const drag = useRef<number | null>(null);
-  const [input, set] = useState<{ tool: SvgTool; points: InputPoint[] }>({
+  const [input, set] = useState<{ tool: SvgTool; points: CoordinateRow[] }>({
     tool: 'rect',
     points: [],
   });
@@ -91,8 +94,22 @@ export function SvgEditor({
     );
     return { x: Math.round(p.x * 1000) / 1000, y: Math.round(p.y * 1000) / 1000 };
   }
-  function update(i: number, p: InputPoint) {
-    set((d) => ({ ...d, points: d.points.map((v, j) => (i === j ? p : v)) }));
+  function createPoint(p: SvgPoint): CoordinateRow {
+    return { ...p, id: nextPointId.current++ };
+  }
+  function update(id: number, value: Partial<InputPoint>) {
+    set((d) => ({
+      ...d,
+      points: d.points.map((p) => (p.id === id ? { ...p, ...value } : p)),
+    }));
+  }
+  function removePoint(id: number, button: HTMLButtonElement) {
+    if (button.matches(':focus')) {
+      const row = button.parentElement;
+      const nextRow = row?.nextElementSibling ?? row?.previousElementSibling;
+      (nextRow?.querySelector('button') ?? zoomSelect.current)?.focus();
+    }
+    set((d) => ({ ...d, points: d.points.filter((p) => p.id !== id) }));
   }
   return (
     <div className="image-launch">
@@ -113,7 +130,7 @@ export function SvgEditor({
           save.current = editor.beginSvg(target);
           fail('');
           scale(1);
-          set(initial ?? { tool: 'rect', points: [] });
+          set({ tool: initial?.tool ?? 'rect', points: initial?.points.map(createPoint) ?? [] });
           dialog.current?.showModal();
         }}
       />
@@ -130,7 +147,7 @@ export function SvgEditor({
             <strong>{insert ? t('Draw SVG') : t('Edit {0}', t(labels[tool]))}</strong>
             <label>
               {t('Zoom')}{' '}
-              <select value={zoom} onChange={(e) => scale(Number(e.target.value))}>
+              <select ref={zoomSelect} value={zoom} onChange={(e) => scale(Number(e.target.value))}>
                 {[1, 2, 4].map((v) => (
                   <option key={v} value={v}>
                     {v * 100}%
@@ -150,7 +167,11 @@ export function SvgEditor({
                   {t(labels[shape])}
                 </button>
               ))}
-              <button onClick={() => set({ tool: 'polygon', points: starVertices(bounds) })}>
+              <button
+                onClick={() =>
+                  set({ tool: 'polygon', points: starVertices(bounds).map(createPoint) })
+                }
+              >
                 {t('Star')}
               </button>
             </div>
@@ -177,11 +198,12 @@ export function SvgEditor({
                 const handle = (e.target as Element).getAttribute('data-point');
                 if (handle !== null) drag.current = Number(handle);
                 else if (tool === 'path' || tool === 'polygon') {
-                  if (points.length < 256) set({ tool, points: [...points, p] });
+                  if (points.length < 256) set({ tool, points: [...points, createPoint(p)] });
                   return;
                 } else {
-                  drag.current = 1;
-                  set({ tool, points: [p, p] });
+                  const endpoint = createPoint(p);
+                  drag.current = endpoint.id;
+                  set({ tool, points: [createPoint(p), endpoint] });
                 }
                 e.currentTarget.setPointerCapture(e.pointerId);
               }}
@@ -215,8 +237,8 @@ export function SvgEditor({
                   Number.isFinite(p.x) &&
                   Number.isFinite(p.y) && (
                     <circle
-                      key={i}
-                      data-point={i}
+                      key={points[i].id}
+                      data-point={points[i].id}
                       cx={p.x}
                       cy={p.y}
                       r={Math.max(bounds[2], bounds[3]) / 85 / zoom}
@@ -231,7 +253,7 @@ export function SvgEditor({
           </div>
           <div className="svg-coordinates">
             {points.map((p, i) => (
-              <div className="svg-row" key={i}>
+              <div className="svg-row" key={p.id}>
                 <span>{i + 1}</span>
                 {(['x', 'y'] as const).map((k) => (
                   <label key={k}>
@@ -243,14 +265,12 @@ export function SvgEditor({
                         !Number.isFinite(coordinate(p[k])) || Math.abs(coordinate(p[k])) > 1e7
                       }
                       value={p[k]}
-                      onChange={(e) => update(i, { ...p, [k]: e.target.value })}
+                      onChange={(e) => update(p.id, { [k]: e.target.value })}
                     />
                   </label>
                 ))}
                 {(tool === 'path' || tool === 'polygon') && (
-                  <button onClick={() => set({ tool, points: points.filter((_, j) => j !== i) })}>
-                    {t('Remove')}
-                  </button>
+                  <button onClick={(e) => removePoint(p.id, e.currentTarget)}>{t('Remove')}</button>
                 )}
               </div>
             ))}

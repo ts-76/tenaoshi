@@ -209,8 +209,37 @@ try {
         await page.mouse.click(box.x + box.width / 2 + x, box.y + box.height / 2 + y);
     }
     const polygon = map.locator('polygon');
-    const before = await area.locator('polygon').getAttribute('points');
+    let before = await area.locator('polygon').getAttribute('points');
     assert.equal(before.split(' ').length, shape === 'Star' ? 10 : 4);
+    if (shape === 'Star') {
+      const remove = geometry.getByRole('button', { name: 'Remove', exact: true });
+      const middle = await remove.nth(1).elementHandle();
+      const next = await remove.nth(2).elementHandle();
+      await remove.nth(1).press('Enter');
+      assert.deepEqual(
+        {
+          removedRowStillFocused: await middle.evaluate((el) => el.matches(':focus')),
+          removedRowStillConnected: await middle.evaluate((el) => el.isConnected),
+          nextRowFocused: await next.evaluate((el) => el.matches(':focus')),
+        },
+        { removedRowStillFocused: false, removedRowStillConnected: false, nextRowFocused: true },
+      );
+
+      await remove.last().press('Space');
+      assert.equal(await remove.last().evaluate((el) => el.matches(':focus')), true);
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Shift+Tab');
+      assert.equal(await xs.last().evaluate((el) => el.matches(':focus')), true);
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.insertText('42');
+      const expected = before.split(' ');
+      expected.splice(1, 1);
+      expected.pop();
+      expected[expected.length - 1] = '42,' + expected.at(-1).split(',')[1];
+      before = expected.join(' ');
+      assert.equal(await area.locator('polygon').getAttribute('points'), before);
+    }
+
     assert.equal(await readFile(filename, 'utf8'), original);
     await save.click();
     await polygon.waitFor();
