@@ -72,7 +72,7 @@ function ImageGallery({
   query: string;
   setQuery(query: string): void;
   pending: boolean;
-  failed: string[];
+  failed: ReadonlySet<string>;
   src: string;
   previewUrl: string;
   onChoose(url: string): void;
@@ -96,7 +96,7 @@ function ImageGallery({
             <button
               key={url}
               type="button"
-              disabled={pending || failed.includes(url)}
+              disabled={pending || failed.has(url)}
               aria-pressed={src === url}
               onClick={() => {
                 onChoose(url);
@@ -110,7 +110,7 @@ function ImageGallery({
                 src={new URL(url.slice(1), previewUrl).href}
               />
               {path.slice(1)}
-              {failed.includes(url) && t(' (unavailable)')}
+              {failed.has(url) && t(' (unavailable)')}
             </button>
           ))}
       </div>
@@ -206,7 +206,7 @@ export function ImageAssets({
   const dialog = useRef<HTMLDialogElement>(null);
   const [target, setTarget] = useState<Selection>();
   const [scan, setScan] = useState<ImageScan>();
-  const [failed, setFailed] = useState<string[]>([]);
+  const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
   const [query, setQuery] = useState('');
   const [embed, setEmbed] = useState(false);
   const [markup, setMarkup] = useState('');
@@ -246,7 +246,7 @@ export function ImageAssets({
     setEmbed(false);
     setMarkup('');
     setTarget(snapshot.selection ?? undefined);
-    setFailed([]);
+    setFailed(new Set());
     setScan(undefined);
     setSrc('');
     setAlt('');
@@ -396,7 +396,9 @@ export function ImageAssets({
                     setSrc(url);
                     setError('');
                   }}
-                  onFailure={(url) => setFailed((current) => [...current, url])}
+                  onFailure={(url) =>
+                    setFailed((current) => (current.has(url) ? current : new Set(current).add(url)))
+                  }
                 />
               </div>
               <footer>
@@ -443,7 +445,7 @@ export function ImageAssets({
                     !ready ||
                     pending ||
                     (!markup && !src && !local) ||
-                    failed.includes(src) ||
+                    failed.has(src) ||
                     (!markup && !replace && !decorative && !alt.trim())
                   }
                   onClick={save}
