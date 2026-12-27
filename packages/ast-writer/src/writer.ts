@@ -2069,11 +2069,15 @@ export function transformJSXBatch(
   if (locations.length !== survivingNodes.length)
     throw new Error('INVALID_OUTPUT: The printed JSX structure changed unexpectedly.');
   // Printing a changed node can move every following sibling and descendant.
-  // Structure-preserving edits retain traversal order, so map every source node.
+  // Index backwards so a repeated node keeps its first traversal position.
+  const survivingIndex = new Map<t.JSXElement, number>();
+  for (let i = survivingNodes.length - 1; i >= 0; i--) {
+    survivingIndex.set(survivingNodes[i], i);
+  }
   return {
     code,
     removed: originalNodes.flatMap((node, index) =>
-      survivingNodes.includes(nodes[index])
+      survivingIndex.has(nodes[index])
         ? []
         : [
             {
@@ -2083,8 +2087,8 @@ export function transformJSXBatch(
           ],
     ),
     remaps: originalNodes.flatMap((node, index) => {
-      const next = survivingNodes.indexOf(nodes[index]);
-      if (next < 0) return [];
+      const next = survivingIndex.get(nodes[index]);
+      if (next === undefined) return [];
       return [
         {
           oldLine: node.loc!.start.line,
