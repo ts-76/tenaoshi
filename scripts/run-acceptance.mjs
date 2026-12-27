@@ -25,6 +25,7 @@ const checks = [
   ['hosted', 'workspace-layout', 'editing'],
   ['hosted', 'cascade', 'preview'],
   ['hosted', 'mixed-styles', 'preview'],
+  ['ci', 'inspector-scope', 'editing'],
   ['hosted', 'edit-recovery', 'editing'],
   ['hosted', 'preview-recovery', 'preview'],
   ['hosted', 'draft-recovery', 'editing'],
