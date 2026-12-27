@@ -70,6 +70,87 @@ function waitForPreview(
   });
 }
 
+function usePaletteResults({
+  snapshot,
+  layout,
+  scan,
+  open,
+  hasSearched,
+  recent,
+  query,
+  activeId,
+}: {
+  snapshot: EditorSnapshot;
+  layout: PageLayout | null;
+  scan: Scan;
+  open: boolean;
+  hasSearched: boolean;
+  recent: string[];
+  query: string;
+  activeId: string | undefined;
+}) {
+  const paths = useRef(new Map<string, string>());
+  const catalog = scan.status === 'ready' ? scan.catalog : undefined;
+  const { layers, previewPath, previewReady, title } = snapshot;
+
+  useEffect(() => {
+    const path = normalizePagePath(previewPath);
+    if (!previewReady || !path) return;
+    const seen = paths.current;
+    seen.delete(path);
+    if (seen.size >= 50) seen.delete(seen.keys().next().value!);
+    seen.set(path, title);
+  }, [previewPath, previewReady, title]);
+
+  const includeLayers = hasSearched || recent.some((id) => id.startsWith('["layer",'));
+  const entries = useMemo(() => {
+    if (!open) return [];
+    const pages = new Map(paths.current);
+    if (previewReady) pages.set(previewPath, title);
+    for (const page of layout?.pages ?? []) {
+      if (!pages.has(page.path)) pages.set(page.path, '');
+    }
+    return paletteEntries(includeLayers ? layers : [], previewPath, pages, catalog, recent);
+  }, [open, includeLayers, layers, previewPath, previewReady, title, layout, catalog, recent]);
+  const results = useMemo(() => searchPalette(entries, query, recent), [entries, query, recent]);
+  const selectedIndex = results.findIndex((entry) => entry.id === activeId);
+  const waitingForRecent =
+    scan.status === 'loading' && !query.trim() && isCatalogEntryId(recent[0]);
+  const activeIndex = waitingForRecent ? selectedIndex : Math.max(0, selectedIndex);
+
+  const recentIds = useMemo(() => new Set(recent), [recent]);
+  const recentVisible =
+    !query.trim() &&
+    results.some((entry) => entry.target.kind !== 'command' || recentIds.has(entry.id));
+
+  return { results, activeIndex, recentVisible };
+}
+
+function PaletteStatus({
+  scan,
+  empty,
+  feedback,
+}: {
+  scan: Scan;
+  empty: boolean;
+  feedback: string;
+}) {
+  const language = useLanguage();
+  const label = (key: string) => paletteText(language, key);
+  return (
+    <>
+      {' '}
+      {scan.status === 'loading' && <p role="status">{label('Searching project files…')}</p>}
+      {scan.status === 'failed' && <p role="status">{label('Project search is unavailable.')}</p>}
+      {scan.status === 'ready' && scan.catalog.partial && (
+        <p role="status">{label('Some project results are unavailable.')}</p>
+      )}
+      {empty && scan.status !== 'loading' && <p role="status">{label('No matching items')}</p>}
+      {feedback && <p role="alert">{detailError(label(feedback))}</p>}
+    </>
+  );
+}
+
 export function CommandPalette({
   ref,
   config,
@@ -100,7 +181,7 @@ export function CommandPalette({
   const pending = useRef<AbortController | null>(null);
   const catalogRequest = useRef<AbortController | null>(null);
   const composing = useRef(false);
-  const paths = useRef(new Map<string, string>());
+
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [hasSearched, setHasSearched] = useState(false);
@@ -112,41 +193,21 @@ export function CommandPalette({
   const [excerpt, setExcerpt] = useState<SourceExcerpt>();
   const titleId = useId();
   const listId = useId();
-  const catalog = scan.status === 'ready' ? scan.catalog : undefined;
-  const { layers, previewPath, previewReady, title } = snapshot;
-
-  useEffect(() => {
-    const path = normalizePagePath(previewPath);
-    if (!previewReady || !path) return;
-    const seen = paths.current;
-    seen.delete(path);
-    if (seen.size >= 50) seen.delete(seen.keys().next().value!);
-    seen.set(path, title);
-  }, [previewPath, previewReady, title]);
-
-  useEffect(() => () => catalogRequest.current?.abort(), []);
-
-  const includeLayers = hasSearched || recent.some((id) => id.startsWith('["layer",'));
-  const entries = useMemo(() => {
-    if (!open) return [];
-    const pages = new Map(paths.current);
-    if (previewReady) pages.set(previewPath, title);
-    for (const page of layout?.pages ?? []) {
-      if (!pages.has(page.path)) pages.set(page.path, '');
-    }
-    return paletteEntries(includeLayers ? layers : [], previewPath, pages, catalog, recent);
-  }, [open, includeLayers, layers, previewPath, previewReady, title, layout, catalog, recent]);
-  const results = useMemo(() => searchPalette(entries, query, recent), [entries, query, recent]);
-  const selectedIndex = results.findIndex((entry) => entry.id === activeId);
-  const waitingForRecent =
-    scan.status === 'loading' && !query.trim() && isCatalogEntryId(recent[0]);
-  const activeIndex = waitingForRecent ? selectedIndex : Math.max(0, selectedIndex);
+  const { previewPath } = snapshot;
+  const { results, activeIndex, recentVisible } = usePaletteResults({
+    snapshot,
+    layout,
+    scan,
+    open,
+    hasSearched,
+    recent,
+    query,
+    activeId,
+  });
   const active = results[activeIndex];
   const optionId = (index: number) => listId + '-' + index;
-  const recentVisible =
-    !query.trim() &&
-    results.some((entry) => entry.target.kind !== 'command' || recent.includes(entry.id));
 
+  useEffect(() => () => catalogRequest.current?.abort(), []);
   useLayoutEffect(() => {
     if (!open) return;
     if (excerpt) excerptHeading.current?.focus();
@@ -444,17 +505,7 @@ export function CommandPalette({
                 );
               })}
             </ul>
-            {scan.status === 'loading' && <p role="status">{label('Searching project files…')}</p>}
-            {scan.status === 'failed' && (
-              <p role="status">{label('Project search is unavailable.')}</p>
-            )}
-            {catalog?.partial && (
-              <p role="status">{label('Some project results are unavailable.')}</p>
-            )}
-            {!results.length && scan.status !== 'loading' && (
-              <p role="status">{label('No matching items')}</p>
-            )}
-            {feedback && <p role="alert">{detailError(label(feedback))}</p>}
+            <PaletteStatus scan={scan} empty={!results.length} feedback={feedback} />
           </>
         )}
       </dialog>
