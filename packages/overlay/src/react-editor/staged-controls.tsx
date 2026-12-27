@@ -11,8 +11,8 @@ import {
   type Ref,
 } from 'react';
 import { Button } from '@astryxdesign/core/Button';
-import type { HistoryReceipt, SourcePreviewFile } from '@tenaoshi/core';
-import type { StagedChanges } from './staged.js';
+import type { HistoryReceipt, SourcePreviewFile, StagedConflict } from '@tenaoshi/core';
+import type { StagedChanges, StagedSnapshot } from './staged.js';
 import './staged-controls.css';
 
 const conflictReasons = {
@@ -84,14 +84,7 @@ export function SourceDiff({ files }: { files: SourcePreviewFile[] }) {
   ));
 }
 
-export function StagedControls({
-  ref,
-  impactContext,
-  editor,
-  controller,
-  disabled,
-  guide,
-}: {
+type StagedProps = {
   ref?: Ref<StagedReviewHandle>;
   impactContext: ImpactContext;
   editor: import('./session.js').EditorSession;
@@ -104,23 +97,24 @@ export function StagedControls({
     conflict: string;
     applied(receipt: HistoryReceipt | void): void;
   };
-}) {
+};
+
+export function StagedControls({
+  ref,
+  impactContext,
+  editor,
+  controller,
+  disabled,
+  guide,
+}: StagedProps) {
   const t = useMessages();
 
-  const {
-    mode,
-    count,
-    review,
-    applying,
-    guide: guided,
-  } = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
+  const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
+  const { mode, count, applying, guide: guided, review } = snapshot;
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const modes = useRef<HTMLSelectElement>(null);
   const titleId = useId();
-  const conflict = review.status === 'ready' ? review.conflict : undefined;
-  const recovery = Boolean(conflict || review.status === 'stale' || review.status === 'error');
-
   useEffect(() => {
     const element = dialog.current;
     if (!element) return;
@@ -198,123 +192,187 @@ export function StagedControls({
               onClick={() => setOpen(false)}
             />
           </header>
-          <div className="staged-review" aria-busy={review.status === 'loading'}>
-            {review.status === 'loading' && <p role="status">{t('Preparing source diff…')}</p>}
-            {review.status === 'idle' && (
-              <p role="status">
-                {disabled
-                  ? t('Connect to Tenaoshi to review the draft.')
-                  : t('Review the current draft.')}
-              </p>
-            )}
-            {review.status === 'error' && (
-              <p className="staged-error" role="alert">
-                {notice(review.error)}
-              </p>
-            )}
-            {review.status === 'stale' && (
-              <p className="staged-error" role="status">
-                {t('Source changed during review. Compare the draft again before applying it.')}
-              </p>
-            )}
-            {conflict && (
-              <div className="staged-conflict">
-                <p className={conflict.reason ? 'staged-error' : undefined} role="status">
-                  {t(
-                    conflict.reason
-                      ? conflictReasons[conflict.reason]
-                      : 'These edits can be applied to the current source while keeping the external changes.',
-                  )}
-                  {conflict.file && <> · {conflict.file}</>}
-                </p>
-                {guided && conflict.reason && <p>{guide.conflict}</p>}
-                <h3>{t('Original → draft')}</h3>
-                {conflict.draft.length ? (
-                  <SourceDiff files={conflict.draft} />
-                ) : (
-                  <p>{t('No source changes.')}</p>
-                )}
-                <h3>{t('Original → current source')}</h3>
-                {conflict.externalOmitted ? (
-                  <p>{t('The external diff is too large to display.')}</p>
-                ) : conflict.external.length ? (
-                  <SourceDiff files={conflict.external} />
-                ) : (
-                  <p>{t('No source changes.')}</p>
-                )}
-              </div>
-            )}
-            {review.status === 'ready' &&
-              !conflict?.reason &&
-              (review.files.length ? (
-                <>
-                  {conflict && <h3>{t('Current source → proposed result')}</h3>}
-                  {controller.cssTargets().map((rule) => (
-                    <SharedImpact key={JSON.stringify(rule)} editor={editor} rule={rule} />
-                  ))}
-                  {open && controller.cssTargets().length > 0 && (
-                    <PageImpact context={impactContext} files={review.files} />
-                  )}
-                  <SourceDiff files={review.files} />
-                </>
-              ) : (
-                <p>{t('No source changes.')}</p>
-              ))}
-          </div>
-          <footer>
-            <Button
-              label={t('Discard changes')}
-              size="sm"
-              variant="ghost"
-              isDisabled={applying}
-              onClick={controller.discard}
-            />
-            {recovery && (
-              <>
-                <Button
-                  label={t('Keep draft')}
-                  size="sm"
-                  variant="secondary"
-                  isDisabled={applying}
-                  onClick={() => setOpen(false)}
-                />
-                {!guided && (
-                  <Button
-                    label={t('Reload preview and compare')}
-                    size="sm"
-                    variant="secondary"
-                    isDisabled={disabled || applying}
-                    onClick={editor.reloadStagedPreview}
-                  />
-                )}
-              </>
-            )}
-            {review.status === 'ready' && !conflict?.reason ? (
-              <Button
-                label={
-                  guided ? guide.apply : t(conflict ? 'Apply to current source' : 'Apply changes')
-                }
-                size="sm"
-                variant="primary"
-                isLoading={applying}
-                isDisabled={disabled || applying || !review.reviewId || !review.files.length}
-                onClick={() => {
-                  if (guided) void controller.apply(true).then(guide.applied);
-                  else void controller.apply();
-                }}
-              />
-            ) : (
-              <Button
-                label={t('Review diff')}
-                size="sm"
-                variant="primary"
-                isDisabled={disabled || review.status === 'loading'}
-                onClick={() => void controller.review()}
-              />
-            )}
-          </footer>
+          <ReviewContent
+            review={review}
+            disabled={disabled}
+            guideConflict={guided ? guide.conflict : undefined}
+            controller={controller}
+            editor={editor}
+            open={open}
+            impactContext={impactContext}
+          />
+          <ReviewActions
+            snapshot={snapshot}
+            guide={guide}
+            controller={controller}
+            editor={editor}
+            disabled={disabled}
+            close={() => setOpen(false)}
+          />
         </div>
       </dialog>
     </div>
+  );
+}
+
+function ConflictDetails({
+  conflict,
+  guideConflict,
+}: {
+  conflict: StagedConflict;
+  guideConflict?: string;
+}) {
+  const t = useMessages();
+  return (
+    <div className="staged-conflict">
+      <p className={conflict.reason ? 'staged-error' : undefined} role="status">
+        {t(
+          conflict.reason
+            ? conflictReasons[conflict.reason]
+            : 'These edits can be applied to the current source while keeping the external changes.',
+        )}
+        {conflict.file && <> · {conflict.file}</>}
+      </p>
+      {guideConflict !== undefined && conflict.reason && <p>{guideConflict}</p>}
+      <h3>{t('Original → draft')}</h3>
+      {conflict.draft.length ? (
+        <SourceDiff files={conflict.draft} />
+      ) : (
+        <p>{t('No source changes.')}</p>
+      )}
+      <h3>{t('Original → current source')}</h3>
+      {conflict.externalOmitted ? (
+        <p>{t('The external diff is too large to display.')}</p>
+      ) : conflict.external.length ? (
+        <SourceDiff files={conflict.external} />
+      ) : (
+        <p>{t('No source changes.')}</p>
+      )}
+    </div>
+  );
+}
+
+function ReviewContent({
+  review,
+  disabled,
+  guideConflict,
+  controller,
+  editor,
+  open,
+  impactContext,
+}: Pick<StagedProps, 'disabled' | 'controller' | 'editor' | 'impactContext'> & {
+  review: StagedSnapshot['review'];
+  guideConflict?: string;
+  open: boolean;
+}) {
+  const t = useMessages();
+  const conflict = review.status === 'ready' ? review.conflict : undefined;
+  const files = review.status === 'ready' && !conflict?.reason ? review.files : undefined;
+  const targets = files?.length ? controller.cssTargets() : [];
+  return (
+    <div className="staged-review" aria-busy={review.status === 'loading'}>
+      {review.status === 'loading' && <p role="status">{t('Preparing source diff…')}</p>}
+      {review.status === 'idle' && (
+        <p role="status">
+          {disabled
+            ? t('Connect to Tenaoshi to review the draft.')
+            : t('Review the current draft.')}
+        </p>
+      )}
+      {review.status === 'error' && (
+        <p className="staged-error" role="alert">
+          {notice(review.error)}
+        </p>
+      )}
+      {review.status === 'stale' && (
+        <p className="staged-error" role="status">
+          {t('Source changed during review. Compare the draft again before applying it.')}
+        </p>
+      )}
+      {conflict && <ConflictDetails conflict={conflict} guideConflict={guideConflict} />}
+      {files &&
+        (files.length ? (
+          <>
+            {conflict && <h3>{t('Current source → proposed result')}</h3>}
+            {targets.map((rule) => (
+              <SharedImpact key={JSON.stringify(rule)} editor={editor} rule={rule} />
+            ))}
+            {open && targets.length > 0 && <PageImpact context={impactContext} files={files} />}
+            <SourceDiff files={files} />
+          </>
+        ) : (
+          <p>{t('No source changes.')}</p>
+        ))}
+    </div>
+  );
+}
+
+function ReviewActions({
+  snapshot,
+  guide,
+  controller,
+  editor,
+  disabled,
+  close,
+}: Pick<StagedProps, 'disabled' | 'controller' | 'editor' | 'guide'> & {
+  snapshot: StagedSnapshot;
+  close: () => void;
+}) {
+  const t = useMessages();
+  const { review, applying, guide: guided } = snapshot;
+  const conflict = review.status === 'ready' ? review.conflict : undefined;
+  const recovery = Boolean(conflict || review.status === 'stale' || review.status === 'error');
+
+  return (
+    <footer>
+      <Button
+        label={t('Discard changes')}
+        size="sm"
+        variant="ghost"
+        isDisabled={applying}
+        onClick={controller.discard}
+      />
+      {recovery && (
+        <>
+          <Button
+            label={t('Keep draft')}
+            size="sm"
+            variant="secondary"
+            isDisabled={applying}
+            onClick={() => close()}
+          />
+          {!guided && (
+            <Button
+              label={t('Reload preview and compare')}
+              size="sm"
+              variant="secondary"
+              isDisabled={disabled || applying}
+              onClick={editor.reloadStagedPreview}
+            />
+          )}
+        </>
+      )}
+      {review.status === 'ready' && !conflict?.reason ? (
+        <Button
+          label={guided ? guide.apply : t(conflict ? 'Apply to current source' : 'Apply changes')}
+          size="sm"
+          variant="primary"
+          isLoading={applying}
+          isDisabled={disabled || applying || !review.reviewId || !review.files.length}
+          onClick={() => {
+            if (guided) void controller.apply(true).then(guide.applied);
+            else void controller.apply();
+          }}
+        />
+      ) : (
+        <Button
+          label={t('Review diff')}
+          size="sm"
+          variant="primary"
+          isDisabled={disabled || review.status === 'loading'}
+          onClick={() => void controller.review()}
+        />
+      )}
+    </footer>
   );
 }
