@@ -1138,6 +1138,17 @@ async function runAcceptance() {
   assert.equal(await diagnostics.getByRole('checkbox', { checked: true }).count(), 2);
   await diagnostics.getByRole('checkbox', { name: /Hardcoded color · color: blue/ }).uncheck();
   assert.ok(await inline.getByRole('button', { name: 'Copy agent prompt (1)' }).isEnabled());
+  await inline.getByRole('button', { name: 'Rescan', exact: true }).click();
+  await diagnostics.getByRole('checkbox', { name: /Hardcoded color · color: blue/ }).waitFor();
+  assert.equal(await diagnostics.getByRole('checkbox', { checked: true }).count(), 0);
+  await selectAll.click();
+  await page.keyboard.press('Escape');
+  await inline.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: 'Find inline styles…', exact: true }).click();
+  await first.waitFor();
+  assert.equal(await rows.getByRole('checkbox', { checked: true }).count(), 0);
+  await inline.getByRole('button', { name: 'Diagnostics (2)' }).click();
+  await selectAll.click();
   await inline.getByRole('button', { name: 'Show all inline styles' }).click();
   assert.equal(await rows.getByRole('checkbox', { checked: true }).count(), 0);
   await selectAll.click();
