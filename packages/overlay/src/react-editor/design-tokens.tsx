@@ -119,6 +119,132 @@ function MigrationFields({
   );
 }
 
+function TokenEditor({
+  token,
+  sites,
+  scan,
+  target,
+  value,
+  pending,
+  disabled,
+  files,
+  impactContext,
+  onAllow,
+  onTarget,
+  onValue,
+}: {
+  token: Token;
+  sites: Site[];
+  scan?: Scan;
+  target: string;
+  value: string;
+  pending: boolean;
+  disabled: boolean;
+  files?: SourcePreviewFile[];
+  impactContext: ImpactContext;
+  onAllow(id: string): void;
+  onTarget(id: string): void;
+  onValue(value: string): void;
+}) {
+  const t = useMessages();
+  return (
+    <>
+      <p>
+        {t('Current value')} · {token.value}
+      </p>
+      {token.id && target === token.id && (
+        <details>
+          <summary>{t('MCP permission · proposals by default')}</summary>
+          <p>
+            {t(
+              'Allow one direct change to this definition and all its uses. Give the agent the exact label below for apply_permitted_token. The permission ends after one attempt, after 60 seconds or on disconnect. Independent of preview sharing. External agents retain their own filesystem permissions.',
+            )}
+          </p>
+          <button
+            disabled={disabled}
+            onClick={() => {
+              onAllow(token.id!);
+            }}
+          >
+            {t('Allow for 60 seconds')} · {token.name} · {token.file}:{token.line}
+          </button>
+        </details>
+      )}
+      {!token.id && (
+        <p>
+          {t(
+            'This definition is read-only. Dynamic or scoped definitions must be edited in source.',
+          )}
+        </p>
+      )}
+      <label>
+        {t('Apply to')}
+        <select
+          disabled={pending}
+          value={target}
+          onChange={(e) => {
+            onTarget(e.target.value);
+          }}
+        >
+          <option value={token.id ?? ''} disabled={!token.id}>
+            {t('Shared definition')} · {location(token)}
+          </option>
+          {sites.map((site, index) => (
+            <option key={index} disabled={!site.id} value={site.id ?? 'readonly-' + index}>
+              {t('One reference')} · {location(site)}
+              {site.id ? '' : t(' (read-only)')}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p>
+        {target === token.id
+          ? t('Changes the definition for all consumers, including uses outside this scan.')
+          : t(
+              'Replaces only this source reference with a literal. Repeated instances share that source.',
+            )}
+      </p>
+      <label>
+        {t('New value')}
+        <input
+          value={value}
+          placeholder={t('#2563eb or 1rem')}
+          disabled={!target || pending}
+          onChange={(e) => {
+            onValue(e.target.value);
+          }}
+        />
+      </label>
+      {(!files || target !== token.id) && (
+        <p>
+          {t(
+            'Preview impact unverified · Inheritance and overrides may change which definition applies. Other routes and dynamic uses may be missing.',
+          )}
+        </p>
+      )}
+      {scan && (scan.limited || scan.skipped > 0) && (
+        <p>
+          {t('Partial scan · {0} skipped', scan.skipped)}{' '}
+          {scan.limited ? t('· scan limit reached') : ''}
+        </p>
+      )}
+      {files && target === token.id && <PageImpact context={impactContext} files={files} />}
+      {files && <SourceDiff files={files} />}
+      <p>
+        {t(
+          sites.length === 1
+            ? 'Source candidates at scan time · {0} name match across all definitions'
+            : 'Source candidates at scan time · {0} name matches across all definitions',
+          sites.length,
+        )}
+      </p>
+      {sites.map((site, index) => (
+        <p key={index}>{location(site)}</p>
+      ))}
+    </>
+  );
+}
+
 export function DesignTokens({
   impactContext,
   config,
@@ -364,111 +490,29 @@ export function DesignTokens({
               </>
             )}
             {token && (
-              <>
-                <p>
-                  {t('Current value')} · {token.value}
-                </p>
-                {token.id && target === token.id && (
-                  <details>
-                    <summary>{t('MCP permission · proposals by default')}</summary>
-                    <p>
-                      {t(
-                        'Allow one direct change to this definition and all its uses. Give the agent the exact label below for apply_permitted_token. The permission ends after one attempt, after 60 seconds or on disconnect. Independent of preview sharing. External agents retain their own filesystem permissions.',
-                      )}
-                    </p>
-                    <button
-                      disabled={disabled}
-                      onClick={() => {
-                        allow(token.id!);
-                        dialog.current?.close();
-                      }}
-                    >
-                      {t('Allow for 60 seconds')} · {token.name} · {token.file}:{token.line}
-                    </button>
-                  </details>
-                )}
-                {!token.id && (
-                  <p>
-                    {t(
-                      'This definition is read-only. Dynamic or scoped definitions must be edited in source.',
-                    )}
-                  </p>
-                )}
-                <label>
-                  {t('Apply to')}
-                  <select
-                    disabled={pending}
-                    value={target}
-                    onChange={(e) => {
-                      reset();
-                      setTarget(e.target.value);
-                    }}
-                  >
-                    <option value={token.id ?? ''} disabled={!token.id}>
-                      {t('Shared definition')} · {location(token)}
-                    </option>
-                    {uses(token).map((site, index) => (
-                      <option
-                        key={index}
-                        disabled={!site.id}
-                        value={site.id ?? 'readonly-' + index}
-                      >
-                        {t('One reference')} · {location(site)}
-                        {site.id ? '' : t(' (read-only)')}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <p>
-                  {target === token.id
-                    ? t(
-                        'Changes the definition for all consumers, including uses outside this scan.',
-                      )
-                    : t(
-                        'Replaces only this source reference with a literal. Repeated instances share that source.',
-                      )}
-                </p>
-                <label>
-                  {t('New value')}
-                  <input
-                    value={value}
-                    placeholder={t('#2563eb or 1rem')}
-                    disabled={!target || pending}
-                    onChange={(e) => {
-                      reset();
-                      setValue(e.target.value);
-                    }}
-                  />
-                </label>
-                {(!files || target !== token.id) && (
-                  <p>
-                    {t(
-                      'Preview impact unverified · Inheritance and overrides may change which definition applies. Other routes and dynamic uses may be missing.',
-                    )}
-                  </p>
-                )}
-                {scan && (scan.limited || scan.skipped > 0) && (
-                  <p>
-                    {t('Partial scan · {0} skipped', scan.skipped)}{' '}
-                    {scan.limited ? t('· scan limit reached') : ''}
-                  </p>
-                )}
-                {files && target === token.id && (
-                  <PageImpact context={impactContext} files={files} />
-                )}
-                {files && <SourceDiff files={files} />}
-                <p>
-                  {t(
-                    uses(token).length === 1
-                      ? 'Source candidates at scan time · {0} name match across all definitions'
-                      : 'Source candidates at scan time · {0} name matches across all definitions',
-                    uses(token).length,
-                  )}
-                </p>
-                {uses(token).map((site, index) => (
-                  <p key={index}>{location(site)}</p>
-                ))}
-              </>
+              <TokenEditor
+                token={token}
+                sites={uses(token)}
+                scan={scan}
+                target={target}
+                value={value}
+                pending={pending}
+                disabled={disabled}
+                files={files}
+                impactContext={impactContext}
+                onAllow={(id) => {
+                  allow(id);
+                  dialog.current?.close();
+                }}
+                onTarget={(id) => {
+                  reset();
+                  setTarget(id);
+                }}
+                onValue={(next) => {
+                  reset();
+                  setValue(next);
+                }}
+              />
             )}
             {error && (
               <p className="staged-error" role="alert">
