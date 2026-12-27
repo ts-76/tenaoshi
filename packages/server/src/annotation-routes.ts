@@ -1,12 +1,10 @@
 import { createScopePrompt } from './mcp-scope.js';
 import { registerEditorPrompts } from './mcp-prompts.js';
-import { outputs } from './mcp-outputs.js';
 import { maxImageBytes } from './image-assets.js';
 import { jsxAction, jsxProposal } from './jsx-tools.js';
 import { gitCommand, type GitReview } from './git-review.js';
 import { PreviewReads } from './preview-reads.js';
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
@@ -297,8 +295,12 @@ export function createAnnotationRoutes(options: {
     const status = scopePrompt.observedStatus(c.req.query('check'));
     return status ? c.json({ status }) : c.json({ status: null }, 404);
   });
-  const mcp = createMcpHandler(
-    () => {
+  async function loadMcp() {
+    const [{ createMcpHandler, McpServer, inputRequired }, { outputs }] = await Promise.all([
+      import('@modelcontextprotocol/server'),
+      import('./mcp-outputs.js'),
+    ]);
+    const createServer = () => {
       const server = new McpServer(
         { name: 'tenaoshi-annotations', version: '1.0.0' },
         {
@@ -317,7 +319,7 @@ export function createAnnotationRoutes(options: {
         return next(request, ctx);
       });
       registerEditorPrompts(server);
-      scopePrompt.register(server);
+      scopePrompt.register(server, inputRequired);
       const search = z.strictObject({
         query: z.string().trim().min(1).max(120),
         limit: z.number().int().min(1).max(50).optional(),
@@ -665,10 +667,15 @@ export function createAnnotationRoutes(options: {
       );
 
       return server;
-    },
-    { maxRequestBodySize: 1024 * 1024 },
-  );
+    };
+    return createMcpHandler(createServer, { maxRequestBodySize: 1024 * 1024 });
+  }
 
-  app.all(mcpPath, (c) => mcp.fetch(c.req.raw));
+  // Share initialization across concurrent requests after authentication.
+  let mcp: ReturnType<typeof loadMcp> | undefined;
+  app.all(mcpPath, async (c) => {
+    mcp ??= loadMcp();
+    return (await mcp).fetch(c.req.raw);
+  });
   return app;
 }

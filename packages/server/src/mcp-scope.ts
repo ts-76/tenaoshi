@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { inputRequired, type McpServer } from '@modelcontextprotocol/server';
+import type { inputRequired, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { AnnotationStore } from './annotation-store.js';
 
@@ -52,7 +52,7 @@ export function createScopePrompt(store: AnnotationStore) {
     };
   }
 
-  const register = (server: McpServer) =>
+  const register = (server: McpServer, requireInput: typeof inputRequired) =>
     server.registerTool(
       'confirm_edit_scope',
       {
@@ -134,10 +134,10 @@ export function createScopePrompt(store: AnnotationStore) {
         const requestState = randomUUID();
         if (pending.size >= 128) pending.delete(pending.keys().next().value!);
         pending.set(requestState, { key, expires: Date.now() + 600000 });
-        return inputRequired({
+        return requireInput({
           requestState,
           inputRequests: {
-            choice: inputRequired.elicit({
+            choice: requireInput.elicit({
               message: question,
               requestedSchema: z.object({ scope }),
             }),
