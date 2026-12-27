@@ -483,6 +483,18 @@ async function runAcceptance() {
   await settings.getByLabel('Width 2').fill('390');
   await settings.getByLabel('Height 2').fill('640');
   await settings.getByLabel('Appearance 2').selectOption('dark');
+  await settings.getByRole('button', { name: 'Add board' }).click();
+  await settings.getByLabel('Path 3').fill('/pricing');
+  const hasBoardFocus = (name) =>
+    settings.getByRole('radio', { name }).evaluate((radio) => radio === document.activeElement);
+  await settings.getByRole('button', { name: 'Move Board 3 left' }).press('Enter');
+  assert.equal(await hasBoardFocus('Edit Board 2'), true);
+  await settings.getByRole('button', { name: 'Move Board 2 left' }).press('Enter');
+  assert.equal(await hasBoardFocus('Edit Board 1'), true);
+  assert.equal(await settings.getByRole('radio', { name: 'Edit Board 2' }).isChecked(), true);
+  await settings.getByRole('button', { name: 'Remove Board 1' }).press('Enter');
+  assert.equal(await hasBoardFocus('Edit Board 1'), true);
+  assert.equal(await settings.getByRole('radio', { name: 'Edit Board 1' }).isChecked(), true);
   await btn('Apply boards').click();
   const checkBoard = async (target, value) =>
     assert.equal(
