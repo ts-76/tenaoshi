@@ -8,6 +8,20 @@ import { canInsert, type EditorSnapshot, type Selection } from './editor-model.j
 import './motion-editor.css';
 
 type Options = Awaited<ReturnType<EditorSession['motionOptions']>>;
+function motionTargetKey(option: Options[number]) {
+  return JSON.stringify([option.file, option.source, option.selector, option.entry]);
+}
+
+// The cascade can contain several rules for one writable animation target.
+function distinctTargets(options: Options) {
+  const targets = new Map<string, Options[number]>();
+  for (const option of options) {
+    const key = motionTargetKey(option);
+    if (!targets.has(key)) targets.set(key, option);
+  }
+  return [...targets.values()];
+}
+
 const labels: Record<string, string> = {
   'tenaoshi-fade-in': 'Fade in',
   'tenaoshi-rise-in': 'Rise in',
@@ -87,7 +101,7 @@ export function MotionEditor({
     pending(true);
     dialog.current?.showModal();
     try {
-      const items = await editor.motionOptions(layer);
+      const items = distinctTargets(await editor.motionOptions(layer));
       list(items);
       reset(items, 0);
     } catch (e) {
@@ -150,7 +164,7 @@ export function MotionEditor({
                 {t('Apply to')}
                 <select value={index} onChange={(e) => reset(options, Number(e.target.value))}>
                   {options.map((o, i) => (
-                    <option key={JSON.stringify([o.file, o.source, o.selector, o.entry])} value={i}>
+                    <option key={motionTargetKey(o)} value={i}>
                       {o.selector} · {o.file.split('/').pop()}
                     </option>
                   ))}
