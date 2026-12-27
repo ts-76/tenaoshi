@@ -6,6 +6,7 @@ import {
   useActionState,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type MouseEvent,
@@ -730,7 +731,7 @@ export function InlineStyleReview({
   const batchId = useRef<string | undefined>(undefined);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [diagnostics, setDiagnostics] = useState(false);
-  const { inlineScan, scanOpen, pending } = notes;
+  const { inlineScan, pending } = notes;
   const items = inlineScan?.items ?? [];
   const location = ({ file, line, column }: InlineStyleReference) => `${file}:${line}:${column}`;
   const issueCount = items.reduce((total, item) => total + item.issues.length, 0);
@@ -776,14 +777,11 @@ export function InlineStyleReview({
     setSelected(next);
   }
 
-  useEffect(() => {
-    if (scanOpen) dialog.current?.showModal();
-    else {
-      dialog.current?.close();
-      setDiagnostics(false);
-      changeSelection(new Set());
-    }
-  }, [scanOpen]);
+  useLayoutEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
 
   return (
     <dialog

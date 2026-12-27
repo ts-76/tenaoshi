@@ -2064,14 +2064,16 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                     notes={annotations}
                     isStaged={snapshot.hasDraft}
                   />
-                  <InlineStyleReview
-                    notes={annotations}
-                    viewport={{
-                      url: snapshot.previewPath,
-                      viewportWidth: previewViewport.width,
-                      viewportHeight: previewViewport.height,
-                    }}
-                  />
+                  {annotations.scanOpen && (
+                    <InlineStyleReview
+                      notes={annotations}
+                      viewport={{
+                        url: snapshot.previewPath,
+                        viewportWidth: previewViewport.width,
+                        viewportHeight: previewViewport.height,
+                      }}
+                    />
+                  )}
                 </>
               ) : (
                 <Inspector editor={editor} snapshot={snapshot} styleScope={styleScope} />
