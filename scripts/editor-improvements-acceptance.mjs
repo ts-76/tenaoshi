@@ -29,7 +29,10 @@ async function runAcceptance() {
     join(root, 'index.html'),
     '<html><head></head><body><div id="app"></div><script type="module" src="/App.tsx"></script></body></html>',
   );
-  await writeFile(join(root, 'Other.tsx'), 'export default () => <aside className="chip"/>');
+  await writeFile(
+    join(root, 'Other.tsx'),
+    'export default () => <><aside className="chip"/><span className="chip"/></>',
+  );
   const implicitCss =
     '@scope { @container (min-width:1px) { :scope > .destination { grid-template-columns:48px 1fr } } }';
   await writeFile(join(root, 'implicit.css'), implicitCss);
@@ -1022,7 +1025,9 @@ async function runAcceptance() {
   await details.locator('> summary').click();
   await details.locator('.shared-impact summary').click();
   await details.getByText(/390px · 2 class matches/).waitFor();
-  await details.getByText('Other.tsx:1').waitFor();
+  const detailsSites = details.locator('.shared-impact').getByText('Other.tsx:1', { exact: true });
+  await detailsSites.first().waitFor();
+  assert.equal(await detailsSites.count(), 2);
   await details.locator('> summary').click();
   await frame.locator('#also').evaluate((el) => el.remove());
   await expectFile(css, 'app.css');
@@ -1096,7 +1101,9 @@ async function runAcceptance() {
   const review = page.getByRole('dialog', { name: 'Source changes' });
   await review.locator('.shared-impact summary').click();
   await review.getByText(/1 class match /).waitFor();
-  await review.getByText('Other.tsx:1').waitFor();
+  const reviewSites = review.locator('.shared-impact').getByText('Other.tsx:1', { exact: true });
+  await reviewSites.first().waitFor();
+  assert.equal(await reviewSites.count(), 2);
   await btn('Discard changes').click();
   await draft.waitFor({ state: 'hidden' });
   assert.ok(!(await history.innerText()).includes('201px'));
