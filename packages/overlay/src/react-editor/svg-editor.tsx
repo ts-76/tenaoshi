@@ -251,30 +251,12 @@ export function SvgEditor({
               )}
             </svg>
           </div>
-          <div className="svg-coordinates">
-            {points.map((p, i) => (
-              <div className="svg-row" key={p.id}>
-                <span>{i + 1}</span>
-                {(['x', 'y'] as const).map((k) => (
-                  <label key={k}>
-                    {k.toUpperCase()}{' '}
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      aria-invalid={
-                        !Number.isFinite(coordinate(p[k])) || Math.abs(coordinate(p[k])) > 1e7
-                      }
-                      value={p[k]}
-                      onChange={(e) => update(p.id, { [k]: e.target.value })}
-                    />
-                  </label>
-                ))}
-                {(tool === 'path' || tool === 'polygon') && (
-                  <button onClick={(e) => removePoint(p.id, e.currentTarget)}>{t('Remove')}</button>
-                )}
-              </div>
-            ))}
-          </div>
+          <CoordinateFields
+            points={points}
+            removable={tool === 'path' || tool === 'polygon'}
+            update={update}
+            removePoint={removePoint}
+          />
           {error && <p role="alert">{detailError(error)}</p>}
           <footer>
             <Button
@@ -303,6 +285,46 @@ export function SvgEditor({
           </footer>
         </div>
       </dialog>
+    </div>
+  );
+}
+
+function CoordinateFields({
+  points,
+  removable,
+  update,
+  removePoint,
+}: {
+  points: CoordinateRow[];
+  removable: boolean;
+  update: (id: number, value: Partial<InputPoint>) => void;
+  removePoint: (id: number, button: HTMLButtonElement) => void;
+}) {
+  const t = useMessages();
+  return (
+    <div className="svg-coordinates">
+      {points.map((p, i) => (
+        <div className="svg-row" key={p.id}>
+          <span>{i + 1}</span>
+          {(['x', 'y'] as const).map((k) => (
+            <label key={k}>
+              {k.toUpperCase()}{' '}
+              <input
+                type="text"
+                inputMode="decimal"
+                aria-invalid={
+                  !Number.isFinite(coordinate(p[k])) || Math.abs(coordinate(p[k])) > 1e7
+                }
+                value={p[k]}
+                onChange={(e) => update(p.id, { [k]: e.target.value })}
+              />
+            </label>
+          ))}
+          {removable && (
+            <button onClick={(e) => removePoint(p.id, e.currentTarget)}>{t('Remove')}</button>
+          )}
+        </div>
+      ))}
     </div>
   );
 }
