@@ -234,21 +234,14 @@ export function MotionEditor({
             </>
           )}
         </div>
-        <footer>
-          <Button
-            label={t('Cancel')}
-            variant="secondary"
-            size="sm"
-            isDisabled={busy}
-            onClick={() => dialog.current?.close()}
-          />
-          <Button
-            label={option?.version && !ready ? t('Review changes') : t('Save animation')}
-            size="sm"
-            isDisabled={busy || invalidRange || !canSaveMotion(option, error, Number(duration))}
-            onClick={save}
-          />
-        </footer>
+        <MotionActions
+          busy={busy}
+          ready={ready}
+          version={option?.version}
+          valid={!invalidRange && canSaveMotion(option, error, Number(duration))}
+          cancel={() => dialog.current?.close()}
+          save={save}
+        />
       </dialog>
     </div>
   );
@@ -366,5 +359,40 @@ function EntryRange({
           : t('Scroll animations are unavailable in this browser. Content stays visible.')}
       </small>
     </>
+  );
+}
+
+function MotionActions({
+  busy,
+  ready,
+  version,
+  valid,
+  cancel,
+  save,
+}: {
+  busy: boolean;
+  ready: boolean;
+  version: Options[number]['version'];
+  valid: boolean;
+  cancel: () => void;
+  save: () => void;
+}) {
+  const t = useMessages();
+  return (
+    <footer>
+      <Button
+        label={t('Cancel')}
+        variant="secondary"
+        size="sm"
+        isDisabled={busy}
+        onClick={cancel}
+      />
+      <Button
+        label={version && !ready ? t('Review changes') : t('Save animation')}
+        size="sm"
+        isDisabled={busy || !valid}
+        onClick={save}
+      />
+    </footer>
   );
 }
