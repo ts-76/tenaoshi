@@ -119,6 +119,62 @@ function MigrationFields({
   );
 }
 
+function ScanNotice({ scan }: { scan?: Scan }) {
+  const t = useMessages();
+  if (!scan || (!scan.limited && !scan.skipped)) return null;
+  return (
+    <p>
+      {t('Partial scan · {0} skipped', scan.skipped)}{' '}
+      {scan.limited ? t('· scan limit reached') : ''}
+    </p>
+  );
+}
+
+function DuplicateChoices({
+  duplicates,
+  pending,
+  target,
+  onTarget,
+}: {
+  duplicates: Duplicates;
+  pending: boolean;
+  target: string;
+  onTarget(id: string): void;
+}) {
+  const t = useMessages();
+  return (
+    <>
+      {' '}
+      {(duplicates.limited || duplicates.skipped > 0) && (
+        <p>{t('Partial scan. Some files or matches are omitted.')}</p>
+      )}
+      {!duplicates.items.length && <p>{t('No duplicate declarations found.')}</p>}
+      {duplicates.items.map((item, i) => (
+        <label key={i} className="duplicate-choice">
+          <input
+            type="radio"
+            name="css-duplicate"
+            disabled={!item.id || pending}
+            checked={item.id === target}
+            onChange={() => {
+              onTarget(item.id!);
+            }}
+          />
+          <span>
+            <strong>{item.selector}</strong> · <code>{item.declaration}</code>
+            <small>
+              {item.file} ·{' '}
+              {item.id
+                ? t('Remove {0} · Keep {1}', item.earlier, item.later)
+                : t('Read only · {0} and {1}', item.earlier, item.later)}
+            </small>
+          </span>
+        </label>
+      ))}
+    </>
+  );
+}
+
 function TokenEditor({
   token,
   sites,
@@ -222,12 +278,7 @@ function TokenEditor({
           )}
         </p>
       )}
-      {scan && (scan.limited || scan.skipped > 0) && (
-        <p>
-          {t('Partial scan · {0} skipped', scan.skipped)}{' '}
-          {scan.limited ? t('· scan limit reached') : ''}
-        </p>
-      )}
+      <ScanNotice scan={scan} />
       {files && target === token.id && <PageImpact context={impactContext} files={files} />}
       {files && <SourceDiff files={files} />}
       <p>
@@ -388,33 +439,15 @@ export function DesignTokens({
             )}
             {duplicates && (
               <>
-                {(duplicates.limited || duplicates.skipped > 0) && (
-                  <p>{t('Partial scan. Some files or matches are omitted.')}</p>
-                )}
-                {!duplicates.items.length && <p>{t('No duplicate declarations found.')}</p>}
-                {duplicates.items.map((item, i) => (
-                  <label key={i} className="duplicate-choice">
-                    <input
-                      type="radio"
-                      name="css-duplicate"
-                      disabled={!item.id || pending}
-                      checked={item.id === target}
-                      onChange={() => {
-                        reset();
-                        setTarget(item.id!);
-                      }}
-                    />
-                    <span>
-                      <strong>{item.selector}</strong> · <code>{item.declaration}</code>
-                      <small>
-                        {item.file} ·{' '}
-                        {item.id
-                          ? t('Remove {0} · Keep {1}', item.earlier, item.later)
-                          : t('Read only · {0} and {1}', item.earlier, item.later)}
-                      </small>
-                    </span>
-                  </label>
-                ))}
+                <DuplicateChoices
+                  duplicates={duplicates}
+                  pending={pending}
+                  target={target}
+                  onTarget={(id) => {
+                    reset();
+                    setTarget(id);
+                  }}
+                />
                 {files && <SourceDiff files={files} />}
               </>
             )}
@@ -451,12 +484,7 @@ export function DesignTokens({
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
-                {(scan.limited || scan.skipped > 0) && (
-                  <p>
-                    {t('Partial scan · {0} skipped', scan.skipped)}{' '}
-                    {scan.limited ? t('· scan limit reached') : ''}
-                  </p>
-                )}
+                <ScanNotice scan={scan} />
                 {!filtered?.length && <p>{t('No matching definitions.')}</p>}
                 {filtered?.map((item, index) => (
                   <button
