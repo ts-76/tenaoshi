@@ -160,13 +160,12 @@ export function installCanvasGestureForwarding(win: Window, options: CanvasForwa
   win.addEventListener('blur', releaseSpace);
 
   win.addEventListener('message', (event) => {
-    if (!options.enabled() || event.data?.type !== 'tenaoshi:canvas-selection-bounds-request')
-      return;
+    if (!options.enabled()) return;
     const origin = editorOrigin();
+    if (!origin || !options.trustedMessage(event, win.parent, origin)) return;
     if (
-      !origin ||
-      (options.documentId && event.data.documentId !== options.documentId) ||
-      !options.trustedMessage(event, win.parent, origin)
+      event.data.type !== 'tenaoshi:canvas-selection-bounds-request' ||
+      (options.documentId && event.data.documentId !== options.documentId)
     )
       return;
     let left = Infinity;
