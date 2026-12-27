@@ -255,6 +255,33 @@ function useRenderedCount(
   return result?.request === request ? result?.count : undefined;
 }
 
+function watchDisplay(
+  analysis: ReturnType<typeof useWatchSource>,
+  mode: Version,
+  proposalId: string | undefined,
+  target: WatchTarget,
+  disconnected: boolean,
+  t: ReturnType<typeof useMessages>,
+) {
+  const source = analysis.result?.source;
+  const active =
+    mode === 'Saved'
+      ? source?.saved
+      : mode === 'Staged'
+        ? source?.staged
+        : (source?.proposals.find(({ id }) => id === proposalId) ?? source?.proposals[0]);
+  const previous =
+    mode === 'Saved' ? analysis.saved : mode === 'Staged' ? analysis.staged : undefined;
+  const error =
+    active?.error || analysis.result?.error || (disconnected ? t('Disconnected') : undefined);
+  const fallback = (!active || !!active.error) && !!previous && (analysis.updating || !!error);
+  const displayed = fallback ? previous : active;
+  const location = displayed?.node?.location;
+  const shownFile = source?.file ?? analysis.previous?.file ?? target.file;
+  const position = location ? shownFile + ':' + location.line + ':' + location.column : shownFile;
+  return { source, active, error, fallback, displayed, location, position };
+}
+
 function WatchDetails({
   editor,
   snapshot,
@@ -307,24 +334,14 @@ function WatchDetails({
   const [proposalId, setProposalId] = useState<string>();
   const [copied, setCopied] = useState('');
   const [comparing, setComparing] = useState(false);
-  const source = analysis.result?.source;
-  const active =
-    mode === 'Saved'
-      ? source?.saved
-      : mode === 'Staged'
-        ? source?.staged
-        : (source?.proposals.find(({ id }) => id === proposalId) ?? source?.proposals[0]);
-  const previous =
-    mode === 'Saved' ? analysis.saved : mode === 'Staged' ? analysis.staged : undefined;
-  const error =
-    active?.error ||
-    analysis.result?.error ||
-    (snapshot.connection !== 'ready' ? t('Disconnected') : undefined);
-  const fallback = (!active || !!active.error) && !!previous && (analysis.updating || !!error);
-  const displayed = fallback ? previous : active;
-  const location = displayed?.node?.location;
-  const shownFile = source?.file ?? analysis.previous?.file ?? target.file;
-  const position = location ? shownFile + ':' + location.line + ':' + location.column : shownFile;
+  const { source, active, error, fallback, displayed, location, position } = watchDisplay(
+    analysis,
+    mode,
+    proposalId,
+    target,
+    snapshot.connection !== 'ready',
+    t,
+  );
   const verified =
     !!active?.node &&
     !!source &&
