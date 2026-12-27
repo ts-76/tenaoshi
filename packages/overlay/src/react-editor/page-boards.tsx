@@ -33,10 +33,13 @@ export function PageBoards({
   useLayoutEffect(() => {
     dialog.current?.showModal();
   }, []);
+  const nextBoardId = useRef(maxPages);
+  const focusBoardId = useRef<number | null>(null);
   const [active, setActive] = useState(layout?.active ?? 0);
-  function fields(p: PageBoard) {
+  function fields(p: PageBoard, id: number) {
     return {
       ...p,
+      id,
       width: String(p.width),
       height: String(p.height ?? Math.min(maxBoardHeight, Math.max(minBoardHeight, height))),
       scheme: p.scheme ?? ('system' as BoardScheme),
@@ -53,13 +56,24 @@ export function PageBoards({
       ]
     ).map(fields),
   );
+  useLayoutEffect(() => {
+    const id = focusBoardId.current;
+    if (id === null) return;
+    focusBoardId.current = null;
+    dialog.current?.querySelector<HTMLInputElement>(`[data-board-id="${id}"]`)?.focus();
+  }, [pages]);
   const draft = {
     active,
-    pages: pages.map((p) => ({ ...p, width: Number(p.width), height: Number(p.height) })),
+    pages: pages.map(({ id: _id, ...p }) => ({
+      ...p,
+      width: Number(p.width),
+      height: Number(p.height),
+    })),
   };
   function move(from: number, to: number) {
     const next = pages.slice();
     next.splice(to, 0, ...next.splice(from, 1));
+    focusBoardId.current = pages[from].id;
     setActive(next.indexOf(pages[active]));
     // Reorder the page content while keeping manually placed slots in place.
     setPages(next.map((page, i) => ({ ...page, x: pages[i].x, y: pages[i].y })));
@@ -93,10 +107,11 @@ export function PageBoards({
           {pages.map((page, i) => {
             const label = 'Board ' + (i + 1);
             return (
-              <div className="page-row" key={i}>
+              <div className="page-row" key={page.id}>
                 <input
                   type="radio"
                   name="active"
+                  data-board-id={page.id}
                   aria-label={'Edit ' + label}
                   checked={i === active}
                   onChange={() => setActive(i)}
@@ -180,6 +195,7 @@ export function PageBoards({
                   disabled={pages.length <= 2}
                   onClick={() => {
                     const next = pages.filter((_, j) => i !== j);
+                    focusBoardId.current = next[Math.min(i, next.length - 1)].id;
                     setActive(Math.max(0, next.indexOf(pages[active])));
                     setPages(next);
                   }}
@@ -198,7 +214,9 @@ export function PageBoards({
           <button
             type="button"
             disabled={pages.length >= maxPages}
-            onClick={() => setPages([...pages, fields({ path: '/', width: 768 })])}
+            onClick={() =>
+              setPages([...pages, fields({ path: '/', width: 768 }, nextBoardId.current++)])
+            }
           >
             Add board
           </button>
@@ -212,7 +230,9 @@ export function PageBoards({
           <button type="button" onClick={cancel}>
             Cancel
           </button>
-          <button disabled={busy || !validPageLayout(draft)}>Apply boards</button>
+          <button type="submit" disabled={busy || !validPageLayout(draft)}>
+            Apply boards
+          </button>
         </footer>
       </form>
     </dialog>
