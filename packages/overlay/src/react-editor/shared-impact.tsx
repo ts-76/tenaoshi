@@ -1,3 +1,4 @@
+import { textRows } from './review-rows.js';
 import { useMessages } from './language.js';
 import { useEffect, useState, type Ref } from 'react';
 import type { EditorSession } from './session.js';
@@ -136,14 +137,7 @@ function PreviewImpact({ live }: { live: Result['live'] }) {
 
 function SourceImpact({ scan }: { scan: Result['scan'] }) {
   const t = useMessages();
-  // Multiple JSX attributes can share a line. Only number occurrences within that location.
-  const occurrences = new Map<string, number>();
-  const locations = (scan?.sites ?? []).map(({ file, line }) => {
-    const location = file + ':' + line;
-    const occurrence = occurrences.get(location) ?? 0;
-    occurrences.set(location, occurrence + 1);
-    return { location, key: location + ':' + occurrence };
-  });
+  const locations = textRows((scan?.sites ?? []).map(({ file, line }) => file + ':' + line));
   return (
     <>
       {' '}
@@ -169,7 +163,7 @@ function SourceImpact({ scan }: { scan: Result['scan'] }) {
       </p>
       {locations.length > 0 && (
         <ul>
-          {locations.map(({ key, location }) => (
+          {locations.map(({ key, text: location }) => (
             <li key={key}>{location}</li>
           ))}
         </ul>
