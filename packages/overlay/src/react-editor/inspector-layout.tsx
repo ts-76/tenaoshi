@@ -53,17 +53,110 @@ export function alignmentCell(direction: string, wrap: string, justify: string, 
   return column ? { x: cross, y: main } : { x: main, y: cross };
 }
 
+function FlexDirectionRow({
+  context,
+  direction,
+  wrap,
+  currentDirection,
+  currentWrap,
+  disabled,
+}: {
+  context: FieldContext;
+  direction: ReturnType<typeof useStyleAction>;
+  wrap: ReturnType<typeof useStyleAction>;
+  currentDirection: string;
+  currentWrap: string;
+  disabled: boolean;
+}) {
+  const column = currentDirection.startsWith('column');
+  const reversed = currentDirection.endsWith('-reverse');
+  const wrapping = currentWrap === 'wrap' || currentWrap === 'wrap-reverse';
+  const Horizontal = reversed && !column ? ArrowLeft : ArrowRight;
+  const Vertical = reversed && column ? ArrowUp : ArrowDown;
+  return (
+    <div className="inspector-row">
+      <span>Direction</span>
+      <div className="inspector-direction">
+        <div
+          className="inspector-segments"
+          role="group"
+          aria-label="Direction"
+          {...inspectOnActivation(context, 'flexDirection')}
+        >
+          <button
+            type="button"
+            className="inspector-layout-button"
+            aria-label="Horizontal"
+            aria-pressed={!column}
+            title={
+              direction.reason ??
+              (!column && reversed ? 'Horizontal reverse · switch to horizontal' : 'Horizontal')
+            }
+            disabled={disabled || !!direction.reason}
+            onClick={() => {
+              if (currentDirection !== 'row') direction.save(() => 'row');
+            }}
+          >
+            <Horizontal size={14} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="inspector-layout-button"
+            aria-label="Vertical"
+            aria-pressed={column}
+            title={
+              direction.reason ??
+              (column && reversed ? 'Vertical reverse · switch to vertical' : 'Vertical')
+            }
+            disabled={disabled || !!direction.reason}
+            onClick={() => {
+              if (currentDirection !== 'column') direction.save(() => 'column');
+            }}
+          >
+            <Vertical size={14} aria-hidden="true" />
+          </button>
+        </div>
+        {/* Figma keeps wrap beside the direction toggle. */}
+        <button
+          type="button"
+          className="inspector-layout-button"
+          aria-label="Wrap"
+          {...inspectOnActivation(context, 'flexWrap')}
+          aria-pressed={wrapping}
+          title={
+            wrap.reason ??
+            (currentWrap === 'wrap-reverse' ? 'Wrap reverse · turn wrapping off' : 'Wrap')
+          }
+          disabled={disabled || !!wrap.reason}
+          onClick={() => wrap.save(() => (wrapping ? 'nowrap' : 'wrap'))}
+        >
+          <WrapText size={14} aria-hidden="true" />
+        </button>
+        {direction.reset && (
+          <span {...inspectOnActivation(context, 'flexDirection')}>
+            <ResetButton
+              label="Direction"
+              disabled={disabled}
+              onClick={() => direction.reset?.()}
+            />
+          </span>
+        )}
+        {wrap.reset && (
+          <span {...inspectOnActivation(context, 'flexWrap')}>
+            <ResetButton label="Wrap" disabled={disabled} onClick={() => wrap.reset?.()} />
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function FlexLayoutControls(context: FieldContext) {
   const direction = useStyleAction({ ...context, property: 'flexDirection', label: 'Direction' });
   const wrap = useStyleAction({ ...context, property: 'flexWrap', label: 'Wrap' });
   const alignment = useStyleAction({ ...context, property: 'alignItems', label: 'Align items' });
   const currentDirection = direction.value || context.selection.styles.flexDirection || 'row';
   const currentWrap = wrap.value || context.selection.styles.flexWrap || 'nowrap';
-  const column = currentDirection.startsWith('column');
-  const reversed = currentDirection.endsWith('-reverse');
-  const wrapping = currentWrap === 'wrap' || currentWrap === 'wrap-reverse';
-  const Horizontal = reversed && !column ? ArrowLeft : ArrowRight;
-  const Vertical = reversed && column ? ArrowUp : ArrowDown;
   const disabled = context.disabled || direction.pending || wrap.pending || alignment.pending;
   const alignmentReason = context.styleAccess?.reason?.('justifyContent') ?? alignment.reason;
   const justify =
@@ -75,80 +168,14 @@ export function FlexLayoutControls(context: FieldContext) {
 
   return (
     <>
-      <div className="inspector-row">
-        <span>Direction</span>
-        <div className="inspector-direction">
-          <div
-            className="inspector-segments"
-            role="group"
-            aria-label="Direction"
-            {...inspectOnActivation(context, 'flexDirection')}
-          >
-            <button
-              type="button"
-              className="inspector-layout-button"
-              aria-label="Horizontal"
-              aria-pressed={!column}
-              title={
-                direction.reason ??
-                (!column && reversed ? 'Horizontal reverse · switch to horizontal' : 'Horizontal')
-              }
-              disabled={disabled || !!direction.reason}
-              onClick={() => {
-                if (currentDirection !== 'row') direction.save(() => 'row');
-              }}
-            >
-              <Horizontal size={14} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="inspector-layout-button"
-              aria-label="Vertical"
-              aria-pressed={column}
-              title={
-                direction.reason ??
-                (column && reversed ? 'Vertical reverse · switch to vertical' : 'Vertical')
-              }
-              disabled={disabled || !!direction.reason}
-              onClick={() => {
-                if (currentDirection !== 'column') direction.save(() => 'column');
-              }}
-            >
-              <Vertical size={14} aria-hidden="true" />
-            </button>
-          </div>
-          {/* Figma keeps wrap beside the direction toggle. */}
-          <button
-            type="button"
-            className="inspector-layout-button"
-            aria-label="Wrap"
-            {...inspectOnActivation(context, 'flexWrap')}
-            aria-pressed={wrapping}
-            title={
-              wrap.reason ??
-              (currentWrap === 'wrap-reverse' ? 'Wrap reverse · turn wrapping off' : 'Wrap')
-            }
-            disabled={disabled || !!wrap.reason}
-            onClick={() => wrap.save(() => (wrapping ? 'nowrap' : 'wrap'))}
-          >
-            <WrapText size={14} aria-hidden="true" />
-          </button>
-          {direction.reset && (
-            <span {...inspectOnActivation(context, 'flexDirection')}>
-              <ResetButton
-                label="Direction"
-                disabled={disabled}
-                onClick={() => direction.reset?.()}
-              />
-            </span>
-          )}
-          {wrap.reset && (
-            <span {...inspectOnActivation(context, 'flexWrap')}>
-              <ResetButton label="Wrap" disabled={disabled} onClick={() => wrap.reset?.()} />
-            </span>
-          )}
-        </div>
-      </div>
+      <FlexDirectionRow
+        context={context}
+        direction={direction}
+        wrap={wrap}
+        currentDirection={currentDirection}
+        currentWrap={currentWrap}
+        disabled={disabled}
+      />
       <div className="inspector-row">
         <span>Alignment</span>
         <div>
@@ -260,7 +287,7 @@ function AlignmentGrid({
           : verticalNames[y] + ' ' + horizontalNames[x].toLowerCase();
         return (
           <button
-            key={index}
+            key={x + ':' + y}
             type="button"
             className="inspector-alignment-cell"
             aria-label={label}
