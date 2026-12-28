@@ -83,6 +83,29 @@ test('matches names, aliases, category names and source locations in both langua
   expect(searchPalette(catalog, '存在しない', [])).toEqual([]);
 });
 
+test('ranks whole titles before word matches and keeps ties in catalog order', () => {
+  const base = entries().find(({ title }) => title === 'Insert frame')!;
+  const catalog = [
+    { ...base, id: 'alias', title: 'Other', translateTitle: false, aliases: ['insert frame'] },
+    { ...base, id: 'partial', title: 'Reinsert subframe', translateTitle: false },
+    { ...base, id: 'prefix', title: 'Insertion frame', translateTitle: false },
+    { ...base, id: 'words', title: 'Frame insert', translateTitle: false },
+    { ...base, id: 'tie', title: 'Frame insert', translateTitle: false },
+    base,
+  ];
+  const ids = (term: string) => searchPalette(catalog, term, []).map(({ id }) => id);
+  expect(ids('ＩＮＳＥＲＴ frame')).toEqual([
+    base.id,
+    'prefix',
+    'words',
+    'tie',
+    'partial',
+    'alias',
+  ]);
+  expect(ids('フレームを挿入')).toEqual([base.id]);
+  expect(ids('フレーム 挿入')).toEqual([base.id]);
+});
+
 test('keeps same-named layers distinct and identifies their hierarchy and source', () => {
   const buttons = searchPalette(entries(), 'button', []);
   expect(buttons.map(({ detail }) => detail)).toEqual([
