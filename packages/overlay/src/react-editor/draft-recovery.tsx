@@ -1,3 +1,4 @@
+import { stagedEditKey } from './staged.js';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
@@ -525,53 +526,7 @@ export function DraftRecovery({
                     )}
                   </p>
                 )}
-                {offer.staged && (
-                  <>
-                    <h3>{t('Staged changes')}</h3>
-                    <ul>
-                      {offer.staged.entries.map(({ edit }, index) => (
-                        <li key={index}>
-                          <span>
-                            {edit.file}:{edit.line}
-                          </span>
-                          <pre>{JSON.stringify(edit.change, null, 2)}</pre>
-                        </li>
-                      ))}
-                    </ul>
-                  </>
-                )}
-                {offer.annotation && (
-                  <>
-                    <h3>{t('Annotation')}</h3>
-                    <p>{offer.annotation.text}</p>
-                  </>
-                )}
-                {offer.fields.length > 0 && (
-                  <>
-                    <h3>{t('Unfinished property inputs')}</h3>
-                    <ul>
-                      {offer.fields.map((field, index) => (
-                        <li key={index}>
-                          {field.property} · {field.value} · {field.target.source} ·{' '}
-                          {field.target.path} ·{' '}
-                          {t(writebackMode(field) === 'staged' ? 'Staged' : 'Instant')}
-                          {renderLayerChoice(field)}
-                        </li>
-                      ))}
-                    </ul>
-                  </>
-                )}
-                {offer.selection && (
-                  <p>
-                    {t('Selected layer')} · {offer.selection.source}
-                  </p>
-                )}
-                {view && (
-                  <p>
-                    {t('Zoom')} ·{' '}
-                    {view.zoom === null ? t('Fit') : Math.round(view.zoom * 100) + '%'}
-                  </p>
-                )}
+                <DraftContents offer={offer} view={view} renderLayerChoice={renderLayerChoice} />
                 {conflicts.size > 0 && (
                   <div role="alert">
                     <p className="staged-error">
@@ -686,6 +641,68 @@ export function DraftRecovery({
             </div>
           </dialog>
         </>
+      )}
+    </>
+  );
+}
+
+function DraftContents({
+  offer,
+  view,
+  renderLayerChoice,
+}: {
+  offer: SavedDraft;
+  view: ReturnType<DraftStorage['getView']>;
+  renderLayerChoice: (field: DraftProperty) => React.ReactNode;
+}) {
+  const t = useMessages();
+  return (
+    <>
+      {' '}
+      {offer.staged && (
+        <>
+          <h3>{t('Staged changes')}</h3>
+          <ul>
+            {offer.staged.entries.map(({ edit }) => (
+              <li key={stagedEditKey(edit)}>
+                <span>
+                  {edit.file}:{edit.line}
+                </span>
+                <pre>{JSON.stringify(edit.change, null, 2)}</pre>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {offer.annotation && (
+        <>
+          <h3>{t('Annotation')}</h3>
+          <p>{offer.annotation.text}</p>
+        </>
+      )}
+      {offer.fields.length > 0 && (
+        <>
+          <h3>{t('Unfinished property inputs')}</h3>
+          <ul>
+            {offer.fields.map((field) => (
+              <li key={propertyDraftKey(field)}>
+                {field.property} · {field.value} · {field.target.source} · {field.target.path} ·{' '}
+                {t(writebackMode(field) === 'staged' ? 'Staged' : 'Instant')}
+                {renderLayerChoice(field)}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {offer.selection && (
+        <p>
+          {t('Selected layer')} · {offer.selection.source}
+        </p>
+      )}
+      {view && (
+        <p>
+          {t('Zoom')} · {view.zoom === null ? t('Fit') : Math.round(view.zoom * 100) + '%'}
+        </p>
       )}
     </>
   );
