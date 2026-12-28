@@ -1090,9 +1090,10 @@ document.body.append(<section className="legacy-layout-fixture">
   }
   await dragBodyToGuide();
   await page.keyboard.press('Escape');
-  await page.mouse.up();
   await snapGuide.waitFor({ state: 'detached' });
   await page.locator('.canvas-selection-size').filter({ hasText: '160 × 60' }).waitFor();
+  assert.equal(await page.locator('.canvas-label-host .canvas-selection-size').count(), 0);
+  await page.mouse.up();
   await waitForStyles(direct, { translate: 'none' });
   assert.equal(fs.readFileSync(appFile, 'utf8'), beforeStaging);
   for (const edge of ['left', 'right']) {
@@ -1235,6 +1236,13 @@ document.body.append(<section className="legacy-layout-fixture">
     await page.locator('.canvas-drop-frame[data-insertion="true"]').waitFor();
     await page.locator('.canvas-drop-line').waitFor();
   }
+  await dragLayoutCard(targetContainer);
+  assert.equal(await page.locator('.canvas-label-host .canvas-selection-size').count(), 0);
+  await page.keyboard.press('Escape');
+  await page.locator('.canvas-drop-line').waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.canvas-drop-frame').count(), 0);
+  await page.mouse.up();
+  assert.equal(fs.readFileSync(appFile, 'utf8'), beforeFlow);
   await dragLayoutCard(sourceContainer.getByText('Stay in place', { exact: true }), 0.8);
   assert.equal(fs.readFileSync(appFile, 'utf8'), beforeFlow);
   await page.mouse.up();
