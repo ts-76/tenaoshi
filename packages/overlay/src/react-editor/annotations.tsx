@@ -462,6 +462,134 @@ function AgentHandoff({ notes, batchId }: { notes: Annotations; batchId: string 
   );
 }
 
+function AnnotationItem({
+  note,
+  index,
+  notes,
+  selected,
+  editingDisabled,
+  onFocus,
+}: {
+  note: Annotation;
+  index: number;
+  notes: Annotations;
+  selected: boolean;
+  editingDisabled: boolean;
+  onFocus(note: Annotation): void;
+}) {
+  const t = useMessages();
+  const { pending } = notes;
+  return (
+    <article
+      className="annotation-item"
+      data-annotation-id={note.id}
+      data-active={note.id === notes.focus}
+    >
+      {note.status === 'draft' && (
+        <label className="annotation-select">
+          <input
+            type="checkbox"
+            aria-label={t('Include annotation {0}', index + 1)}
+            checked={selected}
+            disabled={pending}
+            onChange={() => notes.toggleDraft(note.id)}
+          />
+        </label>
+      )}
+      <button
+        type="button"
+        className="annotation-jump"
+        aria-label={t('Go to annotation {0}', index + 1)}
+        aria-describedby={`annotation-note-${note.id}`}
+        onClick={() => onFocus(note)}
+      >
+        <span className="annotation-number">{index + 1}</span>
+        <span>
+          <span className="annotation-state" data-status={note.status}>
+            {(note.status === 'done' || note.status === 'applied') && (
+              <Check size={13} aria-hidden="true" />
+            )}
+            {t(labels[note.status])}
+          </span>
+          <span className="annotation-target">
+            {note.anchor.kind === 'source'
+              ? note.anchor.source
+              : note.anchor.label || note.anchor.url}
+          </span>
+        </span>
+        <span className="annotation-note" id={`annotation-note-${note.id}`}>
+          {note.text}
+        </span>
+      </button>
+      {note.cssApproval && (
+        <p className="annotation-result">
+          {t(
+            'CSS · {0} of {1} applied · {2} rejected',
+            note.cssApproval.applied,
+            note.cssApproval.total,
+            note.cssApproval.rejected,
+          )}
+        </p>
+      )}
+      {note.message && <p className="annotation-result">{note.message}</p>}
+      {note.status === 'draft' && (
+        <div className="annotation-actions">
+          <Button
+            label={t('Edit')}
+            size="sm"
+            variant="ghost"
+            isDisabled={editingDisabled}
+            onClick={() =>
+              notes.setComposer({
+                id: note.id,
+                anchor: note.anchor,
+                text: note.text,
+                originalText: note.text,
+                sourceDigest: note.sourceDigest,
+              })
+            }
+          />
+          <Button
+            label={t('Delete')}
+            size="sm"
+            variant="ghost"
+            isDisabled={editingDisabled}
+            onClick={() => notes.send({ action: 'delete', id: note.id })}
+          />
+        </div>
+      )}
+      {(note.status === 'needs_review' || note.status === 'done' || note.status === 'applied') && (
+        <div className="annotation-actions">
+          <Button
+            label={t('Create follow-up')}
+            size="sm"
+            variant="ghost"
+            isDisabled={editingDisabled}
+            onClick={() =>
+              notes.setComposer({
+                anchor: note.anchor,
+                text: note.text,
+                sourceDigest: note.sourceDigest ?? null,
+              })
+            }
+          />
+          {note.hasProposal && note.status !== 'applied' && note.batchId && (
+            <Button
+              label={t('Review changes')}
+              size="sm"
+              variant="ghost"
+              isDisabled={pending}
+              onClick={() =>
+                note.batchId && notes.send({ action: 'review', batchId: note.batchId })
+              }
+            />
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+
 export function AnnotationPanel({
   notes,
   placing,
@@ -480,6 +608,7 @@ export function AnnotationPanel({
   const t = useMessages();
 
   const { annotations, composer, pending, selected } = notes;
+  const editingDisabled = pending || !!composer || placing;
   const selectedNotes = new Set(selected);
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -512,7 +641,7 @@ export function AnnotationPanel({
           variant="secondary"
           icon={<Icon icon={SquareMousePointer} size="sm" />}
           onClick={() => onAddToSelection?.()}
-          isDisabled={!onAddToSelection || pending || !!composer || placing}
+          isDisabled={!onAddToSelection || editingDisabled}
         />
         <Button
           label={t('Find inline styles…')}
@@ -520,7 +649,7 @@ export function AnnotationPanel({
           variant="secondary"
           aria-haspopup="dialog"
           onClick={notes.scanInline}
-          isDisabled={pending || !!composer || placing}
+          isDisabled={editingDisabled}
         />
       </div>
       <AgentActivity notes={notes} />
@@ -591,116 +720,15 @@ export function AnnotationPanel({
           </div>
         )}
         {annotations.map((note, index) => (
-          <article
+          <AnnotationItem
             key={note.id}
-            className="annotation-item"
-            data-annotation-id={note.id}
-            data-active={note.id === notes.focus}
-          >
-            {note.status === 'draft' && (
-              <label className="annotation-select">
-                <input
-                  type="checkbox"
-                  aria-label={t('Include annotation {0}', index + 1)}
-                  checked={selectedNotes.has(note.id)}
-                  disabled={pending}
-                  onChange={() => notes.toggleDraft(note.id)}
-                />
-              </label>
-            )}
-            <button
-              type="button"
-              className="annotation-jump"
-              aria-label={t('Go to annotation {0}', index + 1)}
-              aria-describedby={`annotation-note-${note.id}`}
-              onClick={() => onFocus(note)}
-            >
-              <span className="annotation-number">{index + 1}</span>
-              <span>
-                <span className="annotation-state" data-status={note.status}>
-                  {(note.status === 'done' || note.status === 'applied') && (
-                    <Check size={13} aria-hidden="true" />
-                  )}
-                  {t(labels[note.status])}
-                </span>
-                <span className="annotation-target">
-                  {note.anchor.kind === 'source'
-                    ? note.anchor.source
-                    : note.anchor.label || note.anchor.url}
-                </span>
-              </span>
-              <span className="annotation-note" id={`annotation-note-${note.id}`}>
-                {note.text}
-              </span>
-            </button>
-            {note.cssApproval && (
-              <p className="annotation-result">
-                {t(
-                  'CSS · {0} of {1} applied · {2} rejected',
-                  note.cssApproval.applied,
-                  note.cssApproval.total,
-                  note.cssApproval.rejected,
-                )}
-              </p>
-            )}
-            {note.message && <p className="annotation-result">{note.message}</p>}
-            {note.status === 'draft' && (
-              <div className="annotation-actions">
-                <Button
-                  label={t('Edit')}
-                  size="sm"
-                  variant="ghost"
-                  isDisabled={pending || !!composer || placing}
-                  onClick={() =>
-                    notes.setComposer({
-                      id: note.id,
-                      anchor: note.anchor,
-                      text: note.text,
-                      originalText: note.text,
-                      sourceDigest: note.sourceDigest,
-                    })
-                  }
-                />
-                <Button
-                  label={t('Delete')}
-                  size="sm"
-                  variant="ghost"
-                  isDisabled={pending || !!composer || placing}
-                  onClick={() => notes.send({ action: 'delete', id: note.id })}
-                />
-              </div>
-            )}
-            {(note.status === 'needs_review' ||
-              note.status === 'done' ||
-              note.status === 'applied') && (
-              <div className="annotation-actions">
-                <Button
-                  label={t('Create follow-up')}
-                  size="sm"
-                  variant="ghost"
-                  isDisabled={pending || !!composer || placing}
-                  onClick={() =>
-                    notes.setComposer({
-                      anchor: note.anchor,
-                      text: note.text,
-                      sourceDigest: note.sourceDigest ?? null,
-                    })
-                  }
-                />
-                {note.hasProposal && note.status !== 'applied' && note.batchId && (
-                  <Button
-                    label={t('Review changes')}
-                    size="sm"
-                    variant="ghost"
-                    isDisabled={pending}
-                    onClick={() =>
-                      note.batchId && notes.send({ action: 'review', batchId: note.batchId })
-                    }
-                  />
-                )}
-              </div>
-            )}
-          </article>
+            note={note}
+            index={index}
+            notes={notes}
+            selected={selectedNotes.has(note.id)}
+            editingDisabled={editingDisabled}
+            onFocus={onFocus}
+          />
         ))}
       </div>
       {notes.error && (
@@ -714,7 +742,7 @@ export function AnnotationPanel({
           size="sm"
           width="100%"
           onClick={() => notes.requestAgent({ action: 'submit', ids: selected })}
-          isDisabled={!selected.length || pending || !!composer || placing}
+          isDisabled={!selected.length || editingDisabled}
         />
       </footer>
     </div>
