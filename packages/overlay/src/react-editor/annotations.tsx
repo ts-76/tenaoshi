@@ -836,6 +836,90 @@ function InlineScanStatus({
   );
 }
 
+function InlineFindings({
+  rows,
+  diagnostics,
+  selected,
+  selectedCount,
+  pending,
+  changeSelection,
+}: {
+  rows: ReturnType<typeof inlineReviewRows>['rows'];
+  diagnostics: boolean;
+  selected: ReadonlySet<string>;
+  selectedCount: number;
+  pending: boolean;
+  changeSelection(next: Set<string>): void;
+}) {
+  const t = useMessages();
+  const overLimit = selectedCount > maxInlineBatchSize;
+  return (
+    <>
+      {' '}
+      {!!rows.length && (
+        <div className="inline-style-selection">
+          <Button
+            label={t('Select all')}
+            size="sm"
+            variant="secondary"
+            isDisabled={pending || selectedCount === rows.length}
+            onClick={() => changeSelection(new Set(rows.map((row) => row.key)))}
+          />
+          <Button
+            label={t('Clear selection')}
+            size="sm"
+            variant="ghost"
+            isDisabled={pending || !selectedCount}
+            onClick={() => changeSelection(new Set())}
+          />
+        </div>
+      )}
+      {overLimit && (
+        <p role="status">
+          {t(
+            diagnostics
+              ? 'Select up to {0} issues per request.'
+              : 'Select up to {0} locations per request.',
+            maxInlineBatchSize,
+          )}
+        </p>
+      )}
+      {!!rows.length && (
+        <fieldset
+          className="inline-style-findings"
+          aria-label={diagnostics ? t('Style diagnostics') : t('Inline style locations')}
+          disabled={pending}
+        >
+          {rows.map(({ item, key, description }) => {
+            const checked = selected.has(key);
+            return (
+              <label key={key}>
+                <input
+                  type="checkbox"
+                  aria-label={diagnostics ? inlineLocation(item) + ' ' + description : key}
+                  checked={checked}
+                  onChange={() => {
+                    const next = new Set(selected);
+                    if (checked) next.delete(key);
+                    else next.add(key);
+                    changeSelection(next);
+                  }}
+                />
+                <span>
+                  <strong>
+                    {inlineLocation(item)} · &lt;{item.element}&gt;
+                  </strong>
+                  <code>{description}</code>
+                </span>
+              </label>
+            );
+          })}
+        </fieldset>
+      )}
+    </>
+  );
+}
+
 export function InlineStyleReview({
   notes,
   viewport,
@@ -927,66 +1011,14 @@ export function InlineStyleReview({
                 : t('No hardcoded colors, spacing or duplicates detected in static values.')}
             </p>
           )}
-          {!!rows.length && (
-            <div className="inline-style-selection">
-              <Button
-                label={t('Select all')}
-                size="sm"
-                variant="secondary"
-                isDisabled={pending || sendable.length === rows.length}
-                onClick={() => changeSelection(new Set(rows.map((row) => row.key)))}
-              />
-              <Button
-                label={t('Clear selection')}
-                size="sm"
-                variant="ghost"
-                isDisabled={pending || !sendable.length}
-                onClick={() => changeSelection(new Set())}
-              />
-            </div>
-          )}
-          {overLimit && (
-            <p role="status">
-              {t(
-                diagnostics
-                  ? 'Select up to {0} issues per request.'
-                  : 'Select up to {0} locations per request.',
-                maxInlineBatchSize,
-              )}
-            </p>
-          )}
-          {!!rows.length && (
-            <fieldset
-              className="inline-style-findings"
-              aria-label={diagnostics ? t('Style diagnostics') : t('Inline style locations')}
-              disabled={pending}
-            >
-              {rows.map(({ item, key, description }) => {
-                const checked = selected.has(key);
-                return (
-                  <label key={key}>
-                    <input
-                      type="checkbox"
-                      aria-label={diagnostics ? inlineLocation(item) + ' ' + description : key}
-                      checked={checked}
-                      onChange={() => {
-                        const next = new Set(selected);
-                        if (checked) next.delete(key);
-                        else next.add(key);
-                        changeSelection(next);
-                      }}
-                    />
-                    <span>
-                      <strong>
-                        {inlineLocation(item)} · &lt;{item.element}&gt;
-                      </strong>
-                      <code>{description}</code>
-                    </span>
-                  </label>
-                );
-              })}
-            </fieldset>
-          )}
+          <InlineFindings
+            rows={rows}
+            diagnostics={diagnostics}
+            selected={selected}
+            selectedCount={sendable.length}
+            pending={pending}
+            changeSelection={changeSelection}
+          />
           {!pending && notes.error && (
             <p className="staged-error" role="alert">
               {detailError(notes.error)}
