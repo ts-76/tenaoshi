@@ -1,7 +1,7 @@
 import { useMessages, detailError } from './language.js';
 import { createPortal } from 'react-dom';
 import { canContainImage, clipboardMarkup } from '@tenaoshi/core';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import type { EditorConfig } from '../editor-html.js';
 import { canInsert, type EditorSnapshot, type Selection } from './editor-model.js';
@@ -223,11 +223,15 @@ export function ImageAssets({
     },
     [local],
   );
-  useEffect(() =>
-    editor.onImageDrop((file, pasted) => {
-      if (!pending && !dialog.current?.open && !snapshot.interacting) void open(file, pasted);
-    }),
-  );
+  const receiveImage = useEffectEvent((file: File | null, pasted?: string) => {
+    if (pending || dialog.current?.open || snapshot.interacting) return;
+    openDialog();
+    if (pasted === undefined) choose(file);
+    else if (file && file.type !== 'image/svg+xml' && !/\.svg$/i.test(file.name))
+      choose(file, true);
+    else void readMarkup(file, pasted);
+  });
+  useEffect(() => editor.onImageDrop((file, pasted) => receiveImage(file, pasted)), [editor]);
   function choose(file: File | null, clipboard = false) {
     setMarkup('');
     setEmbed(clipboard);
@@ -241,7 +245,7 @@ export function ImageAssets({
     }
     setLocal({ file, url: URL.createObjectURL(file) });
   }
-  async function open(file?: File | null, pasted?: string) {
+  function openDialog() {
     setQuery('');
     setEmbed(false);
     setMarkup('');
@@ -254,29 +258,23 @@ export function ImageAssets({
     setError('');
     setLocal(undefined);
     dialog.current?.showModal();
-    if (pasted !== undefined) {
-      if (file && file.type !== 'image/svg+xml' && !/\.svg$/i.test(file.name)) {
-        choose(file, true);
-        return;
-      }
-      setPending(true);
-      try {
-        const text = file ? (file.size <= 32768 ? await file.text() : '') : pasted;
-        clipboardMarkup(text);
-        setMarkup(text);
-      } catch {
-        setError(
-          'Paste one raster image or a static HTML or SVG element up to 32 KiB without scripts, styles or links.',
-        );
-      } finally {
-        setPending(false);
-      }
-      return;
+  }
+  async function readMarkup(file: File | null, pasted: string) {
+    setPending(true);
+    try {
+      const text = file ? (file.size <= 32768 ? await file.text() : '') : pasted;
+      clipboardMarkup(text);
+      setMarkup(text);
+    } catch {
+      setError(
+        'Paste one raster image or a static HTML or SVG element up to 32 KiB without scripts, styles or links.',
+      );
+    } finally {
+      setPending(false);
     }
-    if (file !== undefined) {
-      choose(file);
-      return;
-    }
+  }
+  async function browseImages() {
+    openDialog();
     setPending(true);
     try {
       const response = await fetch(config.annotationsUrl!, {
@@ -335,7 +333,7 @@ export function ImageAssets({
           size="sm"
           variant="secondary"
           label={t('Image assets')}
-          onClick={() => void open()}
+          onClick={() => void browseImages()}
           isDisabled={pending}
         />
       </div>
