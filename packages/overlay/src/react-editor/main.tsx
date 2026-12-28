@@ -1856,7 +1856,8 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                 editor={editor}
                 snapshot={snapshot}
                 annotations={annotations.annotations}
-                onVisibility={setWatchingSource}
+                open={watchingSource}
+                setOpen={setWatchingSource}
                 impactContext={{
                   editor,
                   layout,

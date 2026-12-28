@@ -493,17 +493,18 @@ export function WatchAst({
   editor,
   snapshot,
   annotations,
-  onVisibility,
+  open,
+  setOpen,
   impactContext,
 }: {
   editor: EditorSession;
   snapshot: EditorSnapshot;
   annotations: Annotation[];
   impactContext: ImpactContext;
-  onVisibility(open: boolean): void;
+  open: boolean;
+  setOpen: React.Dispatch<React.SetStateAction<boolean>>;
 }) {
   const t = useMessages();
-  const [open, setOpen] = useState(false);
   const [view, setView] = useState<View>('Source');
   const [version, setVersion] = useState<Version>('Saved');
   const [requested, setRequested] = useState<{
@@ -591,9 +592,8 @@ export function WatchAst({
           setOpen((old) => !old);
         }
       }),
-    [editor],
+    [editor, setOpen],
   );
-  useEffect(() => onVisibility(open), [open, onVisibility]);
   function close() {
     setOpen(false);
     toggle.current?.querySelector('button')?.focus();
