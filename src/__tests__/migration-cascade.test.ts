@@ -8,7 +8,7 @@ test('rechecks priority for repeated declarations and overlap for each migration
   try {
     const property = 'padding-block-start';
     const rule = { file: 'card.css', media: null, selector: 'div' };
-    const move = (key: string, important: string[]) =>
+    const move = (key: string | string[], important: string[]) =>
       assertMigrationCascade(
         {
           preferred: 'auto',
@@ -22,11 +22,15 @@ test('rechecks priority for repeated declarations and overlap for each migration
           ],
         },
         { kind: 'tailwind' },
-        [key],
+        typeof key === 'string' ? [key] : key,
       );
     expect(() => move('paddingTop', [])).not.toThrow();
     expect(() => move('paddingTop', [property])).toThrow('An important rule (main div)');
     expect(() => move('paddingBottom', [property])).not.toThrow();
+    expect(() => move(['color', 'paddingBottom'], ['padding-top'])).not.toThrow();
+    expect(() => move(['color', 'paddingBottom'], ['padding'])).toThrow('An important rule');
+    expect(() => move(['color', 'padding'], ['padding-bottom'])).toThrow('An important rule');
+    expect(() => move(['color', 'paddingTop'], [property])).toThrow('An important rule');
   } finally {
     vi.unstubAllGlobals();
   }

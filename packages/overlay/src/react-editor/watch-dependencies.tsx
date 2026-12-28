@@ -48,27 +48,15 @@ function useBranch(editor: EditorSession, query: DependencyQuery | undefined, re
   return query && reply?.query === query && reply.refresh === refresh ? reply : undefined;
 }
 
-export function WatchDependencies({
-  editor,
-  source,
-  sourceUrl,
-  initialDirection = 'dependencies',
-  renderImpact,
-}: {
-  editor: EditorSession;
-  source?: WatchSource;
-  sourceUrl: (file: string, line: number, column: number) => string;
-  initialDirection?: DependencyDirection;
-  renderImpact?: (paths: string[]) => ReactNode;
-}) {
-  const t = useMessages();
-  const [direction, setDirection] = useState(initialDirection);
-  const [kind, setKind] = useState<DependencyKind | ''>('');
-  const [depth, setDepth] = useState(4);
-  const [offset, setOffset] = useState(0);
-  const [trail, setTrail] = useState<(DependencyPathStep & { label: string })[]>([]);
-  const [origin, setOrigin] = useState(0);
-  const [refresh, setRefresh] = useState(0);
+function useDependencyPath(
+  editor: EditorSession,
+  source: WatchSource | undefined,
+  direction: DependencyDirection,
+  kind: DependencyKind | '',
+  trail: DependencyPathStep[],
+  offset: number,
+  refresh: number,
+) {
   const rootOffset = trail.length ? 0 : offset;
   const rootQuery = useMemo<DependencyQuery | undefined>(() => {
     const position = source?.saved.node?.location;
@@ -90,26 +78,61 @@ export function WatchDependencies({
   }, [rootId, trail, revision, direction, kind, offset]);
   const child = useBranch(editor, childQuery, refresh);
   const shown = trail.length && root?.branch ? child : root;
-  const branch = shown?.branch;
-  const pathLength = branch?.pathLength;
-  useEffect(() => {
-    if (pathLength !== undefined && pathLength < trail.length) {
-      setTrail(trail.slice(0, pathLength));
-      setOrigin(Math.min(origin, pathLength));
-      setOffset(0);
-    }
-  }, [pathLength, trail, origin]);
-  const routes = branch
+  return { rootQuery, rootId, shown };
+}
+
+function dependencyRoutes(branch?: DependencyBranch) {
+  return branch
     ? [branch.node, ...branch.neighbors.map(({ node }) => node)].flatMap(({ route }) =>
         route && !/[[\]:*]/.test(route) ? [route] : [],
       )
     : [];
+}
+
+export function WatchDependencies({
+  editor,
+  source,
+  sourceUrl,
+  initialDirection = 'dependencies',
+  renderImpact,
+}: {
+  editor: EditorSession;
+  source?: WatchSource;
+  sourceUrl: (file: string, line: number, column: number) => string;
+  initialDirection?: DependencyDirection;
+  renderImpact?: (paths: string[]) => ReactNode;
+}) {
+  const t = useMessages();
+  const [direction, setDirection] = useState(initialDirection);
+  const [kind, setKind] = useState<DependencyKind | ''>('');
+  const [depth, setDepth] = useState(4);
+  const [offset, setOffset] = useState(0);
+  const [trail, setTrail] = useState<(DependencyPathStep & { label: string })[]>([]);
+  const [origin, setOrigin] = useState(0);
+  const [refresh, setRefresh] = useState(0);
+  const { rootQuery, rootId, shown } = useDependencyPath(
+    editor,
+    source,
+    direction,
+    kind,
+    trail,
+    offset,
+    refresh,
+  );
+  const branch = shown?.branch;
+  const pathLength = branch?.pathLength;
+  const ancestors = new Set(trail.slice(Math.max(0, origin - 1)).map(({ id }) => id));
+  if (origin === 0 && rootId !== undefined) ancestors.add(rootId);
   const exhausted = trail.length >= maxDependencyPath || trail.length - origin >= depth - 1;
   function navigate(length: number) {
     setTrail(trail.slice(0, length));
     setOrigin(Math.min(origin, length));
     setOffset(0);
   }
+  // The server returns the valid prefix after an edge disappears. Reset pagination
+  // before committing the shorter path, just as for breadcrumb navigation.
+  if (pathLength !== undefined && pathLength < trail.length) navigate(pathLength);
+
   function nodeLink(node: DependencyNode) {
     const { file, line, column } = node.location;
     return (
@@ -177,7 +200,7 @@ export function WatchDependencies({
           <button type="button" onClick={() => navigate(0)}>
             {t('Start')}
           </button>
-          {trail.slice(0, pathLength ?? trail.length).map((node, index) => (
+          {trail.map((node, index) => (
             <button
               type="button"
               key={index + ':' + node.id}
@@ -203,9 +226,7 @@ export function WatchDependencies({
           {exhausted && branch.total > 0 && <p>{t('Depth limit reached.')}</p>}
           <ul className="watch-ast-tree">
             {branch.neighbors.map(({ node, edge }, index) => {
-              const cycle =
-                (origin === 0 && rootId === node.id) ||
-                trail.slice(Math.max(0, origin - 1)).some(({ id }) => id === node.id);
+              const cycle = ancestors.has(node.id);
               const site = edge.site.file + ':' + edge.site.line + ':' + edge.site.column;
               const sourceNode = direction === 'dependencies' ? branch.node : node;
               return (
@@ -254,7 +275,7 @@ export function WatchDependencies({
           </div>
         </>
       )}
-      {renderImpact?.(routes)}
+      {renderImpact?.(dependencyRoutes(branch))}
     </section>
   );
 }
