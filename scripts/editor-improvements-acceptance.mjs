@@ -151,6 +151,24 @@ async function runAcceptance() {
         scans++;
     };
     page.on('request', countScans);
+    await frame.locator('.destination').evaluate((el, png) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(
+        new File([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], 'dropped.png', {
+          type: 'image/png',
+        }),
+      );
+      el.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+    }, png);
+    await assets.getByText('Save to public/assets/dropped.png', { exact: true }).waitFor();
+    await assets.getByAltText('Local preview').evaluate((img) => img.decode());
+    const insertImage = assets.getByRole('button', { name: 'Insert image', exact: true });
+    assert.ok(await insertImage.isDisabled());
+    await assets.getByLabel('Decorative image').check();
+    assert.ok(await insertImage.isEnabled());
+    await assets.getByRole('button', { name: 'Close' }).click();
+    assert.equal(scans, 0, 'dropping a file does not scan the gallery');
+    await expectFile(source);
     const paste = (text) =>
       frame.locator('.destination').evaluate((el, text) => {
         const data = new DataTransfer();
@@ -202,6 +220,7 @@ async function runAcceptance() {
       );
       window.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, cancelable: true }));
     }, png);
+    assert.ok(await insertImage.isDisabled());
     await assets.getByLabel('Alternative text').fill('Logo');
     await btn('Insert image').click();
     await frame.locator('.destination img[alt="Logo"]').waitFor();
