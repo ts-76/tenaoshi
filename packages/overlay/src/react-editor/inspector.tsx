@@ -759,6 +759,12 @@ function inspectorMode(snapshot: Snapshot) {
   return snapshot.selectedIds.length === 1 ? 'single' : 'empty';
 }
 
+function inspectorAvailability(snapshot: Snapshot) {
+  // Batch editing checks each layer's source separately.
+  const batchDisabled = snapshot.connection !== 'ready' || snapshot.saving || snapshot.interacting;
+  return { batchDisabled, disabled: batchDisabled || !snapshot.sourceReady };
+}
+
 function MultipleSelection({
   editor,
   snapshot,
@@ -796,8 +802,7 @@ function InspectorView({ editor, snapshot, styleScope, hasHeader = true }: Inspe
 
   const { selection } = snapshot;
   const mode = inspectorMode(snapshot);
-  const baseDisabled = snapshot.connection !== 'ready' || snapshot.saving || snapshot.interacting;
-  const disabled = baseDisabled || !snapshot.sourceReady;
+  const { batchDisabled, disabled } = inspectorAvailability(snapshot);
   const { styleAccess, sourceControl, sourcePending, sourceKey, textEditable } = useInspectorSource(
     editor,
     snapshot.selectedIds.length < 2 ? selection : null,
@@ -834,7 +839,7 @@ function InspectorView({ editor, snapshot, styleScope, hasHeader = true }: Inspe
           editor={editor}
           snapshot={snapshot}
           styleScope={styleScope}
-          disabled={baseDisabled}
+          disabled={batchDisabled}
         />
       ) : !context ? (
         <div className="inspector-empty">
