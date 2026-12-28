@@ -1,3 +1,4 @@
+import { textRows } from './review-rows.js';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { useLanguage } from './language.js';
 import data from './release-notes.json' with { type: 'json' };
@@ -55,17 +56,15 @@ function readVersions() {
 }
 
 function NoteText({ text }: { text: string }) {
-  return text
-    .split(/(`[^`]+`)/)
-    .map((part, index) => (
-      <Fragment key={index}>
-        {part.startsWith('`') && part.endsWith('`') && part.length > 2 ? (
-          <code>{part.slice(1, -1)}</code>
-        ) : (
-          part
-        )}
-      </Fragment>
-    ));
+  return textRows(text.split(/(`[^`]+`)/)).map(({ text: part, key }) => (
+    <Fragment key={key}>
+      {part.startsWith('`') && part.endsWith('`') && part.length > 2 ? (
+        <code>{part.slice(1, -1)}</code>
+      ) : (
+        part
+      )}
+    </Fragment>
+  ));
 }
 
 export function WhatsNew({
