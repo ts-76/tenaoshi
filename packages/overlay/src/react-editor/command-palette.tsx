@@ -236,6 +236,31 @@ function PaletteResults({
   );
 }
 
+function usePaletteAction() {
+  const pending = useRef<AbortController | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => () => pending.current?.abort(), []);
+  function begin() {
+    const request = new AbortController();
+    pending.current = request;
+    setBusy(true);
+    return request;
+  }
+  function finish(request: AbortController) {
+    // An earlier request may settle after the palette has reopened.
+    if (pending.current !== request) return;
+    pending.current = null;
+    setBusy(false);
+  }
+  function cancel() {
+    const request = pending.current;
+    if (!request) return;
+    request.abort();
+    finish(request);
+  }
+  return { pending, busy, begin, finish, cancel };
+}
+
 export function CommandPalette({
   ref,
   config,
@@ -263,7 +288,7 @@ export function CommandPalette({
   const previousFocus = useRef<HTMLElement | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const excerptHeading = useRef<HTMLHeadingElement>(null);
-  const pending = useRef<AbortController | null>(null);
+  const { pending, busy, begin, finish, cancel } = usePaletteAction();
   const { scan, loadCatalog, cancelCatalog } = usePaletteCatalog(config);
   const composing = useRef(false);
 
@@ -273,7 +298,7 @@ export function CommandPalette({
   const [recent, setRecent] = useState(() => readRecentCommands(config.workspaceId));
 
   const [activeId, setActiveId] = useState<string>();
-  const [busy, setBusy] = useState(false);
+
   const [feedback, setFeedback] = useState('');
   const [excerpt, setExcerpt] = useState<SourceExcerpt>();
   const titleId = useId();
@@ -326,9 +351,7 @@ export function CommandPalette({
 
   function close() {
     cancelCatalog();
-    pending.current?.abort();
-    pending.current = null;
-    setBusy(false);
+    cancel();
     setOpen(false);
     dialog.current?.close();
     const original = previousFocus.current;
@@ -354,10 +377,8 @@ export function CommandPalette({
       setFeedback(blocked);
       return;
     }
-    const request = new AbortController();
-    pending.current = request;
+    const request = begin();
     setFeedback('');
-    setBusy(true);
     try {
       let confirmed = true;
       switch (target.kind) {
@@ -425,10 +446,7 @@ export function CommandPalette({
       if (!request.signal.aborted)
         setFeedback(error instanceof Error ? error.message : String(error));
     } finally {
-      if (pending.current === request) {
-        pending.current = null;
-        setBusy(false);
-      }
+      finish(request);
     }
   }
 
