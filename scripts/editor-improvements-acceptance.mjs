@@ -333,6 +333,14 @@ async function runAcceptance() {
       // No filter or expansion change is needed on the second reveal.
       await page.locator('.layer-current').press('Enter');
       await layer('Static child').and(page.locator(':focus')).waitFor();
+      // With no filter, only expanding the parent can remount the selected row.
+      const collapseOrigin = btn(label('Collapse origin', '折りたたむ origin'));
+      await collapseOrigin.press('Enter');
+      await layer('Static child').waitFor({ state: 'hidden' });
+      assert.equal(await filter.inputValue(), '');
+      await page.locator('.layer-current').press('Enter');
+      await layer('Static child').and(page.locator(':focus')).waitFor();
+      assert.equal(await collapseOrigin.getAttribute('aria-expanded'), 'true');
       await reveal(properties);
       const overview = page.locator('.property-overview');
       await overview.filter({ hasText: 'app.css' }).waitFor();
