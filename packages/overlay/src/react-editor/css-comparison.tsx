@@ -1,3 +1,4 @@
+import { textRows } from './review-rows.js';
 import { useMessages } from './language.js';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
@@ -77,15 +78,7 @@ export function Comparison({
   url: string;
   measureCascade?: boolean;
 } & ({ measure: true; verify?: never } | { measure?: false; verify: Props['verify'] })) {
-  const [impact, setImpact] = useState<{
-    checked: number;
-    skipped: number;
-    count: number;
-    examples: string[];
-    conflicts?: string[];
-    cascadeUnverified?: boolean;
-    cascadeSkipped?: number;
-  }>();
+  const [impact, setImpact] = useState<Impact>();
   const t = useMessages();
 
   const [status, setStatus] = useState<'checking' | 'loading' | 'ready' | 'error'>('checking');
@@ -217,51 +210,11 @@ export function Comparison({
   return (
     <>
       {status === 'ready' && impact && (
-        <>
-          <p role="status">
-            {impact.checked
-              ? t('{0} changed among {1} checked elements', impact.count, impact.checked)
-              : t('Unverified. No visible matching elements.')}
-            {impact.skipped > 0 && ' · ' + t('{0} unverified', impact.skipped)}
-          </p>
-          {measureCascade && impact.checked > 0 && (
-            <p>
-              {t(impact.count > 0 ? 'Measured change' : 'No change in measured values')}
-              {' · '}
-              {t('Page-load state')}
-            </p>
-          )}
-          {!!impact.conflicts?.length && (
-            <>
-              <strong>{t('Cascade conflicts')}</strong>
-              <ul aria-label={t('Cascade conflicts')}>
-                {impact.conflicts.map((conflict, index) => (
-                  <li key={index}>{conflict}</li>
-                ))}
-              </ul>
-            </>
-          )}
-          {impact.cascadeUnverified && <p>{t('Cascade unverified for some checked elements.')}</p>}
-          {!!impact.cascadeSkipped && (
-            <p>
-              {t('Cascade checks skipped due to the sample limit ({0}).', impact.cascadeSkipped)}
-            </p>
-          )}
-          {impact.examples.length > 0 && (
-            <ul>
-              {impact.examples.map((example, index) => (
-                <li key={index}>{example}</li>
-              ))}
-            </ul>
-          )}
-          <p>
-            {t(
-              'Snapshot of up to 500 elements. Shows the first changed style for up to 50 elements.',
-            )}
-            {patch?.property.startsWith('--') &&
-              ' ' + t('Token checks cover common colors, type, spacing and dimensions only.')}
-          </p>
-        </>
+        <ImpactSummary
+          impact={impact}
+          measureCascade={measureCascade}
+          token={!!patch?.property.startsWith('--')}
+        />
       )}
       {status === 'ready' && (
         <div role="group" aria-label={t('Scroll both previews')}>
@@ -305,6 +258,69 @@ export function Comparison({
           ))}
         </div>
       )}
+    </>
+  );
+}
+
+type Impact = {
+  checked: number;
+  skipped: number;
+  count: number;
+  examples: string[];
+  conflicts?: string[];
+  cascadeUnverified?: boolean;
+  cascadeSkipped?: number;
+};
+function ImpactSummary({
+  impact,
+  measureCascade,
+  token,
+}: {
+  impact: Impact;
+  measureCascade: boolean;
+  token: boolean;
+}) {
+  const t = useMessages();
+  return (
+    <>
+      <p role="status">
+        {impact.checked
+          ? t('{0} changed among {1} checked elements', impact.count, impact.checked)
+          : t('Unverified. No visible matching elements.')}
+        {impact.skipped > 0 && ' · ' + t('{0} unverified', impact.skipped)}
+      </p>
+      {measureCascade && impact.checked > 0 && (
+        <p>
+          {t(impact.count > 0 ? 'Measured change' : 'No change in measured values')}
+          {' · '}
+          {t('Page-load state')}
+        </p>
+      )}
+      {!!impact.conflicts?.length && (
+        <>
+          <strong>{t('Cascade conflicts')}</strong>
+          <ul aria-label={t('Cascade conflicts')}>
+            {textRows(impact.conflicts).map(({ text, key }) => (
+              <li key={key}>{text}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {impact.cascadeUnverified && <p>{t('Cascade unverified for some checked elements.')}</p>}
+      {!!impact.cascadeSkipped && (
+        <p>{t('Cascade checks skipped due to the sample limit ({0}).', impact.cascadeSkipped)}</p>
+      )}
+      {impact.examples.length > 0 && (
+        <ul>
+          {textRows(impact.examples).map(({ text, key }) => (
+            <li key={key}>{text}</li>
+          ))}
+        </ul>
+      )}
+      <p>
+        {t('Snapshot of up to 500 elements. Shows the first changed style for up to 50 elements.')}
+        {token && ' ' + t('Token checks cover common colors, type, spacing and dimensions only.')}
+      </p>
     </>
   );
 }
