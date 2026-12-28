@@ -591,6 +591,73 @@ function AnnotationItem({
   );
 }
 
+function AnnotationForm({
+  composer,
+  notes,
+}: {
+  composer: NonNullable<Annotations['composer']>;
+  notes: Annotations;
+}) {
+  const t = useMessages();
+  const { pending } = notes;
+  const input = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    input.current?.focus({ preventScroll: true });
+  }, [composer.id, composer.anchor]);
+
+  return (
+    <form
+      className="annotation-composer"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!composer.text.trim()) return;
+        notes.send(
+          composer.id
+            ? { action: 'edit', id: composer.id, text: composer.text }
+            : {
+                action: 'create',
+                anchor: composer.anchor,
+                text: composer.text,
+                sourceDigest: composer.sourceDigest,
+                draftId: composer.createId,
+              },
+        );
+      }}
+    >
+      <label htmlFor="annotation-text">
+        {t('Annotation')}
+        {composer.anchor.label ? ` · ${composer.anchor.label}` : ''}
+      </label>
+      <textarea
+        id="annotation-text"
+        ref={input}
+        rows={3}
+        maxLength={4000}
+        value={composer.text}
+        disabled={pending}
+        onChange={(event) => notes.setComposer({ ...composer, text: event.currentTarget.value })}
+      />
+      <div className="annotation-actions">
+        <Button
+          type="button"
+          label={t('Cancel')}
+          size="sm"
+          variant="ghost"
+          isDisabled={pending}
+          onClick={() => notes.setComposer(undefined)}
+        />
+        <Button
+          type="submit"
+          label={composer.id ? t('Save') : t('Add annotation')}
+          size="sm"
+          isDisabled={pending || !composer.text.trim()}
+        />
+      </div>
+    </form>
+  );
+}
+
 export function AnnotationPanel({
   notes,
   placing,
@@ -612,12 +679,6 @@ export function AnnotationPanel({
   const editingDisabled = pending || !!composer || placing;
   const selectedNotes = new Set(selected);
   const list = useRef<HTMLDivElement>(null);
-  const input = useRef<HTMLTextAreaElement>(null);
-
-  useEffect(() => {
-    if (composer) input.current?.focus({ preventScroll: true });
-  }, [composer?.id, composer?.anchor]);
-
   useEffect(() => {
     if (!notes.focus) return;
     list.current
@@ -657,58 +718,7 @@ export function AnnotationPanel({
       {notes.queuedBatchId && (
         <AgentHandoff key={notes.queuedBatchId} notes={notes} batchId={notes.queuedBatchId} />
       )}
-      {composer && (
-        <form
-          className="annotation-composer"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!composer.text.trim()) return;
-            notes.send(
-              composer.id
-                ? { action: 'edit', id: composer.id, text: composer.text }
-                : {
-                    action: 'create',
-                    anchor: composer.anchor,
-                    text: composer.text,
-                    sourceDigest: composer.sourceDigest,
-                    draftId: composer.createId,
-                  },
-            );
-          }}
-        >
-          <label htmlFor="annotation-text">
-            {t('Annotation')}
-            {composer.anchor.label ? ` · ${composer.anchor.label}` : ''}
-          </label>
-          <textarea
-            id="annotation-text"
-            ref={input}
-            rows={3}
-            maxLength={4000}
-            value={composer.text}
-            disabled={pending}
-            onChange={(event) =>
-              notes.setComposer({ ...composer, text: event.currentTarget.value })
-            }
-          />
-          <div className="annotation-actions">
-            <Button
-              type="button"
-              label={t('Cancel')}
-              size="sm"
-              variant="ghost"
-              isDisabled={pending}
-              onClick={() => notes.setComposer(undefined)}
-            />
-            <Button
-              type="submit"
-              label={composer.id ? t('Save') : t('Add annotation')}
-              size="sm"
-              isDisabled={pending || !composer.text.trim()}
-            />
-          </div>
-        </form>
-      )}
+      {composer && <AnnotationForm composer={composer} notes={notes} />}
       <div className="annotation-list" ref={list}>
         {!annotations.length && !composer && (
           <div className="annotation-empty">
