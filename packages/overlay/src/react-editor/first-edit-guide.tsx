@@ -155,6 +155,8 @@ function guidePanel(
   draft: ReturnType<EditorSession['staged']['getSnapshot']>,
   progress: Progress,
   historyChanged: boolean,
+  showCompletion: boolean,
+  playground: boolean,
 ) {
   const active = !!draft.guide;
   const { receipt } = progress;
@@ -171,7 +173,10 @@ function guidePanel(
         ? 'skipDraft'
         : 'skip';
   const files = active && draft.review.status === 'ready' ? draft.review.files : [];
-  return { step, exitLabel, files } as const;
+  const activeElsewhere = !active && draft.count > 0;
+  const show = active || showCompletion || (playground && progress.status === 'new');
+
+  return { step, exitLabel, files, activeElsewhere, show } as const;
 }
 
 export function useFirstEditGuide({
@@ -195,7 +200,6 @@ export function useFirstEditGuide({
   const [undoFailed, setUndoFailed] = useState(false);
   const [showCompletion, setShowCompletion] = useState(false);
   const help = useRef<HTMLDialogElement>(null);
-  const helpTitleId = useId();
   const guideTitleId = useId();
 
   function remember(next: Progress) {
@@ -216,9 +220,6 @@ export function useFirstEditGuide({
   const active = Boolean(draft.guide);
   const historyChanged = guideHistoryChanged(snapshot, receipt);
   const kind = config.playground ? text.playground : text.project;
-  const activeElsewhere = !active && draft.count > 0;
-  const show = active || showCompletion || (config.playground && progress.status === 'new');
-
   function start() {
     if (snapshot.saving || !staged.startGuide(Boolean(receipt))) return;
     editor.setInsertTool(null);
@@ -245,33 +246,26 @@ export function useFirstEditGuide({
     }
   }
 
-  const { step, exitLabel, files } = guidePanel(snapshot, draft, progress, historyChanged);
+  const { step, exitLabel, files, activeElsewhere, show } = guidePanel(
+    snapshot,
+    draft,
+    progress,
+    historyChanged,
+    showCompletion,
+    !!config.playground,
+  );
   return {
     openHelp: () => help.current?.showModal(),
     helpDialog: (
-      <dialog ref={help} className="staged-dialog first-edit-help" aria-labelledby={helpTitleId}>
-        <h2 id={helpTitleId}>{text.help}</h2>
-        <p>
-          <strong>{text.title}</strong> · {kind}
-        </p>
-        <p>{activeElsewhere ? text.draft : text.intro}</p>
-        <footer>
-          {!active && (
-            <Button
-              label={text[startLabels[progress.status]]}
-              size="sm"
-              isDisabled={activeElsewhere || snapshot.saving}
-              onClick={start}
-            />
-          )}
-          <Button
-            label={text.close}
-            size="sm"
-            variant="ghost"
-            onClick={() => help.current?.close()}
-          />
-        </footer>
-      </dialog>
+      <GuideHelp
+        help={help}
+        kind={kind}
+        status={progress.status}
+        active={active}
+        activeElsewhere={activeElsewhere}
+        saving={snapshot.saving}
+        start={start}
+      />
     ),
     panel: show && (
       <section className="first-edit-guide" aria-labelledby={guideTitleId}>
@@ -376,4 +370,50 @@ function GuideAction({
     default:
       return null;
   }
+}
+
+function GuideHelp({
+  help,
+  kind,
+  status,
+  active,
+  activeElsewhere,
+  saving,
+  start,
+}: {
+  help: React.RefObject<HTMLDialogElement | null>;
+  kind: string;
+  status: Progress['status'];
+  active: boolean;
+  activeElsewhere: boolean;
+  saving: boolean;
+  start(): void;
+}) {
+  const helpTitleId = useId();
+  const text = messages[useLanguage()];
+  return (
+    <dialog ref={help} className="staged-dialog first-edit-help" aria-labelledby={helpTitleId}>
+      <h2 id={helpTitleId}>{text.help}</h2>
+      <p>
+        <strong>{text.title}</strong> · {kind}
+      </p>
+      <p>{activeElsewhere ? text.draft : text.intro}</p>
+      <footer>
+        {!active && (
+          <Button
+            label={text[startLabels[status]]}
+            size="sm"
+            isDisabled={activeElsewhere || saving}
+            onClick={start}
+          />
+        )}
+        <Button
+          label={text.close}
+          size="sm"
+          variant="ghost"
+          onClick={() => help.current?.close()}
+        />
+      </footer>
+    </dialog>
+  );
 }
