@@ -281,8 +281,9 @@ export async function applyUpdate(
       plan.files.map((before, index) => ({ before, bytes: bytes[index] })),
       () => verifyInputs(plan),
       async () => {
+        const written = new Set(plan.files);
         const expected = plan.inputs.map((file) =>
-          plan.files.includes(file) ? readInitFile(file.path) : file,
+          written.has(file) ? readInitFile(file.path) : file,
         );
         await command(plan.manager, plan.install, plan.root, signal);
         verifyInputs(plan, expected);

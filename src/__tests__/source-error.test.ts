@@ -1,7 +1,12 @@
 import { expect, test } from 'vite-plus/test';
 import { errorReply, hasErrorCode, replyError, SourceError } from '@tenaoshi/core';
 
-const overTheSocket = (error: unknown) => replyError(JSON.parse(JSON.stringify(errorReply(error))));
+function overTheSocket(error: unknown) {
+  const payload = JSON.stringify(errorReply(error));
+  const received = JSON.parse(payload);
+  expect(received).toEqual(expect.objectContaining({ error: expect.any(String) }));
+  return replyError(received);
+}
 
 test('keeps the code and the full message of a failure sent as JSON', () => {
   const received = overTheSocket(new SourceError('STALE_DIGEST', 'App.tsx changed.'));

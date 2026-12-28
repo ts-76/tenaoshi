@@ -149,3 +149,11 @@ test('reuses formatted v3 frames only when the static values still match', () =>
     expect(() => writeTailwindMotion(edited, 3, other)).toThrow();
   }
 });
+
+test('filters preset names found inside imported CSS before proposing a motion', () => {
+  const imported = '/* old-tenaoshi-pulse-backup */';
+  expect(motionPresets(css, 4)).toContain(settings.name);
+  expect(motionPresets(css, 4, imported)).toEqual(
+    motionPresets(css, 4).filter((name) => name !== settings.name),
+  );
+});
