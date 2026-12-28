@@ -133,14 +133,6 @@ export function WatchDependencies({
   // before committing the shorter path, just as for breadcrumb navigation.
   if (pathLength !== undefined && pathLength < trail.length) navigate(pathLength);
 
-  function nodeLink(node: DependencyNode) {
-    const { file, line, column } = node.location;
-    return (
-      <a href={sourceUrl(node.absolute, line, column)} title={file + ':' + line + ':' + column}>
-        {node.label}
-      </a>
-    );
-  }
   return (
     <section className="watch-dependencies" aria-label={t('Dependencies')}>
       <p>{t('Static candidates from saved source')}</p>
@@ -215,67 +207,103 @@ export function WatchDependencies({
       {rootQuery && !shown && <p role="status">{t('Reading dependencies…')}</p>}
       {shown?.error && <p role="status">{shown.error}</p>}
       {branch && (
-        <>
-          <p>
-            {nodeLink(branch.node)} · {t('{0} static relationships', branch.total)}
-            {' · '}
-            {t('{0} direct JSX references', branch.jsxReferences)}
-          </p>
-          {branch.limited && <p role="status">{t('Some project files could not be indexed.')}</p>}
-          {branch.total === 0 && <p>{t('No matching relationships.')}</p>}
-          {exhausted && branch.total > 0 && <p>{t('Depth limit reached.')}</p>}
-          <ul className="watch-ast-tree">
-            {branch.neighbors.map(({ node, edge }, index) => {
-              const cycle = ancestors.has(node.id);
-              const site = edge.site.file + ':' + edge.site.line + ':' + edge.site.column;
-              const sourceNode = direction === 'dependencies' ? branch.node : node;
-              return (
-                <li key={offset + index}>
-                  <span>{nodeLink(node)}</span>
-                  <small>
-                    {t(kinds[edge.kind])}
-                    {edge.label && ' · ' + edge.label}
-                    {edge.status === 'unverified' && ' · ' + t('Unverified')}
-                    {cycle && ' · ' + t('Cycle')}
-                  </small>
-                  <div className="watch-actions">
-                    <a href={sourceUrl(sourceNode.absolute, edge.site.line, edge.site.column)}>
-                      {site}
-                    </a>
-                    {!cycle && !exhausted && node.kind !== 'unresolved' && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTrail([
-                            ...trail,
-                            { id: node.id, label: node.label, direction, kind: edge.kind },
-                          ]);
-                          setOffset(0);
-                        }}
-                      >
-                        {t('Expand {0}', node.label)}
-                      </button>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-          <div className="watch-actions">
-            {offset > 0 && (
-              <button type="button" onClick={() => setOffset(Math.max(0, offset - 32))}>
-                {t('Previous relationships')}
-              </button>
-            )}
-            {offset + branch.neighbors.length < branch.total && (
-              <button type="button" onClick={() => setOffset(offset + branch.neighbors.length)}>
-                {t('More relationships')}
-              </button>
-            )}
-          </div>
-        </>
+        <BranchResults
+          branch={branch}
+          sourceUrl={sourceUrl}
+          direction={direction}
+          ancestors={ancestors}
+          exhausted={exhausted}
+          offset={offset}
+          setOffset={setOffset}
+          onExpand={(node, kind) => {
+            setTrail([...trail, { id: node.id, label: node.label, direction, kind }]);
+            setOffset(0);
+          }}
+        />
       )}
       {renderImpact?.(dependencyRoutes(branch))}
     </section>
+  );
+}
+
+function BranchResults({
+  branch,
+  sourceUrl,
+  direction,
+  ancestors,
+  exhausted,
+  offset,
+  setOffset,
+  onExpand,
+}: {
+  branch: DependencyBranch;
+  sourceUrl: (file: string, line: number, column: number) => string;
+  direction: DependencyDirection;
+  ancestors: ReadonlySet<string>;
+  exhausted: boolean;
+  offset: number;
+  setOffset: (offset: number) => void;
+  onExpand: (node: DependencyNode, kind: DependencyKind) => void;
+}) {
+  const t = useMessages();
+  function nodeLink(node: DependencyNode) {
+    const { file, line, column } = node.location;
+    return (
+      <a href={sourceUrl(node.absolute, line, column)} title={file + ':' + line + ':' + column}>
+        {node.label}
+      </a>
+    );
+  }
+  return (
+    <>
+      <p>
+        {nodeLink(branch.node)} · {t('{0} static relationships', branch.total)}
+        {' · '}
+        {t('{0} direct JSX references', branch.jsxReferences)}
+      </p>
+      {branch.limited && <p role="status">{t('Some project files could not be indexed.')}</p>}
+      {branch.total === 0 && <p>{t('No matching relationships.')}</p>}
+      {exhausted && branch.total > 0 && <p>{t('Depth limit reached.')}</p>}
+      <ul className="watch-ast-tree">
+        {branch.neighbors.map(({ node, edge }, index) => {
+          const cycle = ancestors.has(node.id);
+          const site = edge.site.file + ':' + edge.site.line + ':' + edge.site.column;
+          const sourceNode = direction === 'dependencies' ? branch.node : node;
+          return (
+            <li key={offset + index}>
+              <span>{nodeLink(node)}</span>
+              <small>
+                {t(kinds[edge.kind])}
+                {edge.label && ' · ' + edge.label}
+                {edge.status === 'unverified' && ' · ' + t('Unverified')}
+                {cycle && ' · ' + t('Cycle')}
+              </small>
+              <div className="watch-actions">
+                <a href={sourceUrl(sourceNode.absolute, edge.site.line, edge.site.column)}>
+                  {site}
+                </a>
+                {!cycle && !exhausted && node.kind !== 'unresolved' && (
+                  <button type="button" onClick={() => onExpand(node, edge.kind)}>
+                    {t('Expand {0}', node.label)}
+                  </button>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="watch-actions">
+        {offset > 0 && (
+          <button type="button" onClick={() => setOffset(Math.max(0, offset - 32))}>
+            {t('Previous relationships')}
+          </button>
+        )}
+        {offset + branch.neighbors.length < branch.total && (
+          <button type="button" onClick={() => setOffset(offset + branch.neighbors.length)}>
+            {t('More relationships')}
+          </button>
+        )}
+      </div>
+    </>
   );
 }

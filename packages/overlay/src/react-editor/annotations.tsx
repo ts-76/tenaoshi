@@ -1,5 +1,5 @@
 import { confirmAction } from './confirm-dialog.js';
-import { useMessages, detailError } from './language.js';
+import { useMessages, detailError, useLanguage, message, type Language } from './language.js';
 import { CssComparison } from './css-comparison.js';
 import {
   startTransition,
@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type MouseEvent,
@@ -166,8 +167,12 @@ export function useAnnotations(config: EditorConfig, visible: boolean, editor: E
         body: command ? JSON.stringify(command) : undefined,
         signal,
       });
+      if (!response.ok) {
+        const failure = await response.json().catch(() => undefined);
+        throw new Error(failure?.error ?? 'Could not load annotations.');
+      }
       const result = (await response.json().catch(() => undefined)) as Reply | undefined;
-      if (!response.ok || !Array.isArray(result?.annotations)) {
+      if (!Array.isArray(result?.annotations)) {
         throw new Error(result?.error ?? 'Could not load annotations.');
       }
       return result;
@@ -458,6 +463,201 @@ function AgentHandoff({ notes, batchId }: { notes: Annotations; batchId: string 
   );
 }
 
+function AnnotationItem({
+  note,
+  index,
+  notes,
+  selected,
+  editingDisabled,
+  onFocus,
+}: {
+  note: Annotation;
+  index: number;
+  notes: Annotations;
+  selected: boolean;
+  editingDisabled: boolean;
+  onFocus(note: Annotation): void;
+}) {
+  const t = useMessages();
+  const { pending } = notes;
+  return (
+    <article
+      className="annotation-item"
+      data-annotation-id={note.id}
+      data-active={note.id === notes.focus}
+    >
+      {note.status === 'draft' && (
+        <label className="annotation-select">
+          <input
+            type="checkbox"
+            aria-label={t('Include annotation {0}', index + 1)}
+            checked={selected}
+            disabled={pending}
+            onChange={() => notes.toggleDraft(note.id)}
+          />
+        </label>
+      )}
+      <button
+        type="button"
+        className="annotation-jump"
+        aria-label={t('Go to annotation {0}', index + 1)}
+        aria-describedby={`annotation-note-${note.id}`}
+        onClick={() => onFocus(note)}
+      >
+        <span className="annotation-number">{index + 1}</span>
+        <span>
+          <span className="annotation-state" data-status={note.status}>
+            {(note.status === 'done' || note.status === 'applied') && (
+              <Check size={13} aria-hidden="true" />
+            )}
+            {t(labels[note.status])}
+          </span>
+          <span className="annotation-target">
+            {note.anchor.kind === 'source'
+              ? note.anchor.source
+              : note.anchor.label || note.anchor.url}
+          </span>
+        </span>
+        <span className="annotation-note" id={`annotation-note-${note.id}`}>
+          {note.text}
+        </span>
+      </button>
+      {note.cssApproval && (
+        <p className="annotation-result">
+          {t(
+            'CSS · {0} of {1} applied · {2} rejected',
+            note.cssApproval.applied,
+            note.cssApproval.total,
+            note.cssApproval.rejected,
+          )}
+        </p>
+      )}
+      {note.message && <p className="annotation-result">{note.message}</p>}
+      {note.status === 'draft' && (
+        <div className="annotation-actions">
+          <Button
+            label={t('Edit')}
+            size="sm"
+            variant="ghost"
+            isDisabled={editingDisabled}
+            onClick={() =>
+              notes.setComposer({
+                id: note.id,
+                anchor: note.anchor,
+                text: note.text,
+                originalText: note.text,
+                sourceDigest: note.sourceDigest,
+              })
+            }
+          />
+          <Button
+            label={t('Delete')}
+            size="sm"
+            variant="ghost"
+            isDisabled={editingDisabled}
+            onClick={() => notes.send({ action: 'delete', id: note.id })}
+          />
+        </div>
+      )}
+      {(note.status === 'needs_review' || note.status === 'done' || note.status === 'applied') && (
+        <div className="annotation-actions">
+          <Button
+            label={t('Create follow-up')}
+            size="sm"
+            variant="ghost"
+            isDisabled={editingDisabled}
+            onClick={() =>
+              notes.setComposer({
+                anchor: note.anchor,
+                text: note.text,
+                sourceDigest: note.sourceDigest ?? null,
+              })
+            }
+          />
+          {note.hasProposal && note.status !== 'applied' && note.batchId && (
+            <Button
+              label={t('Review changes')}
+              size="sm"
+              variant="ghost"
+              isDisabled={pending}
+              onClick={() =>
+                note.batchId && notes.send({ action: 'review', batchId: note.batchId })
+              }
+            />
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+
+function AnnotationForm({
+  composer,
+  notes,
+}: {
+  composer: NonNullable<Annotations['composer']>;
+  notes: Annotations;
+}) {
+  const t = useMessages();
+  const { pending } = notes;
+  const input = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    input.current?.focus({ preventScroll: true });
+  }, [composer.id, composer.anchor]);
+
+  return (
+    <form
+      className="annotation-composer"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!composer.text.trim()) return;
+        notes.send(
+          composer.id
+            ? { action: 'edit', id: composer.id, text: composer.text }
+            : {
+                action: 'create',
+                anchor: composer.anchor,
+                text: composer.text,
+                sourceDigest: composer.sourceDigest,
+                draftId: composer.createId,
+              },
+        );
+      }}
+    >
+      <label htmlFor="annotation-text">
+        {t('Annotation')}
+        {composer.anchor.label ? ` · ${composer.anchor.label}` : ''}
+      </label>
+      <textarea
+        id="annotation-text"
+        ref={input}
+        rows={3}
+        maxLength={4000}
+        value={composer.text}
+        disabled={pending}
+        onChange={(event) => notes.setComposer({ ...composer, text: event.currentTarget.value })}
+      />
+      <div className="annotation-actions">
+        <Button
+          type="button"
+          label={t('Cancel')}
+          size="sm"
+          variant="ghost"
+          isDisabled={pending}
+          onClick={() => notes.setComposer(undefined)}
+        />
+        <Button
+          type="submit"
+          label={composer.id ? t('Save') : t('Add annotation')}
+          size="sm"
+          isDisabled={pending || !composer.text.trim()}
+        />
+      </div>
+    </form>
+  );
+}
+
 export function AnnotationPanel({
   notes,
   placing,
@@ -476,14 +676,9 @@ export function AnnotationPanel({
   const t = useMessages();
 
   const { annotations, composer, pending, selected } = notes;
+  const editingDisabled = pending || !!composer || placing;
   const selectedNotes = new Set(selected);
   const list = useRef<HTMLDivElement>(null);
-  const input = useRef<HTMLTextAreaElement>(null);
-
-  useEffect(() => {
-    if (composer) input.current?.focus({ preventScroll: true });
-  }, [composer?.id, composer?.anchor]);
-
   useEffect(() => {
     if (!notes.focus) return;
     list.current
@@ -508,7 +703,7 @@ export function AnnotationPanel({
           variant="secondary"
           icon={<Icon icon={SquareMousePointer} size="sm" />}
           onClick={() => onAddToSelection?.()}
-          isDisabled={!onAddToSelection || pending || !!composer || placing}
+          isDisabled={!onAddToSelection || editingDisabled}
         />
         <Button
           label={t('Find inline styles…')}
@@ -516,65 +711,14 @@ export function AnnotationPanel({
           variant="secondary"
           aria-haspopup="dialog"
           onClick={notes.scanInline}
-          isDisabled={pending || !!composer || placing}
+          isDisabled={editingDisabled}
         />
       </div>
       <AgentActivity notes={notes} />
       {notes.queuedBatchId && (
         <AgentHandoff key={notes.queuedBatchId} notes={notes} batchId={notes.queuedBatchId} />
       )}
-      {composer && (
-        <form
-          className="annotation-composer"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!composer.text.trim()) return;
-            notes.send(
-              composer.id
-                ? { action: 'edit', id: composer.id, text: composer.text }
-                : {
-                    action: 'create',
-                    anchor: composer.anchor,
-                    text: composer.text,
-                    sourceDigest: composer.sourceDigest,
-                    draftId: composer.createId,
-                  },
-            );
-          }}
-        >
-          <label htmlFor="annotation-text">
-            {t('Annotation')}
-            {composer.anchor.label ? ` · ${composer.anchor.label}` : ''}
-          </label>
-          <textarea
-            id="annotation-text"
-            ref={input}
-            rows={3}
-            maxLength={4000}
-            value={composer.text}
-            disabled={pending}
-            onChange={(event) =>
-              notes.setComposer({ ...composer, text: event.currentTarget.value })
-            }
-          />
-          <div className="annotation-actions">
-            <Button
-              type="button"
-              label={t('Cancel')}
-              size="sm"
-              variant="ghost"
-              isDisabled={pending}
-              onClick={() => notes.setComposer(undefined)}
-            />
-            <Button
-              type="submit"
-              label={composer.id ? t('Save') : t('Add annotation')}
-              size="sm"
-              isDisabled={pending || !composer.text.trim()}
-            />
-          </div>
-        </form>
-      )}
+      {composer && <AnnotationForm composer={composer} notes={notes} />}
       <div className="annotation-list" ref={list}>
         {!annotations.length && !composer && (
           <div className="annotation-empty">
@@ -587,116 +731,15 @@ export function AnnotationPanel({
           </div>
         )}
         {annotations.map((note, index) => (
-          <article
+          <AnnotationItem
             key={note.id}
-            className="annotation-item"
-            data-annotation-id={note.id}
-            data-active={note.id === notes.focus}
-          >
-            {note.status === 'draft' && (
-              <label className="annotation-select">
-                <input
-                  type="checkbox"
-                  aria-label={t('Include annotation {0}', index + 1)}
-                  checked={selectedNotes.has(note.id)}
-                  disabled={pending}
-                  onChange={() => notes.toggleDraft(note.id)}
-                />
-              </label>
-            )}
-            <button
-              type="button"
-              className="annotation-jump"
-              aria-label={t('Go to annotation {0}', index + 1)}
-              aria-describedby={`annotation-note-${note.id}`}
-              onClick={() => onFocus(note)}
-            >
-              <span className="annotation-number">{index + 1}</span>
-              <span>
-                <span className="annotation-state" data-status={note.status}>
-                  {(note.status === 'done' || note.status === 'applied') && (
-                    <Check size={13} aria-hidden="true" />
-                  )}
-                  {t(labels[note.status])}
-                </span>
-                <span className="annotation-target">
-                  {note.anchor.kind === 'source'
-                    ? note.anchor.source
-                    : note.anchor.label || note.anchor.url}
-                </span>
-              </span>
-              <span className="annotation-note" id={`annotation-note-${note.id}`}>
-                {note.text}
-              </span>
-            </button>
-            {note.cssApproval && (
-              <p className="annotation-result">
-                {t(
-                  'CSS · {0} of {1} applied · {2} rejected',
-                  note.cssApproval.applied,
-                  note.cssApproval.total,
-                  note.cssApproval.rejected,
-                )}
-              </p>
-            )}
-            {note.message && <p className="annotation-result">{note.message}</p>}
-            {note.status === 'draft' && (
-              <div className="annotation-actions">
-                <Button
-                  label={t('Edit')}
-                  size="sm"
-                  variant="ghost"
-                  isDisabled={pending || !!composer || placing}
-                  onClick={() =>
-                    notes.setComposer({
-                      id: note.id,
-                      anchor: note.anchor,
-                      text: note.text,
-                      originalText: note.text,
-                      sourceDigest: note.sourceDigest,
-                    })
-                  }
-                />
-                <Button
-                  label={t('Delete')}
-                  size="sm"
-                  variant="ghost"
-                  isDisabled={pending || !!composer || placing}
-                  onClick={() => notes.send({ action: 'delete', id: note.id })}
-                />
-              </div>
-            )}
-            {(note.status === 'needs_review' ||
-              note.status === 'done' ||
-              note.status === 'applied') && (
-              <div className="annotation-actions">
-                <Button
-                  label={t('Create follow-up')}
-                  size="sm"
-                  variant="ghost"
-                  isDisabled={pending || !!composer || placing}
-                  onClick={() =>
-                    notes.setComposer({
-                      anchor: note.anchor,
-                      text: note.text,
-                      sourceDigest: note.sourceDigest ?? null,
-                    })
-                  }
-                />
-                {note.hasProposal && note.status !== 'applied' && note.batchId && (
-                  <Button
-                    label={t('Review changes')}
-                    size="sm"
-                    variant="ghost"
-                    isDisabled={pending}
-                    onClick={() =>
-                      note.batchId && notes.send({ action: 'review', batchId: note.batchId })
-                    }
-                  />
-                )}
-              </div>
-            )}
-          </article>
+            note={note}
+            index={index}
+            notes={notes}
+            selected={selectedNotes.has(note.id)}
+            editingDisabled={editingDisabled}
+            onFocus={onFocus}
+          />
         ))}
       </div>
       {notes.error && (
@@ -710,7 +753,7 @@ export function AnnotationPanel({
           size="sm"
           width="100%"
           onClick={() => notes.requestAgent({ action: 'submit', ids: selected })}
-          isDisabled={!selected.length || pending || !!composer || placing}
+          isDisabled={!selected.length || editingDisabled}
         />
       </footer>
     </div>
@@ -718,6 +761,164 @@ export function AnnotationPanel({
 }
 
 const maxInlineBatchSize = 100;
+
+function inlineLocation({ file, line, column }: InlineStyleReference) {
+  return `${file}:${line}:${column}`;
+}
+
+function inlineReviewRows(
+  inlineScan: InlineStyleScan | undefined,
+  diagnostics: boolean,
+  language: Language,
+) {
+  const items = inlineScan?.items ?? [];
+
+  const issueCount = items.reduce((total, item) => total + item.issues.length, 0);
+  const rows = items.flatMap<{
+    item: (typeof items)[number];
+    key: string;
+    issue: number | undefined;
+    description: string;
+  }>((item) => {
+    const source = inlineLocation(item);
+    if (!diagnostics) return [{ item, key: source, issue: undefined, description: item.preview }];
+    return item.issues.map((finding, issue) => {
+      const { kind, property } = finding;
+      const displayValue = (entry: string) =>
+        property.startsWith('--') || !entry || entry.trim() !== entry
+          ? JSON.stringify(entry)
+          : entry;
+      const value =
+        finding.kind === 'repeated'
+          ? finding.values.map(displayValue).join(' → ')
+          : displayValue(finding.value);
+      const label =
+        kind === 'repeated'
+          ? message(language, 'Repeated property (source order)')
+          : kind === 'duplicate'
+            ? message(language, 'Duplicate declaration')
+            : kind === 'color'
+              ? message(language, 'Hardcoded color')
+              : message(language, 'Hardcoded spacing');
+      return {
+        item,
+        key: source + '#' + issue,
+        issue,
+        description: `${label} · ${property}: ${value}`,
+      };
+    });
+  });
+  return { items, rows, issueCount };
+}
+
+function InlineScanStatus({
+  inlineScan,
+  pending,
+}: {
+  inlineScan?: InlineStyleScan;
+  pending: boolean;
+}) {
+  const t = useMessages();
+  return (
+    <>
+      {' '}
+      {!inlineScan && pending && <p role="status">{t('Scanning JSX source…')}</p>}
+      {inlineScan?.limited && (
+        <p>{t('The scan reached its limit. The list shows partial results.')}</p>
+      )}
+      {!!inlineScan?.skipped && (
+        <p>{t('{0} files or folders could not be scanned.', inlineScan.skipped)}</p>
+      )}
+      {inlineScan && !inlineScan.items.length && (
+        <p>{t('No explicit style attributes found in scanned JSX source.')}</p>
+      )}
+    </>
+  );
+}
+
+function InlineFindings({
+  rows,
+  diagnostics,
+  selected,
+  selectedCount,
+  pending,
+  changeSelection,
+}: {
+  rows: ReturnType<typeof inlineReviewRows>['rows'];
+  diagnostics: boolean;
+  selected: ReadonlySet<string>;
+  selectedCount: number;
+  pending: boolean;
+  changeSelection(next: Set<string>): void;
+}) {
+  const t = useMessages();
+  const overLimit = selectedCount > maxInlineBatchSize;
+  return (
+    <>
+      {' '}
+      {!!rows.length && (
+        <div className="inline-style-selection">
+          <Button
+            label={t('Select all')}
+            size="sm"
+            variant="secondary"
+            isDisabled={pending || selectedCount === rows.length}
+            onClick={() => changeSelection(new Set(rows.map((row) => row.key)))}
+          />
+          <Button
+            label={t('Clear selection')}
+            size="sm"
+            variant="ghost"
+            isDisabled={pending || !selectedCount}
+            onClick={() => changeSelection(new Set())}
+          />
+        </div>
+      )}
+      {overLimit && (
+        <p role="status">
+          {t(
+            diagnostics
+              ? 'Select up to {0} issues per request.'
+              : 'Select up to {0} locations per request.',
+            maxInlineBatchSize,
+          )}
+        </p>
+      )}
+      {!!rows.length && (
+        <fieldset
+          className="inline-style-findings"
+          aria-label={diagnostics ? t('Style diagnostics') : t('Inline style locations')}
+          disabled={pending}
+        >
+          {rows.map(({ item, key, description }) => {
+            const checked = selected.has(key);
+            return (
+              <label key={key}>
+                <input
+                  type="checkbox"
+                  aria-label={diagnostics ? inlineLocation(item) + ' ' + description : key}
+                  checked={checked}
+                  onChange={() => {
+                    const next = new Set(selected);
+                    if (checked) next.delete(key);
+                    else next.add(key);
+                    changeSelection(next);
+                  }}
+                />
+                <span>
+                  <strong>
+                    {inlineLocation(item)} · &lt;{item.element}&gt;
+                  </strong>
+                  <code>{description}</code>
+                </span>
+              </label>
+            );
+          })}
+        </fieldset>
+      )}
+    </>
+  );
+}
 
 export function InlineStyleReview({
   notes,
@@ -733,43 +934,11 @@ export function InlineStyleReview({
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [diagnostics, setDiagnostics] = useState(false);
   const { inlineScan, pending } = notes;
-  const items = inlineScan?.items ?? [];
-  const location = ({ file, line, column }: InlineStyleReference) => `${file}:${line}:${column}`;
-  const issueCount = items.reduce((total, item) => total + item.issues.length, 0);
-  const rows = items.flatMap<{
-    item: (typeof items)[number];
-    key: string;
-    issue: number | undefined;
-    description: string;
-  }>((item) => {
-    const source = location(item);
-    if (!diagnostics) return [{ item, key: source, issue: undefined, description: item.preview }];
-    return item.issues.map((finding, issue) => {
-      const { kind, property } = finding;
-      const displayValue = (entry: string) =>
-        property.startsWith('--') || !entry || entry.trim() !== entry
-          ? JSON.stringify(entry)
-          : entry;
-      const value =
-        finding.kind === 'repeated'
-          ? finding.values.map(displayValue).join(' → ')
-          : displayValue(finding.value);
-      const label =
-        kind === 'repeated'
-          ? t('Repeated property (source order)')
-          : kind === 'duplicate'
-            ? t('Duplicate declaration')
-            : kind === 'color'
-              ? t('Hardcoded color')
-              : t('Hardcoded spacing');
-      return {
-        item,
-        key: source + '#' + issue,
-        issue,
-        description: `${label} · ${property}: ${value}`,
-      };
-    });
-  });
+  const language = useLanguage();
+  const { items, rows, issueCount } = useMemo(
+    () => inlineReviewRows(inlineScan, diagnostics, language),
+    [inlineScan, diagnostics, language],
+  );
   const sendable = rows.filter(({ key }) => selected.has(key));
   const overLimit = sendable.length > maxInlineBatchSize;
 
@@ -816,16 +985,7 @@ export function InlineStyleReview({
           />
         </header>
         <div className="staged-review" aria-busy={pending}>
-          {!inlineScan && pending && <p role="status">{t('Scanning JSX source…')}</p>}
-          {inlineScan?.limited && (
-            <p>{t('The scan reached its limit. The list shows partial results.')}</p>
-          )}
-          {!!inlineScan?.skipped && (
-            <p>{t('{0} files or folders could not be scanned.', inlineScan.skipped)}</p>
-          )}
-          {inlineScan && !items.length && (
-            <p>{t('No explicit style attributes found in scanned JSX source.')}</p>
-          )}
+          <InlineScanStatus inlineScan={inlineScan} pending={pending} />
           {!!items.length && (
             <div className="inline-style-selection">
               <Button
@@ -851,66 +1011,14 @@ export function InlineStyleReview({
                 : t('No hardcoded colors, spacing or duplicates detected in static values.')}
             </p>
           )}
-          {!!rows.length && (
-            <div className="inline-style-selection">
-              <Button
-                label={t('Select all')}
-                size="sm"
-                variant="secondary"
-                isDisabled={pending || sendable.length === rows.length}
-                onClick={() => changeSelection(new Set(rows.map((row) => row.key)))}
-              />
-              <Button
-                label={t('Clear selection')}
-                size="sm"
-                variant="ghost"
-                isDisabled={pending || !sendable.length}
-                onClick={() => changeSelection(new Set())}
-              />
-            </div>
-          )}
-          {overLimit && (
-            <p role="status">
-              {t(
-                diagnostics
-                  ? 'Select up to {0} issues per request.'
-                  : 'Select up to {0} locations per request.',
-                maxInlineBatchSize,
-              )}
-            </p>
-          )}
-          {!!rows.length && (
-            <fieldset
-              className="inline-style-findings"
-              aria-label={diagnostics ? t('Style diagnostics') : t('Inline style locations')}
-              disabled={pending}
-            >
-              {rows.map(({ item, key, description }) => {
-                const checked = selected.has(key);
-                return (
-                  <label key={key}>
-                    <input
-                      type="checkbox"
-                      aria-label={diagnostics ? location(item) + ' ' + description : key}
-                      checked={checked}
-                      onChange={() => {
-                        const next = new Set(selected);
-                        if (checked) next.delete(key);
-                        else next.add(key);
-                        changeSelection(next);
-                      }}
-                    />
-                    <span>
-                      <strong>
-                        {location(item)} · &lt;{item.element}&gt;
-                      </strong>
-                      <code>{description}</code>
-                    </span>
-                  </label>
-                );
-              })}
-            </fieldset>
-          )}
+          <InlineFindings
+            rows={rows}
+            diagnostics={diagnostics}
+            selected={selected}
+            selectedCount={sendable.length}
+            pending={pending}
+            changeSelection={changeSelection}
+          />
           {!pending && notes.error && (
             <p className="staged-error" role="alert">
               {detailError(notes.error)}

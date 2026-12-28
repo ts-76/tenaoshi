@@ -559,7 +559,11 @@ async function runAcceptance() {
   await page
     .getByRole('button', { name: 'Place annotation on canvas', exact: true })
     .click({ position: { x: 90, y: 120 } });
-  await page.getByRole('textbox', { name: /^Annotation/ }).fill('Could this section animate in?');
+  const focusedComposer = page
+    .getByRole('textbox', { name: /^Annotation/ })
+    .and(page.locator(':focus'));
+  await focusedComposer.waitFor();
+  await focusedComposer.fill('Could this section animate in?');
   const language = page.getByRole('combobox', { name: 'Editor language', exact: true });
   const japanese = page.getByRole('combobox', { name: '表示言語', exact: true });
   await language.selectOption('ja');
@@ -577,7 +581,8 @@ async function runAcceptance() {
   await heading.click();
   await page.getByRole('tab', { name: 'Annotations', exact: true }).click();
   await page.getByRole('button', { name: 'Annotate layer', exact: true }).click();
-  await page.getByRole('textbox', { name: /^Annotation/ }).fill('Replace this heading.');
+  await focusedComposer.waitFor();
+  await focusedComposer.fill('Replace this heading.');
   await page.getByRole('button', { name: 'Add annotation', exact: true }).click();
   await page.getByRole('button', { name: 'Annotation 2, Draft', exact: true }).waitFor();
 

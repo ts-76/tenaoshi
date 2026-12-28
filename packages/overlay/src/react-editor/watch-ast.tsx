@@ -282,93 +282,27 @@ function watchDisplay(
   return { source, active, error, fallback, displayed, location, position };
 }
 
-function WatchDetails({
-  editor,
-  snapshot,
+function WatchLocationBar({
   target,
   pinned,
-  view,
-  mode,
-  batch,
-  proposalRevision,
-  draftId,
-  draft,
   onPin,
-  open,
-  impactContext,
-  showDependents,
+  verified,
+  mode,
+  source,
+  location,
+  position,
 }: {
-  editor: EditorSession;
-  snapshot: EditorSnapshot;
   target: WatchTarget;
   pinned: boolean;
-  open: boolean;
-  impactContext: ImpactContext;
-  showDependents: boolean;
-  view: View;
-  mode: Version;
-  batch?: string;
-  proposalRevision?: string;
-  draftId?: string;
-  draft: ReturnType<EditorSession['staged']['getSnapshot']>;
   onPin(value: boolean): void;
+  verified: boolean;
+  mode: Version;
+  source?: WatchSource;
+  location?: WatchNode['location'];
+  position: string;
 }) {
   const t = useMessages();
-  // Draft edits can replace an existing property without changing the edit count.
-  const edits = useMemo(
-    () => (open && draft.count ? JSON.stringify(editor.staged.draftForReview()?.edits) : ''),
-    [editor, open, draft],
-  );
-  const revision = [
-    snapshot.history?.revision,
-    snapshot.styleRulesRevision,
-    snapshot.externalSourceRevision,
-    proposalRevision,
-    edits,
-  ].join(':');
-  const input = useMemo(
-    () => ({ target, pinned, batch, draftId, revision }),
-    [target, pinned, batch, draftId, revision],
-  );
-  const analysis = useWatchSource(editor, input, open && snapshot.connection === 'ready');
-  const [proposalId, setProposalId] = useState<string>();
   const [copied, setCopied] = useState('');
-  const [comparing, setComparing] = useState(false);
-  const { source, active, error, fallback, displayed, location, position } = watchDisplay(
-    analysis,
-    mode,
-    proposalId,
-    target,
-    snapshot.connection !== 'ready',
-    t,
-  );
-  const verified =
-    !!active?.node &&
-    !!source &&
-    !error &&
-    !analysis.updating &&
-    !draft.applying &&
-    !snapshot.saving;
-  const rendered = useRenderedCount(
-    editor,
-    open && view === 'Dependencies' && target.kind === 'jsx' && !snapshot.saving
-      ? source
-      : undefined,
-    snapshot,
-    impactContext.width,
-  );
-  const { result: cssImpact } = useClassImpact(
-    editor,
-    target.kind === 'css' ? target : undefined,
-    open && view === 'Dependencies' && !!source?.saved.node,
-    revision +
-      ':' +
-      impactContext.path +
-      ':' +
-      impactContext.width +
-      ':' +
-      snapshot.previewStylesRevision,
-  );
   async function copyPosition() {
     try {
       await navigator.clipboard.writeText(position);
@@ -406,26 +340,161 @@ function WatchDetails({
         </div>
       </div>
       {copied === 'error' && <p role="alert">{t('Could not copy the position.')}</p>}
-      {mode === 'AI proposal' && !!source?.proposals.length && source.proposals.length > 1 && (
-        <label className="watch-version">
-          {t('Proposal group')}
-          <select value={active?.id} onChange={(event) => setProposalId(event.target.value)}>
-            {source.proposals.map(({ id, label }, index) => (
-              <option key={id} value={id}>
-                {label ?? t('Group {0}', index + 1)}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {analysis.updating && (
-        <p role="status">{t(fallback ? 'Updating previous result…' : 'Reading source…')}</p>
-      )}
-      {error && (
-        <p role="status">
-          {fallback ? t('Stale result. {0}', detailError(error)) : detailError(error)}
-        </p>
-      )}
+    </>
+  );
+}
+
+function LiveMeasurement({
+  impactContext,
+  live,
+  rendered,
+}: {
+  impactContext: ImpactContext;
+  live: Awaited<ReturnType<EditorSession['classImpact']>>['live'];
+  rendered: number | undefined;
+}) {
+  const t = useMessages();
+  return (
+    <p>
+      {t('Live preview')} · {impactContext.path} · {impactContext.width}px
+      {' · '}
+      {live
+        ? t(live.count === 1 ? '{0} class match' : '{0} class matches', live.count)
+        : rendered === undefined
+          ? t('Unverified')
+          : t('{0} rendered instances', rendered)}
+      {live && !live.active && ' · ' + t('Media inactive')}
+    </p>
+  );
+}
+
+type WatchDetailsProps = {
+  editor: EditorSession;
+  snapshot: EditorSnapshot;
+  target: WatchTarget;
+  pinned: boolean;
+  open: boolean;
+  impactContext: ImpactContext;
+  showDependents: boolean;
+  view: View;
+  mode: Version;
+  batch?: string;
+  proposalRevision?: string;
+  draftId?: string;
+  draft: ReturnType<EditorSession['staged']['getSnapshot']>;
+  onPin(value: boolean): void;
+};
+
+function useWatchAnalysis({
+  editor,
+  snapshot,
+  target,
+  pinned,
+  mode,
+  batch,
+  proposalRevision,
+  draftId,
+  draft,
+  open,
+}: WatchDetailsProps) {
+  const t = useMessages();
+  // Draft edits can replace an existing property without changing the edit count.
+  const edits = useMemo(
+    () => (open && draft.count ? JSON.stringify(editor.staged.draftForReview()?.edits) : ''),
+    [editor, open, draft],
+  );
+  const revision = [
+    snapshot.history?.revision,
+    snapshot.styleRulesRevision,
+    snapshot.externalSourceRevision,
+    proposalRevision,
+    edits,
+  ].join(':');
+  const input = useMemo(
+    () => ({ target, pinned, batch, draftId, revision }),
+    [target, pinned, batch, draftId, revision],
+  );
+  const analysis = useWatchSource(editor, input, open && snapshot.connection === 'ready');
+  const [proposalId, setProposalId] = useState<string>();
+
+  const { source, active, error, fallback, displayed, location, position } = watchDisplay(
+    analysis,
+    mode,
+    proposalId,
+    target,
+    snapshot.connection !== 'ready',
+    t,
+  );
+  const verified =
+    !!active?.node &&
+    !!source &&
+    !error &&
+    !analysis.updating &&
+    !draft.applying &&
+    !snapshot.saving;
+  return {
+    source,
+    active,
+    error,
+    fallback,
+    displayed,
+    location,
+    position,
+    verified,
+    revision,
+    updating: analysis.updating,
+    setProposalId,
+  };
+}
+
+function useWatchMeasurements(
+  { editor, open, view, target, snapshot, impactContext }: WatchDetailsProps,
+  source: WatchSource | undefined,
+  revision: string,
+) {
+  const enabled = open && view === 'Dependencies';
+  const rendered = useRenderedCount(
+    editor,
+    enabled && target.kind === 'jsx' && !snapshot.saving ? source : undefined,
+    snapshot,
+    impactContext.width,
+  );
+  const { result: cssImpact } = useClassImpact(
+    editor,
+    target.kind === 'css' ? target : undefined,
+    enabled && !!source?.saved.node,
+    revision +
+      ':' +
+      impactContext.path +
+      ':' +
+      impactContext.width +
+      ':' +
+      snapshot.previewStylesRevision,
+  );
+
+  return { rendered, cssImpact };
+}
+
+function WatchDetails(props: WatchDetailsProps) {
+  const t = useMessages();
+  const { editor, open, view, target, pinned, onPin, mode, impactContext, showDependents } = props;
+  const result = useWatchAnalysis(props);
+  const { source, active, location, position, verified, revision } = result;
+  const { rendered, cssImpact } = useWatchMeasurements(props, source, revision);
+  const [comparing, setComparing] = useState(false);
+  return (
+    <>
+      <WatchLocationBar
+        target={target}
+        pinned={pinned}
+        onPin={onPin}
+        verified={verified}
+        mode={mode}
+        source={source}
+        location={location}
+        position={position}
+      />
+      <WatchStatus mode={mode} result={result} />
       {view === 'Dependencies' ? (
         <WatchDependencies
           editor={editor}
@@ -434,23 +503,15 @@ function WatchDetails({
           initialDirection={showDependents ? 'dependents' : 'dependencies'}
           renderImpact={(paths) => (
             <>
-              <p>
-                {t('Live preview')} · {impactContext.path} · {impactContext.width}px
-                {' · '}
-                {cssImpact?.live
-                  ? t(
-                      cssImpact.live.count === 1 ? '{0} class match' : '{0} class matches',
-                      cssImpact.live.count,
-                    )
-                  : rendered === undefined
-                    ? t('Unverified')
-                    : t('{0} rendered instances', rendered)}
-                {cssImpact?.live && !cssImpact.live.active && ' · ' + t('Media inactive')}
-              </p>
+              <LiveMeasurement
+                impactContext={impactContext}
+                live={cssImpact?.live}
+                rendered={rendered}
+              />
               {mode === 'Staged' && active?.changeError && (
                 <p role="status">{detailError(active.changeError)}</p>
               )}
-              {open && mode === 'Staged' && verified && (
+              {open && mode === 'Staged' && verified && active && (
                 <>
                   <button
                     type="button"
@@ -472,20 +533,66 @@ function WatchDetails({
           )}
         />
       ) : (
-        displayed && (
-          <WatchContent view={view} version={view === 'Changes' && active ? active : displayed} />
-        )
+        <VersionContent view={view} mode={mode} result={result} />
       )}
-      {view !== 'Dependencies' && !displayed && !analysis.updating && !error && (
-        <p>
-          {t(
-            mode === 'Staged'
-              ? 'No staged changes for this file.'
-              : 'No pending proposals for this file.',
-          )}
+    </>
+  );
+}
+
+type WatchAnalysis = ReturnType<typeof useWatchAnalysis>;
+
+function WatchStatus({ mode, result }: { mode: Version; result: WatchAnalysis }) {
+  const t = useMessages();
+  const { source, active, setProposalId, updating, error, fallback } = result;
+  return (
+    <>
+      {' '}
+      {mode === 'AI proposal' && source && source.proposals.length > 1 && (
+        <label className="watch-version">
+          {t('Proposal group')}
+          <select value={active?.id} onChange={(event) => setProposalId(event.target.value)}>
+            {source.proposals.map(({ id, label }, index) => (
+              <option key={id} value={id}>
+                {label ?? t('Group {0}', index + 1)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {updating && (
+        <p role="status">{t(fallback ? 'Updating previous result…' : 'Reading source…')}</p>
+      )}
+      {error && (
+        <p role="status">
+          {fallback ? t('Stale result. {0}', detailError(error)) : detailError(error)}
         </p>
       )}
     </>
+  );
+}
+
+function VersionContent({
+  view,
+  mode,
+  result,
+}: {
+  view: View;
+  mode: Version;
+  result: WatchAnalysis;
+}) {
+  const t = useMessages();
+  const { displayed, active, updating, error } = result;
+  if (displayed)
+    return <WatchContent view={view} version={view === 'Changes' && active ? active : displayed} />;
+  if (updating || error) return null;
+  return (
+    <p>
+      {t(
+        mode === 'Staged'
+          ? 'No staged changes for this file.'
+          : 'No pending proposals for this file.',
+      )}
+    </p>
   );
 }
 
