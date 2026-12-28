@@ -43,13 +43,11 @@ function encode(img: HTMLImageElement, format: string) {
     height = img.naturalHeight;
   if (format === 'PNG') return img.src;
   if (format === 'SVG')
-    return URL.createObjectURL(
-      new Blob(
-        [
-          `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><image width="${width}" height="${height}" href="${img.src}"/></svg>`,
-        ],
-        { type: 'image/svg+xml' },
-      ),
+    return new Blob(
+      [
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><image width="${width}" height="${height}" href="${img.src}"/></svg>`,
+      ],
+      { type: 'image/svg+xml' },
     );
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -62,7 +60,7 @@ function encode(img: HTMLImageElement, format: string) {
   if (!jpeg.startsWith('data:image/jpeg;base64,')) throw Error('JPEG encoding failed.');
   if (format === 'JPEG') return jpeg;
   const bytes = Uint8Array.from(atob(jpeg.split(',')[1]), (c) => c.charCodeAt(0));
-  return URL.createObjectURL(imagePdf(bytes, width, height));
+  return imagePdf(bytes, width, height);
 }
 
 export function LocalExport({
@@ -81,16 +79,18 @@ export function LocalExport({
   const [error, fail] = useState('');
   useEffect(() => {
     if (!img) return;
-    let href = '';
     try {
-      href = encode(img, format);
+      const encoded = encode(img, format);
+      if (typeof encoded === 'string') {
+        ready(encoded);
+        return;
+      }
+      const href = URL.createObjectURL(encoded);
       ready(href);
+      return () => URL.revokeObjectURL(href);
     } catch {
       fail('This format could not be encoded. Choose another format.');
     }
-    return () => {
-      if (href.startsWith('blob:')) URL.revokeObjectURL(href);
-    };
   }, [img, format]);
   return (
     <div className="staged-dialog-body">
