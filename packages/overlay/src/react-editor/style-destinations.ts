@@ -449,6 +449,7 @@ export function dedicatedInlineDestination(
   const selector = css?.selector ?? (destination.kind === 'new-rule' ? destination.selector : '');
   const base = baseSelector(selector);
   const classes = /^\.[a-z_][\w-]*(?:\.[a-z_][\w-]*)*$/i.test(base) ? base.slice(1).split('.') : [];
+  const dedicated = new Set(context.sources?.dedicatedClasses);
   const global = (name: string) => !!context.sources?.staticClasses.includes(name);
   const module = (name: string, file: string) =>
     !!context.sources?.cssModules.some(
@@ -460,18 +461,11 @@ export function dedicatedInlineDestination(
     );
   const attached = (name: string, file: string) =>
     isModule(file) ? module(name, file) : global(name);
-  if (
-    css &&
-    classes.some(
-      (name) => attached(name, css.file) && context.sources?.dedicatedClasses?.includes(name),
-    )
-  )
+  if (css && classes.some((name) => attached(name, css.file) && dedicated.has(name)))
     return destination;
   if (
     destination.kind === 'new-rule' &&
-    (destination.className ||
-      destination.module ||
-      classes.some((name) => context.sources?.dedicatedClasses?.includes(name)))
+    (destination.className || destination.module || classes.some((name) => dedicated.has(name)))
   )
     return destination;
 

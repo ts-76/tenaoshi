@@ -93,6 +93,11 @@ export function tenaoshiBridge(
   if (window.__tenaoshi_initialized__) return;
   window.__tenaoshi_initialized__ = true;
   var elementInstances = createElementInstances();
+  var runFrameQuery = createFrameQueries(window, {
+    source: '__TENAOSHI_SOURCE_ATTR__',
+    selected: '__TENAOSHI_SELECTED_ATTR__',
+    hover: '__TENAOSHI_HOVER_ATTR__',
+  });
   var previewOverrides = createPreviewOverrides();
   var comparisonInstantText = createPreviewOverrides();
   var comparisonStyles = new Set<{ style: CSSStyleDeclaration }>();
@@ -2684,11 +2689,7 @@ export function tenaoshiBridge(
     if (e.data.type === 'tenaoshi:query') {
       var answer = null;
       try {
-        answer = createFrameQueries(window, {
-          source: '__TENAOSHI_SOURCE_ATTR__',
-          selected: '__TENAOSHI_SELECTED_ATTR__',
-          hover: '__TENAOSHI_HOVER_ATTR__',
-        })(e.data.query, e.data.payload);
+        answer = runFrameQuery(e.data.query, e.data.payload);
       } catch (_) {}
       postToEditor({ type: 'tenaoshi:query-result', id: e.data.id, result: answer }, '*');
       return;

@@ -1923,9 +1923,10 @@ export function createEditorSession(
           continue;
         }
         const info = styles.motion;
+        const authored = new Set(info.authored);
         const available = info.available.filter((name) => {
           const count = keyframes && Object.hasOwn(keyframes, name) ? keyframes[name] : 0;
-          return info.authored.includes(name) ? count === 1 : count === 0;
+          return authored.has(name) ? count === 1 : count === 0;
         });
         if (!available.length || (info.current && !available.includes(info.current.name))) {
           reason = 'Keyframes are missing or ambiguous on this page.';
@@ -2749,6 +2750,8 @@ export function createEditorSession(
         priorities?: string[],
         propertyNames?: ReadonlyMap<string, string>,
       ) => {
+        const promoted = priorities && new Set(priorities);
+        const existing = requiresDedicated ? new Set(targetSource.important) : undefined;
         for (const [index, [property, value]] of Object.entries(declarations).entries()) {
           const name = propertyNames?.get(property) ?? camelToKebab(property);
           edits.push(
@@ -2758,10 +2761,9 @@ export function createEditorSession(
                 (media !== null
                   ? { createScoped: true }
                   : { createBase: true, ...(baseOf && { baseOf }) })),
-              ...(priorities?.includes(name) && { important: true }),
-              ...(requiresDedicated &&
-                !targetSource.important?.includes(name) &&
-                !priorities?.includes(name) && { moveToEnd: true }),
+              ...(promoted?.has(name)
+                ? { important: true }
+                : existing && !existing.has(name) && { moveToEnd: true }),
             }),
           );
         }

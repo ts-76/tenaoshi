@@ -63,10 +63,10 @@ describe('migration range', () => {
 describe('project relevance', () => {
   it('matches any stated target and keeps general notes and all notes for unknown projects', () => {
     const targeted: ReleaseNote = { ...note, targets: ['vite', 'tailwind'] };
-    expect(matchesProject(targeted, ['tailwind'])).toBe(true);
-    expect(matchesProject(targeted, ['next'])).toBe(false);
-    expect(matchesProject(targeted, [])).toBe(true);
-    expect(matchesProject(note, ['next'])).toBe(true);
+    expect(matchesProject(targeted, new Set(['tailwind']))).toBe(true);
+    expect(matchesProject(targeted, new Set(['next']))).toBe(false);
+    expect(matchesProject(targeted, new Set([]))).toBe(true);
+    expect(matchesProject(note, new Set(['next']))).toBe(true);
   });
 
   it('marks breaking changes and migrations as required even with unrelated targets', () => {

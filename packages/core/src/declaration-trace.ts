@@ -28,6 +28,7 @@ export function inspectDeclarations(
   independentProperties = false,
   mediaMatches = (query: string) => matchMedia(query).matches,
 ): DeclarationTrace {
+  const requested = new Set(names);
   const rows: TraceDeclaration[] = [];
   const layers = new Map<string, number>();
   let incomplete = false;
@@ -46,7 +47,7 @@ export function inspectDeclarations(
     readOnly?: boolean;
   };
   function collect(style: CSSStyleDeclaration, selector: string, scope: Scope, inline = false) {
-    const props = Array.from(style).filter((name) => names.includes(name));
+    const props = Array.from(style).filter((name) => requested.has(name));
     for (const property of props) {
       if (rows.length >= 120) {
         incomplete = true;
@@ -72,7 +73,7 @@ export function inspectDeclarations(
   function match(style: CSSStyleDeclaration, selector: string, scope: Scope) {
     if (
       !names.some((n) => style.getPropertyValue(n)) &&
-      !Array.from(style).some((n) => names.includes(n))
+      !Array.from(style).some((n) => requested.has(n))
     )
       return;
     const pseudo = /(?<![\\:]):(hover|focus-visible|focus|active|disabled)\b(?!-)/i;
