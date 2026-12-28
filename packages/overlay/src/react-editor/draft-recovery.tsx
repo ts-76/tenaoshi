@@ -21,6 +21,8 @@ import type { EditorSession } from './session.js';
 type Notes = ReturnType<typeof useAnnotations>;
 type InputConflict = { saved: DraftProperty; current: DraftProperty };
 type RestoreChoice = 'review' | 'keep-current' | 'restore-saved';
+type WaitingReason = 'unidentified-layer' | 'remaining-inputs';
+type ReplacementBlock = { fields: DraftProperty[]; staged: boolean };
 type LayerChoices = Record<string, string>;
 const noDraft = { offer: undefined, error: false };
 const noop = () => () => {};
@@ -250,7 +252,7 @@ export function DraftRecovery({
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState(false);
-  const [waiting, setWaiting] = useState<'unidentified-layer' | 'remaining-inputs'>();
+  const [waiting, setWaiting] = useState<WaitingReason>();
   const [conflicts, setConflicts] = useState<ReadonlySet<string>>(() => new Set());
   const [inputConflicts, setInputConflicts] = useState<InputConflict[]>([]);
   const [choices, setChoices] = useState<LayerChoices>({});
@@ -259,10 +261,7 @@ export function DraftRecovery({
     occupied: Set<string>;
     blocked: Set<string>;
   }>();
-  const [replacementBlock, setReplacementBlock] = useState<{
-    fields: DraftProperty[];
-    staged: boolean;
-  }>();
+  const [replacementBlock, setReplacementBlock] = useState<ReplacementBlock>();
   const savedAt = offer?.savedAt;
   const formattedSavedAt = useMemo(
     () =>
@@ -297,25 +296,7 @@ export function DraftRecovery({
     dialog.current?.showModal();
   }
 
-  useEffect(() => {
-    if (!store) return;
-    let previous = editor.getSnapshot();
-    function saveSelection() {
-      const next = editor.getSnapshot();
-      const { selection, sourceReady, previewReady } = next;
-      const frameChanged =
-        !previous.previewReady ||
-        previous.previewDocumentId !== next.previewDocumentId ||
-        previous.previewPath !== next.previewPath ||
-        previous.layers !== next.layers;
-      previous = next;
-      if (previewReady && frameChanged)
-        store?.rebindProperties((target) => editor.matchDraftTarget(target).target);
-      if (!previewReady || (selection && !sourceReady)) return;
-      store?.setSelection(selection ? editor.recoverySelection(selection) : undefined);
-    }
-    return editor.subscribe(saveSelection);
-  }, [editor, store]);
+  useDraftSelection(editor, store);
 
   async function restore(draft: SavedDraft, choice: RestoreChoice) {
     if (!store || busy || blockedByGuide(draft)) return;
@@ -527,117 +508,23 @@ export function DraftRecovery({
                   </p>
                 )}
                 <DraftContents offer={offer} view={view} renderLayerChoice={renderLayerChoice} />
-                {conflicts.size > 0 && (
-                  <div role="alert">
-                    <p className="staged-error">
-                      {t('These draft items conflict with the current source or editing target.')}
-                    </p>
-                    <ul>
-                      {[...conflicts].map((file) => (
-                        <li key={file}>{file}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {inputConflicts.length > 0 && (
-                  <div role="alert">
-                    <p className="staged-error">
-                      {t('Some properties have both a current and a saved input.')}
-                    </p>
-                    <ul>
-                      {inputConflicts.map(({ saved, current }) => (
-                        <li key={propertyDraftKey(saved)}>
-                          {saved.property} · {t('Current input {0}', current.value)} ·{' '}
-                          {t('Saved input {0}', saved.value)}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {waiting && (
-                  <p role="status">
-                    {t(
-                      waiting === 'unidentified-layer'
-                        ? 'Some inputs are still saved. Their source renders multiple layers and the original layer could not be identified.'
-                        : 'Inputs for another page or writeback mode are still waiting to be restored.',
-                    )}
-                  </p>
-                )}
-                {replacementBlock && (
-                  <div role="status">
-                    <p>
-                      {t(
-                        'To use the saved values, first apply or discard the following items to switch writeback modes.',
-                      )}
-                    </p>
-                    <ul>
-                      {replacementBlock.staged && <li>{t('Staged changes')}</li>}
-                      {replacementBlock.fields.map((field) => (
-                        <li key={propertyDraftKey(field)}>
-                          {field.property} · {t('Current input {0}', field.value)} ·{' '}
-                          {field.target.path}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {problem && (
-                  <p role="alert" className="staged-error">
-                    {t('Could not check draft sources. Try again when the editor is ready.')}
-                  </p>
-                )}
+                <RecoveryFeedback
+                  conflicts={conflicts}
+                  inputConflicts={inputConflicts}
+                  waiting={waiting}
+                  replacementBlock={replacementBlock}
+                  problem={problem}
+                />
               </div>
-              <footer>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  label={t('Close')}
-                  isDisabled={busy}
-                  onClick={() => dialog.current?.close()}
-                />
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  label={t('Discard')}
-                  isDisabled={busy}
-                  onClick={() => {
-                    dialog.current?.close();
-                    store?.consume();
-                  }}
-                />
-                {inputConflicts.length > 0 && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    label={t('Keep current inputs and restore matching items')}
-                    isDisabled={restoreDisabled}
-                    onClick={() => void restore(offer, 'keep-current')}
-                  />
-                )}
-                <Button
-                  size="sm"
-                  variant="primary"
-                  label={t(
-                    inputConflicts.length
-                      ? 'Replace current inputs with saved values'
-                      : conflicts.size
-                        ? 'Discard conflicts and restore matching items'
-                        : 'Restore draft',
-                  )}
-                  isDisabled={restoreDisabled}
-                  isLoading={busy}
-                  onClick={() =>
-                    void restore(
-                      offer,
-                      inputConflicts.length
-                        ? 'restore-saved'
-                        : conflicts.size
-                          ? 'keep-current'
-                          : 'review',
-                    )
-                  }
-                />
-              </footer>
+              <RecoveryActions
+                busy={busy}
+                restoreDisabled={restoreDisabled}
+                hasInputConflicts={inputConflicts.length > 0}
+                hasConflicts={conflicts.size > 0}
+                close={() => dialog.current?.close()}
+                discard={() => store?.consume()}
+                restore={(choice) => void restore(offer, choice)}
+              />
             </div>
           </dialog>
         </>
@@ -706,4 +593,165 @@ function DraftContents({
       )}
     </>
   );
+}
+
+function RecoveryFeedback({
+  conflicts,
+  inputConflicts,
+  waiting,
+  replacementBlock,
+  problem,
+}: {
+  conflicts: ReadonlySet<string>;
+  inputConflicts: InputConflict[];
+  waiting?: WaitingReason;
+  replacementBlock?: ReplacementBlock;
+  problem: boolean;
+}) {
+  const t = useMessages();
+  return (
+    <>
+      {' '}
+      {conflicts.size > 0 && (
+        <div role="alert">
+          <p className="staged-error">
+            {t('These draft items conflict with the current source or editing target.')}
+          </p>
+          <ul>
+            {[...conflicts].map((file) => (
+              <li key={file}>{file}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {inputConflicts.length > 0 && (
+        <div role="alert">
+          <p className="staged-error">
+            {t('Some properties have both a current and a saved input.')}
+          </p>
+          <ul>
+            {inputConflicts.map(({ saved, current }) => (
+              <li key={propertyDraftKey(saved)}>
+                {saved.property} · {t('Current input {0}', current.value)} ·{' '}
+                {t('Saved input {0}', saved.value)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {waiting && (
+        <p role="status">
+          {t(
+            waiting === 'unidentified-layer'
+              ? 'Some inputs are still saved. Their source renders multiple layers and the original layer could not be identified.'
+              : 'Inputs for another page or writeback mode are still waiting to be restored.',
+          )}
+        </p>
+      )}
+      {replacementBlock && (
+        <div role="status">
+          <p>
+            {t(
+              'To use the saved values, first apply or discard the following items to switch writeback modes.',
+            )}
+          </p>
+          <ul>
+            {replacementBlock.staged && <li>{t('Staged changes')}</li>}
+            {replacementBlock.fields.map((field) => (
+              <li key={propertyDraftKey(field)}>
+                {field.property} · {t('Current input {0}', field.value)} · {field.target.path}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {problem && (
+        <p role="alert" className="staged-error">
+          {t('Could not check draft sources. Try again when the editor is ready.')}
+        </p>
+      )}
+    </>
+  );
+}
+
+function RecoveryActions({
+  busy,
+  restoreDisabled,
+  hasInputConflicts,
+  hasConflicts,
+  close,
+  discard,
+  restore,
+}: {
+  busy: boolean;
+  restoreDisabled: boolean;
+  hasInputConflicts: boolean;
+  hasConflicts: boolean;
+  close(): void;
+  discard(): void;
+  restore(choice: RestoreChoice): void;
+}) {
+  const t = useMessages();
+  const primary = hasInputConflicts
+    ? { label: t('Replace current inputs with saved values'), choice: 'restore-saved' as const }
+    : hasConflicts
+      ? {
+          label: t('Discard conflicts and restore matching items'),
+          choice: 'keep-current' as const,
+        }
+      : { label: t('Restore draft'), choice: 'review' as const };
+  return (
+    <footer>
+      <Button size="sm" variant="ghost" label={t('Close')} isDisabled={busy} onClick={close} />
+      <Button
+        size="sm"
+        variant="ghost"
+        label={t('Discard')}
+        isDisabled={busy}
+        onClick={() => {
+          close();
+          discard();
+        }}
+      />
+      {hasInputConflicts && (
+        <Button
+          size="sm"
+          variant="ghost"
+          label={t('Keep current inputs and restore matching items')}
+          isDisabled={restoreDisabled}
+          onClick={() => restore('keep-current')}
+        />
+      )}
+      <Button
+        size="sm"
+        variant="primary"
+        label={primary.label}
+        isDisabled={restoreDisabled}
+        isLoading={busy}
+        onClick={() => restore(primary.choice)}
+      />
+    </footer>
+  );
+}
+
+function useDraftSelection(editor: EditorSession, store: EditorSession['drafts']) {
+  useEffect(() => {
+    if (!store) return;
+    let previous = editor.getSnapshot();
+    function saveSelection() {
+      const next = editor.getSnapshot();
+      const { selection, sourceReady, previewReady } = next;
+      const frameChanged =
+        !previous.previewReady ||
+        previous.previewDocumentId !== next.previewDocumentId ||
+        previous.previewPath !== next.previewPath ||
+        previous.layers !== next.layers;
+      previous = next;
+      if (previewReady && frameChanged)
+        store?.rebindProperties((target) => editor.matchDraftTarget(target).target);
+      if (!previewReady || (selection && !sourceReady)) return;
+      store?.setSelection(selection ? editor.recoverySelection(selection) : undefined);
+    }
+    return editor.subscribe(saveSelection);
+  }, [editor, store]);
 }
