@@ -368,22 +368,7 @@ function LiveMeasurement({
   );
 }
 
-function WatchDetails({
-  editor,
-  snapshot,
-  target,
-  pinned,
-  view,
-  mode,
-  batch,
-  proposalRevision,
-  draftId,
-  draft,
-  onPin,
-  open,
-  impactContext,
-  showDependents,
-}: {
+type WatchDetailsProps = {
   editor: EditorSession;
   snapshot: EditorSnapshot;
   target: WatchTarget;
@@ -398,7 +383,20 @@ function WatchDetails({
   draftId?: string;
   draft: ReturnType<EditorSession['staged']['getSnapshot']>;
   onPin(value: boolean): void;
-}) {
+};
+
+function useWatchAnalysis({
+  editor,
+  snapshot,
+  target,
+  pinned,
+  mode,
+  batch,
+  proposalRevision,
+  draftId,
+  draft,
+  open,
+}: WatchDetailsProps) {
   const t = useMessages();
   // Draft edits can replace an existing property without changing the edit count.
   const edits = useMemo(
@@ -418,7 +416,7 @@ function WatchDetails({
   );
   const analysis = useWatchSource(editor, input, open && snapshot.connection === 'ready');
   const [proposalId, setProposalId] = useState<string>();
-  const [comparing, setComparing] = useState(false);
+
   const { source, active, error, fallback, displayed, location, position } = watchDisplay(
     analysis,
     mode,
@@ -434,18 +432,37 @@ function WatchDetails({
     !analysis.updating &&
     !draft.applying &&
     !snapshot.saving;
+  return {
+    source,
+    active,
+    error,
+    fallback,
+    displayed,
+    location,
+    position,
+    verified,
+    revision,
+    updating: analysis.updating,
+    setProposalId,
+  };
+}
+
+function useWatchMeasurements(
+  { editor, open, view, target, snapshot, impactContext }: WatchDetailsProps,
+  source: WatchSource | undefined,
+  revision: string,
+) {
+  const enabled = open && view === 'Dependencies';
   const rendered = useRenderedCount(
     editor,
-    open && view === 'Dependencies' && target.kind === 'jsx' && !snapshot.saving
-      ? source
-      : undefined,
+    enabled && target.kind === 'jsx' && !snapshot.saving ? source : undefined,
     snapshot,
     impactContext.width,
   );
   const { result: cssImpact } = useClassImpact(
     editor,
     target.kind === 'css' ? target : undefined,
-    open && view === 'Dependencies' && !!source?.saved.node,
+    enabled && !!source?.saved.node,
     revision +
       ':' +
       impactContext.path +
@@ -454,6 +471,17 @@ function WatchDetails({
       ':' +
       snapshot.previewStylesRevision,
   );
+
+  return { rendered, cssImpact };
+}
+
+function WatchDetails(props: WatchDetailsProps) {
+  const t = useMessages();
+  const { editor, open, view, target, pinned, onPin, mode, impactContext, showDependents } = props;
+  const result = useWatchAnalysis(props);
+  const { source, active, location, position, verified, revision } = result;
+  const { rendered, cssImpact } = useWatchMeasurements(props, source, revision);
+  const [comparing, setComparing] = useState(false);
   return (
     <>
       <WatchLocationBar
@@ -466,26 +494,7 @@ function WatchDetails({
         location={location}
         position={position}
       />
-      {mode === 'AI proposal' && source && source.proposals.length > 1 && (
-        <label className="watch-version">
-          {t('Proposal group')}
-          <select value={active?.id} onChange={(event) => setProposalId(event.target.value)}>
-            {source.proposals.map(({ id, label }, index) => (
-              <option key={id} value={id}>
-                {label ?? t('Group {0}', index + 1)}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {analysis.updating && (
-        <p role="status">{t(fallback ? 'Updating previous result…' : 'Reading source…')}</p>
-      )}
-      {error && (
-        <p role="status">
-          {fallback ? t('Stale result. {0}', detailError(error)) : detailError(error)}
-        </p>
-      )}
+      <WatchStatus mode={mode} result={result} />
       {view === 'Dependencies' ? (
         <WatchDependencies
           editor={editor}
@@ -502,7 +511,7 @@ function WatchDetails({
               {mode === 'Staged' && active?.changeError && (
                 <p role="status">{detailError(active.changeError)}</p>
               )}
-              {open && mode === 'Staged' && verified && (
+              {open && mode === 'Staged' && verified && active && (
                 <>
                   <button
                     type="button"
@@ -524,20 +533,66 @@ function WatchDetails({
           )}
         />
       ) : (
-        displayed && (
-          <WatchContent view={view} version={view === 'Changes' && active ? active : displayed} />
-        )
+        <VersionContent view={view} mode={mode} result={result} />
       )}
-      {view !== 'Dependencies' && !displayed && !analysis.updating && !error && (
-        <p>
-          {t(
-            mode === 'Staged'
-              ? 'No staged changes for this file.'
-              : 'No pending proposals for this file.',
-          )}
+    </>
+  );
+}
+
+type WatchAnalysis = ReturnType<typeof useWatchAnalysis>;
+
+function WatchStatus({ mode, result }: { mode: Version; result: WatchAnalysis }) {
+  const t = useMessages();
+  const { source, active, setProposalId, updating, error, fallback } = result;
+  return (
+    <>
+      {' '}
+      {mode === 'AI proposal' && source && source.proposals.length > 1 && (
+        <label className="watch-version">
+          {t('Proposal group')}
+          <select value={active?.id} onChange={(event) => setProposalId(event.target.value)}>
+            {source.proposals.map(({ id, label }, index) => (
+              <option key={id} value={id}>
+                {label ?? t('Group {0}', index + 1)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {updating && (
+        <p role="status">{t(fallback ? 'Updating previous result…' : 'Reading source…')}</p>
+      )}
+      {error && (
+        <p role="status">
+          {fallback ? t('Stale result. {0}', detailError(error)) : detailError(error)}
         </p>
       )}
     </>
+  );
+}
+
+function VersionContent({
+  view,
+  mode,
+  result,
+}: {
+  view: View;
+  mode: Version;
+  result: WatchAnalysis;
+}) {
+  const t = useMessages();
+  const { displayed, active, updating, error } = result;
+  if (displayed)
+    return <WatchContent view={view} version={view === 'Changes' && active ? active : displayed} />;
+  if (updating || error) return null;
+  return (
+    <p>
+      {t(
+        mode === 'Staged'
+          ? 'No staged changes for this file.'
+          : 'No pending proposals for this file.',
+      )}
+    </p>
   );
 }
 
