@@ -306,6 +306,33 @@ function PaletteExcerpt({ excerpt, onBack }: { excerpt: SourceExcerpt; onBack():
   );
 }
 
+function usePaletteFocus(editor: EditorSession, open: boolean, excerpt: SourceExcerpt | undefined) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const previousFocus = useRef<HTMLElement | null>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const excerptHeading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    if (excerpt) excerptHeading.current?.focus();
+    else search.current?.focus();
+  }, [open, excerpt]);
+
+  function rememberFocus() {
+    const current = document.activeElement;
+    previousFocus.current = current instanceof HTMLElement ? current : null;
+  }
+  function restoreFocus() {
+    const original = previousFocus.current;
+    previousFocus.current = null;
+    if (original?.isConnected && original !== document.body && document.activeElement !== original)
+      original.focus({ preventScroll: true });
+    if (!original || document.activeElement !== original || original === document.body)
+      trigger.current?.focus({ preventScroll: true });
+    else editor.restoreCommandPaletteFocus(original);
+  }
+  return { trigger, search, excerptHeading, rememberFocus, restoreFocus };
+}
+
 export function CommandPalette({
   ref,
   config,
@@ -328,10 +355,6 @@ export function CommandPalette({
   const language = useLanguage();
   const label = (key: string) => paletteText(language, key);
   const dialog = useRef<HTMLDialogElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const previousFocus = useRef<HTMLElement | null>(null);
-  const search = useRef<HTMLInputElement>(null);
-  const excerptHeading = useRef<HTMLHeadingElement>(null);
   const { pending, busy, begin, finish, cancel } = usePaletteAction();
   const { scan, loadCatalog, cancelCatalog } = usePaletteCatalog(config);
   const composing = useRef(false);
@@ -345,6 +368,11 @@ export function CommandPalette({
 
   const [feedback, setFeedback] = useState('');
   const [excerpt, setExcerpt] = useState<SourceExcerpt>();
+  const { trigger, search, excerptHeading, rememberFocus, restoreFocus } = usePaletteFocus(
+    editor,
+    open,
+    excerpt,
+  );
   const titleId = useId();
   const listId = useId();
   const { previewPath } = snapshot;
@@ -361,12 +389,6 @@ export function CommandPalette({
   const active = results[activeIndex];
 
   useLayoutEffect(() => {
-    if (!open) return;
-    if (excerpt) excerptHeading.current?.focus();
-    else search.current?.focus();
-  }, [open, excerpt]);
-
-  useLayoutEffect(() => {
     if (!excerpt && activeId && active?.id === activeId)
       document
         .getElementById(paletteOptionId(listId, activeIndex))
@@ -376,8 +398,7 @@ export function CommandPalette({
   function show() {
     const element = dialog.current;
     if (!element || element.open || document.querySelector('dialog:modal')) return false;
-    const current = document.activeElement;
-    previousFocus.current = current instanceof HTMLElement ? current : null;
+    rememberFocus();
     const saved = readRecentCommands(config.workspaceId);
     setRecent((values) => [...new Set([...saved, ...values])].slice(0, 12));
     loadCatalog();
@@ -398,13 +419,7 @@ export function CommandPalette({
     cancel();
     setOpen(false);
     dialog.current?.close();
-    const original = previousFocus.current;
-    previousFocus.current = null;
-    if (original?.isConnected && original !== document.body && document.activeElement !== original)
-      original.focus({ preventScroll: true });
-    if (!original || document.activeElement !== original || original === document.body)
-      trigger.current?.focus({ preventScroll: true });
-    else editor.restoreCommandPaletteFocus(original);
+    restoreFocus();
   }
 
   function record(entry: PaletteEntry) {
