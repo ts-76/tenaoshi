@@ -657,7 +657,10 @@ document.body.append(<section className="legacy-layout-fixture">
   await page.mouse.down();
   await page.mouse.move(target.x + target.width / 2, target.y + target.height - 4, { steps: 5 });
   await secondRow.and(layersPanel.locator('[data-drop="after"]')).waitFor();
+  await movingRow.and(layersPanel.locator('[data-dragged="true"]')).waitFor();
   await page.keyboard.press('Escape');
+  await movingRow.and(layersPanel.locator('[data-dragged="false"]')).waitFor();
+  assert.equal(await layersPanel.locator('[data-drop]').count(), 0);
   await page.mouse.up();
   assert.equal(fs.readFileSync(appFile, 'utf8'), beforeDrag);
   await secondRow.and(layersPanel.locator('[data-drop="after"]')).waitFor({ state: 'hidden' });
