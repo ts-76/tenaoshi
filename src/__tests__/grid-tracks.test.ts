@@ -183,6 +183,18 @@ test('grid editing respects same-rule shorthand order and priority', () => {
   expect(columns(col + ';' + shorthand + ';' + shorthand)).toBeUndefined();
 });
 
+test('grid aliases respect priority independently on each axis', () => {
+  const rule = { file: 'app.css', selector: '.cards', media: null };
+  const { readOnly } = inspectCssRule(
+    '.cards { row-gap: 2px !important; column-gap: 3px; gap: 4px; GRID-GAP: 5px; grid-column-gap: 6px; }',
+    rule,
+  );
+  expect(readOnly).toEqual({
+    gap: 'GRID-GAP overrides gap in this rule.',
+    'column-gap': 'grid-column-gap overrides column-gap in this rule.',
+  });
+});
+
 test('grid drag preserves flexible siblings and splits a two-value gap by axis', () => {
   const rule = {
     file: 'app.css',

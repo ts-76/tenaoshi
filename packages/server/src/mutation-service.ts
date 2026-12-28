@@ -136,28 +136,25 @@ export interface MutationResult {
 
 const PREVIEW_SOURCE_BYTES = 512 * 1024;
 const DECLARATION_BYTES = 32 * 1024;
+const previewChangeTypes = new Set<string>([
+  'style',
+  'layout',
+  'position',
+  'text',
+  'remove-style',
+  'append-class',
+  'motion-definition',
+  'motion-class',
+  'append-module-class',
+  'css-rule',
+  'stylex',
+]);
+
 function validatePreviewOperations(operations: MutationOperation[]) {
   if (!operations.length || operations.length > MAX_STAGED_OPERATIONS) {
     throw new SourceError('PREVIEW_LIMIT', `Review 1–${MAX_STAGED_OPERATIONS} edits at a time.`);
   }
-  if (
-    operations.some(
-      (op) =>
-        ![
-          'style',
-          'layout',
-          'position',
-          'text',
-          'remove-style',
-          'append-class',
-          'motion-definition',
-          'motion-class',
-          'append-module-class',
-          'css-rule',
-          'stylex',
-        ].includes(op.change?.type),
-    )
-  ) {
+  if (operations.some((op) => !previewChangeTypes.has(op.change?.type))) {
     throw new Error('UNSUPPORTED_OPERATION: Review supports style and text edits.');
   }
 }

@@ -623,10 +623,11 @@ export function resolveStyleDestination(
   }
   const important = importantCssRule(context, property);
   if (important) return css(important);
+  const key = camelToKebab(property);
   const variants = [breakpoint, state].filter(Boolean);
   const authoredTailwind = sources?.tailwind.classes.some(
     (item) =>
-      camelToKebab(item.property) === camelToKebab(property) &&
+      camelToKebab(item.property) === key &&
       (!item.variants.length ||
         (item.variants.length === variants.length &&
           item.variants.every((variant) => variants.includes(variant)))),
@@ -636,17 +637,18 @@ export function resolveStyleDestination(
     (authoredTailwind || context.tailwindValues?.(breakpoint, state)[property] != null)
   )
     return tailwind;
-  const sets = [camelToKebab(property), ...propertyShorthands(property)];
-  const authoredStylex = stylexSources
-    .map(stylex)
-    .find(
-      (destination) =>
-        destination.source.values.some((value) => sets.includes(camelToKebab(value.property))) ||
-        context.stylexValues?.(destination)[property] != null,
-    );
-  if (authoredStylex) return authoredStylex;
+  if (stylexSources.length) {
+    const properties = new Set([key, ...propertyShorthands(property)]);
+    for (const source of stylexSources) {
+      const destination = stylex(source);
+      if (
+        source.values.some((value) => properties.has(camelToKebab(value.property))) ||
+        context.stylexValues?.(destination)[property] != null
+      )
+        return destination;
+    }
+  }
   const setsProperty = (destination: CssDestination) => {
-    const key = camelToKebab(property);
     return (
       context.cssHas(destination, key) ||
       destination.source.readOnly?.[key] != null ||
