@@ -50,11 +50,13 @@ export function inspectorRules(
     if (!arms.length) return;
     arms.push(selector.slice(start).trim());
     try {
-      const matching = arms.filter((arm) =>
-        /:scope\b/i.test(arm)
-          ? Array.from(win.document.querySelectorAll(arm)).includes(element)
-          : element.matches(arm),
-      );
+      const matching = arms.filter((arm) => {
+        if (!/:scope\b/i.test(arm)) return element.matches(arm);
+        for (const match of win.document.querySelectorAll(arm)) {
+          if (match === element) return true;
+        }
+        return false;
+      });
       return matching.length ? matching : undefined;
     } catch {
       return;
