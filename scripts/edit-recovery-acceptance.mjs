@@ -149,6 +149,19 @@ try {
   await width.and(page.locator(':enabled')).waitFor();
   await unchanged();
 
+  // Grouped fields share blocking guidance, but a failed save belongs to one input.
+  const padding = page.getByRole('group', { name: 'Padding', exact: true });
+  const top = padding.getByRole('textbox', { name: 'Top padding', exact: true });
+  staleSave = true;
+  await top.fill('17');
+  await top.press('Enter');
+  const explanation = padding.locator('[data-cause="conflict"] p.field-error');
+  await explanation.waitFor();
+  const description = await explanation.getAttribute('id');
+  assert.ok(description);
+  assert.equal(await top.getAttribute('aria-describedby'), description);
+  await unchanged();
+
   await page.getByRole('tab', { name: 'Annotations', exact: true }).click();
   const capture = page.getByRole('button', { name: 'Capture board' });
   await page.getByText(/Preview sharing is off. Turn on Share with MCP/).waitFor();
