@@ -8,6 +8,7 @@ import { createServer } from 'vite';
 import { TenaoshiServer } from '../dist/index.js';
 import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
 import { pollPreview } from './acceptance-poll.mjs';
+import { chooseMenuItem } from './acceptance-menus.mjs';
 
 const fixture = await mkdtemp(fileURLToPath(new URL('../.draft-fixture-', import.meta.url)));
 const original = `import React from 'react';
@@ -975,7 +976,7 @@ try {
   const guidedReview = getButton('Review recovered draft', guided);
   const guidedRecovery = guided.getByRole('dialog', { name: 'Review recovered draft' });
   const guidedRestore = getButton('Restore draft', guided);
-  await guided.getByRole('button', { name: /^What's New/ }).click();
+  await chooseMenuItem(guided, /^What's New/);
   await getButton('Help', guided).click();
   await getButton('Start first edit guide', guided).click();
   await pickTarget(guided);

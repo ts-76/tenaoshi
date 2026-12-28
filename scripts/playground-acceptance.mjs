@@ -9,6 +9,7 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { pollPreview } from './acceptance-poll.mjs';
 import { checkFirstEditGuide } from './first-edit-guide-acceptance.mjs';
+import { chooseMenuItem } from './acceptance-menus.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tenaoshi-playground-test-')));
@@ -193,7 +194,7 @@ try {
   await page.getByRole('combobox', { name: 'Viewport', exact: true }).click();
   await page.getByRole('option', { name: 'Mobile', exact: true }).click();
   await expectStyle('marginTop', '16px');
-  await page.getByRole('button', { name: 'Design tokens', exact: true }).click();
+  await chooseMenuItem(page, 'Design tokens');
   const tokens = page.getByRole('dialog', { name: 'Design tokens' });
   await tokens.getByRole('button', { name: /--button-accent/ }).click();
   await tokens.getByLabel('New value').fill('#008855');

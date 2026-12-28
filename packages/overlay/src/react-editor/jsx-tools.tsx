@@ -1,9 +1,11 @@
 import { useState, useRef } from 'react';
+import { Braces } from 'lucide-react';
 import type { EditorSession } from './session.js';
 import type { EditorConfig } from '../editor-html.js';
 import type { SourcePreviewFile } from '@tenaoshi/core';
 import { SourceDiff } from './staged-controls.js';
 import { useMessages } from './language.js';
+import { MenuItem } from './toolbar-menu.js';
 
 type Component = { name: string; file: string; digest: string; reason?: string };
 type Library = { components: Component[]; limited: boolean; skipped: number };
@@ -109,7 +111,10 @@ export function JsxTools({ editor, config }: { editor: EditorSession; config: Ed
   }
   return (
     <>
-      <button
+      <MenuItem
+        icon={Braces}
+        label={t('JSX tools')}
+        aria-haspopup="dialog"
         onClick={() => {
           list([]);
           setLibrary(undefined);
@@ -118,16 +123,14 @@ export function JsxTools({ editor, config }: { editor: EditorSession; config: Ed
           dialog.current?.showModal();
           void run('list');
         }}
-      >
-        JSX
-      </button>
+      />
       <dialog
         onCancel={(event) => {
           if (busy) event.preventDefault();
         }}
         ref={dialog}
         className="staged-dialog"
-        aria-label="JSX tools"
+        aria-label={t('JSX tools')}
       >
         <div className="staged-dialog-body">
           <header>

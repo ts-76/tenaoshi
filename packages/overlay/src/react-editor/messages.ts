@@ -671,7 +671,8 @@ export const japanese: Readonly<Record<string, string>> = {
   'Preview is not responding': 'プレビューが応答していません',
   'Preview server disconnected': 'プレビューサーバーとの接続が切れました',
   'Retry preview': 'プレビューを再試行',
-  'Check Project Health for recovery details.': '復旧方法はプロジェクト診断を確認してください。',
+  'Open Tools → Project Health for recovery details.':
+    '復旧方法は「ツール → プロジェクト診断」で確認できます。',
   'The previous selection could not be matched. Select the current element or check Project Health.':
     '以前の選択を照合できませんでした。現在の要素を選び直すか、プロジェクト診断を確認してください。',
   'A staged preview target could not be matched. Check Project Health and review the draft.':
@@ -1026,6 +1027,22 @@ export const japanese: Readonly<Record<string, string>> = {
     '優先度の高いルールで上書きされます。編集先で適用元のルールを選んでください。',
   'Inline styles take precedence over normal CSS. Use Move inline styles to review the migration before editing.':
     'インライン指定が優先されます。「インライン指定を移行」で移行内容を確認してください。',
+  Tools: 'ツール',
+  Settings: '設定',
+  Workspace: '作業画面',
+  'About Tenaoshi': 'Tenaoshiについて',
+  Help: 'ヘルプ',
+  Project: 'プロジェクト',
+  'Source code': 'ソースコード',
+  'JSX tools': 'JSXツール',
+  'Select a JSX element': 'JSX要素を選択',
+  'Board settings': 'ボードの設定',
+  'Reset positions': '位置をリセット',
+  'Auto move': '自動で移動',
+  'Absolute move': '絶対配置で移動',
+  'Sizes are in CSS pixels. Rotating swaps width and height. This does not emulate hardware, touch, pixel density or the browser user agent. In Custom mode the original width becomes the height after rotation.':
+    'サイズの単位はCSSピクセルです。回転では幅と高さを入れ替えます。端末の性能、タッチ操作、画素密度、ユーザーエージェントは再現しません。カスタムでは、回転後に元の幅が高さになります。',
+  Export: '書き出し',
   'Export board': 'ボードを書き出す',
   'Export selection': '選択範囲を書き出す',
   'Page boards': 'ページ一覧',

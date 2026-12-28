@@ -2,11 +2,10 @@ import { confirmAction } from './confirm-dialog.js';
 import { useMessages, detailError } from './language.js';
 import { useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
-import { Icon } from '@astryxdesign/core/Icon';
-import { IconButton } from '@astryxdesign/core/IconButton';
 import { GitBranch } from 'lucide-react';
 import type { EditorConfig } from '../editor-html.js';
 import type { EditorSnapshot } from './editor-model.js';
+import { MenuItem } from './toolbar-menu.js';
 import './git-review.css';
 
 type Status = {
@@ -79,13 +78,10 @@ export function GitReview({
 
   return (
     <>
-      <IconButton
+      <MenuItem
+        icon={GitBranch}
         label={t('Git changes')}
-        tooltip={t('Git changes')}
-        size="sm"
-        variant="ghost"
-        icon={<Icon icon={GitBranch} size="sm" />}
-        isDisabled={locked}
+        disabled={locked}
         onClick={() => {
           dialog.current?.showModal();
           void request('status');

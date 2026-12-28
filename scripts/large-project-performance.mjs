@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { pollPreview } from './acceptance-poll.mjs';
+import { chooseMenuItem } from './acceptance-menus.mjs';
 
 // The in-process Vite and editor servers also write to the global console.
 globalThis.console = new Console({ stdout: process.stderr, stderr: process.stderr });
@@ -383,7 +384,7 @@ export function ${name}() {
     await other.click();
     await targetLayer.click();
     await selected.waitFor();
-    await button('Watch AST').click();
+    await chooseMenuItem(page, 'Watch AST');
     const drawer = page.getByRole('complementary', { name: 'Watch AST' });
     await drawer
       .locator('.watch-location')

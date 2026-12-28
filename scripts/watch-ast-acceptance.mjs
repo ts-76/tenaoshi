@@ -8,6 +8,7 @@ import { createServer } from 'vite';
 import { TenaoshiServer } from '../dist/index.js';
 import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
 import { pollPreview } from './acceptance-poll.mjs';
+import { chooseMenuItem } from './acceptance-menus.mjs';
 
 const root = await mkdtemp(fileURLToPath(new URL('../.watch-ast-fixture-', import.meta.url)));
 const read = (file) => readFile(join(root, file), 'utf8');
@@ -116,7 +117,7 @@ createRoot(document.querySelector('#app')).render(<><Button /><Button /><button 
 
   await preview.getByRole('button', { name: 'Alpha' }).waitFor();
   await select('Graph');
-  await button('Watch AST').click();
+  await chooseMenuItem(page, 'Watch AST');
   await position('Button.tsx', 5, 10);
   assert.equal(dependencyQueries.length, 0);
   await view('Dependencies');
@@ -434,7 +435,7 @@ createRoot(document.querySelector('#app')).render(<><Button /><Button /><button 
   await page.reload();
   await preview.getByRole('button', { name: 'First unkeyed', exact: true }).waitFor();
   await select('First unkeyed');
-  await button('Watch AST').click();
+  await chooseMenuItem(page, 'Watch AST');
   await view('AST');
   await drawer.getByText('JSXText · First unkeyed', { exact: true }).waitFor();
   await button('Pin target', drawer).click();

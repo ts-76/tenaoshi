@@ -7,6 +7,7 @@ import { createServer } from 'vite';
 import { TenaoshiServer } from '../dist/index.js';
 import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
 import { pollPreview } from './acceptance-poll.mjs';
+import { chooseMenuItem } from './acceptance-menus.mjs';
 
 const root = await mkdtemp(fileURLToPath(new URL('../.component-fixture-', import.meta.url)));
 const source = `import React from 'react'
@@ -54,7 +55,7 @@ try {
   const apply = dialog.getByRole('button', { name: 'Apply changes' });
   const preview = async (name, file, query) => {
     await page.locator('.layer-select').filter({ hasText: 'Receiver' }).last().click();
-    await button('JSX').click();
+    await chooseMenuItem(page, 'JSX tools');
     await button('Insert component').click();
     await dialog.getByRole('searchbox').fill(query);
     if (file === 'Widgets.tsx') {

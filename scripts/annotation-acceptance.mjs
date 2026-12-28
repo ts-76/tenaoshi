@@ -10,6 +10,7 @@ import { captureAcceptance, visualAcceptance } from './acceptance-screenshot.mjs
 import { createServer as createViteServer } from 'vite';
 import { TenaoshiServer } from '../dist/index.js';
 import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
+import { chooseMenuItem, setPreference } from './acceptance-menus.mjs';
 
 const runDiagnostics = acceptanceDiagnostics();
 const root = await realpath(await mkdtemp(join(tmpdir(), 'tenaoshi-annotation-')));
@@ -192,7 +193,7 @@ async function runAcceptance() {
   await heading.waitFor();
   const tokens = page.getByRole('dialog', { name: 'Design tokens' });
   await page.emulateMedia({ colorScheme: 'dark' });
-  await page.getByLabel('Editor appearance').selectOption('system');
+  await setPreference(page, 'Editor appearance', 'system');
   await page.locator('.workbench[data-appearance="dark"]').waitFor();
   await page.reload();
   await page.locator('.workbench[data-appearance="dark"]').waitFor();
@@ -212,7 +213,7 @@ async function runAcceptance() {
   };
   await rpc('tools/call', direct, true);
   async function grantToken() {
-    await page.getByRole('button', { name: 'Design tokens', exact: true }).click();
+    await chooseMenuItem(page, 'Design tokens');
     await tokens.getByRole('button', { name: /--accent/ }).click();
     await tokens.getByText(/MCP permission/).click();
     await tokens.getByRole('button', { name: /Allow for 60/ }).click();
@@ -255,7 +256,7 @@ async function runAcceptance() {
   console.log('PASS: one-shot MCP write, saved diff and history jump');
   // The only consumer is the root itself. Inheriting --canvas must not
   // count body descendants as changed when their backgrounds stay clear.
-  await page.getByRole('button', { name: 'Design tokens', exact: true }).click();
+  await chooseMenuItem(page, 'Design tokens');
   const canvasToken = tokens.getByRole('button', { name: /--canvas/ });
   const canvasRow = await canvasToken.elementHandle();
   await tokens.getByLabel('Filter tokens').fill('--canvas');
@@ -421,7 +422,7 @@ async function runAcceptance() {
     else el.setAttribute('style', style);
   }, originalHeadingStyle);
   for (const index of [0, 1]) {
-    await page.getByRole('button', { name: 'Design tokens', exact: true }).click();
+    await chooseMenuItem(page, 'Design tokens');
     await tokens.getByRole('button', { name: /--accent/ }).click();
     await tokens.getByRole('combobox', { name: 'Apply to' }).selectOption({ index });
     await tokens.getByLabel('New value').fill('#abcdef');
@@ -482,7 +483,7 @@ async function runAcceptance() {
   const padding = () => frame.locator('small').evaluate((el) => getComputedStyle(el).paddingTop);
   assert.equal(await padding(), '12px');
   for (const apply of [false, true]) {
-    await page.getByRole('button', { name: 'Design tokens', exact: true }).click();
+    await chooseMenuItem(page, 'Design tokens');
     await tokens.getByRole('button', { name: /Replace CSS literals/ }).click();
     await tokens.getByLabel('CSS declaration').selectOption({ index: 1 });
     const review = tokens.getByRole('button', { name: 'Review change' });
@@ -522,7 +523,7 @@ async function runAcceptance() {
   const margin = () => frame.locator('small').evaluate((el) => getComputedStyle(el).marginTop);
   assert.equal(await margin(), '7px');
   for (const apply of [false, true]) {
-    await page.getByRole('button', { name: 'Design tokens', exact: true }).click();
+    await chooseMenuItem(page, 'Design tokens');
     await tokens.getByRole('button', { name: 'Find duplicate CSS' }).click();
     await tokens.getByText(/Read only ·/).waitFor();
     assert.ok(await tokens.getByRole('radio', { name: /unused/ }).isDisabled());
@@ -576,16 +577,14 @@ async function runAcceptance() {
     .and(page.locator(':focus'));
   await focusedComposer.waitFor();
   await focusedComposer.fill('Could this section animate in?');
-  const language = page.getByRole('combobox', { name: 'Editor language', exact: true });
-  const japanese = page.getByRole('combobox', { name: '表示言語', exact: true });
-  await language.selectOption('ja');
+  await setPreference(page, 'Editor language', 'ja');
   assert.equal(
     await page.getByRole('textbox', { name: /^注釈/ }).inputValue(),
     'Could this section animate in?',
   );
   await page.getByRole('button', { name: '注釈を追加', exact: true }).click();
   await page.getByRole('button', { name: '依頼文をコピー（1件）' }).waitFor();
-  await japanese.selectOption('en');
+  await setPreference(page, '表示言語', 'en');
   await page.getByRole('button', { name: 'Annotation 1, Draft', exact: true }).waitFor();
 
   // The switch preserves properties and lets an existing element selection anchor the next draft.
@@ -998,7 +997,7 @@ async function runAcceptance() {
   );
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   runDiagnostics.step('open pending proposal');
-  await language.selectOption('ja');
+  await setPreference(page, 'Editor language', 'ja');
   await toggleActivity.click();
   await activity.getByText('MCP の利用状況').waitFor();
   await requestRow.getByRole('button', { name: '承認待ちの提案を確認' }).click();
@@ -1014,7 +1013,7 @@ async function runAcceptance() {
     await captureAcceptance(page, 'proposal-ja');
     await jaReview.getByRole('button', { name: '閉じる' }).click();
   }
-  await japanese.selectOption('en');
+  await setPreference(page, '表示言語', 'en');
   await page.getByRole('button', { name: 'Review changes', exact: true }).click();
   const review = page.getByRole('dialog', { name: 'Annotation changes' });
   await review

@@ -855,8 +855,8 @@ document.body.append(<section className="legacy-layout-fixture">
   await diff.getByRole('button', { name: 'Discard changes', exact: true }).click();
   await diff.waitFor({ state: 'hidden' });
   await checkSharingHeader();
-  const tokenToggle = page.getByRole('button', { name: 'Design tokens', exact: true });
-  for (const control of [tokenToggle, mode, propertiesToggle]) {
+  const toolsMenu = page.getByRole('button', { name: 'Tools', exact: true });
+  for (const control of [toolsMenu, mode, propertiesToggle]) {
     const box = await control.boundingBox();
     assert.ok(
       box && box.x >= 0 && box.x + box.width <= 320,

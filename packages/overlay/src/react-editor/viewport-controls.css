@@ -3,15 +3,51 @@
 }
 
 .viewport-controls {
+  container-type: inline-size;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 4px 12px;
   min-inline-size: 0;
   padding: 6px 12px;
   border-block-end: 1px solid var(--editor-border);
   background: var(--editor-panel);
+}
+
+/* Keep the bar to one or two rows between open panels. */
+@container (max-width: 720px) {
+  .viewport-group .toolbar-menu-trigger > .toolbar-menu-text {
+    display: none;
+  }
+}
+.viewport-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-inline-size: 0;
+}
+.viewport-rotate {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 28px;
+  border: 0;
+  border-radius: 6px;
+  padding-inline: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.viewport-rotate:hover {
+  background: var(--editor-hover);
+}
+.viewport-rotate svg {
+  color: var(--editor-muted);
 }
 
 .canvas-with-viewport .canvas-scroll {
@@ -77,22 +113,6 @@
   background: transparent;
   border: 0;
   cursor: pointer;
-}
-
-.viewport-help summary {
-  cursor: pointer;
-  list-style: none;
-}
-.viewport-help p {
-  position: absolute;
-  z-index: 80;
-  width: min(280px, 65vw);
-  padding: 12px;
-  background: var(--editor-panel);
-  border: 1px solid var(--editor-border);
-  border-radius: 8px;
-  transform: translateX(-50%);
-  font-size: 12px;
 }
 
 .page-boards {

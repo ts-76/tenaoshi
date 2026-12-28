@@ -155,7 +155,7 @@ export function StagedControls({
         <Button
           label={t('Review changes')}
           size="sm"
-          variant="secondary"
+          variant="primary"
           aria-haspopup="dialog"
           endContent={
             <span className="staged-count" aria-hidden="true">

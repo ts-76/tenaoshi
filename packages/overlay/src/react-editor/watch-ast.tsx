@@ -1,8 +1,5 @@
 import { watchRows } from './review-rows.js';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { CodeXml } from 'lucide-react';
-import { Icon } from '@astryxdesign/core/Icon';
-import { IconButton } from '@astryxdesign/core/IconButton';
 import type {
   Annotation,
   WatchAnchor,
@@ -669,6 +666,7 @@ export function WatchAst({
   annotations,
   open,
   setOpen,
+  returnFocus,
   impactContext,
 }: {
   editor: EditorSession;
@@ -677,6 +675,7 @@ export function WatchAst({
   impactContext: ImpactContext;
   open: boolean;
   setOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  returnFocus: () => void;
 }) {
   const t = useMessages();
   const [view, setView] = useState<View>('Source');
@@ -691,7 +690,6 @@ export function WatchAst({
     snapshot,
     open,
   );
-  const toggle = useRef<HTMLSpanElement>(null);
   useEffect(
     () =>
       editor.onWatchSource((target, dependencies) => {
@@ -723,111 +721,96 @@ export function WatchAst({
 
   function close() {
     setOpen(false);
-    toggle.current?.querySelector('button')?.focus();
+    returnFocus();
   }
   return (
-    <>
-      <span ref={toggle}>
-        <IconButton
-          label="Watch AST"
-          tooltip="Watch AST (D)"
-          aria-expanded={open}
-          aria-controls={open ? 'watch-ast' : undefined}
-          aria-keyshortcuts="D"
-          size="sm"
-          variant="ghost"
-          icon={<Icon icon={CodeXml} size="sm" />}
-          onClick={() => setOpen((old) => !old)}
-        />
-      </span>
-      <aside
-        hidden={!open}
-        className="watch-ast"
-        id="watch-ast"
-        aria-label="Watch AST"
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            event.stopPropagation();
-            close();
-          }
-        }}
-      >
-        <header>
-          <strong>Watch AST</strong>
-          <button type="button" onClick={close}>
-            {t('Close')}
-          </button>
-        </header>
-        <div className="watch-navigation">
-          <div role="group" className="watch-views" aria-label={t('Watch view')}>
-            {views.map((item) => (
-              <button
-                type="button"
-                key={item}
-                aria-pressed={item === view}
-                onClick={() => setView(item)}
-              >
-                {t(item)}
-              </button>
-            ))}
-          </div>
-          <select
-            aria-label={t('Source version')}
-            value={mode}
-            onChange={(event) => setVersion(event.target.value as Version)}
-          >
-            {(['Saved', 'Staged', 'AI proposal'] as const).map((item) => (
-              <option
-                key={item}
-                disabled={item === 'Staged' ? !draftId : item === 'AI proposal' && !batch}
-                value={item}
-              >
-                {t(item)}
+    <aside
+      hidden={!open}
+      className="watch-ast"
+      id="watch-ast"
+      aria-label="Watch AST"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.stopPropagation();
+          close();
+        }
+      }}
+    >
+      <header>
+        <strong>Watch AST</strong>
+        <button type="button" onClick={close}>
+          {t('Close')}
+        </button>
+      </header>
+      <div className="watch-navigation">
+        <div role="group" className="watch-views" aria-label={t('Watch view')}>
+          {views.map((item) => (
+            <button
+              type="button"
+              key={item}
+              aria-pressed={item === view}
+              onClick={() => setView(item)}
+            >
+              {t(item)}
+            </button>
+          ))}
+        </div>
+        <select
+          aria-label={t('Source version')}
+          value={mode}
+          onChange={(event) => setVersion(event.target.value as Version)}
+        >
+          {(['Saved', 'Staged', 'AI proposal'] as const).map((item) => (
+            <option
+              key={item}
+              disabled={item === 'Staged' ? !draftId : item === 'AI proposal' && !batch}
+              value={item}
+            >
+              {t(item)}
+            </option>
+          ))}
+        </select>
+      </div>
+      {mode === 'AI proposal' && batches.size > 1 && (
+        <label className="watch-version">
+          {t('Proposal batch')}
+          <select value={batch} onChange={(event) => setBatchId(event.target.value)}>
+            {[...batches].map(([id, label]) => (
+              <option value={id} key={id}>
+                {label.slice(0, 80)}
               </option>
             ))}
           </select>
-        </div>
-        {mode === 'AI proposal' && batches.size > 1 && (
-          <label className="watch-version">
-            {t('Proposal batch')}
-            <select value={batch} onChange={(event) => setBatchId(event.target.value)}>
-              {[...batches].map(([id, label]) => (
-                <option value={id} key={id}>
-                  {label.slice(0, 80)}
-                </option>
-              ))}
-            </select>
-          </label>
+        </label>
+      )}
+      <div className="watch-body">
+        {request && !pinned && (
+          <button type="button" onClick={() => setRequested(undefined)}>
+            {t('Watch selected JSX')}
+          </button>
         )}
-        <div className="watch-body">
-          {request && !pinned && (
-            <button type="button" onClick={() => setRequested(undefined)}>
-              {t('Watch selected JSX')}
-            </button>
-          )}
-          {target ? (
-            <WatchDetails
-              impactContext={impactContext}
-              key={identity}
-              editor={editor}
-              snapshot={snapshot}
-              target={target}
-              pinned={!!pinned}
-              open={open}
-              view={view}
-              showDependents={!!request?.graph}
-              mode={mode}
-              batch={mode === 'AI proposal' ? batch : undefined}
-              proposalRevision={proposalRevision}
-              draftId={draftId}
-              draft={draft}
-              onPin={(value) => pin(value ? { target, identity } : undefined)}
-            />
-          ) : (
-            <p>{t('Select one JSX element or watch a CSS declaration from Property details.')}</p>
-          )}
-        </div>
-      </aside>
-    </>
+        {target ? (
+          <WatchDetails
+            impactContext={impactContext}
+            key={identity}
+            editor={editor}
+            snapshot={snapshot}
+            target={target}
+            pinned={!!pinned}
+            open={open}
+            view={view}
+            showDependents={!!request?.graph}
+            mode={mode}
+            batch={mode === 'AI proposal' ? batch : undefined}
+            proposalRevision={proposalRevision}
+            draftId={draftId}
+            draft={draft}
+            onPin={(value) => pin(value ? { target, identity } : undefined)}
+          />
+        ) : (
+          <p>{t('Select one JSX element or watch a CSS declaration from Property details.')}</p>
+        )}
+      </div>
+    </aside>
   );
 }

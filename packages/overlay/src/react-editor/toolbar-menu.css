@@ -1,0 +1,134 @@
+.toolbar-menu {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.toolbar-menu-trigger,
+.toolbar-menu-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 28px;
+  border: 0;
+  border-radius: 6px;
+  padding: 0 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.toolbar-menu-trigger svg,
+.toolbar-menu-item svg {
+  flex: none;
+}
+.toolbar-menu-trigger svg + svg,
+.toolbar-menu-text + svg,
+.toolbar-menu-item svg {
+  color: var(--editor-muted);
+}
+.toolbar-menu-trigger:hover,
+.toolbar-menu-trigger[aria-expanded='true'],
+.toolbar-menu-item:enabled:hover {
+  background: var(--editor-hover);
+}
+.toolbar-menu-item:disabled {
+  color: var(--editor-muted);
+  opacity: 0.55;
+  cursor: default;
+}
+.toolbar-menu-item[aria-pressed='true'],
+.toolbar-menu-item[aria-expanded='true'] {
+  background: var(--editor-selected);
+  color: var(--editor-active-text);
+}
+
+.toolbar-menu-panel {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  inline-size: max-content;
+  min-inline-size: 208px;
+  max-inline-size: min(280px, calc(100vw - 8px));
+  margin: 0;
+  overflow: auto;
+  border: 1px solid var(--editor-border);
+  border-radius: 8px;
+  padding: 4px;
+  background: var(--editor-panel);
+  color: var(--color-text-primary);
+  box-shadow: 0 8px 25px rgb(0 0 0 / 14%);
+}
+/* Items own modal dialogs. `display: none` on the closed panel would hide them
+   too, so hide the panel itself and let an open dialog opt back in. */
+.toolbar-menu-panel:not(:popover-open) {
+  display: block;
+  visibility: hidden;
+  pointer-events: none;
+}
+.toolbar-menu-panel dialog[open] {
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.toolbar-menu-item {
+  display: flex;
+  inline-size: 100%;
+  gap: 8px;
+  min-block-size: 30px;
+  text-align: start;
+}
+.toolbar-menu-item .toolbar-menu-text {
+  flex: 1;
+}
+.toolbar-menu-detail {
+  color: var(--editor-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.toolbar-menu-group + .toolbar-menu-group {
+  margin-block-start: 4px;
+  border-block-start: 1px solid var(--editor-border);
+  padding-block-start: 4px;
+}
+.toolbar-menu-heading {
+  display: block;
+  padding: 5px 8px 3px;
+  color: var(--editor-muted);
+  font-size: 11px;
+}
+.toolbar-menu-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-block-size: 32px;
+  padding-inline: 8px 4px;
+  font-size: 12px;
+}
+.toolbar-menu-field select {
+  min-block-size: 26px;
+  border: 1px solid var(--editor-border);
+  border-radius: 6px;
+  padding-inline: 6px;
+  background: var(--editor-panel);
+  color: inherit;
+  font: inherit;
+}
+.toolbar-menu-note {
+  margin: 4px 0 0;
+  border-block-start: 1px solid var(--editor-border);
+  padding: 8px;
+  color: var(--editor-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+@media (pointer: coarse) {
+  .toolbar-menu-item,
+  .toolbar-menu-field {
+    min-block-size: 40px;
+  }
+}

@@ -10,6 +10,7 @@ import { createServer } from 'vite';
 import { resolveConfig } from '@tenaoshi/core';
 import { TenaoshiServer } from '../dist/index.js';
 import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
+import { chooseMenuItem } from './acceptance-menus.mjs';
 
 const root = await mkdtemp(fileURLToPath(new URL('../.health-fixture-', import.meta.url)));
 const manifest = '{"type":"module","dependencies":{"vite":"*","react":"*","tenaoshi":"*"}}';
@@ -119,9 +120,8 @@ async function runAcceptance() {
   await diagnostics.observe(page);
   await page.goto(origin);
   await page.locator('.layer-select').filter({ hasText: 'Health sample' }).last().click();
-  const open = page.getByRole('button', { name: 'Project Health', exact: true });
   const health = page.getByRole('dialog', { name: 'Project Health' });
-  await open.click();
+  await chooseMenuItem(page, 'Project Health');
   await health.getByText('The preview reports authored source identifiers.').waitFor();
   await health.getByText('Preview sharing is off in this tab.', { exact: false }).waitFor();
   await health.getByText('Resolved 1 authored CSS rules for the selected layer.').waitFor();
@@ -300,7 +300,7 @@ async function runAcceptance() {
   // Wait for the restarted app to render before diagnosing its unstamped preview.
   await sample.waitFor();
   assert.equal(await sample.getAttribute('data-source'), null);
-  await open.click();
+  await chooseMenuItem(page, 'Project Health');
   await health.getByText(/No source identifiers were observed/).waitFor();
   assert.deepEqual(await readdir(root), filesBefore);
   assert.equal(await readFile(join(root, 'App.tsx'), 'utf8'), source);
@@ -330,7 +330,7 @@ async function runAcceptance() {
     })),
     { secure: false, clipboard: 'undefined' },
   );
-  await remotePage.getByRole('button', { name: 'Project Health', exact: true }).click();
+  await chooseMenuItem(remotePage, 'Project Health');
   const remoteHealth = remotePage.getByRole('dialog', { name: 'Project Health' });
   await remoteHealth.getByText(/^Connected[. ]/).waitFor();
   await remoteHealth.getByRole('button', { name: 'Diagnostic report', exact: true }).click();

@@ -1,6 +1,8 @@
 import { textRows } from './review-rows.js';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { Megaphone } from 'lucide-react';
 import { useLanguage } from './language.js';
+import { MenuItem } from './toolbar-menu.js';
 import data from './release-notes.json' with { type: 'json' };
 import { MigrationGuide } from './migration-guide.js';
 import { releases, sections, type ReleaseNote } from './migration-notes.js';
@@ -133,9 +135,12 @@ export function WhatsNew({
 
   return (
     <>
-      <button
-        type="button"
+      <MenuItem
+        icon={Megaphone}
+        label={t.title}
+        detail={unread > 0 && <span aria-hidden="true">{unread}</span>}
         className="whats-new-trigger"
+        data-unread={unread > 0 || undefined}
         aria-haspopup="dialog"
         aria-label={[t.title, unread ? `${t.unread} ${unread}` : '', notification]
           .filter(Boolean)
@@ -148,10 +153,7 @@ export function WhatsNew({
           if (view === 'history') markRead(selected);
           updates.check();
         }}
-      >
-        {t.title}
-        {unread > 0 && <span aria-hidden="true">{unread}</span>}
-      </button>
+      />
       <dialog
         ref={dialog}
         className="staged-dialog whats-new"

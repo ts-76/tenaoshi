@@ -9,6 +9,7 @@ import { createServer } from 'vite';
 import { TenaoshiServer } from '../dist/index.js';
 import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
 import { pollPreview } from './acceptance-poll.mjs';
+import { chooseMenuItem, setPreference } from './acceptance-menus.mjs';
 
 const root = await mkdtemp(fileURLToPath(new URL('../.editor-fixture-', import.meta.url)));
 const source = `import React from 'react'
@@ -95,7 +96,7 @@ async function runAcceptance() {
   const firstVisit = await browser.newPage({ locale: 'ja-JP' });
   await diagnostics.observe(firstVisit);
   await firstVisit.goto('http://127.0.0.1:' + editor.server.address().port);
-  await firstVisit.getByRole('combobox', { name: '表示言語', exact: true }).waitFor();
+  await firstVisit.locator('select[aria-label="表示言語"]').waitFor({ state: 'attached' });
   diagnostics.step('editor connection');
   await diagnostics.observe(page);
   await firstVisit.close();
@@ -122,7 +123,7 @@ async function runAcceptance() {
     );
   const jsx = page.getByRole('dialog', { name: 'JSX tools' });
   async function open() {
-    await btn('JSX').click();
+    await chooseMenuItem(page, 'JSX tools');
     await jsx.locator('fieldset:not([disabled])').waitFor();
   }
   async function apply(name) {
@@ -306,9 +307,9 @@ async function runAcceptance() {
       const ja = lang === 'ja';
       const captureNarrow = visualAcceptance && size === 320 && ja;
       const label = (en, jp) => (ja ? jp : en);
-      await page.getByRole('combobox', { name: /^(Editor language|表示言語)$/ }).selectOption(lang);
+      await setPreference(page, /^(Editor language|表示言語)$/, lang);
       await page.locator('html[lang=' + lang + ']').waitFor();
-      if (captureNarrow) await page.getByLabel('外観', { exact: true }).selectOption('dark');
+      if (captureNarrow) await setPreference(page, '外観', 'dark');
       const layers = btn(label('Layers', 'レイヤー'));
       const properties = btn(label('Properties', 'プロパティ'));
       const reveal = async (button) => {
@@ -467,7 +468,7 @@ async function runAcceptance() {
       await undo.and(page.locator(':enabled')).press('Enter');
       await expectFile(css, 'app.css');
       await saveMode.selectOption('instant');
-      if (captureNarrow) await page.getByLabel('外観', { exact: true }).selectOption('system');
+      if (captureNarrow) await setPreference(page, '外観', 'system');
       // Leave the persisted compact panel closed for the reload check below.
       if (size <= 600) await properties.press('Enter');
       console.log('PASS keyboard layer selection, width, staged review and Undo', lang, size);
@@ -502,7 +503,7 @@ async function runAcceptance() {
   );
   const expected = colorScheme === 'dark' ? 'rgb(17, 17, 17)' : 'rgb(255, 255, 255)';
   for (const theme of ['dark', 'light', 'system']) {
-    await page.getByLabel('Editor appearance').selectOption(theme);
+    await setPreference(page, 'Editor appearance', theme);
     const appearance = theme === 'system' ? colorScheme : theme;
     await page.locator('.workbench[data-appearance="' + appearance + '"]').waitFor();
     for (const preview of [child, mirror]) {
@@ -523,7 +524,7 @@ async function runAcceptance() {
   console.log('PASS live and comparison previews follow the OS color scheme');
   diagnostics.step('multiple boards and appearance');
   const settings = page.getByRole('dialog', { name: 'Page boards' });
-  await btn('Page boards').click();
+  await chooseMenuItem(page, 'Page boards');
   await settings.getByLabel('Path 1').fill('/');
   await settings.getByLabel('Width 1').fill('520');
   await settings.getByLabel('Height 1').fill('480');
@@ -565,14 +566,14 @@ async function runAcceptance() {
   const pricingBoard = '/pricing|390|640|rgb(17, 17, 17)';
   await checkBoard(child, homeBoard);
   await checkBoard(mirror, pricingBoard);
-  await page.getByLabel('Editor appearance').selectOption('dark');
+  await setPreference(page, 'Editor appearance', 'dark');
   await checkBoard(child, homeBoard);
   await checkBoard(mirror, pricingBoard);
   if (visualAcceptance) {
     await page.locator('.workbench[data-appearance=dark]').waitFor();
     await captureAcceptance(page, 'boards-dark');
   }
-  await page.getByLabel('Editor appearance').selectOption('system');
+  await setPreference(page, 'Editor appearance', 'system');
   const stageBoardText = async () => {
     await select('Static child');
     await page.getByLabel('Writeback mode').selectOption('staged');
@@ -636,7 +637,7 @@ async function runAcceptance() {
   await checkBoard(child, pricingBoard);
   await checkBoard(mirror, homeBoard);
   assert.equal(await grip.getAttribute('title'), savedPoint);
-  await btn('Reset positions').click();
+  await chooseMenuItem(page, 'Reset positions');
   assert.match(await grip.getAttribute('title'), /X 0 Y 0$/);
   await checkBoard(child, pricingBoard);
   await expectFile(source);
@@ -646,7 +647,7 @@ async function runAcceptance() {
     return;
   }
   // Equal-sized boards change origin without triggering ResizeObserver.
-  await btn('Page boards').click();
+  await chooseMenuItem(page, 'Page boards');
   await settings.getByLabel('Width 1').fill('390');
   await settings.getByLabel('Height 1').fill('640');
   await btn('Apply boards').click();
@@ -694,7 +695,7 @@ async function runAcceptance() {
   diagnostics.step('page impact candidates by route and width');
   {
     // Keep the light and dark 390px boards. Edit at 700px to target the base CSS rule.
-    await btn('Page boards').click();
+    await chooseMenuItem(page, 'Page boards');
     await settings.getByLabel('Path 2').fill('/');
     await btn('Add board').click();
     await settings.getByLabel('Path 3').fill('/');
@@ -737,7 +738,7 @@ async function runAcceptance() {
     await expectFile(css, 'app.css');
     console.log('PASS page impact deduplicates themes, retains widths and preserves manual width');
   }
-  await btn('Page boards').click();
+  await chooseMenuItem(page, 'Page boards');
   await btn('Exit page boards').click();
   await page.locator('.comparison-board').waitFor({ state: 'detached' });
   await select('Static child');
@@ -813,7 +814,7 @@ async function runAcceptance() {
         '<button>New rule target</button><button className={resize.moduleButton}>Module target</button><button className="shared-resize" style={{width:140}}>Inline target</button><button className="shared-resize">Inline sibling</button><h1 className="card">',
       );
 
-    await btn('Page boards').click();
+    await chooseMenuItem(page, 'Page boards');
     await settings.getByLabel('Path 1').fill('/board-alias/');
     await settings.getByLabel('Width 1').fill('600');
     await settings.getByLabel('Height 1').fill('480');
@@ -961,7 +962,7 @@ async function runAcceptance() {
     await writeFile(join(root, 'app.css'), css);
     await writeFile(join(root, 'App.tsx'), source);
     await rm(join(root, 'resize.module.css'));
-    await btn('Page boards').click();
+    await chooseMenuItem(page, 'Page boards');
     await btn('Exit page boards').click();
     await page.locator('.comparison-board').waitFor({ state: 'detached' });
     console.log('PASS corner resize preserves the wider rule and previews each axis separately');
@@ -974,7 +975,7 @@ async function runAcceptance() {
   const width = page.getByRole('textbox', { name: 'Width', exact: true });
   const dimensions = () => frame.locator('html').evaluate(() => [innerWidth, innerHeight]);
   const sizesDialog = page.getByRole('dialog', { name: 'Viewport sizes' });
-  const openSizes = () => btn('Viewport sizes').click();
+  const openSizes = () => chooseMenuItem(page, 'Viewport sizes');
   const sizeName = sizesDialog.getByLabel('Size name');
   const beforeSizes = await read();
   const otherTab = await context.newPage();
@@ -1018,13 +1019,13 @@ async function runAcceptance() {
   await otherTab.bringToFront();
   await otherViewport.click();
   await otherTab.getByRole('option', { name: 'Tablet', exact: true }).click();
-  await otherTab.getByRole('button', { name: 'Viewport sizes', exact: true }).click();
+  await chooseMenuItem(otherTab, 'Viewport sizes');
   const otherDialog = otherTab.getByRole('dialog', { name: 'Viewport sizes' });
   await otherDialog.getByRole('option', { name: /Kiosk/ }).waitFor({ state: 'attached' });
   await otherDialog.getByLabel('Size name').fill('Counter');
   await otherDialog.getByRole('button', { name: 'Save and use' }).click();
   await otherDialog.waitFor({ state: 'detached' });
-  await otherTab.getByRole('button', { name: 'Viewport sizes', exact: true }).click();
+  await chooseMenuItem(otherTab, 'Viewport sizes');
   await otherDialog.getByLabel('Project sizes').selectOption({ index: 1 });
   await otherDialog.getByLabel('Width (px)').fill('401');
   await otherDialog.getByRole('button', { name: 'Update and use' }).click();
@@ -1033,7 +1034,7 @@ async function runAcceptance() {
   assert.deepEqual(await pollPreview(dimensions, (d) => d[0] === 401), [401, 710]);
   await diagnostics.observe(otherTab);
   await otherTab.bringToFront();
-  await otherTab.getByRole('button', { name: 'Viewport sizes', exact: true }).click();
+  await chooseMenuItem(otherTab, 'Viewport sizes');
   await otherDialog.getByLabel('Width (px)').fill('400');
   await otherDialog.getByRole('button', { name: 'Update and use' }).click();
   await otherDialog.waitFor({ state: 'detached' });
@@ -1078,7 +1079,7 @@ async function runAcceptance() {
   await sizesDialog.getByLabel('Height (px)').fill('723');
   await diagnostics.observe(otherTab);
   await otherTab.bringToFront();
-  await otherTab.getByRole('button', { name: 'Viewport sizes', exact: true }).click();
+  await chooseMenuItem(otherTab, 'Viewport sizes');
   await otherDialog.getByRole('button', { name: 'Delete', exact: true }).click();
   await otherViewport.filter({ hasText: 'Desktop' }).waitFor();
   await diagnostics.observe(page);
@@ -1147,7 +1148,7 @@ async function runAcceptance() {
   const panel = await history.locator('section[aria-label="Session history"]').boundingBox();
   assert.ok(panel.y >= header.y + header.height, 'History must clear the wrapped header');
   await btn('Properties').click({ trial: true });
-  await page.getByLabel('Editor appearance').click({ trial: true });
+  await btn('Settings').click({ trial: true });
   await history.locator('summary').click();
   await page.setViewportSize(fullSize);
   const mode = page.getByLabel('Writeback mode');
@@ -1158,7 +1159,7 @@ async function runAcceptance() {
   const draft = history.locator('[aria-label="Unapplied draft"]');
   await draft.locator('pre').filter({ hasText: '201px' }).waitFor();
   for (const theme of ['dark', 'light']) {
-    await page.getByLabel('Editor appearance').selectOption(theme);
+    await setPreference(page, 'Editor appearance', theme);
     const colors = await draft.evaluate((el) =>
       ['add', 'remove'].map(
         (kind) => getComputedStyle(el.querySelector('[data-kind="' + kind + '"]')).backgroundColor,
@@ -1180,15 +1181,13 @@ async function runAcceptance() {
     /201px/,
   );
   await expectFile(css, 'app.css');
-  const language = page.getByRole('combobox', { name: 'Editor language', exact: true });
-  const japanese = page.getByRole('combobox', { name: '表示言語', exact: true });
-  await language.selectOption('ja');
+  await setPreference(page, 'Editor language', 'ja');
   await page.locator('html[lang=ja]').waitFor();
   await btn('変更を確認').click();
   const jaReview = page.getByRole('dialog', { name: 'ソースの変更' });
   await jaReview.locator('pre').filter({ hasText: '201px' }).waitFor();
   await jaReview.getByRole('button', { name: '閉じる' }).click();
-  await japanese.selectOption('en');
+  await setPreference(page, '表示言語', 'en');
   await btn('Review changes').click();
   const review = page.getByRole('dialog', { name: 'Source changes' });
   await review.locator('.shared-impact summary').click();
@@ -1258,7 +1257,7 @@ async function runAcceptance() {
       // Chromium occasionally stalls a tab capture in headless CI. Only
       // retry that specific timeout, with a new stream and the real UI.
       for (let attempt = 0; attempt < 2; attempt++) {
-        await btn('Export ' + target).click();
+        await chooseMenuItem(page, 'Export ' + target);
         await dialog.waitFor();
         const stages = await timing.evaluate(({ events }) => events.splice(0));
         console.log(target + ' export stages', stages);
@@ -1344,7 +1343,7 @@ async function runAcceptance() {
   await page.evaluate(() => {
     window.CropTarget = undefined;
   });
-  await btn('Export board').click();
+  await chooseMenuItem(page, 'Export board');
   const unavailable = page.getByRole('dialog', { name: 'Export image' });
   await unavailable.getByRole('alert').waitFor();
   assert.equal(await unavailable.getByRole('link').count(), 0);
@@ -1439,7 +1438,7 @@ async function runAcceptance() {
   const grid = frame.locator('.destination');
   const gridEditor = page.getByRole('dialog', { name: 'Edit grid' });
   await select('Receiver');
-  await language.selectOption('ja');
+  await setPreference(page, 'Editor language', 'ja');
   await btn('1列目を調整').press('Enter');
   const localizedGrid = page.getByRole('dialog', { name: 'グリッドを編集' });
   await localizedGrid.getByLabel('グリッドの値').fill('91px 1fr');
@@ -1971,9 +1970,8 @@ async function runAcceptance() {
   assert.deepEqual(errors, []);
   console.log('PASS grid tracks and gap, mobile override, reload and exact Undo');
   diagnostics.step('narrow panels and language persistence');
-  await language.selectOption('ja');
+  await setPreference(page, 'Editor language', 'ja');
   await page.reload();
-  await japanese.waitFor();
   await page.locator('html[lang=ja]').waitFor();
   await child.waitFor();
   await select('Static child');
@@ -1988,7 +1986,7 @@ async function runAcceptance() {
       '.workbench-panel.layers-panel {width:176px!important;max-width:176px!important} .workbench-panel.properties-panel {width:244px!important;max-width:244px!important}',
   });
   for (const lang of ['ja', 'en']) {
-    if (lang === 'en') await japanese.selectOption('en');
+    if (lang === 'en') await setPreference(page, '表示言語', 'en');
     for (const [panel, w] of [
       ['.layers-panel', 176],
       ['.properties-panel', 244],
@@ -2008,13 +2006,13 @@ async function runAcceptance() {
   await page.locator('.workbench[data-compact=true]').waitFor();
   assert.equal(await mode.inputValue(), 'instant');
   for (const lang of ['en', 'ja']) {
-    if (lang === 'ja') await language.selectOption('ja');
+    if (lang === 'ja') await setPreference(page, 'Editor language', 'ja');
     const header = page.locator('.workbench-header');
     const bounds = await header.boundingBox();
     for (const control of [
       btn(lang === 'ja' ? 'レイヤー' : 'Layers'),
       btn(lang === 'ja' ? 'プロパティ' : 'Properties'),
-      lang === 'ja' ? japanese : language,
+      btn(lang === 'ja' ? '設定' : 'Settings'),
       lang === 'ja' ? page.getByLabel('保存方法') : mode,
     ]) {
       const box = await control.boundingBox();
@@ -2028,13 +2026,13 @@ async function runAcceptance() {
       await control.click({ trial: true });
     }
   }
-  await japanese.selectOption('en');
+  await setPreference(page, '表示言語', 'en');
   await page.setViewportSize({ width: 320, height: 760 });
-  await language.selectOption('ja');
+  await setPreference(page, 'Editor language', 'ja');
   await btn('プロパティ').click();
   await page.getByRole('tab', { name: '注釈' }).click();
   await btn('インライン指定を探す…').click({ trial: true });
-  await japanese.selectOption('en');
+  await setPreference(page, '表示言語', 'en');
   await btn('Add pin').waitFor();
   assert.deepEqual(errors, []);
   console.log('PASS language persistence, narrow panels, compact tabs and staged edits');

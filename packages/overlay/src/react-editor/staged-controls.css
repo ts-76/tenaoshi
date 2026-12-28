@@ -37,11 +37,14 @@
   color: var(--editor-muted);
   cursor: default;
 }
+.staged-controls > button {
+  font-size: 12px;
+}
 .staged-count {
   min-inline-size: 18px;
   padding-inline: 4px;
   border-radius: var(--radius-inner);
-  background: var(--editor-hover);
+  background: color-mix(in srgb, currentColor 18%, transparent);
   text-align: center;
   font:
     600 11px/1.5 Inter,
