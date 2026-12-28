@@ -232,6 +232,7 @@ try {
   }
 
   await heading.waitFor();
+  console.log('Preview ready for staged draft');
   await page.getByRole('combobox', { name: 'Viewport', exact: true }).click();
   await page.getByRole('option', { name: 'Mobile', exact: true }).click();
   const boardWidth = await (await previewFrame()).evaluate(() => innerWidth);
@@ -252,10 +253,13 @@ try {
     await previewFrame()
   ).evaluate((suffix) => history.replaceState(null, '', suffix), recoveredSuffix);
   await page.waitForFunction((suffix) => window.recoveryTest.suffix === suffix, recoveredSuffix);
+  console.log('Stopping editor with an active staged draft');
   await editor.stop();
+  console.log('Editor stopped, waiting for reconnect status');
   await status.getByText('Reconnecting editor…', { exact: true }).waitFor();
   editor = new TenaoshiServer(editorPort, appPort, undefined, root);
   await editor.start();
+  console.log('Editor restarted, waiting for selection recovery');
   await selectionReady();
   assert.equal(await viewport(await previewFrame()), recoveredSuffix);
   assert.equal(await (await previewFrame()).evaluate(() => innerWidth), boardWidth);
@@ -264,6 +268,7 @@ try {
   await selectedText('Unsubmitted text across restart');
   assert.equal(await readFile(file, 'utf8'), source);
   assert.equal(writes, 0);
+  console.log('PASS editor restart retains viewport, staged draft and unsubmitted text');
   await title('Updated recovered draft');
   const previousHeading = await (await previewFrame()).locator('h1').elementHandle();
   await (await previewFrame()).evaluate(() => window.dispatchEvent(new Event('remount-heading')));
@@ -295,6 +300,8 @@ try {
   await writeback.selectOption('instant');
   await heading.click();
   await selectionReady();
+
+  console.log('PASS recovered changes applied once and original selection restored');
 
   // Vite keeps the last page underneath the compile error overlay.
   const beforeError = await mounts();
