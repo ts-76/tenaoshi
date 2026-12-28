@@ -1,7 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
-import { Icon } from '@astryxdesign/core/Icon';
-import { IconButton } from '@astryxdesign/core/IconButton';
 import { Activity } from 'lucide-react';
 import { useMessages } from './language.js';
 import type { EditorSnapshot } from './editor-model.js';
@@ -13,6 +11,7 @@ import {
   type DiagnosticReportData,
   type DiagnosticState,
 } from './diagnostic-report.js';
+import { MenuItem } from './toolbar-menu.js';
 import './project-health.css';
 
 const stateLabel = {
@@ -253,13 +252,10 @@ export function ProjectHealth({
 
   return (
     <>
-      <IconButton
+      <MenuItem
+        icon={Activity}
         label={t('Project Health')}
-        tooltip={t('Project Health')}
-        size="sm"
-        variant="ghost"
         aria-haspopup="dialog"
-        icon={<Icon icon={Activity} size="sm" />}
         onClick={() => {
           dialog.current?.showModal();
           setOpen(true);

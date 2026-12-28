@@ -23,7 +23,7 @@ pnpm dlx tenaoshi playground
 3. Check that `card.css` changes from `180px` to `240px` and `App.jsx` stays unchanged.
 4. Choose **Open Live Preview**, then **Open in new tab**. Reload only the new tab and verify the button is still 240px wide.
 5. Return to the original editor tab and click **Undo**. Verify that the button in both tabs and the width in `card.css` return to `180px`.
-6. Switch to **Mobile** to see the smaller button margin. Open **Design tokens** and try changing `--button-accent`. Select the button, open **Annotations**, and use **Annotate layer** to create a local draft.
+6. Switch to **Mobile** to see the smaller button margin. Open **Tools → Design tokens** and try changing `--button-accent`. Select the button, open **Annotations**, and use **Annotate layer** to create a local draft.
 
 Type `reset` and press Enter in the terminal to discard this sample's edits and drafts. Reopen the editor URL printed after reset. Ctrl+C stops the playground and removes its temporary files.
 
@@ -50,7 +50,7 @@ project code, installing skills, starting a server or writing files.
 The last three results exit with code 1. A custom setup can work even when
 the check cannot confirm it. Avoid registering the plugin twice.
 
-For a running editor, open **Project Health → Diagnostic report** to preview the
+For a running editor, open **Tools → Project Health → Diagnostic report** to preview the
 JSON for an issue report. Clear any sections you want to leave out, then copy
 the JSON or save it locally. The report includes selected environment and
 connection details, diagnostic states, error codes and the duration of the most
@@ -227,7 +227,7 @@ Use `resources/list` to discover the JSON resources. For example, call `resource
 
 ### Allow one direct token edit
 
-By default agents submit proposals for review. For one direct change, open **Design tokens**, select an editable definition and expand **MCP permission**. Grant access for 60 seconds and give the agent the exact displayed label. An authenticated MCP client can call `apply_permitted_token` with that `label` and a compatible `value`. All uses of the definition may change. Choose **Revoke MCP** to cancel or **History** to review and undo a write. The grant expires on disconnect and cannot survive a restart. Permission is independent of preview sharing and does not control the agent’s own filesystem access.
+By default agents submit proposals for review. For one direct change, open **Tools → Design tokens**, select an editable definition and expand **MCP permission**. Grant access for 60 seconds and give the agent the exact displayed label. An authenticated MCP client can call `apply_permitted_token` with that `label` and a compatible `value`. All uses of the definition may change. Choose **Revoke MCP** to cancel or **History** to review and undo a write. The grant expires on disconnect and cannot survive a restart. Permission is independent of preview sharing and does not control the agent’s own filesystem access.
 
 ### Propose edits for review
 

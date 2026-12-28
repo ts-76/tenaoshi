@@ -7,6 +7,7 @@ import { chromium } from 'playwright';
 import { createServer as createViteServer } from 'vite';
 import { TenaoshiServer } from '../dist/index.js';
 import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
+import { setPreference } from './acceptance-menus.mjs';
 
 const root = await realpath(await mkdtemp(join(tmpdir(), 'tenaoshi-inspector-')));
 const filename = join(root, 'App.tsx');
@@ -73,7 +74,7 @@ try {
   assert.equal(await lock.getAttribute('aria-pressed'), 'true');
   const width = page.getByRole('textbox', { name: 'Width', exact: true });
   const originalCss = await readFile(stylesheet, 'utf8');
-  await page.getByLabel('Editor language', { exact: true }).selectOption('ja');
+  await setPreference(page, 'Editor language', 'ja');
   const jaWidth = page.getByRole('textbox', { name: '幅', exact: true });
   await jaWidth.fill('50%');
   await jaWidth.press('Enter');
@@ -94,7 +95,7 @@ try {
   const scroll = page.locator('.inspector-scroll');
   for (const locale of ['ja', 'en']) {
     if (locale === 'en') {
-      await page.getByLabel('表示言語', { exact: true }).selectOption('en');
+      await setPreference(page, '表示言語', 'en');
     }
     const editIn = destination.getByRole('combobox', {
       name: locale === 'ja' ? 'スタイルの編集先' : 'Edit styles in',

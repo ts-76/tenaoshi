@@ -329,7 +329,7 @@ try {
   await mode.selectOption('staged');
   for (const label of ['Twin one', 'Twin two']) {
     await layer(label).click();
-    await page.locator('.layer-current').filter({ hasText: label }).press('Enter');
+    await page.locator(`.layer-current[aria-label$="${label}"]`).press('Enter');
     await layer(label).and(page.locator(':focus')).waitFor();
     await page.locator('.property-overview').filter({ hasText: 'Use Instant' }).waitFor();
     assert.ok(await page.getByRole('textbox', { name: 'Width', exact: true }).isDisabled());

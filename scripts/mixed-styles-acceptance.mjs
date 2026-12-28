@@ -203,7 +203,7 @@ try {
     await select('Utility');
     await saveTo('app.css');
     await overview.getByText(/app\.css:5$/).waitFor();
-    await overview.getByText('Instant', { exact: true }).waitFor();
+    await page.locator('.save-hint').filter({ hasText: 'to save' }).waitFor();
     await choose('Style state', 'hover');
     await saveTo('Tailwind');
     await choose('Style state', 'Default');

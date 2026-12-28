@@ -7,6 +7,7 @@ import { createServer } from 'vite';
 import { TenaoshiServer } from '../dist/index.js';
 import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
 import { pollPreview } from './acceptance-poll.mjs';
+import { chooseMenuItem, setPreference } from './acceptance-menus.mjs';
 
 const root = await mkdtemp(fileURLToPath(new URL('../.palette-fixture-', import.meta.url)));
 const app = `import React from 'react';
@@ -449,7 +450,7 @@ try {
   await narrowTrigger.waitFor();
   assert.equal(await page.locator('html').getAttribute('lang'), 'ja');
   await page.setViewportSize({ width: 320, height: 1000 });
-  await page.getByLabel('外観', { exact: true }).selectOption('dark');
+  await setPreference(page, '外観', 'dark');
   await page.locator('.workbench[data-appearance="dark"][data-compact="true"]').waitFor();
   assert.ok(
     await page
@@ -459,9 +460,8 @@ try {
           header.scrollWidth <= header.clientWidth && header.scrollHeight <= header.clientHeight,
       ),
   );
-  const releaseTrigger = page.getByRole('button', { name: /^リリース履歴/ });
   const releaseDialog = page.getByRole('dialog', { name: 'リリース履歴', exact: true });
-  await releaseTrigger.click();
+  await chooseMenuItem(page, /^リリース履歴/);
   await releaseDialog
     .getByRole('combobox', { name: 'リリース', exact: true })
     .selectOption('0.2.0');
@@ -471,7 +471,7 @@ try {
   assert.equal(await paletteModal.count(), 0);
   await closeRelease.click();
   await releaseDialog.waitFor({ state: 'hidden' });
-  await focused(releaseTrigger);
+  await focused(button('設定'));
   await narrowTrigger.click();
   const narrowDialog = page.getByRole('dialog', { name: 'コマンドパレット', exact: true });
   await focused(narrowDialog.getByRole('combobox'));

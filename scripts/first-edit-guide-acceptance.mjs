@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect } from 'playwright/test';
 import { pollPreview } from './acceptance-poll.mjs';
+import { chooseMenuItem, inToolbarMenu, setPreference } from './acceptance-menus.mjs';
 
 export async function checkFirstEditGuide(browser, url, root, playground) {
   const css = join(root, 'card.css');
@@ -74,9 +75,14 @@ export async function checkFirstEditGuide(browser, url, root, playground) {
     await field.press('Enter');
   };
   const help = async (ja = false) => {
-    await page.getByRole('button', { name: ja ? /^リリース履歴/ : /^What's New/ }).click();
-    await button(page, ja ? 'ヘルプ' : 'Help').click();
-    return page.getByRole('dialog', { name: ja ? 'ヘルプ' : 'Help', exact: true });
+    const dialog = page.getByRole('dialog', { name: ja ? 'ヘルプ' : 'Help', exact: true });
+    // Settings opens Help directly. The release notes keep their own link to it.
+    if (ja) await chooseMenuItem(page, 'ヘルプ');
+    else {
+      await chooseMenuItem(page, /^What's New/);
+      await button(page, 'Help').click();
+    }
+    return dialog;
   };
   const review = async (from, to, ja = false) => {
     await button(guide, ja ? '保存先を確認' : 'Check save destination').click();
@@ -166,7 +172,7 @@ export async function checkFirstEditGuide(browser, url, root, playground) {
     await ready(page);
     await expect(guide).toHaveCount(0);
 
-    await page.getByRole('combobox', { name: 'Editor language' }).selectOption('ja');
+    await setPreference(page, 'Editor language', 'ja');
     const japaneseHelp = await help(true);
     await expect(japaneseHelp).toContainText('初回編集ガイドを再開');
     await button(japaneseHelp, '初回編集ガイドを再開').click();
@@ -201,7 +207,7 @@ export async function checkFirstEditGuide(browser, url, root, playground) {
     await expect(guide).toContainText('ガイドで保存した編集を取り消しました。');
     await hasWidth(200);
 
-    await page.getByRole('combobox', { name: '表示言語' }).selectOption('en');
+    await setPreference(page, '表示言語', 'en');
     await button(await help(), 'Run first edit guide again').click();
     await change(page, 245);
     await button(
@@ -212,9 +218,7 @@ export async function checkFirstEditGuide(browser, url, root, playground) {
     if (!playground) {
       await page.setViewportSize({ width: 790, height: 900 });
       await expect(page.locator('.workbench')).toHaveAttribute('data-compact', 'true');
-      const layers = page.getByRole('complementary', { name: 'Layers panel' });
-      if (!(await layers.isVisible())) await button(page, 'Layers').click();
-      await expect(button(layers, 'Git changes')).toBeDisabled();
+      await expect(inToolbarMenu(page, 'Git changes')).toBeDisabled();
       await page.setViewportSize({ width: 1500, height: 900 });
     }
     const other = await browser.newPage({ locale: 'en-US' });

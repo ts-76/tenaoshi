@@ -55,6 +55,7 @@ import {
 import { layoutWidths, type PreviewSplit, type WorkspaceArrangement } from './workspace-layouts.js';
 import { WorkspaceLayoutPicker } from './workspace-layout-picker.js';
 import { WhatsNew } from './whats-new.js';
+import { MenuGroup, MenuItem, PreviewPresses, ToolbarMenu } from './toolbar-menu.js';
 import { useFirstEditGuide } from './first-edit-guide.js';
 import { LocalExport } from './local-export.js';
 import { captureBoard } from './preview-sharing.js';
@@ -74,8 +75,13 @@ import { Toolbar } from '@astryxdesign/core/Toolbar';
 import { Theme } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
 import {
+  AppWindow,
+  Braces,
+  CircleQuestionMark,
+  CodeXml,
   Columns3,
-  File,
+  Crosshair,
+  Download,
   Lock,
   Hand,
   LayoutList,
@@ -87,16 +93,21 @@ import {
   Play,
   Plus,
   Redo2,
+  RotateCcw,
   Ruler,
+  Scaling,
   Search,
+  Settings,
+  SlidersHorizontal,
   Undo2,
+  Wrench,
 } from 'lucide-react';
 import '@astryxdesign/core/reset.css';
 import '@astryxdesign/core/astryx.css';
 import '@astryxdesign/theme-neutral/theme.css';
 import './workbench.css';
 import './viewport-controls.css';
-import { Inspector, SaveHint } from './inspector.js';
+import { Inspector, SaveHint, SelectionHeading } from './inspector.js';
 import { useStyleScope, type StyleScope } from './inspector-source.js';
 import { layerMoveTargets, useLayerReorder } from './layer-reorder.js';
 import { LayerRow } from './layer-row.js';
@@ -292,14 +303,12 @@ function useLayerBranches(layers: Layer[], selectedId: string | undefined) {
 }
 
 function Layers({
-  gitConfig,
   editor,
   snapshot,
   revealed,
 }: {
   editor: EditorSession;
   snapshot: Snapshot;
-  gitConfig?: EditorConfig;
   revealed: boolean;
 }) {
   const t = useMessages();
@@ -401,9 +410,36 @@ function Layers({
     <>
       <div className="panel-header">
         <h2>{t('Layers')}</h2>
-        {gitConfig?.gitEnabled && gitConfig.annotationsUrl && (
-          <GitReview config={gitConfig} snapshot={snapshot} />
+        {snapshot.selection && selectedId && layerKeys.has(selectedId) && (
+          <button
+            type="button"
+            className="layer-current"
+            title={t('Find selected layer')}
+            aria-label={
+              t('Find selected layer') + ' · ' + (snapshot.selection.text || snapshot.selection.tag)
+            }
+            onClick={() => {
+              if (!expandSelected(selectedId)) return;
+              setSearch('');
+              focusSelected(selectedId);
+            }}
+          >
+            <Icon icon={Crosshair} size="sm" />
+          </button>
         )}
+        <details className="layer-options">
+          <summary aria-label={t('Layer options')} title={t('Layer options')}>
+            <Icon icon={SlidersHorizontal} size="sm" />
+          </summary>
+          <label>
+            <input
+              type="checkbox"
+              checked={showTools}
+              onChange={(e) => setShowTools(e.target.checked)}
+            />
+            {t('Always show lock and visibility controls')}
+          </label>
+        </details>
       </div>
       <div className="layer-search">
         <TextInput
@@ -418,30 +454,6 @@ function Layers({
           onChange={setSearch}
           hasClear
         />
-        {snapshot.selection && selectedId && layerKeys.has(selectedId) && (
-          <button
-            type="button"
-            className="layer-current"
-            onClick={() => {
-              if (!expandSelected(selectedId)) return;
-              setSearch('');
-              focusSelected(selectedId);
-            }}
-          >
-            {t('Find selected layer')} · {snapshot.selection.text || snapshot.selection.tag}
-          </button>
-        )}
-        <details className="layer-options">
-          <summary>{t('Layer options')}</summary>
-          <label>
-            <input
-              type="checkbox"
-              checked={showTools}
-              onChange={(e) => setShowTools(e.target.checked)}
-            />
-            {t('Always show lock and visibility controls')}
-          </label>
-        </details>
       </div>
       <div
         className="layer-scroll"
@@ -906,6 +918,150 @@ function useCanvas({
 
 type CanvasModel = ReturnType<typeof useCanvas>;
 
+function ViewportFields({ model }: { model: CanvasModel }) {
+  const {
+    t,
+    navigation,
+    changePreset,
+    commitWidth,
+    presets,
+    preset,
+    widthDraft,
+    setWidthDraft,
+    widthError,
+    setWidthError,
+    rotated,
+    rotate,
+    baseWidth,
+    width,
+    height,
+  } = model;
+  return (
+    <>
+      <Selector
+        label={t('Viewport')}
+        isLabelHidden
+        size="sm"
+        width={104}
+        options={presets}
+        value={preset.value}
+        onChange={changePreset}
+      />
+      {preset.value === 'custom' && (
+        <TextInput
+          label={rotated ? t('Viewport height') : t('Viewport width')}
+          isLabelHidden
+          size="sm"
+          width={100}
+          inputMode="numeric"
+          value={widthDraft ?? String(baseWidth)}
+          onChange={(value) => {
+            setWidthDraft(value);
+            setWidthError(false);
+          }}
+          onEnter={commitWidth}
+          onBlur={commitWidth}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              setWidthDraft(null);
+              setWidthError(false);
+            }
+          }}
+          status={
+            widthError
+              ? { type: 'error', message: `Enter ${minCustomWidth}–${maxCustomWidth} px.` }
+              : undefined
+          }
+          statusVariant="tooltip"
+        />
+      )}
+      <button
+        type="button"
+        className="viewport-rotate"
+        aria-label={t('Rotate viewport')}
+        aria-describedby="viewport-explanation"
+        title={t('Rotate viewport')}
+        onClick={() => {
+          rotate(!rotated);
+          navigation.fit();
+        }}
+      >
+        {width} × {height}
+        <Icon icon={RotateCcw} size="xsm" />
+      </button>
+    </>
+  );
+}
+
+function BoardMenu({ model }: { model: CanvasModel }) {
+  const { t, layout, setConfigure, setManageSizes, busy, place, syncSizes } = model;
+  return (
+    <ToolbarMenu label={t('Board settings')} icon={AppWindow}>
+      {!layout && (
+        <MenuItem
+          icon={Scaling}
+          label={t('Viewport sizes')}
+          disabled={busy}
+          onClick={() => {
+            syncSizes();
+            setManageSizes(true);
+          }}
+        />
+      )}
+      <MenuItem
+        icon={AppWindow}
+        label={t('Page boards')}
+        disabled={busy}
+        aria-pressed={!!layout}
+        onClick={() => setConfigure(true)}
+      />
+      {layout && (
+        <MenuItem
+          icon={RotateCcw}
+          label={t('Reset positions')}
+          disabled={busy}
+          onClick={() =>
+            place(
+              {
+                ...layout,
+                pages: layout.pages.map((page) => ({ ...page, x: undefined, y: undefined })),
+              },
+              true,
+            )
+          }
+        />
+      )}
+      {!layout && (
+        <p id="viewport-explanation" className="toolbar-menu-note">
+          {t(
+            'Sizes are in CSS pixels. Rotating swaps width and height. This does not emulate hardware, touch, pixel density or the browser user agent. In Custom mode the original width becomes the height after rotation.',
+          )}
+        </p>
+      )}
+    </ToolbarMenu>
+  );
+}
+
+function ExportMenu({ model }: { model: CanvasModel }) {
+  const { t, snapshot, exporting, savePng } = model;
+  return (
+    <ToolbarMenu label={t('Export')} icon={Download}>
+      <MenuItem
+        icon={AppWindow}
+        label={t('Export board')}
+        disabled={exporting || !snapshot.previewReady}
+        onClick={() => void savePng(false)}
+      />
+      <MenuItem
+        icon={MousePointer2}
+        label={t('Export selection')}
+        disabled={exporting || snapshot.selectedIds.length !== 1 || !snapshot.selection?.rect}
+        onClick={() => void savePng(true)}
+      />
+    </ToolbarMenu>
+  );
+}
+
 function CanvasControls({ model }: { model: CanvasModel }) {
   const {
     t,
@@ -926,28 +1082,14 @@ function CanvasControls({ model }: { model: CanvasModel }) {
     schemeWarnings,
     applyLayout,
     navigation,
-    changePreset,
     activatePreset,
     exportDialog,
     image,
     setImage,
     exportError,
-    exporting,
     busy,
-    place,
-    savePng,
-    commitWidth,
     sizes,
-    presets,
     preset,
-    widthDraft,
-    setWidthDraft,
-    widthError,
-    setWidthError,
-    rotated,
-    rotate,
-    syncSizes,
-    baseWidth,
     width,
     height,
   } = model;
@@ -990,146 +1132,55 @@ function CanvasControls({ model }: { model: CanvasModel }) {
         />
       )}
       <div className="viewport-controls" role="group" aria-label={t('Preview viewport')}>
-        <button disabled={exporting || !snapshot.previewReady} onClick={() => void savePng(false)}>
-          {t('Export board')}
-        </button>
-        {snapshot.selectedIds.length === 1 && snapshot.selection?.rect && (
-          <button disabled={exporting} onClick={() => void savePng(true)}>
-            {t('Export selection')}
-          </button>
-        )}
-        <button disabled={busy} aria-pressed={!!layout} onClick={() => setConfigure(true)}>
-          {t('Page boards')}
-        </button>
-        {layout && (
-          <button
-            disabled={busy}
-            onClick={() =>
-              place(
-                {
-                  ...layout,
-                  pages: layout.pages.map((page) => ({ ...page, x: undefined, y: undefined })),
-                },
-                true,
-              )
-            }
-          >
-            Reset positions
-          </button>
-        )}
+        <div className="viewport-group">
+          {!layout && <ViewportFields model={model} />}
+          <BoardMenu model={model} />
+          <IconButton
+            isDisabled={!!layout || compact}
+            label={t('Compare viewports')}
+            tooltip={t('Compare Desktop, Tablet and Mobile')}
+            size="sm"
+            variant="ghost"
+            aria-pressed={compareWidths}
+            icon={<Icon icon={Columns3} size="sm" />}
+            onClick={() => {
+              navigation.fit();
+              setSplit(compareWidths ? 'single' : 'horizontal');
+            }}
+          />
+        </div>
+        <div className="viewport-group">
+          <Selector
+            label={t('Move mode')}
+            isLabelHidden
+            size="sm"
+            width={120}
+            options={moveModes.map(({ value, label }) => ({ value, label: t(label) }))}
+            value={moveMode}
+            onChange={(mode) => setMoveMode(mode === 'absolute' ? 'absolute' : 'auto')}
+          />
+          <IconButton
+            label={t('Rulers and guides')}
+            tooltip={t('Toggle rulers and guides')}
+            size="sm"
+            variant="ghost"
+            isDisabled={snapshot.interacting}
+            aria-pressed={showRulers}
+            icon={<Icon icon={Ruler} size="sm" />}
+            onClick={() => setRulers((previous) => !previous)}
+          />
+          {livePreviewControl}
+          <ExportMenu model={model} />
+        </div>
         {layout &&
           Object.entries(schemeWarnings).map(
             ([index, reason]) =>
               reason && (
-                <span key={index} role="status">
+                <span key={index} className="viewport-warning" role="status">
                   Board {Number(index) + 1} · {reason}
                 </span>
               ),
           )}
-        {!layout && (
-          <>
-            <Selector
-              label={t('Viewport')}
-              isLabelHidden
-              size="sm"
-              width={104}
-              options={presets}
-              value={preset.value}
-              onChange={changePreset}
-            />
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                syncSizes();
-                setManageSizes(true);
-              }}
-            >
-              {t('Viewport sizes')}
-            </button>
-            <button
-              type="button"
-              aria-label={t('Rotate viewport')}
-              aria-describedby="viewport-explanation"
-              title="Swap CSS pixel dimensions only. Device hardware and user agent are unchanged."
-              onClick={() => {
-                rotate(!rotated);
-                navigation.fit();
-              }}
-            >
-              ↻ {width} × {height}
-            </button>
-            <details className="viewport-help">
-              <summary aria-label="About viewport sizes">ⓘ</summary>
-              <p id="viewport-explanation">
-                Sizes are in CSS pixels. Rotating swaps width and height. This does not emulate
-                hardware, touch, pixel density or the browser user agent. In Custom mode the
-                original width becomes the height after rotation.
-              </p>
-            </details>
-            {preset.value === 'custom' && (
-              <TextInput
-                label={rotated ? t('Viewport height') : t('Viewport width')}
-                isLabelHidden
-                size="sm"
-                width={100}
-                inputMode="numeric"
-                value={widthDraft ?? String(baseWidth)}
-                onChange={(value) => {
-                  setWidthDraft(value);
-                  setWidthError(false);
-                }}
-                onEnter={commitWidth}
-                onBlur={commitWidth}
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape') {
-                    setWidthDraft(null);
-                    setWidthError(false);
-                  }
-                }}
-                status={
-                  widthError
-                    ? { type: 'error', message: `Enter ${minCustomWidth}–${maxCustomWidth} px.` }
-                    : undefined
-                }
-                statusVariant="tooltip"
-              />
-            )}
-          </>
-        )}
-        <Selector
-          label={t('Move mode')}
-          isLabelHidden
-          size="sm"
-          width={120}
-          options={moveModes}
-          value={moveMode}
-          onChange={(mode) => setMoveMode(mode === 'absolute' ? 'absolute' : 'auto')}
-        />
-        {livePreviewControl}
-        <IconButton
-          isDisabled={!!layout || compact}
-          label={t('Compare viewports')}
-          tooltip={t('Compare Desktop, Tablet and Mobile')}
-          size="sm"
-          variant="ghost"
-          aria-pressed={compareWidths}
-          icon={<Icon icon={Columns3} size="sm" />}
-          onClick={() => {
-            navigation.fit();
-            setSplit(compareWidths ? 'single' : 'horizontal');
-          }}
-        />
-        <IconButton
-          label={t('Rulers and guides')}
-          tooltip={t('Toggle rulers and guides')}
-          size="sm"
-          variant="ghost"
-          isDisabled={snapshot.interacting}
-          aria-pressed={showRulers}
-          icon={<Icon icon={Ruler} size="sm" />}
-          onClick={() => setRulers((previous) => !previous)}
-        />
       </div>
     </>
   );
@@ -1888,7 +1939,6 @@ function EditorHeader({ model }: { model: EditorWorkspace }) {
     canvas,
     theme,
     setTheme,
-    sharingPreview,
     layout,
     previewViewport,
     watchingSource,
@@ -1903,6 +1953,7 @@ function EditorHeader({ model }: { model: EditorWorkspace }) {
     showAnnotationPanel,
     togglePanel,
   } = model;
+  const toolsTrigger = useRef<HTMLButtonElement>(null);
   return (
     <LayoutHeader role="banner" className="header" hasDivider padding={0}>
       <div className="workbench-header">
@@ -1931,13 +1982,27 @@ function EditorHeader({ model }: { model: EditorWorkspace }) {
             else setTheme(setting);
           }}
         />
-        <DraftRecovery editor={editor} notes={annotations} showAnnotations={showAnnotationPanel} />
         <span className="document-tab" title={snapshot.title}>
-          <Icon icon={File} size="sm" />
-          <span>{snapshot.title}</span>
+          {snapshot.title}
         </span>
         <ConnectionLabel model={model} />
-        <ProjectTools model={model} />
+        {(snapshot.connection === 'disconnected' || previewProblem) && (
+          <Button size="sm" label={t('Retry preview')} onClick={editor.retryPreview} />
+        )}
+        {((snapshot.connection === 'disconnected' && !snapshot.reconnecting) ||
+          (previewProblem && !snapshot.previewRetrying)) && (
+          <span role="status">{t('Open Tools → Project Health for recovery details.')}</span>
+        )}
+        <DraftRecovery editor={editor} notes={annotations} showAnnotations={showAnnotationPanel} />
+        {snapshot.direct && (
+          <button className="revoke-direct" onClick={() => editor.allowToken()}>
+            {t(
+              'Revoke MCP · {0} · until {1}',
+              snapshot.direct.label,
+              new Date(snapshot.direct.expires).toLocaleTimeString(),
+            )}
+          </button>
+        )}
         <div className="change-tools" role="group" aria-label={t('History')}>
           <IconButton
             label={t('Undo')}
@@ -1979,19 +2044,17 @@ function EditorHeader({ model }: { model: EditorWorkspace }) {
           }
           guide={firstEdit.review}
         />
-        {(snapshot.connection === 'disconnected' || previewProblem) && (
-          <Button size="sm" label={t('Retry preview')} onClick={editor.retryPreview} />
-        )}
-        {((snapshot.connection === 'disconnected' && !snapshot.reconnecting) ||
-          (previewProblem && !snapshot.previewRetrying)) && (
-          <span role="status">{t('Check Project Health for recovery details.')}</span>
-        )}
+        <span className="tool-divider" aria-hidden="true" />
+        <ToolbarMenu ref={toolsTrigger} className="tools-menu" label={t('Tools')} icon={Wrench}>
+          <ProjectTools model={model} />
+        </ToolbarMenu>
         <WatchAst
           editor={editor}
           snapshot={snapshot}
           annotations={annotations.annotations}
           open={watchingSource}
           setOpen={setWatchingSource}
+          returnFocus={() => toolsTrigger.current?.focus()}
           impactContext={{
             editor,
             layout,
@@ -1999,35 +2062,52 @@ function EditorHeader({ model }: { model: EditorWorkspace }) {
             width: previewViewport.width,
           }}
         />
-        <ProjectHealth editor={editor} snapshot={snapshot} sharing={sharingPreview} />
-        <WorkspaceLayoutPicker arrangement={arrangement} apply={applyArrangement} />
-        <WhatsNew
-          token={config.token}
-          openAnnotations={config.annotationsUrl ? showAnnotationPanel : undefined}
-          openHelp={firstEdit.openHelp}
-        />
+        <ToolbarMenu className="settings-menu" label={t('Settings')} icon={Settings} iconOnly>
+          <MenuGroup label={t('Workspace')}>
+            <label className="toolbar-menu-field">
+              {t('Editor language')}
+              <select
+                aria-label={t('Editor language')}
+                value={language}
+                onChange={(e) => setLanguage(e.target.value === 'ja' ? 'ja' : 'en')}
+              >
+                <option value="en" lang="en">
+                  English
+                </option>
+                <option value="ja" lang="ja">
+                  日本語
+                </option>
+              </select>
+            </label>
+            <label className="toolbar-menu-field">
+              {t('Editor appearance')}
+              <select
+                aria-label={t('Editor appearance')}
+                value={theme}
+                onChange={(e) => setTheme(e.target.value)}
+              >
+                <option value="light">{t('Light')}</option>
+                <option value="dark">{t('Dark')}</option>
+                <option value="system">{t('System')}</option>
+              </select>
+            </label>
+            <WorkspaceLayoutPicker arrangement={arrangement} apply={applyArrangement} />
+          </MenuGroup>
+          <MenuGroup label={t('About Tenaoshi')}>
+            <WhatsNew
+              token={config.token}
+              openAnnotations={config.annotationsUrl ? showAnnotationPanel : undefined}
+              openHelp={firstEdit.openHelp}
+            />
+            <MenuItem
+              icon={CircleQuestionMark}
+              label={t('Help')}
+              aria-haspopup="dialog"
+              onClick={firstEdit.openHelp}
+            />
+          </MenuGroup>
+        </ToolbarMenu>
         {firstEdit.helpDialog}
-        <select
-          aria-label={t('Editor language')}
-          value={language}
-          onChange={(e) => setLanguage(e.target.value === 'ja' ? 'ja' : 'en')}
-        >
-          <option value="en" lang="en">
-            English
-          </option>
-          <option value="ja" lang="ja">
-            日本語
-          </option>
-        </select>
-        <select
-          aria-label={t('Editor appearance')}
-          value={theme}
-          onChange={(e) => setTheme(e.target.value)}
-        >
-          <option value="light">{t('Light')}</option>
-          <option value="dark">{t('Dark')}</option>
-          <option value="system">{t('System')}</option>
-        </select>
         <IconButton
           label={t('Properties')}
           tooltip={t('Toggle properties')}
@@ -2132,9 +2212,12 @@ function EditorProperties({ model }: { model: EditorWorkspace }) {
               aria-labelledby="right-tab-properties"
               hidden={rightTab !== 'properties'}
             >
-              <MotionEditor editor={editor} snapshot={snapshot} />
-              <SvgEditor editor={editor} snapshot={snapshot} />
-              <ImageAssets config={config} editor={editor} snapshot={snapshot} />
+              <SelectionHeading snapshot={snapshot} />
+              <div className="element-tools" role="group" aria-label={t('Element tools')}>
+                <MotionEditor editor={editor} snapshot={snapshot} />
+                <SvgEditor editor={editor} snapshot={snapshot} />
+                <ImageAssets config={config} editor={editor} snapshot={snapshot} />
+              </div>
               <Inspector
                 editor={editor}
                 snapshot={snapshot}
@@ -2228,101 +2311,98 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
   } = model;
   return (
     <Theme theme={neutralTheme} mode={appearance}>
-      <Layout
-        className="workbench"
-        data-appearance={appearance}
-        data-compact={compact}
-        data-layers-dock={dock.layers}
-        data-properties-dock={dock.properties}
-        padding={0}
-        height="fill"
-        header={<EditorHeader model={model} />}
-        start={
-          <>
-            <LayoutPanel
-              className="layers-panel workbench-panel"
-              id="layers-panel"
-              hidden={!showLayers}
-              padding={0}
-              hasDivider
-              isScrollable={false}
-              role="complementary"
-              label={t('Layers panel')}
-              resizable={compact ? undefined : layers.props}
-            >
-              <Layers
-                gitConfig={compact ? config : undefined}
+      <PreviewPresses value={editor.onPreviewPointerDown}>
+        <Layout
+          className="workbench"
+          data-appearance={appearance}
+          data-compact={compact}
+          data-layers-dock={dock.layers}
+          data-properties-dock={dock.properties}
+          padding={0}
+          height="fill"
+          header={<EditorHeader model={model} />}
+          start={
+            <>
+              <LayoutPanel
+                className="layers-panel workbench-panel"
+                id="layers-panel"
+                hidden={!showLayers}
+                padding={0}
+                hasDivider
+                isScrollable={false}
+                role="complementary"
+                label={t('Layers panel')}
+                resizable={compact ? undefined : layers.props}
+              >
+                <Layers editor={editor} snapshot={snapshot} revealed={showLayers} />
+              </LayoutPanel>
+              {showLayers && !compact && (
+                <ResizeHandle
+                  className="layers-dock-handle"
+                  resizable={layers.props}
+                  label={t('Resize layers panel')}
+                  isReversed={dock.layers === 'right'}
+                  isAlwaysVisible={false}
+                  pillPlacement="center"
+                />
+              )}
+            </>
+          }
+          content={
+            <div className="live-preview-layout" data-placement={livePreview.placement}>
+              <Canvas
+                ref={canvas}
+                layout={layout}
+                setLayout={setLayout}
                 editor={editor}
+                viewport={config.viewport}
                 snapshot={snapshot}
-                revealed={showLayers}
+                styleScope={styleScope}
+                split={split}
+                setSplit={setSplit}
+                compact={compact}
+                livePreviewControl={
+                  <>
+                    <LivePreviewControl
+                      placement={livePreview.selectedPlacement}
+                      ready={snapshot.previewReady}
+                      change={livePreview.change}
+                      openTab={() =>
+                        window.open(
+                          comparisonUrl(
+                            editor.livePreviewBase,
+                            snapshot.previewPath,
+                            snapshot.previewSuffix,
+                          ),
+                          '_blank',
+                          'noopener,noreferrer',
+                        )
+                      }
+                    />
+                    {livePreview.blockerNotice}
+                  </>
+                }
+                sizing={sizing}
+                annotations={
+                  config.annotationsUrl && rightTab === 'annotations'
+                    ? {
+                        notes: annotations,
+                        center,
+                        placing: placing && !annotations.pending,
+                        onPlace: (point, size) => {
+                          void composeAnnotation(point, size);
+                        },
+                        onSelect: focusAnnotation,
+                      }
+                    : undefined
+                }
               />
-            </LayoutPanel>
-            {showLayers && !compact && (
-              <ResizeHandle
-                className="layers-dock-handle"
-                resizable={layers.props}
-                label={t('Resize layers panel')}
-                isReversed={dock.layers === 'right'}
-                isAlwaysVisible={false}
-                pillPlacement="center"
-              />
-            )}
-          </>
-        }
-        content={
-          <div className="live-preview-layout" data-placement={livePreview.placement}>
-            <Canvas
-              ref={canvas}
-              layout={layout}
-              setLayout={setLayout}
-              editor={editor}
-              viewport={config.viewport}
-              snapshot={snapshot}
-              styleScope={styleScope}
-              split={split}
-              setSplit={setSplit}
-              compact={compact}
-              livePreviewControl={
-                <>
-                  <LivePreviewControl
-                    placement={livePreview.selectedPlacement}
-                    ready={snapshot.previewReady}
-                    change={livePreview.change}
-                    openTab={() =>
-                      window.open(
-                        comparisonUrl(
-                          editor.livePreviewBase,
-                          snapshot.previewPath,
-                          snapshot.previewSuffix,
-                        ),
-                        '_blank',
-                        'noopener,noreferrer',
-                      )
-                    }
-                  />
-                  {livePreview.blockerNotice}
-                </>
-              }
-              sizing={sizing}
-              annotations={
-                config.annotationsUrl && rightTab === 'annotations'
-                  ? {
-                      notes: annotations,
-                      center,
-                      placing: placing && !annotations.pending,
-                      onPlace: (point, size) => {
-                        void composeAnnotation(point, size);
-                      },
-                      onSelect: focusAnnotation,
-                    }
-                  : undefined
-              }
-            />
-            {livePreview.pane}
-          </div>
-        }
-        end={<EditorProperties model={model} />}
-      />
+              {livePreview.pane}
+            </div>
+          }
+          end={<EditorProperties model={model} />}
+        />
+      </PreviewPresses>
     </Theme>
   );
 }
@@ -2404,45 +2484,66 @@ function ComparisonBoards({ model }: { model: CanvasModel }) {
 }
 
 function ProjectTools({ model }: { model: EditorWorkspace }) {
-  const { compact, config, snapshot, editor, layout, previewViewport, t } = model;
+  const {
+    config,
+    snapshot,
+    editor,
+    layout,
+    previewViewport,
+    sharingPreview,
+    watchingSource,
+    setWatchingSource,
+    t,
+  } = model;
+  const jsxSelected = !!snapshot.selection && /\.[jt]sx:/i.test(snapshot.selection.source);
   return (
     <>
-      {!compact && config.gitEnabled && config.annotationsUrl && (
-        <GitReview config={config} snapshot={snapshot} />
-      )}
-      {config.annotationsUrl && (
-        <DesignTokens
-          impactContext={{
-            editor,
-            layout,
-            path: snapshot.previewPath,
-            width: previewViewport.width,
-          }}
-          allow={editor.allowToken}
-          config={config}
-          disabled={
-            snapshot.connection !== 'ready' ||
-            snapshot.saving ||
-            snapshot.hasDraft ||
-            !!snapshot.firstEditActive
-          }
-        />
-      )}
-      {snapshot.direct && (
-        <button className="revoke-direct" onClick={() => editor.allowToken()}>
-          {t(
-            'Revoke MCP · {0} · until {1}',
-            snapshot.direct.label,
-            new Date(snapshot.direct.expires).toLocaleTimeString(),
-          )}
-        </button>
-      )}
-      {config.annotationsUrl &&
-        !snapshot.firstEditActive &&
-        snapshot.selection &&
-        /\.[jt]sx:/i.test(snapshot.selection.source) && (
-          <JsxTools editor={editor} config={config} />
+      <MenuGroup label={t('Project')}>
+        {config.gitEnabled && config.annotationsUrl && (
+          <GitReview config={config} snapshot={snapshot} />
         )}
+        {config.annotationsUrl && (
+          <DesignTokens
+            impactContext={{
+              editor,
+              layout,
+              path: snapshot.previewPath,
+              width: previewViewport.width,
+            }}
+            allow={editor.allowToken}
+            config={config}
+            disabled={
+              snapshot.connection !== 'ready' ||
+              snapshot.saving ||
+              snapshot.hasDraft ||
+              !!snapshot.firstEditActive
+            }
+          />
+        )}
+        <ProjectHealth editor={editor} snapshot={snapshot} sharing={sharingPreview} />
+      </MenuGroup>
+      <MenuGroup label={t('Source code')}>
+        {config.annotationsUrl &&
+          (jsxSelected && !snapshot.firstEditActive ? (
+            <JsxTools editor={editor} config={config} />
+          ) : (
+            <MenuItem
+              icon={Braces}
+              label={t('JSX tools')}
+              detail={t('Select a JSX element')}
+              disabled
+            />
+          ))}
+        <MenuItem
+          icon={CodeXml}
+          label="Watch AST"
+          detail="D"
+          aria-keyshortcuts="D"
+          aria-expanded={watchingSource}
+          aria-controls={watchingSource ? 'watch-ast' : undefined}
+          onClick={() => setWatchingSource((previous) => !previous)}
+        />
+      </MenuGroup>
     </>
   );
 }

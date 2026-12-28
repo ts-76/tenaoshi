@@ -232,6 +232,7 @@ export function createEditorSession(
   const watchSaveListeners = new Set<(remaps: SavedRemap[], files: ChangedFile[]) => void>();
   const watchSourceListeners = new Set<(target?: WatchTarget, dependencies?: boolean) => void>();
   const commandPaletteListeners = new Set<() => void>();
+  const previewPointerListeners = new Set<() => void>();
   const canvasDragListeners = new Set<(event: WorkbenchDrag) => void>();
   const inspectorReads = new Map<
     string,
@@ -1270,6 +1271,10 @@ export function createEditorSession(
   function receivePreview(event: MessageEvent, heldRender = false) {
     if (!trustedWindowMessage(event, frame?.contentWindow, preview.href)) return;
     const data = event.data;
+    if (data.type === 'tenaoshi:preview-pointerdown') {
+      previewPointerListeners.forEach((listener) => listener());
+      return;
+    }
     if (data.type === 'tenaoshi:ready') {
       if (data.documentId !== snapshot.previewDocumentId) verifyFrame(true);
       return;
@@ -4605,6 +4610,12 @@ export function createEditorSession(
       commandPaletteListeners.add(open);
       return () => {
         commandPaletteListeners.delete(open);
+      };
+    },
+    onPreviewPointerDown(listener: () => void) {
+      previewPointerListeners.add(listener);
+      return () => {
+        previewPointerListeners.delete(listener);
       };
     },
     restoreCommandPaletteFocus(element: HTMLElement) {

@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { pollPreview } from './acceptance-poll.mjs';
 import { dockLivePreview } from './acceptance-live-preview.mjs';
+import { chooseMenuItem } from './acceptance-menus.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tenaoshi-next-')));
@@ -146,7 +147,7 @@ try {
     .locator('html[data-tenaoshi-design-mode]')
     .waitFor({ state: 'attached', timeout: 15000 });
   await heading.click();
-  await page.getByRole('button', { name: 'Project Health', exact: true }).click();
+  await chooseMenuItem(page, 'Project Health');
   const health = page.getByRole('dialog', { name: 'Project Health' });
   await health.getByText(/Next.js App Router:/).waitFor();
   await health.getByText('The preview reports authored source identifiers.').waitFor();

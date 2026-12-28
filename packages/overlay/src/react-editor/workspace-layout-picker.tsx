@@ -1,6 +1,4 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Icon } from '@astryxdesign/core/Icon';
-import { IconButton } from '@astryxdesign/core/IconButton';
 import { Button } from '@astryxdesign/core/Button';
 import { LayoutTemplate } from 'lucide-react';
 import { useMessages } from './language.js';
@@ -13,6 +11,7 @@ import {
   type PreviewSplit,
   type WorkspaceArrangement,
 } from './workspace-layouts.js';
+import { MenuItem } from './toolbar-menu.js';
 import './workspace-layout-picker.css';
 
 function matchesArrangement(
@@ -99,13 +98,10 @@ export function WorkspaceLayoutPicker({
     apply({ ...arrangement, [panel]: { ...arrangement[panel], dock: next } });
   return (
     <>
-      <IconButton
+      <MenuItem
+        icon={LayoutTemplate}
         label={t('Workspace layouts')}
-        tooltip={t('Workspace layouts')}
-        size="sm"
-        variant="ghost"
         aria-haspopup="dialog"
-        icon={<Icon icon={LayoutTemplate} size="sm" />}
         onClick={() => dialog.current?.showModal()}
       />
       <dialog

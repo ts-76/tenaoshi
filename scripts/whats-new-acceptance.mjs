@@ -8,6 +8,7 @@ import { createServer } from 'vite';
 import { TenaoshiServer } from '../dist/index.js';
 import manifest from '../package.json' with { type: 'json' };
 import releaseNotes from '../packages/overlay/src/react-editor/release-notes.json' with { type: 'json' };
+import { chooseMenuItem, setPreference } from './acceptance-menus.mjs';
 
 const root = await mkdtemp(join(tmpdir(), 'tenaoshi-whats-new-'));
 const cache = await mkdtemp(join(tmpdir(), 'tenaoshi-whats-new-cache-'));
@@ -138,17 +139,11 @@ try {
     403,
   );
   assert.deepEqual(outbound, [], 'A request without the editor session cannot trigger a lookup');
-  const trigger = page.getByRole('button', { name: /^What's New/ });
   const dialog = page.getByRole('dialog', { name: "What's New", exact: true });
   const version = dialog.getByRole('combobox', { name: 'Release', exact: true });
 
   await page.goto(origin);
-  await page
-    .getByRole('button', {
-      name: `What's New · Unread ${releaseNotes.releases.length}`,
-      exact: true,
-    })
-    .click();
+  await chooseMenuItem(page, `What's New · Unread ${releaseNotes.releases.length}`);
   assert.equal(await version.inputValue(), manifest.version);
   assert.equal(await version.locator('option').first().getAttribute('value'), manifest.version);
   assert.match(await version.locator('option:checked').textContent(), /Running$/);
@@ -171,7 +166,7 @@ try {
   await dialog.waitFor({ state: 'hidden' });
   await page.getByRole('tab', { name: 'Annotations', selected: true }).waitFor();
 
-  await trigger.click();
+  await chooseMenuItem(page, /^What's New/);
   await version.selectOption('0.1.1');
   await dialog.getByText(/Initial Tenaoshi release, based on Glide 2.0.4/).waitFor();
   assert.equal(
@@ -181,15 +176,20 @@ try {
   assert.equal(await dialog.getByRole('button', { name: 'Open Annotations' }).count(), 0);
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden' });
-  assert.equal(await trigger.evaluate((element) => document.activeElement === element), true);
+  assert.equal(
+    await page
+      .getByRole('button', { name: 'Settings', exact: true })
+      .evaluate((element) => document.activeElement === element),
+    true,
+  );
 
   await page.reload();
-  await trigger.click();
+  await chooseMenuItem(page, /^What's New/);
   for (const read of new Set([manifest.version, '0.2.0', '0.1.1'])) {
     assert.doesNotMatch(await version.locator(`option[value="${read}"]`).textContent(), /Unread/);
   }
   await dialog.getByRole('button', { name: 'Close' }).click();
-  await page.getByRole('combobox', { name: 'Editor language' }).selectOption('ja');
+  await setPreference(page, 'Editor language', 'ja');
 
   await context.setOffline(true);
   assert.equal(await page.evaluate(() => navigator.onLine), false);
@@ -205,7 +205,7 @@ try {
       ),
     'Editor controls fit in the 320 px header',
   );
-  await page.getByRole('button', { name: /^リリース履歴/ }).click();
+  await chooseMenuItem(page, /^リリース履歴/);
   const japanese = page.getByRole('dialog', { name: 'リリース履歴', exact: true });
   const japaneseVersion = japanese.getByRole('combobox', { name: 'リリース', exact: true });
   await japaneseVersion.selectOption('0.2.0');
@@ -229,7 +229,7 @@ try {
     await route.fulfill({ response, body });
   });
   await page.reload();
-  await page.getByRole('button', { name: /^リリース履歴/ }).click();
+  await chooseMenuItem(page, /^リリース履歴/);
   await japaneseVersion.selectOption('0.2.0');
   const plainNote = japanese.getByRole('listitem').filter({ hasText: '最近の MCP の操作' });
   await plainNote.waitFor();
@@ -241,14 +241,14 @@ try {
   );
 
   await japanese.getByRole('button', { name: '閉じる', exact: true }).click();
-  await page.getByRole('combobox', { name: '表示言語' }).selectOption('en');
+  await setPreference(page, '表示言語', 'en');
   const installed = join(root, 'node_modules', 'tenaoshi');
   await mkdir(installed, { recursive: true });
   await writeFile(
     join(installed, 'package.json'),
     JSON.stringify({ name: 'tenaoshi', version: '0.1.0' }),
   );
-  await trigger.click();
+  await chooseMenuItem(page, /^What's New/);
   await dialog.locator('.update-notice summary').click();
   const updatePanel = dialog.locator('.update-notice');
   await updatePanel.locator('dl').getByText('Restart required', { exact: true }).waitFor();
@@ -271,7 +271,7 @@ try {
   );
   await other.goto(origin);
   assert.equal((await otherInitialCheck).status(), 200);
-  await other.getByRole('button', { name: /^What's New/ }).click();
+  await chooseMenuItem(other, /^What's New/);
   const otherPanel = other
     .getByRole('dialog', { name: "What's New", exact: true })
     .locator('.update-notice');
@@ -335,7 +335,7 @@ try {
   );
   await page.reload();
   assert.equal((await local).status(), 200);
-  await trigger.click();
+  await chooseMenuItem(page, /^What's New/);
   await dialog.locator('.update-notice summary').click();
   assert.equal(await automatic.isChecked(), false);
   assert.equal(

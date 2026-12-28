@@ -10,6 +10,7 @@ import { acceptanceDiagnostics } from './acceptance-diagnostics.mjs';
 import { pollPreview } from './acceptance-poll.mjs';
 import { captureAcceptance, visualAcceptance } from './acceptance-screenshot.mjs';
 import { checkFirstEditGuide } from './first-edit-guide-acceptance.mjs';
+import { chooseMenuItem } from './acceptance-menus.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tenaoshi-first-edit-')));
@@ -423,7 +424,7 @@ async function runAcceptance() {
   diagnostics.step('review and commit saved CSS');
   fs.writeFileSync(path.join(app, 'other.txt'), 'leave staged');
   git('add', 'other.txt');
-  await page.getByRole('button', { name: 'Git changes' }).click();
+  await chooseMenuItem(page, 'Git changes');
   const dialog = page.getByRole('dialog', { name: 'Git changes' });
   await dialog.getByLabel('New branch name').fill('feature/width');
   await dialog.getByRole('button', { name: 'Create branch' }).click();
@@ -443,11 +444,7 @@ async function runAcceptance() {
   assert.equal(git('diff', '--cached', '--name-only'), 'other.txt');
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await page.setViewportSize({ width: 320, height: 800 });
-  await page.getByRole('button', { name: 'Layers', exact: true }).click();
-  await page
-    .getByRole('complementary', { name: 'Layers panel' })
-    .getByRole('button', { name: 'Git changes' })
-    .click();
+  await chooseMenuItem(page, 'Git changes');
   await dialog.getByText(/^feature\/width ·/).waitFor({ timeout: 5000 });
   assert.ok(await dialog.getByRole('button', { name: 'Push branch' }).isEnabled());
   console.log('PASS: Git dialog commits only the reviewed CSS and preserves staged changes');

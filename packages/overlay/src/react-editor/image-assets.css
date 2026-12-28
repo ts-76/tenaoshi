@@ -1,6 +1,5 @@
-.image-launch {
-  padding: 6px 12px;
-  border-block-end: 1px solid var(--editor-border);
+.image-launch button {
+  font-size: 12px;
 }
 .image-grid {
   display: grid;

@@ -300,11 +300,16 @@ function usePropertyDetails({
   };
 }
 
+// The full path stays in the title. The file and its folder identify it here.
+function shortPath(file: string) {
+  const parts = file.split(/[\\/]/);
+  return parts.length > 2 ? '…/' + parts.slice(-2).join('/') : file;
+}
+
 function PropertyOverview({ model }: { model: ReturnType<typeof usePropertyDetails> }) {
   const {
     editor,
     pending,
-    stagedMode,
     t,
     details,
     impactDetails,
@@ -322,8 +327,6 @@ function PropertyOverview({ model }: { model: ReturnType<typeof usePropertyDetai
         t('Reading styles…')
       ) : (
         <>
-          <span>{t('Source')}</span>
-          <strong>{source}</strong>
           <span>{t('Save to')}</span>
           <strong>
             {stagedBlock ? t(stagedBlock) : destination ? editLabel(destination) : t('Unavailable')}
@@ -332,43 +335,43 @@ function PropertyOverview({ model }: { model: ReturnType<typeof usePropertyDetai
             <>
               <span>{t('File')}</span>
               <strong title={summary.file}>
-                {summary.file}
+                {shortPath(summary.file)}
                 {summary.line ? ':' + summary.line : ' · ' + t('Line unverified')}
               </strong>
             </>
           )}
-          <span>{t('State')}</span>
-          <strong>
-            {summary?.state ?? t('Default')} · {summary?.media ?? t('Base')}
-          </strong>
-          <span>{t('Writeback mode')}</span>
-          <strong>{t(stagedMode ? 'Staged' : 'Instant')}</strong>
+          <span>{t('Source')}</span>
+          <strong>{source}</strong>
           <span>{t('Impact')}</span>
           <strong>{t(impactMessage[impactScope])}</strong>
-          {impactRule && (
-            <button
-              type="button"
-              className="property-scope"
-              onClick={() => {
-                if (details.current) details.current.open = true;
-                if (impactDetails.current) {
-                  impactDetails.current.open = true;
-                  impactDetails.current.querySelector('summary')?.focus();
-                }
-              }}
-            >
-              {t('View uses')}
-            </button>
-          )}
-          {graphTarget && (
-            <button
-              type="button"
-              className="property-scope"
-              aria-controls="watch-ast"
-              onClick={() => editor.watchDependencies(graphTarget)}
-            >
-              {t('View dependencies')}
-            </button>
+          {(impactRule || graphTarget) && (
+            <div className="property-links">
+              {impactRule && (
+                <button
+                  type="button"
+                  className="property-scope"
+                  onClick={() => {
+                    if (details.current) details.current.open = true;
+                    if (impactDetails.current) {
+                      impactDetails.current.open = true;
+                      impactDetails.current.querySelector('summary')?.focus();
+                    }
+                  }}
+                >
+                  {t('View uses')}
+                </button>
+              )}
+              {graphTarget && (
+                <button
+                  type="button"
+                  className="property-scope"
+                  aria-controls="watch-ast"
+                  onClick={() => editor.watchDependencies(graphTarget)}
+                >
+                  {t('View dependencies')}
+                </button>
+              )}
+            </div>
           )}
         </>
       )}

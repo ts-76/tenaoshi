@@ -10,6 +10,7 @@ import { createServer } from 'vite';
 import { TenaoshiServer } from '../dist/index.js';
 import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
 import { pollPreview } from './acceptance-poll.mjs';
+import { chooseMenuItem } from './acceptance-menus.mjs';
 
 const source = `import React from 'react'
 import {createRoot} from 'react-dom/client'
@@ -163,7 +164,7 @@ for (const version of [3, 4]) {
     vite.moduleGraph.invalidateAll();
     await page.reload();
     const width = (fixture) => fixture.evaluate((element) => element.offsetWidth);
-    await btn('Page boards').click();
+    await chooseMenuItem(page, 'Page boards');
     const boards = page.getByRole('dialog', { name: 'Page boards' });
     await boards.getByLabel('Width 1').fill('600');
     await boards.getByLabel('Width 2').fill('650');

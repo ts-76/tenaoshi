@@ -8,6 +8,7 @@ import { createServer } from 'vite';
 import { TenaoshiServer } from '../dist/index.js';
 import { tenaoshiSourceStamping } from '../dist/vite-plugin.js';
 import { pollPreview } from './acceptance-poll.mjs';
+import { chooseMenuItem } from './acceptance-menus.mjs';
 
 const root = await mkdtemp(fileURLToPath(new URL('../.preview-recovery-', import.meta.url)));
 const file = join(root, 'App.tsx');
@@ -176,7 +177,9 @@ try {
 
   async function retryAfterRepair() {
     // An automatic retry must not be able to satisfy this manual retry check.
-    await page.getByText('Check Project Health for recovery details.').waitFor({ timeout: 35000 });
+    await page
+      .getByText('Open Tools → Project Health for recovery details.')
+      .waitFor({ timeout: 35000 });
     await status.getByText('Preview build or runtime error', { exact: true }).waitFor();
     const beforeRetry = await mounts();
     const failedUrl = new URL((await previewFrame()).url());
@@ -308,7 +311,9 @@ try {
   await writeFile(file, source + '\nexport const invalid = ;');
   await status.getByText('Preview build or runtime error', { exact: true }).waitFor();
   assert.equal(await writeback.isDisabled(), true);
-  await page.getByText('Check Project Health for recovery details.').waitFor({ timeout: 35000 });
+  await page
+    .getByText('Open Tools → Project Health for recovery details.')
+    .waitFor({ timeout: 35000 });
   assert.equal(await mounts(), beforeError + 4);
   // The longest scheduled delay has elapsed without a fifth editor-driven reload.
   await page.waitForTimeout(4500);
@@ -346,7 +351,7 @@ try {
 
   // A guide draft must survive another restart of the app.
   const guide = page.locator('.first-edit-guide');
-  await page.getByRole('button', { name: /^What's New/ }).click();
+  await chooseMenuItem(page, /^What's New/);
   await btn('Help').click();
   await btn('Start first edit guide').click();
   await title('Guided draft across restart');

@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
+import { chooseMenuItem, inToolbarMenu } from './acceptance-menus.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const requireRepo = createRequire(path.join(repo, 'package.json'));
@@ -1176,8 +1177,7 @@ try {
   await undo.click();
   await waitForSource((code) => code === originalImages, 'undo again');
   console.log('PASS: file picker cancel, canvas image drop, alt, Undo and Redo');
-  const configureBoards = page.getByRole('button', { name: 'Page boards', exact: true });
-  await configureBoards.click();
+  await chooseMenuItem(page, 'Page boards');
   const settings = page.getByRole('dialog', { name: 'Page boards' });
   await settings.getByLabel('Path 1').fill('/catalog');
   await settings.getByLabel('Width 1').fill('820');
@@ -1196,15 +1196,15 @@ try {
   const activeLabel = page.locator('.artboard-group[data-editing=true] .artboard-label');
   await editable.evaluate(() => history.pushState({}, '', '/pricing'));
   await activeLabel.getByText('/pricing', { exact: true }).waitFor();
-  await configureBoards.click();
+  await chooseMenuItem(page, 'Page boards');
   assert.equal(await settings.getByLabel('Path 2').inputValue(), '/catalog');
   await settings.getByRole('button', { name: 'Apply boards' }).click();
   assert.deepEqual(await editable.evaluate(boardInfo), ['/catalog', 820]);
   await activeLabel.getByText('/catalog', { exact: true }).waitFor();
   await editable.click();
   await workbenchFrame.locator('[data-tenaoshi-selected]').waitFor();
-  const exportSelected = page.getByRole('button', { name: 'Export selection', exact: true });
-  await exportSelected.waitFor();
+  const exportSelected = inToolbarMenu(page, 'Export selection').and(page.locator(':enabled'));
+  await exportSelected.waitFor({ state: 'attached' });
   await mirror('/pricing').evaluate(() =>
     parent.postMessage({ type: 'tenaoshi:clear-selection' }, '*'),
   );
@@ -1224,7 +1224,7 @@ try {
     await page.locator('.artboard-group[data-editing=true]').evaluate((el) => el.style.order),
     '0',
   );
-  await configureBoards.click();
+  await chooseMenuItem(page, 'Page boards');
   await settings.getByRole('button', { name: 'Exit page boards' }).click();
   await workbenchFrame.locator('.responsive').waitFor();
   assert.equal(await page.locator('.comparison-board').count(), 0);

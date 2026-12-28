@@ -35,7 +35,7 @@ For a remote CLI session, Live Preview defaults to the forwarded editor proxy. A
 
 **Compare viewports** shows the same page at Desktop, Tablet (768 px), and Mobile (390 px) widths. A custom width appears alongside them while active. Click another board or focus it and press Enter to edit at that width. Only the board outlined in blue is editable. Choose **Compare viewports** again to return to one board.
 
-**Page boards** lets you arrange two to six app paths such as `/` and `/pricing`. Choose a width (240–4096 px) for each, use the arrows to reorder them, select the board to edit and click **Apply boards**. The active label follows in-app navigation. Switching boards or clicking **Apply boards** reloads the configured path and clears the selection. This browser remembers the paths, widths, order and active board for the project. Omit queries and fragments. Choose **Page boards** → **Exit page boards** to clear the layout.
+**Board settings → Page boards** lets you arrange two to six app paths such as `/` and `/pricing`. Choose a width (240–4096 px) for each, use the arrows to reorder them, select the board to edit and click **Apply boards**. The active label follows in-app navigation. Switching boards or clicking **Apply boards** reloads the configured path and clears the selection. This browser remembers the paths, widths, order and active board for the project. Omit queries and fragments. Choose **Page boards** → **Exit page boards** to clear the layout.
 
 Each comparison loads the app separately and may repeat startup requests. Saved changes appear through the app’s normal hot reload. Scroll position, temporary app state, and unsaved edits are not synchronized.
 
@@ -66,19 +66,19 @@ Use **Find selected layer** to return to a filtered or collapsed row. **Layer op
 
 **History** shows saved operations from the running server. Compare the last saved diff with unapplied **Staged** edits and use **Copy diff** per file. Select a checkpoint, review the changes and choose **Restore selected point**. If the source changed externally, reconcile the named file in your code editor first.
 
-Open **Watch AST** from the header or press `D` on the canvas to inspect the selected JSX in **Changes**, **Source**, or **AST**. For a CSS declaration, use **Watch CSS declaration** in Property details. Choose **Saved**, **Staged**, or **AI proposal**, pin the target to follow it while changing the canvas selection, and copy the position or open the saved source in VS Code.
+Open **Tools → Watch AST** or press `D` on the canvas to inspect the selected JSX in **Changes**, **Source**, or **AST**. For a CSS declaration, use **Watch CSS declaration** in Property details. Choose **Saved**, **Staged**, or **AI proposal**, pin the target to follow it while changing the canvas selection, and copy the position or open the saved source in VS Code.
 
 Zoom, pan, panel visibility and layer expansion are stored per project in this browser. **History → Reset workspace and reload** restores the defaults. Choose **Light**, **Dark** or **System** for the editor. Select a named **Viewport** and click its dimensions to rotate it. This changes the CSS pixel dimensions only. Device input and browser behavior are unchanged.
 
-Open **Viewport sizes** to choose a device by category and CSS pixel dimensions. Under **Project sizes**, choose **New size**, enter a name, width and height, then click **Save and use**. Select it again from **Viewport**. To rename, resize or delete it, open **Viewport sizes** and select the saved entry. Sizes stay in this browser for the current project. Resetting the workspace removes them.
+Open **Board settings → Viewport sizes** to choose a device by category and CSS pixel dimensions. Under **Project sizes**, choose **New size**, enter a name, width and height, then click **Save and use**. Select it again from **Viewport**. To rename, resize or delete it, open **Viewport sizes** and select the saved entry. Sizes stay in this browser for the current project. Resetting the workspace removes them.
 
 ### Local image and PDF export
 
-Fit the board in Chromium, choose **Export board** or **Export selection** and select this editor tab. Review the crop, dimensions and any visible private data before saving. PNG captures the displayed resolution. JPEG uses lossy compression. SVG embeds a PNG and PDF places a JPEG on one page. Text and shapes remain raster images. Export does not start MCP sharing.
+Fit the board in Chromium, open **Export**, choose **Export board** or **Export selection** and select this editor tab. Review the crop, dimensions and any visible private data before saving. PNG captures the displayed resolution. JPEG uses lossy compression. SVG embeds a PNG and PDF places a JPEG on one page. Text and shapes remain raster images. Export does not start MCP sharing.
 
 ### Park or extract JSX
 
-In **Instant**, select a single static element and open **JSX**. **Park static element** stores it as a JSX comment at its original location. After reload, select an element in the same file. Choose **Restore** for the original position or **Move into selection** to append it to a compatible parent within the same render scope.
+In **Instant**, select a single static element and open **Tools → JSX tools**. **Park static element** stores it as a JSX comment at its original location. After reload, select an element in the same file. Choose **Restore** for the original position or **Move into selection** to append it to a compatible parent within the same render scope.
 
 To extract a React component, enter an unused name, choose **Preview extraction** and check the diff before **Apply changes**. The definition is appended to the same file. Dynamic attributes and expressions that depend on external variables are rejected.
 
@@ -123,7 +123,7 @@ Source candidates list literal `className` uses in JSX and TSX, including files 
 
 ### Design tokens
 
-Open **Design tokens** in the editor header, search by name, value or file and select a definition. **Apply to** lets you edit the shared definition or replace one authored reference with a literal. A rule or component used in several places changes everywhere that source is used. Check **Review change** before **Apply change**. Undo restores the file. Apply or discard staged edits first.
+Open **Tools → Design tokens**, search by name, value or file and select a definition. **Apply to** lets you edit the shared definition or replace one authored reference with a literal. A rule or component used in several places changes everywhere that source is used. Check **Review change** before **Apply change**. Undo restores the file. Apply or discard staged edits first.
 
 - CSS supports top-level `:root` variables and direct `var(--name)` values on common color and spacing properties. Scoped definitions and expressions such as `calc()` stay read-only.
 - Tailwind v4 supports named `--color-*` and `--spacing-*` declarations in top-level `@theme` blocks and the base `--spacing` value. Tailwind v3 supports literal strings under `theme` or `theme.extend` in a directly exported object in the root `tailwind.config.js` or `.ts` (default export or `module.exports`). The scanner never executes config code. Restart the dev server if it does not reload config changes.
@@ -163,7 +163,7 @@ Choose **Compare JSX** to preview static text edits or reorder existing sibling 
 
 ## Review Git changes
 
-Start the local editor at a trusted Git repository root with an initial commit. Open **Git changes** in the header (inside Layers on narrow screens) to see the branch, short commit ID and changed files. Save or discard pending canvas drafts first.
+Start the local editor at a trusted Git repository root with an initial commit. Open **Tools → Git changes** to see the branch, short commit ID and changed files. Save or discard pending canvas drafts first.
 
 1. For a PR, start on the intended base branch at the same commit as `origin`, then choose **Create branch**. This checks out the new branch and keeps your working changes.
 2. Select whole files and choose **Review diff**. Inspect every line, including changes made outside the editor. Files with staged changes stay unselected. Select both paths of a rename. Use the terminal for partial files, binary data or large diffs.

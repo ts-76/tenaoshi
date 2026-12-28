@@ -2,12 +2,11 @@ import { PageImpact, type ImpactContext } from './page-impact.js';
 import { useMessages, detailError } from './language.js';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
-import { Icon } from '@astryxdesign/core/Icon';
-import { IconButton } from '@astryxdesign/core/IconButton';
 import { SwatchBook } from 'lucide-react';
 import type { SourcePreviewFile } from '@tenaoshi/core';
 import type { EditorConfig } from '../editor-html.js';
 import { SourceDiff } from './staged-controls.js';
+import { MenuItem } from './toolbar-menu.js';
 import './design-tokens.css';
 
 type Duplicates = {
@@ -548,14 +547,10 @@ export function DesignTokens({
   } = review;
   return (
     <>
-      <IconButton
-        className="token-trigger"
+      <MenuItem
+        icon={SwatchBook}
         label={t('Design tokens')}
-        tooltip={t('Design tokens')}
-        size="sm"
-        variant="ghost"
-        icon={<Icon icon={SwatchBook} size="sm" />}
-        isDisabled={disabled || pending}
+        disabled={disabled || pending}
         onClick={() => {
           setQuery('');
           review.open();
