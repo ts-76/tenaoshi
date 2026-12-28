@@ -480,21 +480,7 @@ const moveModes = [
   { value: 'absolute', label: 'Absolute move' },
 ];
 
-function Canvas({
-  ref,
-  layout,
-  setLayout,
-  editor,
-  viewport,
-  snapshot,
-  annotations,
-  onViewportChange,
-  styleScope,
-  split,
-  setSplit,
-  compact,
-  livePreviewControl,
-}: {
+type CanvasProps = {
   ref: Ref<{ openPage(path: string): boolean }>;
   editor: EditorSession;
   layout: PageLayout | null;
@@ -503,37 +489,20 @@ function Canvas({
   snapshot: Snapshot;
   styleScope: StyleScope;
   annotations?: AnnotationCanvasProps;
-  onViewportChange?: (size: { width: number; height: number }) => void;
+  sizing: ReturnType<typeof useCanvasViewport>;
   split: PreviewSplit;
   setSplit: (next: PreviewSplit) => void;
   compact: boolean;
   livePreviewControl: ReactNode;
-}) {
-  const t = useMessages();
-
-  const scene = useRef<HTMLDivElement>(null);
-  const artboard = useRef<HTMLDivElement>(null);
-  const [labelHost, setLabelHost] = useState<HTMLDivElement | null>(null);
-  const frame = useRef<HTMLIFrameElement>(null);
-  const [sceneSize, setSceneSize] = useState<{ width: number; height: number } | null>(null);
-  const compareWidths = !compact && split !== 'single';
-  const verticalComparison = compareWidths && split === 'vertical' && !layout;
-  const [configure, setConfigure] = useState(false);
-  const comparing = !!layout || compareWidths;
+};
+function useCanvasViewport(viewport: EditorConfig['viewport'], layout: PageLayout | null) {
   const activePage = layout?.pages[layout.active];
   const [sizes, setSizes] = useState(() => workspace.sizes ?? []);
-  const [manageSizes, setManageSizes] = useState(false);
   const presets = useMemo(() => [...viewportPresets, ...sizes], [sizes]);
   const [preset, setPreset] = useState(
     () => sizes.find((p) => p.value === workspace.selectedSize) ?? viewportPresets[0],
   );
   const [customWidth, setCustomWidth] = useState<number | null>(null);
-  const [widthDraft, setWidthDraft] = useState<string | null>(null);
-  const [widthError, setWidthError] = useState(false);
-  const [rulers, setRulers] = useState(true);
-  const [moveMode, setMoveMode] = useState<MoveMode>('auto');
-  const [guides, setGuides] = useState<Guide[]>([]);
-  const showRulers = rulers && !snapshot.interacting;
   const [rotated, rotate] = useState(false);
   function syncSizes() {
     const latest = latestSizes();
@@ -549,8 +518,6 @@ function Canvas({
       return;
     setPreset(next);
     if (next.value !== preset.value) rotate(false);
-    setWidthDraft(null);
-    setWidthError(false);
   }
   const syncObservedSizes = useEffectEvent(syncSizes);
   useEffect(() => observeSizes(() => syncObservedSizes()), []);
@@ -561,40 +528,151 @@ function Canvas({
   const height =
     activePage?.height ?? (layout ? viewport.height : rotated ? baseWidth : baseHeight);
   const activeValue = layout ? String(layout.active) : preset.value;
-  const mirrorUrl = comparisonUrl(editor.previewUrl, snapshot.previewPath, snapshot.previewSuffix);
-  const boards = layout
-    ? layout.pages.map((page, order) => ({
-        order,
-        width: page.width,
-        height: page.height ?? viewport.height,
-        scheme: page.scheme,
-        label: page.path,
-        value: String(order),
-        url: comparisonUrl(editor.previewUrl, page.path),
-      }))
-    : comparing
-      ? responsiveBoards(viewport.width, preset.value, width, presets).map((board) => ({
-          ...board,
-          height,
-          scheme: undefined,
-          url: mirrorUrl,
-        }))
-      : [];
-  const positions = layout ? boardPositions(layout.pages, viewport.height) : [];
-  const totalWidth = layout
-    ? Math.max(...positions.map((p) => p.x + p.width))
-    : verticalComparison
-      ? Math.max(...boards.map((board) => board.width))
-      : comparing
-        ? boards.reduce((sum, board) => sum + board.width, 0)
-        : width;
-  const totalHeight = layout
-    ? Math.max(...positions.map((p) => p.y + p.height))
-    : verticalComparison
-      ? height * boards.length
-      : height;
-  const gaps = compareWidths && !layout ? boardGap * (boards.length - 1) : 0;
+  return {
+    sizes,
+    setSizes,
+    presets,
+    preset,
+    setPreset,
+    customWidth,
+    setCustomWidth,
+    rotated,
+    rotate,
+    syncSizes,
+    baseWidth,
+    width,
+    height,
+    activePage,
+    activeValue,
+  };
+}
 
+function useBoardExport(
+  editor: EditorSession,
+  snapshot: Snapshot,
+  frame: React.RefObject<HTMLIFrameElement | null>,
+  scene: React.RefObject<HTMLDivElement | null>,
+  width: number,
+  height: number,
+) {
+  const [exporting, setExporting] = useState(false);
+  const exportDialog = useRef<HTMLDialogElement>(null);
+  const [image, setImage] = useState<{ url: string; target: string }>();
+
+  const [exportError, setExportError] = useState('');
+  async function savePng(selected: boolean) {
+    const el = frame.current;
+    const rect = selected ? snapshot.selection?.rect : undefined;
+    if (!el || (selected && !rect)) return;
+    setExporting(true);
+    setExportError('');
+    setImage(undefined);
+    const mask = (active: boolean) =>
+      el.contentWindow?.postMessage(
+        { type: 'tenaoshi:export-mask', active },
+        new URL(editor.previewUrl).origin,
+      );
+    let reloaded = false;
+    const markReload = () => {
+      reloaded = true;
+    };
+    el.addEventListener('load', markReload);
+    mask(true);
+    try {
+      const box = el.getBoundingClientRect(),
+        area = scene.current!.getBoundingClientRect();
+      if (
+        box.left < area.left ||
+        box.top < area.top ||
+        box.right > area.right ||
+        box.bottom > area.bottom
+      )
+        throw new Error('Fit the board in the canvas first.');
+      const url = await captureBoard(el, { width, height, rect: rect ?? undefined });
+      const current = editor.getSnapshot();
+      const bounds = el.getBoundingClientRect();
+      if (
+        reloaded ||
+        !current.previewReady ||
+        current.previewPath !== snapshot.previewPath ||
+        current.previewSuffix !== snapshot.previewSuffix ||
+        el !== frame.current ||
+        bounds.width !== box.width ||
+        bounds.height !== box.height ||
+        (selected &&
+          (current.selectedIds.length !== 1 ||
+            current.selection?.instanceId !== snapshot.selection?.instanceId ||
+            JSON.stringify(current.selection?.rect) !== JSON.stringify(rect))) ||
+        el.clientWidth !== width ||
+        el.clientHeight !== height
+      )
+        throw new Error('Preview changed. Capture again.');
+      setImage({ url, target: selected ? 'Selection' : 'Board' });
+    } catch (e) {
+      setExportError(e instanceof Error ? e.message : String(e));
+    } finally {
+      el.removeEventListener('load', markReload);
+      mask(false);
+      setExporting(false);
+      exportDialog.current?.showModal();
+    }
+  }
+  return { exportDialog, image, setImage, exportError, exporting, savePng };
+}
+
+function useCanvas({
+  ref,
+  layout,
+  setLayout,
+  editor,
+  viewport,
+  snapshot,
+  annotations,
+  sizing,
+  styleScope,
+  split,
+  setSplit,
+  compact,
+  livePreviewControl,
+}: CanvasProps) {
+  const t = useMessages();
+  const {
+    sizes,
+    setSizes,
+    presets,
+    preset,
+    setPreset,
+    customWidth,
+    setCustomWidth,
+    rotate,
+    width,
+    height,
+  } = sizing;
+  const [widthDraft, setWidthDraft] = useState<string | null>(null);
+  const [widthError, setWidthError] = useState(false);
+  const scene = useRef<HTMLDivElement>(null);
+  const artboard = useRef<HTMLDivElement>(null);
+  const [labelHost, setLabelHost] = useState<HTMLDivElement | null>(null);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [sceneSize, setSceneSize] = useState<{ width: number; height: number } | null>(null);
+  const compareWidths = !compact && split !== 'single';
+  const verticalComparison = compareWidths && split === 'vertical' && !layout;
+  const [configure, setConfigure] = useState(false);
+  const comparing = !!layout || compareWidths;
+  const [manageSizes, setManageSizes] = useState(false);
+  const [rulers, setRulers] = useState(true);
+  const [moveMode, setMoveMode] = useState<MoveMode>('auto');
+  const [guides, setGuides] = useState<Guide[]>([]);
+  const showRulers = rulers && !snapshot.interacting;
+  const { boards, positions, totalWidth, totalHeight, gaps } = canvasGeometry(
+    editor.previewUrl,
+    snapshot,
+    layout,
+    viewport,
+    sizing,
+    compareWidths,
+    verticalComparison,
+  );
   const [schemeWarnings, setSchemeWarnings] = useState<Record<number, string>>({});
   function checkScheme(el: HTMLIFrameElement, index: number, scheme?: BoardScheme) {
     if (!scheme || scheme === 'system') return;
@@ -673,10 +751,6 @@ function Canvas({
     [editor],
   );
 
-  useLayoutEffect(() => {
-    onViewportChange?.({ width, height });
-  }, [onViewportChange, width, height]);
-
   useEffect(() => {
     if (!scene.current) return;
     const observer = new ResizeObserver(([entry]) => {
@@ -711,12 +785,8 @@ function Canvas({
     setWidthError(false);
   }
 
-  const exportDialog = useRef<HTMLDialogElement>(null);
-  const [image, setImage] = useState<{ url: string; target: string }>();
-
-  const [exportError, setExportError] = useState('');
-  const [exporting, setExporting] = useState(false);
-  const busy = snapshot.saving || snapshot.hasDraft || exporting || !!snapshot.direct;
+  const boardExport = useBoardExport(editor, snapshot, frame, scene, width, height);
+  const busy = snapshot.saving || snapshot.hasDraft || boardExport.exporting || !!snapshot.direct;
   useImperativeHandle(ref, () => ({
     openPage(path) {
       if (busy) return false;
@@ -764,63 +834,6 @@ function Canvas({
       />
     );
   }
-  async function savePng(selected: boolean) {
-    const el = frame.current;
-    const rect = selected ? snapshot.selection?.rect : undefined;
-    if (!el || (selected && !rect)) return;
-    setExporting(true);
-    setExportError('');
-    setImage(undefined);
-    const mask = (active: boolean) =>
-      el.contentWindow?.postMessage(
-        { type: 'tenaoshi:export-mask', active },
-        new URL(editor.previewUrl).origin,
-      );
-    let reloaded = false;
-    const markReload = () => {
-      reloaded = true;
-    };
-    el.addEventListener('load', markReload);
-    mask(true);
-    try {
-      const box = el.getBoundingClientRect(),
-        area = scene.current!.getBoundingClientRect();
-      if (
-        box.left < area.left ||
-        box.top < area.top ||
-        box.right > area.right ||
-        box.bottom > area.bottom
-      )
-        throw new Error('Fit the board in the canvas first.');
-      const url = await captureBoard(el, { width, height, rect: rect ?? undefined });
-      const current = editor.getSnapshot();
-      const bounds = el.getBoundingClientRect();
-      if (
-        reloaded ||
-        !current.previewReady ||
-        current.previewPath !== snapshot.previewPath ||
-        current.previewSuffix !== snapshot.previewSuffix ||
-        el !== frame.current ||
-        bounds.width !== box.width ||
-        bounds.height !== box.height ||
-        (selected &&
-          (current.selectedIds.length !== 1 ||
-            current.selection?.instanceId !== snapshot.selection?.instanceId ||
-            JSON.stringify(current.selection?.rect) !== JSON.stringify(rect))) ||
-        el.clientWidth !== width ||
-        el.clientHeight !== height
-      )
-        throw new Error('Preview changed. Capture again.');
-      setImage({ url, target: selected ? 'Selection' : 'Board' });
-    } catch (e) {
-      setExportError(e instanceof Error ? e.message : String(e));
-    } finally {
-      el.removeEventListener('load', markReload);
-      mask(false);
-      setExporting(false);
-      exportDialog.current?.showModal();
-    }
-  }
   function commitWidth() {
     if (widthDraft === null) return;
     const input = widthDraft.trim();
@@ -834,16 +847,112 @@ function Canvas({
     setWidthError(false);
   }
 
+  return {
+    ...sizing,
+    ...boardExport,
+    t,
+    layout,
+    editor,
+    snapshot,
+    annotations,
+    styleScope,
+    setSplit,
+    compact,
+    livePreviewControl,
+    scene,
+    artboard,
+    labelHost,
+    setLabelHost,
+    sceneSize,
+    compareWidths,
+    verticalComparison,
+    configure,
+    setConfigure,
+    comparing,
+    manageSizes,
+    setManageSizes,
+    setRulers,
+    moveMode,
+    setMoveMode,
+    guides,
+    setGuides,
+    showRulers,
+    boards,
+    positions,
+    totalWidth,
+    totalHeight,
+    schemeWarnings,
+    checkScheme,
+    boardRevision,
+    activeUrl,
+    applyLayout,
+    activeGuides,
+    navigation,
+    scale,
+    attachFrame,
+    changePreset,
+    activatePreset,
+    busy,
+    place,
+    position,
+    moveControl,
+    commitWidth,
+    widthDraft,
+    setWidthDraft,
+    widthError,
+    setWidthError,
+  };
+}
+
+type CanvasModel = ReturnType<typeof useCanvas>;
+
+function CanvasControls({ model }: { model: CanvasModel }) {
+  const {
+    t,
+    layout,
+    snapshot,
+    setSplit,
+    compact,
+    livePreviewControl,
+    compareWidths,
+    configure,
+    setConfigure,
+    manageSizes,
+    setManageSizes,
+    setRulers,
+    moveMode,
+    setMoveMode,
+    showRulers,
+    schemeWarnings,
+    applyLayout,
+    navigation,
+    changePreset,
+    activatePreset,
+    exportDialog,
+    image,
+    setImage,
+    exportError,
+    exporting,
+    busy,
+    place,
+    savePng,
+    commitWidth,
+    sizes,
+    presets,
+    preset,
+    widthDraft,
+    setWidthDraft,
+    widthError,
+    setWidthError,
+    rotated,
+    rotate,
+    syncSizes,
+    baseWidth,
+    width,
+    height,
+  } = model;
   return (
-    <LayoutContent
-      className={
-        exporting ? 'canvas canvas-with-viewport exporting' : 'canvas canvas-with-viewport'
-      }
-      padding={0}
-      isScrollable={false}
-      role="main"
-      label={t('Canvas')}
-    >
+    <>
       <dialog
         ref={exportDialog}
         className="staged-dialog"
@@ -1022,280 +1131,277 @@ function Canvas({
           onClick={() => setRulers((previous) => !previous)}
         />
       </div>
-      <div className="canvas-view" data-rulers={showRulers}>
+    </>
+  );
+}
+
+function CanvasStage({ model }: { model: CanvasModel }) {
+  const {
+    t,
+    layout,
+    editor,
+    snapshot,
+    annotations,
+    styleScope,
+    scene,
+    artboard,
+    labelHost,
+    setLabelHost,
+    sceneSize,
+    verticalComparison,
+    comparing,
+    moveMode,
+    guides,
+    setGuides,
+    showRulers,
+    boards,
+    totalWidth,
+    totalHeight,
+    checkScheme,
+    boardRevision,
+    activeUrl,
+    activeGuides,
+    navigation,
+    scale,
+    attachFrame,
+    position,
+    width,
+    height,
+    activePage,
+    activeValue,
+  } = model;
+  return (
+    <div className="canvas-view" data-rulers={showRulers}>
+      <div
+        className="canvas-scroll"
+        ref={scene}
+        data-pan={navigation.canPan}
+        data-panning={navigation.dragging}
+        onPointerDownCapture={navigation.startPan}
+        onPointerMove={navigation.movePan}
+        onPointerUp={navigation.endPan}
+        onPointerCancel={navigation.endPan}
+        onLostPointerCapture={navigation.endPan}
+      >
         <div
-          className="canvas-scroll"
-          ref={scene}
-          data-pan={navigation.canPan}
-          data-panning={navigation.dragging}
-          onPointerDownCapture={navigation.startPan}
-          onPointerMove={navigation.movePan}
-          onPointerUp={navigation.endPan}
-          onPointerCancel={navigation.endPan}
-          onLostPointerCapture={navigation.endPan}
+          className="canvas-stage"
+          data-comparing={comparing}
+          data-stacked={verticalComparison}
+          data-pages={!!layout}
+          style={
+            sceneSize
+              ? ({
+                  gap: comparing ? boardGap : undefined,
+                  '--canvas-gutter-x': `${sceneSize.width}px`,
+                  '--canvas-gutter-y': `${sceneSize.height}px`,
+                } as CSSProperties)
+              : undefined
+          }
         >
           <div
-            className="canvas-stage"
-            data-comparing={comparing}
-            data-stacked={verticalComparison}
-            data-pages={!!layout}
-            style={
-              sceneSize
-                ? ({
-                    gap: comparing ? boardGap : undefined,
-                    '--canvas-gutter-x': `${sceneSize.width}px`,
-                    '--canvas-gutter-y': `${sceneSize.height}px`,
-                  } as CSSProperties)
-                : undefined
-            }
+            className="artboard-group"
+            data-editing={comparing}
+            style={{
+              width: width * scale,
+              ...position(layout?.active ?? -1),
+              order: boards.find((board) => board.value === activeValue)?.order,
+            }}
           >
-            <div
-              className="artboard-group"
-              data-editing={comparing}
-              style={{
-                width: width * scale,
-                ...position(layout?.active ?? -1),
-                order: boards.find((board) => board.value === activeValue)?.order,
-              }}
-            >
-              <div className="artboard-label">
-                {layout && moveControl(layout.active)}
-                <span>
-                  {activePage
-                    ? snapshot.previewReady
-                      ? snapshot.previewPath
-                      : activePage.path
-                    : comparing
-                      ? preset.label
-                      : snapshot.title}
-                </span>
-                <span className="viewport-size">
-                  {comparing && !layout ? width : width + ' × ' + height}
-                </span>
-              </div>
-              <div className="artboard-frame" ref={artboard}>
-                <Card
-                  className="artboard"
-                  padding={0}
-                  elevation="med"
-                  variant="transparent"
-                  height={height * scale}
-                  width="100%"
-                >
-                  <iframe
-                    ref={attachFrame}
-                    onLoad={(e) => {
-                      editor.verifyPreview();
-                      if (layout) checkScheme(e.currentTarget, layout.active, activePage?.scheme);
-                    }}
-                    key={boardRevision + ':' + (snapshot.previewReload?.revision ?? 0)}
-                    sandbox={previewSandbox(activeUrl)}
-                    src={activeUrl}
-                    title="App preview"
-                    style={{
-                      width,
-                      height,
-                      colorScheme: activePage?.scheme === 'system' ? undefined : activePage?.scheme,
-                      transform: `scale(${scale})`,
-                    }}
-                  />
-                  <CanvasEditing
-                    labelHost={labelHost}
-                    editor={editor}
-                    snapshot={snapshot}
-                    scale={scale}
-                    viewportWidth={width}
-                    viewportHeight={height}
-                    moveMode={moveMode}
-                    styleScope={styleScope}
-                    guides={showRulers ? activeGuides : undefined}
-                  />
-                  {annotations && snapshot.previewReady && !snapshot.interacting && (
-                    <AnnotationCanvas
-                      {...annotations}
-                      route={snapshot.previewPath}
-                      scroll={snapshot.previewScroll}
-                      width={width}
-                      height={height}
-                      scale={scale}
-                    />
-                  )}
-                  {!snapshot.previewReady && (
-                    <p className="canvas-loading" role="status">
-                      {snapshot.previewRetrying
-                        ? t('Reconnecting preview…')
-                        : t('Loading preview…')}
-                    </p>
-                  )}
-                </Card>
-                <div ref={setLabelHost} className="canvas-label-host" aria-hidden="true" />
-              </div>
-            </div>
-            {boards
-              .filter((board) => board.value !== activeValue)
-              .map((board) => (
-                <div
-                  key={board.value + ':' + boardRevision}
-                  className="artboard-group comparison-board"
-                  style={{
-                    width: board.width * scale,
-                    order: board.order,
-                    ...position(board.order),
+            <ActiveBoardLabel model={model} />
+            <div className="artboard-frame" ref={artboard}>
+              <Card
+                className="artboard"
+                padding={0}
+                elevation="med"
+                variant="transparent"
+                height={height * scale}
+                width="100%"
+              >
+                <iframe
+                  ref={attachFrame}
+                  onLoad={(e) => {
+                    editor.verifyPreview();
+                    if (layout) checkScheme(e.currentTarget, layout.active, activePage?.scheme);
                   }}
-                >
-                  <div className="artboard-label" aria-hidden={!layout}>
-                    {moveControl(board.order)}
-                    <span>{board.label}</span>
-                    <span className="viewport-size">
-                      {layout ? board.width + ' × ' + board.height : board.width}
-                    </span>
-                  </div>
-                  <div className="artboard" style={{ height: board.height * scale }}>
-                    {/* A mounted iframe's src change would add a shared history entry. */}
-                    <iframe
-                      key={board.url}
-                      sandbox="allow-scripts allow-same-origin"
-                      data-comparison-preview
-                      inert
-                      tabIndex={-1}
-                      aria-hidden="true"
-                      title={board.label + ' comparison'}
-                      src={board.url}
-                      onLoad={(e) => checkScheme(e.currentTarget, board.order, board.scheme)}
-                      style={{
-                        width: board.width,
-                        height: board.height,
-                        colorScheme: board.scheme === 'system' ? undefined : board.scheme,
-                        transform: 'scale(' + scale + ')',
-                      }}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    className="comparison-select"
-                    aria-label={'Edit ' + board.label + ' artboard'}
-                    title={'Edit ' + board.label + ' · ' + board.width + ' px'}
-                    disabled={!!layout && busy}
-                    onClick={() =>
-                      layout
-                        ? applyLayout({ ...layout, active: board.order }, false)
-                        : changePreset(board.value)
-                    }
+                  key={boardRevision + ':' + (snapshot.previewReload?.revision ?? 0)}
+                  sandbox={previewSandbox(activeUrl)}
+                  src={activeUrl}
+                  title="App preview"
+                  style={{
+                    width,
+                    height,
+                    colorScheme: activePage?.scheme === 'system' ? undefined : activePage?.scheme,
+                    transform: `scale(${scale})`,
+                  }}
+                />
+                <CanvasEditing
+                  labelHost={labelHost}
+                  editor={editor}
+                  snapshot={snapshot}
+                  scale={scale}
+                  viewportWidth={width}
+                  viewportHeight={height}
+                  moveMode={moveMode}
+                  styleScope={styleScope}
+                  guides={showRulers ? activeGuides : undefined}
+                />
+                {annotations && snapshot.previewReady && !snapshot.interacting && (
+                  <AnnotationCanvas
+                    {...annotations}
+                    route={snapshot.previewPath}
+                    scroll={snapshot.previewScroll}
+                    width={width}
+                    height={height}
+                    scale={scale}
                   />
-                </div>
-              ))}
-            {layout && (
-              <div
-                aria-hidden="true"
-                style={{
-                  width: totalWidth * scale,
-                  height: totalHeight * scale + 24,
-                  flex: 'none',
-                }}
-              />
-            )}
+                )}
+                {!snapshot.previewReady && (
+                  <p className="canvas-loading" role="status">
+                    {snapshot.previewRetrying ? t('Reconnecting preview…') : t('Loading preview…')}
+                  </p>
+                )}
+              </Card>
+              <div ref={setLabelHost} className="canvas-label-host" aria-hidden="true" />
+            </div>
           </div>
+          <ComparisonBoards model={model} />
+          {layout && (
+            <div
+              aria-hidden="true"
+              style={{
+                width: totalWidth * scale,
+                height: totalHeight * scale + 24,
+                flex: 'none',
+              }}
+            />
+          )}
         </div>
-        {showRulers && (
-          <RulerGuides
-            scene={scene}
-            artboard={artboard}
-            width={width}
-            height={height}
-            scale={scale}
-            selection={snapshot.selectedIds.length === 1 ? snapshot.selection?.rect : null}
-            guides={guides}
-            onChange={setGuides}
-          />
-        )}
       </div>
+      {showRulers && (
+        <RulerGuides
+          scene={scene}
+          artboard={artboard}
+          width={width}
+          height={height}
+          scale={scale}
+          selection={snapshot.selectedIds.length === 1 ? snapshot.selection?.rect : null}
+          guides={guides}
+          onChange={setGuides}
+        />
+      )}
+    </div>
+  );
+}
+
+function CanvasDock({ model }: { model: CanvasModel }) {
+  const { t, editor, snapshot, navigation, scale } = model;
+  return (
+    <Card className="canvas-dock" padding={1} elevation="high">
+      <Toolbar
+        label={t('Canvas tools')}
+        size="sm"
+        startContent={
+          <div className="canvas-tools">
+            <IconButton
+              label={t('Select')}
+              tooltip={t('Select layers (V)')}
+              variant="ghost"
+              aria-keyshortcuts="V"
+              isDisabled={!snapshot.previewReady}
+              aria-pressed={!snapshot.interacting && !navigation.hand && !snapshot.insertTool}
+              icon={<Icon icon={MousePointer2} size="sm" />}
+              onClick={navigation.selectTool}
+            />
+            <IconButton
+              label={t('Hand tool')}
+              tooltip={t('Hand tool (H)')}
+              variant="ghost"
+              aria-keyshortcuts="H"
+              isDisabled={!snapshot.previewReady}
+              aria-pressed={!snapshot.interacting && navigation.hand}
+              icon={<Icon icon={Hand} size="sm" />}
+              onClick={navigation.handTool}
+            />
+            <span className="tool-divider" aria-hidden="true" />
+            <InsertToolButtons editor={editor} snapshot={snapshot} />
+            <span className="tool-divider" aria-hidden="true" />
+            <IconButton
+              label={t('Preview')}
+              tooltip={t('Interact with the live page')}
+              variant="ghost"
+              isDisabled={!snapshot.previewReady}
+              aria-pressed={snapshot.interacting}
+              icon={<Icon icon={Play} size="sm" />}
+              onClick={() => editor.setInteractionMode(true)}
+            />
+            <IconButton
+              label={t('Add auto layout')}
+              tooltip={t('Add auto layout (Shift+A)')}
+              variant="ghost"
+              aria-keyshortcuts="Shift+A"
+              isDisabled={
+                !snapshot.sourceReady ||
+                snapshot.saving ||
+                snapshot.interacting ||
+                snapshot.hasDraft
+              }
+              icon={<Icon icon={LayoutList} size="sm" />}
+              onClick={() => void editor.addAutoLayout()}
+            />
+            <span className="tool-divider" aria-hidden="true" />
+            <IconButton
+              label={t('Zoom out')}
+              tooltip={t('Zoom out')}
+              variant="ghost"
+              isDisabled={scale <= MIN_CANVAS_ZOOM}
+              icon={<Icon icon={Minus} size="sm" />}
+              onClick={() => navigation.stepZoom(-1)}
+            />
+            <output aria-label={t('Zoom')}>{Math.round(scale * 100)}%</output>
+            <IconButton
+              label={t('Zoom in')}
+              tooltip={t('Zoom in')}
+              variant="ghost"
+              isDisabled={scale >= MAX_CANVAS_ZOOM}
+              icon={<Icon icon={Plus} size="sm" />}
+              onClick={() => navigation.stepZoom(1)}
+            />
+            <IconButton
+              label={t('Fit')}
+              tooltip={t('Fit page to canvas')}
+              variant="ghost"
+              icon={<Icon icon={Maximize} size="sm" />}
+              aria-keyshortcuts="Shift+1"
+              onClick={navigation.fit}
+            />
+          </div>
+        }
+      />
+    </Card>
+  );
+}
+
+function Canvas(props: CanvasProps) {
+  const model = useCanvas(props);
+  const { t, exporting, snapshot } = model;
+  return (
+    <LayoutContent
+      className={
+        exporting ? 'canvas canvas-with-viewport exporting' : 'canvas canvas-with-viewport'
+      }
+      padding={0}
+      isScrollable={false}
+      role="main"
+      label={t('Canvas')}
+    >
+      <CanvasControls model={model} />
+      <CanvasStage model={model} />
       {snapshot.actionError && (
         <p className="canvas-error" role="alert">
           {notice(snapshot.actionError)}
         </p>
       )}
-      <Card className="canvas-dock" padding={1} elevation="high">
-        <Toolbar
-          label={t('Canvas tools')}
-          size="sm"
-          startContent={
-            <div className="canvas-tools">
-              <IconButton
-                label={t('Select')}
-                tooltip={t('Select layers (V)')}
-                variant="ghost"
-                aria-keyshortcuts="V"
-                isDisabled={!snapshot.previewReady}
-                aria-pressed={!snapshot.interacting && !navigation.hand && !snapshot.insertTool}
-                icon={<Icon icon={MousePointer2} size="sm" />}
-                onClick={navigation.selectTool}
-              />
-              <IconButton
-                label={t('Hand tool')}
-                tooltip={t('Hand tool (H)')}
-                variant="ghost"
-                aria-keyshortcuts="H"
-                isDisabled={!snapshot.previewReady}
-                aria-pressed={!snapshot.interacting && navigation.hand}
-                icon={<Icon icon={Hand} size="sm" />}
-                onClick={navigation.handTool}
-              />
-              <span className="tool-divider" aria-hidden="true" />
-              <InsertToolButtons editor={editor} snapshot={snapshot} />
-              <span className="tool-divider" aria-hidden="true" />
-              <IconButton
-                label={t('Preview')}
-                tooltip={t('Interact with the live page')}
-                variant="ghost"
-                isDisabled={!snapshot.previewReady}
-                aria-pressed={snapshot.interacting}
-                icon={<Icon icon={Play} size="sm" />}
-                onClick={() => editor.setInteractionMode(true)}
-              />
-              <IconButton
-                label={t('Add auto layout')}
-                tooltip={t('Add auto layout (Shift+A)')}
-                variant="ghost"
-                aria-keyshortcuts="Shift+A"
-                isDisabled={
-                  !snapshot.sourceReady ||
-                  snapshot.saving ||
-                  snapshot.interacting ||
-                  snapshot.hasDraft
-                }
-                icon={<Icon icon={LayoutList} size="sm" />}
-                onClick={() => void editor.addAutoLayout()}
-              />
-              <span className="tool-divider" aria-hidden="true" />
-              <IconButton
-                label={t('Zoom out')}
-                tooltip={t('Zoom out')}
-                variant="ghost"
-                isDisabled={scale <= MIN_CANVAS_ZOOM}
-                icon={<Icon icon={Minus} size="sm" />}
-                onClick={() => navigation.stepZoom(-1)}
-              />
-              <output aria-label={t('Zoom')}>{Math.round(scale * 100)}%</output>
-              <IconButton
-                label={t('Zoom in')}
-                tooltip={t('Zoom in')}
-                variant="ghost"
-                isDisabled={scale >= MAX_CANVAS_ZOOM}
-                icon={<Icon icon={Plus} size="sm" />}
-                onClick={() => navigation.stepZoom(1)}
-              />
-              <IconButton
-                label={t('Fit')}
-                tooltip={t('Fit page to canvas')}
-                variant="ghost"
-                icon={<Icon icon={Maximize} size="sm" />}
-                aria-keyshortcuts="Shift+1"
-                onClick={navigation.fit}
-              />
-            </div>
-          }
-        />
-      </Card>
+      <CanvasDock model={model} />
     </LayoutContent>
   );
 }
@@ -1446,145 +1552,32 @@ function HistoryPanel({ editor, snapshot }: { editor: EditorSession; snapshot: S
     </details>
   );
 }
-function Editor({ editor, config }: { editor: EditorSession; config: EditorConfig }) {
-  const t = useMessages();
 
-  const language = useLanguage();
-  useEffect(() => {
-    document.documentElement.lang = language;
-  }, [language]);
-  const snapshot = useSyncExternalStore(editor.subscribe, editor.getSnapshot);
-  const livePreview = useLivePreview(editor.previewUrl, snapshot);
-  const palette = useRef<CommandPaletteHandle>(null);
-  const stagedControls = useRef<StagedReviewHandle>(null);
-  const canvas = useRef<{ openPage(path: string): boolean }>(null);
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (editorShortcut(event) === 'command-palette' && !editor.getSnapshot().interacting) {
-        palette.current?.open();
-        event.preventDefault();
-      }
-    }
-    const stop = editor.onCommandPalette(() => palette.current?.open());
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      stop();
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [editor]);
-  const compact = useSyncExternalStore(subscribeToLayout, isCompactLayout);
-  const [initialArrangement] = useState(currentArrangement);
-  const [compactPanel, setCompactPanel] = useState<Panel | null>(initialArrangement.compact);
-  useEffect(() => {
-    if (compact) remember({ compact: compactPanel });
-  }, [compact, compactPanel]);
-  const [panels, setPanels] = useState({
-    layers: initialArrangement.layers.shown,
-    properties: initialArrangement.properties.shown,
-  });
-  const [dock, setDock] = useState({
-    layers: initialArrangement.layers.dock,
-    properties: initialArrangement.properties.dock,
-  });
-  const [split, setSplit] = useState(initialArrangement.split);
-  useEffect(() => remember({ panels }), [panels]);
-  const [theme, setTheme] = useState(() => {
-    try {
-      const saved = localStorage.getItem('tenaoshi.theme');
-      if (saved === 'system' || saved === 'dark') return saved;
-    } catch {}
-    return 'light';
-  });
-  const dark = useSyncExternalStore(subscribeTheme, () => darkMode.matches);
-  const appearance =
-    theme === 'system' ? (dark ? 'dark' : 'light') : theme === 'dark' ? 'dark' : 'light';
-  useEffect(() => {
-    try {
-      localStorage.setItem('tenaoshi.theme', theme);
-    } catch {
-      /* Storage is optional. */
-    }
-  }, [theme]);
-  const layers = useResizable({
-    ...layoutWidths.layers,
-    defaultSize: initialArrangement.layers.width,
-  });
+function revealAnnotation(editor: EditorSession, note: Annotation, viewportWidth: number) {
+  const layer = note.anchor.source && editor.findAnnotationLayer(note.anchor.source);
+  if (layer) editor.select(layer);
+  else
+    editor.scrollToAnnotationPoint({
+      x: (note.anchor.x * viewportWidth) / note.anchor.viewportWidth,
+      y: note.anchor.y,
+    });
+}
+
+function useAnnotationPanel(
+  editor: EditorSession,
+  config: EditorConfig,
+  snapshot: Snapshot,
+  previewViewport: { width: number; height: number },
+  compact: boolean,
+  setCompactPanel: React.Dispatch<React.SetStateAction<Panel | null>>,
+  setPanels: React.Dispatch<React.SetStateAction<Record<Panel, boolean>>>,
+) {
   const [rightTab, setRightTab] = useState<RightTab>('properties');
-  const [sharingPreview, setSharingPreview] = useState(false);
   const [placing, setPlacing] = useState(false);
-  const [layout, setLayout] = useState<PageLayout | null>(() => workspace.pageLayout ?? null);
-  const [previewViewport, setPreviewViewport] = useState(config.viewport);
-  const styleScope = useStyleScope(editor, snapshot, previewViewport.width);
   const capturing = useRef(false);
   const pendingAnnotationJump = useRef<string | undefined>(undefined);
   const [watchingSource, setWatchingSource] = useState(false);
   const annotations = useAnnotations(config, rightTab === 'annotations' || watchingSource, editor);
-  const properties = useResizable({
-    ...layoutWidths.properties,
-    defaultSize: initialArrangement.properties.width,
-  });
-  const arrangement = useMemo(
-    (): WorkspaceArrangement => ({
-      layers: { shown: panels.layers, width: Math.round(layers.size), dock: dock.layers },
-      properties: {
-        shown: panels.properties,
-        width: Math.round(properties.size),
-        dock: dock.properties,
-      },
-      compact: compactPanel,
-      split,
-    }),
-    [panels, layers.size, properties.size, dock, compactPanel, split],
-  );
-  useEffect(() => remember({ arrangement }), [arrangement]);
-  function applyArrangement(next: WorkspaceArrangement) {
-    setPanels({ layers: next.layers.shown, properties: next.properties.shown });
-    setDock({ layers: next.layers.dock, properties: next.properties.dock });
-    setCompactPanel(next.compact);
-    setSplit(next.split);
-    layers.resize(next.layers.width);
-    properties.resize(next.properties.width);
-  }
-  const showLayers = compact ? compactPanel === 'layers' : panels.layers;
-  const showProperties = compact ? compactPanel === 'properties' : panels.properties;
-  const previewProblem =
-    snapshot.previewIssue === 'build'
-      ? 'Preview build or runtime error'
-      : snapshot.previewIssue === 'timeout'
-        ? 'Preview is not responding'
-        : snapshot.previewIssue === 'connection'
-          ? 'Preview server disconnected'
-          : undefined;
-  const firstEdit = useFirstEditGuide({
-    editor,
-    snapshot,
-    config,
-    openReview: () => {
-      stagedControls.current?.openReview(true);
-    },
-    openProperties:
-      showProperties && rightTab === 'properties'
-        ? undefined
-        : () => {
-            setRightTab('properties');
-            if (compact) setCompactPanel('properties');
-            else setPanels((previous) => ({ ...previous, properties: true }));
-          },
-  });
-  const name = snapshot.saving
-    ? t('Saving…')
-    : snapshot.connection === 'ready'
-      ? previewProblem
-        ? t(previewProblem)
-        : snapshot.previewRetrying
-          ? t('Reconnecting preview…')
-          : t('Ready')
-      : snapshot.reconnecting
-        ? t('Reconnecting editor…')
-        : snapshot.connection === 'connecting'
-          ? t('Connecting…')
-          : t('Disconnected');
-
   function showAnnotationPanel() {
     setRightTab('annotations');
     if (compact) setCompactPanel('properties');
@@ -1602,7 +1595,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
     }
     window.addEventListener('keydown', cancel);
     return () => window.removeEventListener('keydown', cancel);
-  }, [placing, compact]);
+  }, [placing, compact, setCompactPanel]);
 
   function selectTab(tab: RightTab) {
     setRightTab(tab);
@@ -1667,13 +1660,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
       return;
     }
     pendingAnnotationJump.current = undefined;
-    const layer = note.anchor.source && editor.findAnnotationLayer(note.anchor.source);
-    if (layer) editor.select(layer);
-    else
-      editor.scrollToAnnotationPoint({
-        x: (note.anchor.x * previewViewport.width) / note.anchor.viewportWidth,
-        y: note.anchor.y,
-      });
+    revealAnnotation(editor, note, previewViewport.width);
   }
 
   const focused = annotations.annotations.find((note) => note.id === annotations.focus);
@@ -1690,20 +1677,8 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
     )
       return;
     pendingAnnotationJump.current = undefined;
-    if (focusedLayer) editor.select(focusedLayer);
-    else
-      editor.scrollToAnnotationPoint({
-        x: (focused.anchor.x * previewViewport.width) / focused.anchor.viewportWidth,
-        y: focused.anchor.y,
-      });
-  }, [
-    editor,
-    focused,
-    focusedLayer,
-    snapshot.previewReady,
-    snapshot.previewPath,
-    previewViewport.width,
-  ]);
+    revealAnnotation(editor, focused, previewViewport.width);
+  }, [editor, focused, snapshot.previewReady, snapshot.previewPath, previewViewport.width]);
   const selection = snapshot.selection;
   const focusedRect =
     focusedLayer && selection?.instanceId === focusedLayer.instanceId ? selection.rect : null;
@@ -1717,11 +1692,540 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
       ? selection?.rect
       : null;
 
+  return {
+    rightTab,
+    setRightTab,
+    placing,
+    watchingSource,
+    setWatchingSource,
+    annotations,
+    showAnnotationPanel,
+    selectTab,
+    togglePlacing,
+    composeAnnotation,
+    focusAnnotation,
+    selection,
+    center,
+    selectableRect,
+  };
+}
+
+function useEditorWorkspace({ editor, config }: { editor: EditorSession; config: EditorConfig }) {
+  const t = useMessages();
+
+  const language = useLanguage();
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
+  const snapshot = useSyncExternalStore(editor.subscribe, editor.getSnapshot);
+  const livePreview = useLivePreview(editor.previewUrl, snapshot);
+  const palette = useRef<CommandPaletteHandle>(null);
+  const stagedControls = useRef<StagedReviewHandle>(null);
+  const canvas = useRef<{ openPage(path: string): boolean }>(null);
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (editorShortcut(event) === 'command-palette' && !editor.getSnapshot().interacting) {
+        palette.current?.open();
+        event.preventDefault();
+      }
+    }
+    const stop = editor.onCommandPalette(() => palette.current?.open());
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      stop();
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [editor]);
+  const compact = useSyncExternalStore(subscribeToLayout, isCompactLayout);
+  const [initialArrangement] = useState(currentArrangement);
+  const [compactPanel, setCompactPanel] = useState<Panel | null>(initialArrangement.compact);
+  useEffect(() => {
+    if (compact) remember({ compact: compactPanel });
+  }, [compact, compactPanel]);
+  const [panels, setPanels] = useState({
+    layers: initialArrangement.layers.shown,
+    properties: initialArrangement.properties.shown,
+  });
+  const [dock, setDock] = useState({
+    layers: initialArrangement.layers.dock,
+    properties: initialArrangement.properties.dock,
+  });
+  const [split, setSplit] = useState(initialArrangement.split);
+  useEffect(() => remember({ panels }), [panels]);
+  const [theme, setTheme] = useState(() => {
+    try {
+      const saved = localStorage.getItem('tenaoshi.theme');
+      if (saved === 'system' || saved === 'dark') return saved;
+    } catch {}
+    return 'light';
+  });
+  const dark = useSyncExternalStore(subscribeTheme, () => darkMode.matches);
+  const appearance: 'light' | 'dark' =
+    theme === 'system' ? (dark ? 'dark' : 'light') : theme === 'dark' ? 'dark' : 'light';
+  useEffect(() => {
+    try {
+      localStorage.setItem('tenaoshi.theme', theme);
+    } catch {
+      /* Storage is optional. */
+    }
+  }, [theme]);
+  const layers = useResizable({
+    ...layoutWidths.layers,
+    defaultSize: initialArrangement.layers.width,
+  });
+  const [sharingPreview, setSharingPreview] = useState(false);
+  const [layout, setLayout] = useState<PageLayout | null>(() => workspace.pageLayout ?? null);
+  const sizing = useCanvasViewport(config.viewport, layout);
+  const previewViewport = { width: sizing.width, height: sizing.height };
+  const styleScope = useStyleScope(editor, snapshot, previewViewport.width);
+  const annotationPanel = useAnnotationPanel(
+    editor,
+    config,
+    snapshot,
+    previewViewport,
+    compact,
+    setCompactPanel,
+    setPanels,
+  );
+  const { rightTab, setRightTab } = annotationPanel;
+  const properties = useResizable({
+    ...layoutWidths.properties,
+    defaultSize: initialArrangement.properties.width,
+  });
+  const arrangement = useMemo(
+    (): WorkspaceArrangement => ({
+      layers: { shown: panels.layers, width: Math.round(layers.size), dock: dock.layers },
+      properties: {
+        shown: panels.properties,
+        width: Math.round(properties.size),
+        dock: dock.properties,
+      },
+      compact: compactPanel,
+      split,
+    }),
+    [panels, layers.size, properties.size, dock, compactPanel, split],
+  );
+  useEffect(() => remember({ arrangement }), [arrangement]);
+  function applyArrangement(next: WorkspaceArrangement) {
+    setPanels({ layers: next.layers.shown, properties: next.properties.shown });
+    setDock({ layers: next.layers.dock, properties: next.properties.dock });
+    setCompactPanel(next.compact);
+    setSplit(next.split);
+    layers.resize(next.layers.width);
+    properties.resize(next.properties.width);
+  }
+  const showLayers = compact ? compactPanel === 'layers' : panels.layers;
+  const showProperties = compact ? compactPanel === 'properties' : panels.properties;
+  const { previewProblem, name } = connectionStatus(snapshot, t);
+  const firstEdit = useFirstEditGuide({
+    editor,
+    snapshot,
+    config,
+    openReview: () => {
+      stagedControls.current?.openReview(true);
+    },
+    openProperties:
+      showProperties && rightTab === 'properties'
+        ? undefined
+        : () => {
+            setRightTab('properties');
+            if (compact) setCompactPanel('properties');
+            else setPanels((previous) => ({ ...previous, properties: true }));
+          },
+  });
   function togglePanel(panel: Panel) {
     if (compact) setCompactPanel((previous) => (previous === panel ? null : panel));
     else setPanels((previous) => ({ ...previous, [panel]: !previous[panel] }));
   }
 
+  return {
+    ...annotationPanel,
+    editor,
+    config,
+    t,
+    language,
+    snapshot,
+    livePreview,
+    palette,
+    stagedControls,
+    canvas,
+    compact,
+    dock,
+    split,
+    setSplit,
+    theme,
+    setTheme,
+    appearance,
+    layers,
+    sharingPreview,
+    setSharingPreview,
+    layout,
+    setLayout,
+    previewViewport,
+    sizing,
+    styleScope,
+    properties,
+    arrangement,
+    applyArrangement,
+    showLayers,
+    showProperties,
+    previewProblem,
+    firstEdit,
+    name,
+    togglePanel,
+  };
+}
+type EditorWorkspace = ReturnType<typeof useEditorWorkspace>;
+function EditorHeader({ model }: { model: EditorWorkspace }) {
+  const {
+    editor,
+    config,
+    t,
+    language,
+    snapshot,
+    palette,
+    stagedControls,
+    canvas,
+    theme,
+    setTheme,
+    sharingPreview,
+    layout,
+    previewViewport,
+    watchingSource,
+    setWatchingSource,
+    annotations,
+    arrangement,
+    applyArrangement,
+    showLayers,
+    showProperties,
+    previewProblem,
+    firstEdit,
+    showAnnotationPanel,
+    togglePanel,
+  } = model;
+  return (
+    <LayoutHeader role="banner" className="header" hasDivider padding={0}>
+      <div className="workbench-header">
+        <IconButton
+          label={t('Layers')}
+          tooltip={t('Toggle layers')}
+          size="sm"
+          variant="ghost"
+          aria-expanded={showLayers}
+          aria-controls="layers-panel"
+          icon={<Icon icon={PanelLeft} size="sm" />}
+          onClick={() => togglePanel('layers')}
+        />
+        <strong className="wordmark">Tenaoshi</strong>
+        <CommandPalette
+          ref={palette}
+          config={config}
+          editor={editor}
+          snapshot={snapshot}
+          layout={layout}
+          openPage={(path) => canvas.current?.openPage(path) ?? false}
+          openReview={() => stagedControls.current?.openReview() ?? false}
+          setPreference={(setting) => {
+            if (setting === 'layers' || setting === 'properties') togglePanel(setting);
+            else if (setting === 'en' || setting === 'ja') setLanguage(setting);
+            else setTheme(setting);
+          }}
+        />
+        <DraftRecovery editor={editor} notes={annotations} showAnnotations={showAnnotationPanel} />
+        <span className="document-tab" title={snapshot.title}>
+          <Icon icon={File} size="sm" />
+          <span>{snapshot.title}</span>
+        </span>
+        <ConnectionLabel model={model} />
+        <ProjectTools model={model} />
+        <div className="change-tools" role="group" aria-label={t('History')}>
+          <IconButton
+            label={t('Undo')}
+            tooltip={t('Undo last source change')}
+            size="sm"
+            variant="ghost"
+            aria-keyshortcuts="Meta+Z Control+Z"
+            isDisabled={!!historyCommandBlock(snapshot, 'undo')}
+            icon={<Icon icon={Undo2} size="sm" />}
+            onClick={() => void editor.changeHistory('undo')}
+          />
+          <IconButton
+            label={t('Redo')}
+            tooltip={t('Redo last source change')}
+            size="sm"
+            variant="ghost"
+            aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y"
+            isDisabled={!!historyCommandBlock(snapshot, 'redo')}
+            icon={<Icon icon={Redo2} size="sm" />}
+            onClick={() => void editor.changeHistory('redo')}
+          />
+          {!snapshot.firstEditActive && <HistoryPanel editor={editor} snapshot={snapshot} />}
+        </div>
+        <StagedControls
+          ref={stagedControls}
+          impactContext={{
+            editor,
+            layout,
+            path: snapshot.previewPath,
+            width: previewViewport.width,
+          }}
+          editor={editor}
+          controller={editor.staged}
+          disabled={
+            snapshot.connection !== 'ready' ||
+            !snapshot.previewReady ||
+            !!snapshot.reconcilingPreview ||
+            snapshot.saving
+          }
+          guide={firstEdit.review}
+        />
+        {(snapshot.connection === 'disconnected' || previewProblem) && (
+          <Button size="sm" label={t('Retry preview')} onClick={editor.retryPreview} />
+        )}
+        {((snapshot.connection === 'disconnected' && !snapshot.reconnecting) ||
+          (previewProblem && !snapshot.previewRetrying)) && (
+          <span role="status">{t('Check Project Health for recovery details.')}</span>
+        )}
+        <WatchAst
+          editor={editor}
+          snapshot={snapshot}
+          annotations={annotations.annotations}
+          open={watchingSource}
+          setOpen={setWatchingSource}
+          impactContext={{
+            editor,
+            layout,
+            path: snapshot.previewPath,
+            width: previewViewport.width,
+          }}
+        />
+        <ProjectHealth editor={editor} snapshot={snapshot} sharing={sharingPreview} />
+        <WorkspaceLayoutPicker arrangement={arrangement} apply={applyArrangement} />
+        <WhatsNew
+          token={config.token}
+          openAnnotations={config.annotationsUrl ? showAnnotationPanel : undefined}
+          openHelp={firstEdit.openHelp}
+        />
+        {firstEdit.helpDialog}
+        <select
+          aria-label={t('Editor language')}
+          value={language}
+          onChange={(e) => setLanguage(e.target.value === 'ja' ? 'ja' : 'en')}
+        >
+          <option value="en" lang="en">
+            English
+          </option>
+          <option value="ja" lang="ja">
+            日本語
+          </option>
+        </select>
+        <select
+          aria-label={t('Editor appearance')}
+          value={theme}
+          onChange={(e) => setTheme(e.target.value)}
+        >
+          <option value="light">{t('Light')}</option>
+          <option value="dark">{t('Dark')}</option>
+          <option value="system">{t('System')}</option>
+        </select>
+        <IconButton
+          label={t('Properties')}
+          tooltip={t('Toggle properties')}
+          size="sm"
+          variant="ghost"
+          aria-expanded={showProperties}
+          aria-controls="properties-panel"
+          icon={<Icon icon={PanelRight} size="sm" />}
+          onClick={() => togglePanel('properties')}
+        />
+      </div>
+      {firstEdit.panel}
+      <ToiHost />
+    </LayoutHeader>
+  );
+}
+
+function EditorProperties({ model }: { model: EditorWorkspace }) {
+  const {
+    editor,
+    config,
+    t,
+    snapshot,
+    compact,
+    dock,
+    rightTab,
+    setSharingPreview,
+    placing,
+    previewViewport,
+    styleScope,
+    annotations,
+    properties,
+    showProperties,
+    selectTab,
+    togglePlacing,
+    composeAnnotation,
+    focusAnnotation,
+    selection,
+    selectableRect,
+  } = model;
+  return (
+    <>
+      {showProperties && !compact && (
+        <ResizeHandle
+          className="properties-dock-handle"
+          resizable={properties.props}
+          label={t('Resize properties panel')}
+          isReversed={dock.properties === 'right'}
+          isAlwaysVisible={false}
+          pillPlacement="center"
+        />
+      )}
+      <LayoutPanel
+        className="properties-panel workbench-panel"
+        id="properties-panel"
+        hidden={!showProperties}
+        padding={0}
+        hasDivider
+        isScrollable={false}
+        role="complementary"
+        label={t('Properties panel')}
+        resizable={compact ? undefined : properties.props}
+      >
+        {config.annotationsUrl ? (
+          <>
+            <div className="annotation-tabs" role="tablist" aria-label={t('Right panel')}>
+              {(['properties', 'annotations'] as const).map((tab) => (
+                <button
+                  type="button"
+                  key={tab}
+                  id={`right-tab-${tab}`}
+                  className="annotation-tab"
+                  role="tab"
+                  aria-selected={rightTab === tab}
+                  aria-controls={`right-content-${tab}`}
+                  tabIndex={rightTab === tab ? 0 : -1}
+                  onClick={() => selectTab(tab)}
+                  onKeyDown={(event) => {
+                    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+                    event.preventDefault();
+                    const next =
+                      event.key === 'Home'
+                        ? 'properties'
+                        : event.key === 'End'
+                          ? 'annotations'
+                          : tab === 'properties'
+                            ? 'annotations'
+                            : 'properties';
+                    selectTab(next);
+                    document.getElementById(`right-tab-${next}`)?.focus();
+                  }}
+                >
+                  {tab === 'properties' ? t('Properties') : t('Annotations')}
+                </button>
+              ))}
+              {rightTab === 'properties' && <SaveHint snapshot={snapshot} />}
+            </div>
+            <div
+              className="annotation-tabpanel"
+              role="tabpanel"
+              id="right-content-properties"
+              aria-labelledby="right-tab-properties"
+              hidden={rightTab !== 'properties'}
+            >
+              <MotionEditor editor={editor} snapshot={snapshot} />
+              <SvgEditor editor={editor} snapshot={snapshot} />
+              <ImageAssets config={config} editor={editor} snapshot={snapshot} />
+              <Inspector
+                editor={editor}
+                snapshot={snapshot}
+                styleScope={styleScope}
+                hasHeader={false}
+              />
+            </div>
+            <div
+              className="annotation-tabpanel"
+              role="tabpanel"
+              id="right-content-annotations"
+              aria-labelledby="right-tab-annotations"
+              hidden={rightTab !== 'annotations'}
+            >
+              {snapshot.connection === 'ready' && (
+                <PreviewAccess onChange={setSharingPreview} sharing={editor.sharing} />
+              )}
+              <AnnotationPanel
+                notes={annotations}
+                placing={placing}
+                canPlace={snapshot.previewReady}
+                onPlace={togglePlacing}
+                onFocus={focusAnnotation}
+                onAddToSelection={
+                  selectableRect
+                    ? () => {
+                        void composeAnnotation(
+                          {
+                            x: selectableRect.x + selectableRect.width / 2,
+                            y: selectableRect.y + selectableRect.height / 2,
+                          },
+                          previewViewport,
+                          selection,
+                        );
+                      }
+                    : undefined
+                }
+              />
+            </div>
+            <AnnotationReview
+              revision={snapshot.styleRulesRevision}
+              previewUrl={editor.previewUrl}
+              path={snapshot.previewPath}
+              previewSuffix={snapshot.previewSuffix ?? ''}
+              notes={annotations}
+              isStaged={snapshot.hasDraft}
+            />
+            {annotations.scanOpen && (
+              <InlineStyleReview
+                notes={annotations}
+                viewport={{
+                  url: snapshot.previewPath,
+                  viewportWidth: previewViewport.width,
+                  viewportHeight: previewViewport.height,
+                }}
+              />
+            )}
+          </>
+        ) : (
+          <Inspector editor={editor} snapshot={snapshot} styleScope={styleScope} />
+        )}
+      </LayoutPanel>
+    </>
+  );
+}
+
+function Editor({ editor, config }: { editor: EditorSession; config: EditorConfig }) {
+  const model = useEditorWorkspace({ editor, config });
+  const {
+    t,
+    snapshot,
+    livePreview,
+    canvas,
+    compact,
+    dock,
+    split,
+    setSplit,
+    appearance,
+    layers,
+    rightTab,
+    placing,
+    layout,
+    setLayout,
+    sizing,
+    styleScope,
+    annotations,
+    showLayers,
+    composeAnnotation,
+    focusAnnotation,
+    center,
+  } = model;
   return (
     <Theme theme={neutralTheme} mode={appearance}>
       <Layout
@@ -1732,197 +2236,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
         data-properties-dock={dock.properties}
         padding={0}
         height="fill"
-        header={
-          <LayoutHeader role="banner" className="header" hasDivider padding={0}>
-            <div className="workbench-header">
-              <IconButton
-                label={t('Layers')}
-                tooltip={t('Toggle layers')}
-                size="sm"
-                variant="ghost"
-                aria-expanded={showLayers}
-                aria-controls="layers-panel"
-                icon={<Icon icon={PanelLeft} size="sm" />}
-                onClick={() => togglePanel('layers')}
-              />
-              <strong className="wordmark">Tenaoshi</strong>
-              <CommandPalette
-                ref={palette}
-                config={config}
-                editor={editor}
-                snapshot={snapshot}
-                layout={layout}
-                openPage={(path) => canvas.current?.openPage(path) ?? false}
-                openReview={() => stagedControls.current?.openReview() ?? false}
-                setPreference={(setting) => {
-                  if (setting === 'layers' || setting === 'properties') togglePanel(setting);
-                  else if (setting === 'en' || setting === 'ja') setLanguage(setting);
-                  else setTheme(setting);
-                }}
-              />
-              <DraftRecovery
-                editor={editor}
-                notes={annotations}
-                showAnnotations={showAnnotationPanel}
-              />
-              <span className="document-tab" title={snapshot.title}>
-                <Icon icon={File} size="sm" />
-                <span>{snapshot.title}</span>
-              </span>
-              <span
-                className="connection-label"
-                data-state={snapshot.connection}
-                data-sharing={sharingPreview}
-                role="status"
-              >
-                {sharingPreview &&
-                snapshot.connection === 'ready' &&
-                !previewProblem &&
-                !snapshot.previewRetrying
-                  ? t('MCP sharing')
-                  : name}
-              </span>
-              {!compact && config.gitEnabled && config.annotationsUrl && (
-                <GitReview config={config} snapshot={snapshot} />
-              )}
-              {config.annotationsUrl && (
-                <DesignTokens
-                  impactContext={{
-                    editor,
-                    layout,
-                    path: snapshot.previewPath,
-                    width: previewViewport.width,
-                  }}
-                  allow={editor.allowToken}
-                  config={config}
-                  disabled={
-                    snapshot.connection !== 'ready' ||
-                    snapshot.saving ||
-                    snapshot.hasDraft ||
-                    !!snapshot.firstEditActive
-                  }
-                />
-              )}
-              {snapshot.direct && (
-                <button className="revoke-direct" onClick={() => editor.allowToken()}>
-                  {t(
-                    'Revoke MCP · {0} · until {1}',
-                    snapshot.direct.label,
-                    new Date(snapshot.direct.expires).toLocaleTimeString(),
-                  )}
-                </button>
-              )}
-              {config.annotationsUrl &&
-                !snapshot.firstEditActive &&
-                snapshot.selection &&
-                /\.[jt]sx:/i.test(snapshot.selection.source) && (
-                  <JsxTools editor={editor} config={config} />
-                )}
-              <div className="change-tools" role="group" aria-label={t('History')}>
-                <IconButton
-                  label={t('Undo')}
-                  tooltip={t('Undo last source change')}
-                  size="sm"
-                  variant="ghost"
-                  aria-keyshortcuts="Meta+Z Control+Z"
-                  isDisabled={!!historyCommandBlock(snapshot, 'undo')}
-                  icon={<Icon icon={Undo2} size="sm" />}
-                  onClick={() => void editor.changeHistory('undo')}
-                />
-                <IconButton
-                  label={t('Redo')}
-                  tooltip={t('Redo last source change')}
-                  size="sm"
-                  variant="ghost"
-                  aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y"
-                  isDisabled={!!historyCommandBlock(snapshot, 'redo')}
-                  icon={<Icon icon={Redo2} size="sm" />}
-                  onClick={() => void editor.changeHistory('redo')}
-                />
-                {!snapshot.firstEditActive && <HistoryPanel editor={editor} snapshot={snapshot} />}
-              </div>
-              <StagedControls
-                ref={stagedControls}
-                impactContext={{
-                  editor,
-                  layout,
-                  path: snapshot.previewPath,
-                  width: previewViewport.width,
-                }}
-                editor={editor}
-                controller={editor.staged}
-                disabled={
-                  snapshot.connection !== 'ready' ||
-                  !snapshot.previewReady ||
-                  !!snapshot.reconcilingPreview ||
-                  snapshot.saving
-                }
-                guide={firstEdit.review}
-              />
-              {(snapshot.connection === 'disconnected' || previewProblem) && (
-                <Button size="sm" label={t('Retry preview')} onClick={editor.retryPreview} />
-              )}
-              {((snapshot.connection === 'disconnected' && !snapshot.reconnecting) ||
-                (previewProblem && !snapshot.previewRetrying)) && (
-                <span role="status">{t('Check Project Health for recovery details.')}</span>
-              )}
-              <WatchAst
-                editor={editor}
-                snapshot={snapshot}
-                annotations={annotations.annotations}
-                open={watchingSource}
-                setOpen={setWatchingSource}
-                impactContext={{
-                  editor,
-                  layout,
-                  path: snapshot.previewPath,
-                  width: previewViewport.width,
-                }}
-              />
-              <ProjectHealth editor={editor} snapshot={snapshot} sharing={sharingPreview} />
-              <WorkspaceLayoutPicker arrangement={arrangement} apply={applyArrangement} />
-              <WhatsNew
-                token={config.token}
-                openAnnotations={config.annotationsUrl ? showAnnotationPanel : undefined}
-                openHelp={firstEdit.openHelp}
-              />
-              {firstEdit.helpDialog}
-              <select
-                aria-label={t('Editor language')}
-                value={language}
-                onChange={(e) => setLanguage(e.target.value === 'ja' ? 'ja' : 'en')}
-              >
-                <option value="en" lang="en">
-                  English
-                </option>
-                <option value="ja" lang="ja">
-                  日本語
-                </option>
-              </select>
-              <select
-                aria-label={t('Editor appearance')}
-                value={theme}
-                onChange={(e) => setTheme(e.target.value)}
-              >
-                <option value="light">{t('Light')}</option>
-                <option value="dark">{t('Dark')}</option>
-                <option value="system">{t('System')}</option>
-              </select>
-              <IconButton
-                label={t('Properties')}
-                tooltip={t('Toggle properties')}
-                size="sm"
-                variant="ghost"
-                aria-expanded={showProperties}
-                aria-controls="properties-panel"
-                icon={<Icon icon={PanelRight} size="sm" />}
-                onClick={() => togglePanel('properties')}
-              />
-            </div>
-            {firstEdit.panel}
-            <ToiHost />
-          </LayoutHeader>
-        }
+        header={<EditorHeader model={model} />}
         start={
           <>
             <LayoutPanel
@@ -1989,7 +2303,7 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
                   {livePreview.blockerNotice}
                 </>
               }
-              onViewportChange={setPreviewViewport}
+              sizing={sizing}
               annotations={
                 config.annotationsUrl && rightTab === 'annotations'
                   ? {
@@ -2007,140 +2321,238 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
             {livePreview.pane}
           </div>
         }
-        end={
-          <>
-            {showProperties && !compact && (
-              <ResizeHandle
-                className="properties-dock-handle"
-                resizable={properties.props}
-                label={t('Resize properties panel')}
-                isReversed={dock.properties === 'right'}
-                isAlwaysVisible={false}
-                pillPlacement="center"
-              />
-            )}
-            <LayoutPanel
-              className="properties-panel workbench-panel"
-              id="properties-panel"
-              hidden={!showProperties}
-              padding={0}
-              hasDivider
-              isScrollable={false}
-              role="complementary"
-              label={t('Properties panel')}
-              resizable={compact ? undefined : properties.props}
-            >
-              {config.annotationsUrl ? (
-                <>
-                  <div className="annotation-tabs" role="tablist" aria-label={t('Right panel')}>
-                    {(['properties', 'annotations'] as const).map((tab) => (
-                      <button
-                        type="button"
-                        key={tab}
-                        id={`right-tab-${tab}`}
-                        className="annotation-tab"
-                        role="tab"
-                        aria-selected={rightTab === tab}
-                        aria-controls={`right-content-${tab}`}
-                        tabIndex={rightTab === tab ? 0 : -1}
-                        onClick={() => selectTab(tab)}
-                        onKeyDown={(event) => {
-                          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key))
-                            return;
-                          event.preventDefault();
-                          const next =
-                            event.key === 'Home'
-                              ? 'properties'
-                              : event.key === 'End'
-                                ? 'annotations'
-                                : tab === 'properties'
-                                  ? 'annotations'
-                                  : 'properties';
-                          selectTab(next);
-                          document.getElementById(`right-tab-${next}`)?.focus();
-                        }}
-                      >
-                        {tab === 'properties' ? t('Properties') : t('Annotations')}
-                      </button>
-                    ))}
-                    {rightTab === 'properties' && <SaveHint snapshot={snapshot} />}
-                  </div>
-                  <div
-                    className="annotation-tabpanel"
-                    role="tabpanel"
-                    id="right-content-properties"
-                    aria-labelledby="right-tab-properties"
-                    hidden={rightTab !== 'properties'}
-                  >
-                    <MotionEditor editor={editor} snapshot={snapshot} />
-                    <SvgEditor editor={editor} snapshot={snapshot} />
-                    <ImageAssets config={config} editor={editor} snapshot={snapshot} />
-                    <Inspector
-                      editor={editor}
-                      snapshot={snapshot}
-                      styleScope={styleScope}
-                      hasHeader={false}
-                    />
-                  </div>
-                  <div
-                    className="annotation-tabpanel"
-                    role="tabpanel"
-                    id="right-content-annotations"
-                    aria-labelledby="right-tab-annotations"
-                    hidden={rightTab !== 'annotations'}
-                  >
-                    {snapshot.connection === 'ready' && (
-                      <PreviewAccess onChange={setSharingPreview} sharing={editor.sharing} />
-                    )}
-                    <AnnotationPanel
-                      notes={annotations}
-                      placing={placing}
-                      canPlace={snapshot.previewReady}
-                      onPlace={togglePlacing}
-                      onFocus={focusAnnotation}
-                      onAddToSelection={
-                        selectableRect
-                          ? () => {
-                              void composeAnnotation(
-                                {
-                                  x: selectableRect.x + selectableRect.width / 2,
-                                  y: selectableRect.y + selectableRect.height / 2,
-                                },
-                                previewViewport,
-                                selection,
-                              );
-                            }
-                          : undefined
-                      }
-                    />
-                  </div>
-                  <AnnotationReview
-                    revision={snapshot.styleRulesRevision}
-                    previewUrl={editor.previewUrl}
-                    path={snapshot.previewPath}
-                    previewSuffix={snapshot.previewSuffix ?? ''}
-                    notes={annotations}
-                    isStaged={snapshot.hasDraft}
-                  />
-                  {annotations.scanOpen && (
-                    <InlineStyleReview
-                      notes={annotations}
-                      viewport={{
-                        url: snapshot.previewPath,
-                        viewportWidth: previewViewport.width,
-                        viewportHeight: previewViewport.height,
-                      }}
-                    />
-                  )}
-                </>
-              ) : (
-                <Inspector editor={editor} snapshot={snapshot} styleScope={styleScope} />
-              )}
-            </LayoutPanel>
-          </>
-        }
+        end={<EditorProperties model={model} />}
       />
     </Theme>
+  );
+}
+
+function ComparisonBoards({ model }: { model: CanvasModel }) {
+  const {
+    boards,
+    activeValue,
+    boardRevision,
+    scale,
+    position,
+    layout,
+    moveControl,
+    checkScheme,
+    busy,
+    applyLayout,
+    changePreset,
+  } = model;
+  return (
+    <>
+      {boards
+        .filter((board) => board.value !== activeValue)
+        .map((board) => (
+          <div
+            key={board.value + ':' + boardRevision}
+            className="artboard-group comparison-board"
+            style={{
+              width: board.width * scale,
+              order: board.order,
+              ...position(board.order),
+            }}
+          >
+            <div className="artboard-label" aria-hidden={!layout}>
+              {moveControl(board.order)}
+              <span>{board.label}</span>
+              <span className="viewport-size">
+                {layout ? board.width + ' × ' + board.height : board.width}
+              </span>
+            </div>
+            <div className="artboard" style={{ height: board.height * scale }}>
+              {/* A mounted iframe's src change would add a shared history entry. */}
+              <iframe
+                key={board.url}
+                // The bridge requires scripts and a real origin. This limits forms and popups,
+                // but cannot isolate a trusted same-origin preview from the editor.
+                // react-doctor-disable-next-line react-doctor/iframe-missing-sandbox
+                sandbox="allow-scripts allow-same-origin"
+                data-comparison-preview
+                inert
+                tabIndex={-1}
+                aria-hidden="true"
+                title={board.label + ' comparison'}
+                src={board.url}
+                onLoad={(e) => checkScheme(e.currentTarget, board.order, board.scheme)}
+                style={{
+                  width: board.width,
+                  height: board.height,
+                  colorScheme: board.scheme === 'system' ? undefined : board.scheme,
+                  transform: 'scale(' + scale + ')',
+                }}
+              />
+            </div>
+            <button
+              type="button"
+              className="comparison-select"
+              aria-label={'Edit ' + board.label + ' artboard'}
+              title={'Edit ' + board.label + ' · ' + board.width + ' px'}
+              disabled={!!layout && busy}
+              onClick={() =>
+                layout
+                  ? applyLayout({ ...layout, active: board.order }, false)
+                  : changePreset(board.value)
+              }
+            />
+          </div>
+        ))}
+    </>
+  );
+}
+
+function ProjectTools({ model }: { model: EditorWorkspace }) {
+  const { compact, config, snapshot, editor, layout, previewViewport, t } = model;
+  return (
+    <>
+      {!compact && config.gitEnabled && config.annotationsUrl && (
+        <GitReview config={config} snapshot={snapshot} />
+      )}
+      {config.annotationsUrl && (
+        <DesignTokens
+          impactContext={{
+            editor,
+            layout,
+            path: snapshot.previewPath,
+            width: previewViewport.width,
+          }}
+          allow={editor.allowToken}
+          config={config}
+          disabled={
+            snapshot.connection !== 'ready' ||
+            snapshot.saving ||
+            snapshot.hasDraft ||
+            !!snapshot.firstEditActive
+          }
+        />
+      )}
+      {snapshot.direct && (
+        <button className="revoke-direct" onClick={() => editor.allowToken()}>
+          {t(
+            'Revoke MCP · {0} · until {1}',
+            snapshot.direct.label,
+            new Date(snapshot.direct.expires).toLocaleTimeString(),
+          )}
+        </button>
+      )}
+      {config.annotationsUrl &&
+        !snapshot.firstEditActive &&
+        snapshot.selection &&
+        /\.[jt]sx:/i.test(snapshot.selection.source) && (
+          <JsxTools editor={editor} config={config} />
+        )}
+    </>
+  );
+}
+
+function canvasGeometry(
+  previewUrl: string,
+  snapshot: Snapshot,
+  layout: PageLayout | null,
+  viewport: CanvasProps['viewport'],
+  sizing: CanvasProps['sizing'],
+  compareWidths: boolean,
+  verticalComparison: boolean,
+) {
+  const { preset, width, height, presets } = sizing;
+  const comparing = !!layout || compareWidths;
+  const mirrorUrl = comparisonUrl(previewUrl, snapshot.previewPath, snapshot.previewSuffix);
+  const boards = layout
+    ? layout.pages.map((page, order) => ({
+        order,
+        width: page.width,
+        height: page.height ?? viewport.height,
+        scheme: page.scheme,
+        label: page.path,
+        value: String(order),
+        url: comparisonUrl(previewUrl, page.path),
+      }))
+    : comparing
+      ? responsiveBoards(viewport.width, preset.value, width, presets).map((board) => ({
+          ...board,
+          height,
+          scheme: undefined,
+          url: mirrorUrl,
+        }))
+      : [];
+  const positions = layout ? boardPositions(layout.pages, viewport.height) : [];
+  const totalWidth = layout
+    ? Math.max(...positions.map((p) => p.x + p.width))
+    : verticalComparison
+      ? Math.max(...boards.map((board) => board.width))
+      : comparing
+        ? boards.reduce((sum, board) => sum + board.width, 0)
+        : width;
+  const totalHeight = layout
+    ? Math.max(...positions.map((p) => p.y + p.height))
+    : verticalComparison
+      ? height * boards.length
+      : height;
+  const gaps = compareWidths && !layout ? boardGap * (boards.length - 1) : 0;
+
+  return { boards, positions, totalWidth, totalHeight, gaps };
+}
+
+function connectionStatus(snapshot: Snapshot, t: ReturnType<typeof useMessages>) {
+  const previewProblem = previewFailure(snapshot);
+  if (snapshot.saving) return { previewProblem, name: t('Saving…') };
+  if (snapshot.connection === 'ready') {
+    if (previewProblem) return { previewProblem, name: t(previewProblem) };
+    return {
+      previewProblem,
+      name: snapshot.previewRetrying ? t('Reconnecting preview…') : t('Ready'),
+    };
+  }
+  if (snapshot.reconnecting) return { previewProblem, name: t('Reconnecting editor…') };
+  return {
+    previewProblem,
+    name: snapshot.connection === 'connecting' ? t('Connecting…') : t('Disconnected'),
+  };
+}
+
+function previewFailure(snapshot: Snapshot) {
+  if (snapshot.previewIssue === 'build') return 'Preview build or runtime error';
+  if (snapshot.previewIssue === 'timeout') return 'Preview is not responding';
+  if (snapshot.previewIssue === 'connection') return 'Preview server disconnected';
+}
+
+function ActiveBoardLabel({ model }: { model: CanvasModel }) {
+  const { layout, moveControl, activePage, snapshot, comparing, preset, width, height } = model;
+  return (
+    <div className="artboard-label">
+      {layout && moveControl(layout.active)}
+      <span>
+        {activePage
+          ? snapshot.previewReady
+            ? snapshot.previewPath
+            : activePage.path
+          : comparing
+            ? preset.label
+            : snapshot.title}
+      </span>
+      <span className="viewport-size">{comparing && !layout ? width : width + ' × ' + height}</span>
+    </div>
+  );
+}
+
+function ConnectionLabel({ model }: { model: EditorWorkspace }) {
+  const { snapshot, sharingPreview, previewProblem, t, name } = model;
+  return (
+    <span
+      className="connection-label"
+      data-state={snapshot.connection}
+      data-sharing={sharingPreview}
+      role="status"
+    >
+      {sharingPreview &&
+      snapshot.connection === 'ready' &&
+      !previewProblem &&
+      !snapshot.previewRetrying
+        ? t('MCP sharing')
+        : name}
+    </span>
   );
 }
 

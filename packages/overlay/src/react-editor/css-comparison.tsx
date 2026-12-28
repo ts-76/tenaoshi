@@ -239,6 +239,9 @@ export function Comparison({
               <strong>{t(label)}</strong>
               <div style={{ width: width * scale, height: 800 * scale, overflow: 'hidden' }}>
                 <iframe
+                  // The bridge requires scripts and a real origin. This limits forms and popups,
+                  // but cannot isolate a trusted same-origin preview from the editor.
+                  // react-doctor-disable-next-line react-doctor/iframe-missing-sandbox
                   sandbox="allow-scripts allow-same-origin"
                   title={label + (jsx ? ' JSX' : ' CSS')}
                   inert
