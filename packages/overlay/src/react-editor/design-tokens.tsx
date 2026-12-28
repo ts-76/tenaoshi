@@ -1,6 +1,6 @@
 import { PageImpact, type ImpactContext } from './page-impact.js';
 import { useMessages, detailError } from './language.js';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
 import { IconButton } from '@astryxdesign/core/IconButton';
@@ -67,9 +67,12 @@ function MigrationFields({
 }) {
   const t = useMessages();
   const literal = scan.migrations.find((item) => item.id === target);
-  const choices = literal
-    ? scan.definitions.filter((d) => d.id && scan.choices[literal.key].includes(d.id))
-    : [];
+  const eligible = literal && scan.choices[literal.key];
+  const choices = useMemo(() => {
+    if (!eligible?.length) return [];
+    const ids = new Set(eligible);
+    return scan.definitions.filter(({ id }) => id && ids.has(id));
+  }, [scan.definitions, eligible]);
   return (
     <>
       <label>
