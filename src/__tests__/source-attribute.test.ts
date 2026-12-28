@@ -30,3 +30,20 @@ describe("an app's own data-source attributes", () => {
     expect(new Set(ids).size).toBe(2);
   });
 });
+
+test('stamps original UTF-16 positions across masked lines, skipped tags and earlier insertions', () => {
+  const source = [
+    '<template>',
+    '<!-- hidden',
+    '<div> -->',
+    '<Widget/><p data-source="api">😀</p><b/>',
+    '  <div>😀<span/></div>',
+    '</template>',
+  ].join('\r\n');
+  expect(stampHTMLTemplate(source, 'Page.vue')).toBe(
+    source
+      .replace('<b/>', '<b data-source="Page.vue:4:37"/>')
+      .replace('  <div>', '  <div data-source="Page.vue:5:3">')
+      .replace('<span/>', '<span data-source="Page.vue:5:10"/>'),
+  );
+});

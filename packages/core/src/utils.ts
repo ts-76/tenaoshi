@@ -28,14 +28,32 @@ export function formattingWhitespace(
 
 /** Whether a tag's text has the attribute itself, or a Vue binding of it, not a longer name such as `data-source-id`. */
 export function hasTagAttribute(tag: string, name: string): boolean {
+  return tagAttributePattern(name).test(tag);
+}
+
+function tagAttributePattern(name: string) {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`[\\s:]${escaped}(?=[\\s=/>]|$)`).test(tag);
+  return new RegExp(`[\\s:]${escaped}(?=[\\s=/>]|$)`);
 }
 
 /** A stamp ends in `:line:column`. An app can use the same attribute for its own values. */
 export function sourceStamp(value: unknown): string | undefined {
   return typeof value === 'string' && /:\d+:\d+(?::[a-f0-9]+)?$/i.test(value) ? value : undefined;
 }
+
+// Exclude document scaffolding so children added by scripts never inherit a body stamp.
+const unstampedTags = new Set([
+  'template',
+  'script',
+  'style',
+  'html',
+  'head',
+  'body',
+  'title',
+  'meta',
+  'link',
+  'base',
+]);
 
 export function stampHTMLTemplate(
   code: string,
@@ -46,7 +64,7 @@ export function stampHTMLTemplate(
   const revision = withRevision
     ? crypto.createHash('sha256').update(code).digest('hex')
     : undefined;
-  let cleanCode = code
+  const cleanCode = code
     .replace(/^\s*---[\s\S]*?\n---/m, (match) => ' '.repeat(match.length))
     .replace(/<!--[\s\S]*?-->/g, (match) => ' '.repeat(match.length))
     .replace(/<script[\s\S]*?<\/script>/gi, (match) => ' '.repeat(match.length))
@@ -56,29 +74,17 @@ export function stampHTMLTemplate(
 
   const tagRegex = /<([a-zA-Z][a-zA-Z0-9.-]*)/g;
   let match: RegExpExecArray | null;
-  let offset = 0;
-  let result = code;
+  const stamp = tagAttributePattern(sourceAttribute);
+  const revisionStamp = revision && tagAttributePattern(sourceAttribute + '-revision');
+  const parts: string[] = [];
+  let copied = 0;
+  let line = 1;
+  let lineStart = 0;
+  let newline = code.indexOf('\n');
 
   while ((match = tagRegex.exec(cleanCode)) !== null) {
     const tagName = match[1];
-    // Not stamped: non-visual tags, and the document scaffolding. Scripts add elements to <body>;
-    // with a stamp there, each such element would look like an authored one.
-    if (
-      [
-        'template',
-        'script',
-        'style',
-        'html',
-        'head',
-        'body',
-        'title',
-        'meta',
-        'link',
-        'base',
-      ].includes(tagName.toLowerCase())
-    ) {
-      continue;
-    }
+    if (unstampedTags.has(tagName.toLowerCase())) continue;
 
     // A component tag (`<PlanCard>`, `<Card.Header>`) is not an element. In Vue the attribute would
     // fall through to the component's root element and replace that element's own stamp.
@@ -90,26 +96,30 @@ export function stampHTMLTemplate(
     const restOfTag = cleanCode.substring(index, index + 500);
     const tagEnd = restOfTag.indexOf('>');
     const tagContent = tagEnd !== -1 ? restOfTag.substring(0, tagEnd) : restOfTag;
-    if (hasTagAttribute(tagContent, sourceAttribute)) {
+    if (stamp.test(tagContent)) {
       continue;
     }
 
-    const prefix = code.substring(0, index);
-    const lines = prefix.split('\n');
-    const line = lines.length;
-    const col = lines[lines.length - 1].length + 1;
+    // Masked blocks preserve offsets but replace newlines. Track positions
+    // in the original source independently of the inserted attributes.
+    while (newline !== -1 && newline < index) {
+      line++;
+      lineStart = newline + 1;
+      newline = code.indexOf('\n', lineStart);
+    }
+    const col = index - lineStart + 1;
 
     const sourceAttrVal =
       ` ${sourceAttribute}="${filepath}:${line}:${col}"` +
-      (revision && !hasTagAttribute(tagContent, sourceAttribute + '-revision')
+      (revisionStamp && !revisionStamp.test(tagContent)
         ? ` ${sourceAttribute}-revision="${revision}"`
         : '');
     const insertPos = index + 1 + tagName.length;
-    const adjustedPos = insertPos + offset;
-
-    result = result.substring(0, adjustedPos) + sourceAttrVal + result.substring(adjustedPos);
-    offset += sourceAttrVal.length;
+    parts.push(code.slice(copied, insertPos), sourceAttrVal);
+    copied = insertPos;
   }
 
-  return result;
+  if (!copied) return code;
+  parts.push(code.slice(copied));
+  return parts.join('');
 }
