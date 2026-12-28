@@ -266,12 +266,17 @@ async function runAcceptance() {
   await tokens.getByLabel('New value').fill('#443322');
   await tokens.getByRole('button', { name: 'Review change' }).click();
   const applyToken = tokens.getByRole('button', { name: 'Apply change', exact: true });
+  const tokenDiff = tokens.getByLabel('Diff for tokens.css');
   await applyToken.waitFor();
+  await tokenDiff.waitFor();
+  assert.match(await tokenDiff.innerText(), /#443322/);
   await tokens.getByLabel('New value').fill('#445566');
   await applyToken.waitFor({ state: 'hidden' });
-  await tokens.getByLabel('Diff for tokens.css').waitFor({ state: 'hidden' });
+  await tokenDiff.waitFor({ state: 'hidden' });
   assert.equal(await readFile(tokensFile, 'utf8'), tokenCss);
   await tokens.getByRole('button', { name: 'Review change' }).click();
+  await tokenDiff.waitFor();
+  assert.match(await tokenDiff.innerText(), /#445566/);
   await tokens.getByRole('button', { name: 'Compare page', exact: true }).click();
   const impact = tokens.locator('.impact-page');
   await impact.locator('.css-pair').waitFor();
