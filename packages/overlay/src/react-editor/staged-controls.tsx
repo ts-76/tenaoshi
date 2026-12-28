@@ -1,3 +1,4 @@
+import { diffRows } from './review-rows.js';
 import { PageImpact, type ImpactContext } from './page-impact.js';
 import { useMessages, notice } from './language.js';
 import { SharedImpact } from './shared-impact.js';
@@ -63,21 +64,24 @@ export function SourceDiff({ files }: { files: SourcePreviewFile[] }) {
       {error === file && <p role="alert">{t('Select the diff and copy manually.')}</p>}
       <pre tabIndex={0} aria-label={t('Diff for {0}', file)}>
         <code>
-          {hunks.map(({ beforeStart, afterStart, lines }) => (
-            <span className="source-diff-hunk" key={`${beforeStart}-${afterStart}`}>
-              <span className="source-diff-range">
-                @@ -{beforeStart} +{afterStart} @@
-              </span>
-              {lines.map(({ kind, text }, index) => (
-                <span className="source-diff-line" key={index} data-kind={kind}>
-                  <span className="source-diff-sign">
-                    {kind === 'add' ? '+' : kind === 'remove' ? '−' : ' '}
-                  </span>
-                  {text}
+          {hunks.map((hunk) => {
+            const { beforeStart, afterStart } = hunk;
+            return (
+              <span className="source-diff-hunk" key={`${beforeStart}-${afterStart}`}>
+                <span className="source-diff-range">
+                  @@ -{beforeStart} +{afterStart} @@
                 </span>
-              ))}
-            </span>
-          ))}
+                {diffRows(hunk).map(({ kind, text, key }) => (
+                  <span className="source-diff-line" key={key} data-kind={kind}>
+                    <span className="source-diff-sign">
+                      {kind === 'add' ? '+' : kind === 'remove' ? '−' : ' '}
+                    </span>
+                    {text}
+                  </span>
+                ))}
+              </span>
+            );
+          })}
         </code>
       </pre>
     </section>
