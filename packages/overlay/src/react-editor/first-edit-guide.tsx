@@ -140,6 +140,45 @@ function activeStep(
   return review.files.length ? 'compare' : 'noChange';
 }
 
+const startLabels = { new: 'start', active: 'resume', paused: 'resume', done: 'restart' } as const;
+
+function guideHistoryChanged(snapshot: EditorSnapshot, receipt?: HistoryReceipt) {
+  const currentEntry = snapshot.history?.stack[snapshot.history.currentIndex];
+  return !!(
+    snapshot.history &&
+    (snapshot.history.revision !== receipt?.revision || currentEntry?.id !== receipt?.entryId)
+  );
+}
+
+function guidePanel(
+  snapshot: EditorSnapshot,
+  draft: ReturnType<EditorSession['staged']['getSnapshot']>,
+  progress: Progress,
+  showCompletion: boolean,
+  playground: boolean,
+) {
+  const active = !!draft.guide;
+  const { receipt } = progress;
+  const historyChanged = guideHistoryChanged(snapshot, receipt);
+  const step = active
+    ? activeStep(snapshot, draft, !!receipt, historyChanged)
+    : progress.status === 'done'
+      ? 'done'
+      : 'intro';
+
+  const exitLabel =
+    progress.status === 'done' || (active && receipt)
+      ? 'finish'
+      : active && draft.count
+        ? 'skipDraft'
+        : 'skip';
+  const files = active && draft.review.status === 'ready' ? draft.review.files : [];
+  const activeElsewhere = !active && draft.count > 0;
+  const show = active || showCompletion || (playground && progress.status === 'new');
+
+  return { step, exitLabel, files, active, activeElsewhere, show, historyChanged } as const;
+}
+
 export function useFirstEditGuide({
   editor,
   snapshot,
@@ -161,7 +200,6 @@ export function useFirstEditGuide({
   const [undoFailed, setUndoFailed] = useState(false);
   const [showCompletion, setShowCompletion] = useState(false);
   const help = useRef<HTMLDialogElement>(null);
-  const helpTitleId = useId();
   const guideTitleId = useId();
 
   function remember(next: Progress) {
@@ -179,15 +217,15 @@ export function useFirstEditGuide({
   }, [key, staged]);
 
   const { receipt } = progress;
-  const active = Boolean(draft.guide);
-  const currentEntry = snapshot.history?.stack[snapshot.history.currentIndex];
-  const historyChanged =
-    snapshot.history &&
-    (snapshot.history.revision !== receipt?.revision || currentEntry?.id !== receipt?.entryId);
-  const kind = config.playground ? text.playground : text.project;
-  const activeElsewhere = !active && draft.count > 0;
-  const show = active || showCompletion || (config.playground && progress.status === 'new');
+  const { step, exitLabel, files, active, activeElsewhere, show, historyChanged } = guidePanel(
+    snapshot,
+    draft,
+    progress,
+    showCompletion,
+    !!config.playground,
+  );
 
+  const kind = config.playground ? text.playground : text.project;
   function start() {
     if (snapshot.saving || !staged.startGuide(Boolean(receipt))) return;
     editor.setInsertTool(null);
@@ -214,76 +252,56 @@ export function useFirstEditGuide({
     }
   }
 
-  let instruction = text.intro;
-  let action = null;
-  if (active) {
-    const step = activeStep(snapshot, draft, !!receipt, !!historyChanged);
-    instruction = text[step];
-    if (step === 'saved') {
-      action = (
-        <Button
-          label={text.undo}
-          size="sm"
-          isDisabled={snapshot.saving || !snapshot.history || snapshot.interacting}
-          onClick={() => void undo()}
-        />
-      );
-    } else if (step === 'change' && openProperties) {
-      action = <Button label={text.properties} size="sm" onClick={openProperties} />;
-    } else if (step === 'destination') {
-      action = <Button label={text.inspect} size="sm" onClick={() => void staged.review()} />;
-    } else if (step === 'noChange') {
-      action = <Button label={text.discard} size="sm" onClick={staged.discard} />;
-    } else if (step === 'compare' || step === 'recover') {
-      action = (
-        <Button label={text.review} size="sm" isDisabled={draft.applying} onClick={openReview} />
-      );
+  function renderAction() {
+    switch (step) {
+      case 'intro':
+        return (
+          <Button
+            label={text.start}
+            size="sm"
+            isDisabled={snapshot.saving || activeElsewhere}
+            onClick={start}
+          />
+        );
+      case 'saved':
+        return (
+          <Button
+            label={text.undo}
+            size="sm"
+            isDisabled={snapshot.saving || !snapshot.history || snapshot.interacting}
+            onClick={() => void undo()}
+          />
+        );
+      case 'change':
+        return openProperties ? (
+          <Button label={text.properties} size="sm" onClick={openProperties} />
+        ) : null;
+      case 'destination':
+        return <Button label={text.inspect} size="sm" onClick={() => void staged.review()} />;
+      case 'noChange':
+        return <Button label={text.discard} size="sm" onClick={staged.discard} />;
+      case 'compare':
+      case 'recover':
+        return (
+          <Button label={text.review} size="sm" isDisabled={draft.applying} onClick={openReview} />
+        );
+      default:
+        return null;
     }
-  } else if (progress.status === 'done') {
-    instruction = text.done;
-  } else {
-    action = (
-      <Button
-        label={text.start}
-        size="sm"
-        isDisabled={snapshot.saving || activeElsewhere}
-        onClick={start}
-      />
-    );
   }
 
   return {
     openHelp: () => help.current?.showModal(),
     helpDialog: (
-      <dialog ref={help} className="staged-dialog first-edit-help" aria-labelledby={helpTitleId}>
-        <h2 id={helpTitleId}>{text.help}</h2>
-        <p>
-          <strong>{text.title}</strong> · {kind}
-        </p>
-        <p>{activeElsewhere ? text.draft : text.intro}</p>
-        <footer>
-          {!active && (
-            <Button
-              label={
-                progress.status === 'paused' || progress.status === 'active'
-                  ? text.resume
-                  : progress.status === 'done'
-                    ? text.restart
-                    : text.start
-              }
-              size="sm"
-              isDisabled={activeElsewhere || snapshot.saving}
-              onClick={start}
-            />
-          )}
-          <Button
-            label={text.close}
-            size="sm"
-            variant="ghost"
-            onClick={() => help.current?.close()}
-          />
-        </footer>
-      </dialog>
+      <GuideHelp
+        help={help}
+        kind={kind}
+        status={progress.status}
+        active={active}
+        activeElsewhere={activeElsewhere}
+        saving={snapshot.saving}
+        start={start}
+      />
     ),
     panel: show && (
       <section className="first-edit-guide" aria-labelledby={guideTitleId}>
@@ -291,25 +309,18 @@ export function useFirstEditGuide({
           <h2 id={guideTitleId}>
             {text.title} <small>{kind}</small>
           </h2>
-          <p role="status">{activeElsewhere ? text.draft : instruction}</p>
-          {active && draft.review.status === 'ready' && draft.review.files.length > 0 && (
+          <p role="status">{activeElsewhere ? text.draft : text[step]}</p>
+          {files.length > 0 && (
             <p>
-              {text.destinations}{' '}
-              <code>{draft.review.files.map(({ file }) => file).join(', ')}</code>
+              {text.destinations} <code>{files.map(({ file }) => file).join(', ')}</code>
             </p>
           )}
           {undoFailed && snapshot.actionError && <p role="alert">{notice(snapshot.actionError)}</p>}
         </div>
         <div className="first-edit-actions">
-          {action}
+          {renderAction()}
           <Button
-            label={
-              progress.status === 'done' || (active && receipt)
-                ? text.finish
-                : draft.guide && draft.count
-                  ? text.skipDraft
-                  : text.skip
-            }
+            label={text[exitLabel]}
             size="sm"
             variant="ghost"
             isDisabled={draft.applying || snapshot.saving}
@@ -328,4 +339,50 @@ export function useFirstEditGuide({
       },
     },
   };
+}
+
+function GuideHelp({
+  help,
+  kind,
+  status,
+  active,
+  activeElsewhere,
+  saving,
+  start,
+}: {
+  help: React.RefObject<HTMLDialogElement | null>;
+  kind: string;
+  status: Progress['status'];
+  active: boolean;
+  activeElsewhere: boolean;
+  saving: boolean;
+  start(): void;
+}) {
+  const helpTitleId = useId();
+  const text = messages[useLanguage()];
+  return (
+    <dialog ref={help} className="staged-dialog first-edit-help" aria-labelledby={helpTitleId}>
+      <h2 id={helpTitleId}>{text.help}</h2>
+      <p>
+        <strong>{text.title}</strong> · {kind}
+      </p>
+      <p>{activeElsewhere ? text.draft : text.intro}</p>
+      <footer>
+        {!active && (
+          <Button
+            label={text[startLabels[status]]}
+            size="sm"
+            isDisabled={activeElsewhere || saving}
+            onClick={start}
+          />
+        )}
+        <Button
+          label={text.close}
+          size="sm"
+          variant="ghost"
+          onClick={() => help.current?.close()}
+        />
+      </footer>
+    </dialog>
+  );
 }

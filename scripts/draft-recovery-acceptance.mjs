@@ -702,13 +702,16 @@ try {
   });
   assert.equal(await firstLayer.inputValue(), '');
   assert.equal(await secondLayer.inputValue(), '');
-  await firstLayer.selectOption(
-    await firstLayer.getByRole('option', { name: /First twin/ }).getAttribute('value'),
-  );
+  const firstId = await firstLayer
+    .getByRole('option', { name: /First twin/ })
+    .getAttribute('value');
+  await firstLayer.selectOption(firstId);
   assert.ok(await secondLayer.getByRole('option', { name: /First twin/ }).isDisabled());
   await secondLayer.selectOption(
     await secondLayer.getByRole('option', { name: /Second twin/ }).getAttribute('value'),
   );
+  assert.equal(await firstLayer.inputValue(), firstId);
+  assert.ok(await firstLayer.getByRole('option', { name: /Second twin/ }).isDisabled());
   await twinDialog.getByRole('button', { name: 'Restore draft', exact: true }).click();
   await twinDialog.waitFor({ state: 'hidden' });
   for (const [name, value] of [

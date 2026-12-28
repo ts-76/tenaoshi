@@ -1,5 +1,9 @@
 import { expect, test } from 'vite-plus/test';
-import { createStagedChanges } from '../../packages/overlay/src/react-editor/staged.js';
+import {
+  createStagedChanges,
+  stagedEditKey,
+  type StagedEdit,
+} from '../../packages/overlay/src/react-editor/staged.js';
 
 test('a replacement at the same coordinates does not receive text during conflict recovery', async () => {
   const messages: object[] = [];
@@ -83,4 +87,21 @@ test('a clean review retries skipped text replay once against the latest rendere
   const count = messages.length;
   await draft.review();
   expect(messages).toHaveLength(count);
+});
+
+test('recovered CSS edits follow the declaration across value changes and distinguish scopes', () => {
+  const key = (property: string, value: string, media: string | null = null) => {
+    const edit: StagedEdit = {
+      file: 'card.css',
+      line: 1,
+      column: 1,
+      expectedDigest: 'base',
+      change: { type: 'css-rule', value: { selector: '.card', property, value, media } },
+    };
+    return stagedEditKey(edit);
+  };
+  const width = key('width', '160px');
+  expect(key('width', '175px')).toBe(width);
+  expect(key('height', '160px')).not.toBe(width);
+  expect(key('width', '160px', '(max-width: 480px)')).not.toBe(width);
 });

@@ -108,6 +108,33 @@ export interface StagedSnapshot {
   guide?: 'editing' | 'saved';
 }
 
+export function stagedEditKey(edit: StagedEdit, kind = edit.change.type) {
+  const { change } = edit;
+  const scope =
+    change.type === 'css-rule'
+      ? [change.value.selector, change.value.media, change.value.property]
+      : change.type === 'style' && change.authoringRepresentation === 'tailwind'
+        ? [
+            'tailwind',
+            change.breakpoint,
+            change.pseudoState,
+            change.variant?.group,
+            change.variant?.option,
+            change.cvaTarget?.kind,
+            change.cvaTarget?.definition,
+            change.cvaTarget?.dependencies,
+            change.cvaTarget?.imports,
+          ]
+        : change.type === 'stylex'
+          ? [change.variable, change.key, change.condition?.pseudo, change.condition?.media]
+          : change.type === 'append-class'
+            ? [change.value]
+            : change.type === 'append-module-class'
+              ? [change.value.binding, change.value.key]
+              : [];
+  return JSON.stringify([edit.file, edit.line, edit.column, kind, ...scope]);
+}
+
 export function createStagedChanges(options: {
   postToPreview(message: object, mirror?: boolean): void;
   capture(draftId: string, files: { filePath: string; expectedDigest: string }[]): void;
@@ -197,33 +224,6 @@ export function createStagedChanges(options: {
     }
   }
 
-  function keyOf(edit: StagedEdit, kind = edit.change.type) {
-    const { change } = edit;
-    const scope =
-      change.type === 'css-rule'
-        ? [change.value.selector, change.value.media, change.value.property]
-        : change.type === 'style' && change.authoringRepresentation === 'tailwind'
-          ? [
-              'tailwind',
-              change.breakpoint,
-              change.pseudoState,
-              change.variant?.group,
-              change.variant?.option,
-              change.cvaTarget?.kind,
-              change.cvaTarget?.definition,
-              change.cvaTarget?.dependencies,
-              change.cvaTarget?.imports,
-            ]
-          : change.type === 'stylex'
-            ? [change.variable, change.key, change.condition?.pseudo, change.condition?.media]
-            : change.type === 'append-class'
-              ? [change.value]
-              : change.type === 'append-module-class'
-                ? [change.value.binding, change.value.key]
-                : [];
-    return JSON.stringify([edit.file, edit.line, edit.column, kind, ...scope]);
-  }
-
   function stageMany(
     entries: {
       edit: StagedEdit;
@@ -245,7 +245,7 @@ export function createStagedChanges(options: {
           );
         }
       }
-      const key = keyOf(edit);
+      const key = stagedEditKey(edit);
       const existing = next.get(key);
       const change = edit.change;
       let nextChange = change;
@@ -413,7 +413,7 @@ export function createStagedChanges(options: {
     variant?: Variant,
     cvaTarget?: CvaEditTarget,
   ) {
-    const key = keyOf({
+    const key = stagedEditKey({
       ...edit,
       expectedDigest: '',
       change: {
@@ -435,7 +435,7 @@ export function createStagedChanges(options: {
     source: Pick<StylexChange, 'variable' | 'key'>,
     condition: StylexChange['condition'],
   ) {
-    const key = keyOf({
+    const key = stagedEditKey({
       ...edit,
       expectedDigest: '',
       change: { type: 'stylex', ...source, condition, styles: {} },
@@ -584,7 +584,7 @@ export function createStagedChanges(options: {
           instanceId,
           restored: true,
         }));
-        drafts.set(keyOf(draft.edit), { ...draft, targets });
+        drafts.set(stagedEditKey(draft.edit), { ...draft, targets });
       }
       persist();
       update({ mode: 'staged', review: { status: 'stale' } });
