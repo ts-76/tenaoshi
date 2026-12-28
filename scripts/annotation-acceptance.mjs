@@ -769,6 +769,16 @@ async function runAcceptance() {
   console.log(
     'PASS: a stale reply cannot authorize a retry, and a fresh reply recovers the approved JPEG',
   );
+  // A style or selection update can change the revision during document verification.
+  // Retry only this response. Each read must pass its own document challenge.
+  async function readChangingPreview(name) {
+    const result = await rpc(
+      'tools/call',
+      { name, arguments: {} },
+      'Preview disconnected or changed. Retry with the current selection.',
+    );
+    return result?.structuredContent;
+  }
   async function changePreviewColor(previous, color) {
     await activeFrame.evaluate((color) => {
       const style = document.createElement('style');
@@ -776,15 +786,7 @@ async function runAcceptance() {
       document.head.append(style);
     }, color);
     const next = await pollPreview(
-      // The style change can invalidate the revision during document verification.
-      async () =>
-        (
-          await rpc(
-            'tools/call',
-            { name: 'get_selection', arguments: {} },
-            'Preview disconnected or changed. Retry with the current selection.',
-          )
-        )?.structuredContent,
+      () => readChangingPreview('get_selection'),
       (current) => current && current.revision !== previous,
     );
     assert.notEqual(next.revision, previous);
@@ -904,7 +906,11 @@ async function runAcceptance() {
   await page
     .getByRole('button', { name: 'Second style', exact: true })
     .click({ modifiers: ['Shift'] });
-  const multi = (await tool('get_editor_context', {})).preview;
+  const multi = await pollPreview(
+    async () => (await readChangingPreview('get_editor_context'))?.preview,
+    (current) => current?.count === 2,
+  );
+  assert.ok(multi, 'Expected a verified preview after extending the selection');
   assert.equal(multi.count, 2);
   assert.match(await failure('inspect_css_property', cssArgs), /Stale/);
   assert.match(await failure('compare_selected_styles', { revision: restored.revision }), /Stale/);
