@@ -282,6 +282,92 @@ function watchDisplay(
   return { source, active, error, fallback, displayed, location, position };
 }
 
+function WatchLocationBar({
+  target,
+  pinned,
+  onPin,
+  verified,
+  mode,
+  source,
+  location,
+  position,
+}: {
+  target: WatchTarget;
+  pinned: boolean;
+  onPin(value: boolean): void;
+  verified: boolean;
+  mode: Version;
+  source?: WatchSource;
+  location?: WatchNode['location'];
+  position: string;
+}) {
+  const t = useMessages();
+  const [copied, setCopied] = useState('');
+  async function copyPosition() {
+    try {
+      await navigator.clipboard.writeText(position);
+      setCopied(position);
+    } catch {
+      setCopied('error');
+    }
+  }
+  return (
+    <>
+      <div className="watch-location">
+        {target.kind === 'css' && (
+          <strong>
+            {target.selector} · {target.property}
+          </strong>
+        )}
+        <code title={position}>{position}</code>
+        <div className="watch-actions">
+          <button
+            type="button"
+            aria-pressed={pinned}
+            disabled={!pinned && !source?.saved.node}
+            onClick={() => onPin(!pinned)}
+          >
+            {t(pinned ? 'Unpin target' : 'Pin target')}
+          </button>
+          <button type="button" disabled={!verified} onClick={() => void copyPosition()}>
+            {t(copied === position ? 'Copied' : 'Copy position')}
+          </button>
+          {mode === 'Saved' && verified && location && source && (
+            <a href={vscodeLocation(source.absolute, location.line, location.column)}>
+              {t('Open in VS Code')}
+            </a>
+          )}
+        </div>
+      </div>
+      {copied === 'error' && <p role="alert">{t('Could not copy the position.')}</p>}
+    </>
+  );
+}
+
+function LiveMeasurement({
+  impactContext,
+  live,
+  rendered,
+}: {
+  impactContext: ImpactContext;
+  live: Awaited<ReturnType<EditorSession['classImpact']>>['live'];
+  rendered: number | undefined;
+}) {
+  const t = useMessages();
+  return (
+    <p>
+      {t('Live preview')} · {impactContext.path} · {impactContext.width}px
+      {' · '}
+      {live
+        ? t(live.count === 1 ? '{0} class match' : '{0} class matches', live.count)
+        : rendered === undefined
+          ? t('Unverified')
+          : t('{0} rendered instances', rendered)}
+      {live && !live.active && ' · ' + t('Media inactive')}
+    </p>
+  );
+}
+
 function WatchDetails({
   editor,
   snapshot,
@@ -332,7 +418,6 @@ function WatchDetails({
   );
   const analysis = useWatchSource(editor, input, open && snapshot.connection === 'ready');
   const [proposalId, setProposalId] = useState<string>();
-  const [copied, setCopied] = useState('');
   const [comparing, setComparing] = useState(false);
   const { source, active, error, fallback, displayed, location, position } = watchDisplay(
     analysis,
@@ -369,44 +454,19 @@ function WatchDetails({
       ':' +
       snapshot.previewStylesRevision,
   );
-  async function copyPosition() {
-    try {
-      await navigator.clipboard.writeText(position);
-      setCopied(position);
-    } catch {
-      setCopied('error');
-    }
-  }
   return (
     <>
-      <div className="watch-location">
-        {target.kind === 'css' && (
-          <strong>
-            {target.selector} · {target.property}
-          </strong>
-        )}
-        <code title={position}>{position}</code>
-        <div className="watch-actions">
-          <button
-            type="button"
-            aria-pressed={pinned}
-            disabled={!pinned && !source?.saved.node}
-            onClick={() => onPin(!pinned)}
-          >
-            {t(pinned ? 'Unpin target' : 'Pin target')}
-          </button>
-          <button type="button" disabled={!verified} onClick={() => void copyPosition()}>
-            {t(copied === position ? 'Copied' : 'Copy position')}
-          </button>
-          {mode === 'Saved' && verified && location && source && (
-            <a href={vscodeLocation(source.absolute, location.line, location.column)}>
-              {t('Open in VS Code')}
-            </a>
-          )}
-        </div>
-      </div>
-      {copied === 'error' && <p role="alert">{t('Could not copy the position.')}</p>}
-      {mode === 'AI proposal' && !!source?.proposals.length && source.proposals.length > 1 && (
+      <WatchLocationBar
+        target={target}
+        pinned={pinned}
+        onPin={onPin}
+        verified={verified}
+        mode={mode}
+        source={source}
+        location={location}
+        position={position}
+      />
+      {mode === 'AI proposal' && source && source.proposals.length > 1 && (
         <label className="watch-version">
           {t('Proposal group')}
           <select value={active?.id} onChange={(event) => setProposalId(event.target.value)}>
@@ -434,19 +494,11 @@ function WatchDetails({
           initialDirection={showDependents ? 'dependents' : 'dependencies'}
           renderImpact={(paths) => (
             <>
-              <p>
-                {t('Live preview')} · {impactContext.path} · {impactContext.width}px
-                {' · '}
-                {cssImpact?.live
-                  ? t(
-                      cssImpact.live.count === 1 ? '{0} class match' : '{0} class matches',
-                      cssImpact.live.count,
-                    )
-                  : rendered === undefined
-                    ? t('Unverified')
-                    : t('{0} rendered instances', rendered)}
-                {cssImpact?.live && !cssImpact.live.active && ' · ' + t('Media inactive')}
-              </p>
+              <LiveMeasurement
+                impactContext={impactContext}
+                live={cssImpact?.live}
+                rendered={rendered}
+              />
               {mode === 'Staged' && active?.changeError && (
                 <p role="status">{detailError(active.changeError)}</p>
               )}
