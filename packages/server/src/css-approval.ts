@@ -30,6 +30,30 @@ export function cssApproval(
       next = postcss.parse(change.content);
     const parts: Part[] = [];
     const families = new Set<string>();
+    const family = (prop: string) =>
+      prop
+        .toLowerCase()
+        .replace(/^-(?:webkit|moz)-/, '')
+        .replace(/^(margin|padding|background|border|font)-.*$/, '$1')
+        .replace(/^(?:grid-)?(?:row-|column-)?gap$/, 'gap')
+        .replace(/^line-height$/, 'font')
+        .replace(/^(inline|block)-size$/, 'size')
+        .replace(/^(width|height)$/, 'size');
+    const affected = (prop: string) => {
+      const name = family(prop);
+      if (name !== 'padding' && name !== 'margin') return [name];
+      if (/^(?:padding|margin)-(?:top|right|bottom|left)$/.test(prop.toLowerCase()))
+        return [prop.toLowerCase()];
+      return ['top', 'right', 'bottom', 'left'].map((side) => name + '-' + side);
+    };
+    const footprints = new Map<string, string[]>();
+    const footprint = (prop: string) => {
+      const cached = footprints.get(prop);
+      if (cached) return cached;
+      const names = affected(prop);
+      footprints.set(prop, names);
+      return names;
+    };
     const bom = Number(original.startsWith('\uFEFF'));
     for (const [i, rule] of root.nodes.entries()) {
       const other = next.nodes[i];
@@ -50,23 +74,8 @@ export function cssApproval(
           )
         )
           return { reason: unsupported };
-        const family = (prop: string) =>
-          prop
-            .toLowerCase()
-            .replace(/^-(?:webkit|moz)-/, '')
-            .replace(/^(margin|padding|background|border|font)-.*$/, '$1')
-            .replace(/^(?:grid-)?(?:row-|column-)?gap$/, 'gap')
-            .replace(/^line-height$/, 'font')
-            .replace(/^(inline|block)-size$/, 'size')
-            .replace(/^(width|height)$/, 'size');
-        const affected = (prop: string) => {
-          const name = family(prop);
-          if (name !== 'padding' && name !== 'margin') return [name];
-          if (/^(?:padding|margin)-(?:top|right|bottom|left)$/.test(prop.toLowerCase()))
-            return [prop.toLowerCase()];
-          return ['top', 'right', 'bottom', 'left'].map((side) => name + '-' + side);
-        };
-        const names = affected(d.prop);
+        const names = footprint(d.prop);
+        const changed = new Set(names);
         // Different selectors can match the same element. Check all changed declarations together.
         if (
           names.some((name) => families.has(name)) ||
@@ -76,7 +85,7 @@ export function cssApproval(
               x.type === 'decl' &&
               (x.prop === 'all' ||
                 x.prop.includes('\\') ||
-                affected(x.prop).some((name) => names.includes(name))),
+                footprint(x.prop).some((name) => changed.has(name))),
           ) ||
           root.nodes.some((x) => x !== rule && x.type === 'rule' && x.selector === rule.selector)
         )
