@@ -1,6 +1,6 @@
 import { PageImpact, type ImpactContext } from './page-impact.js';
 import { useMessages, detailError } from './language.js';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
 import { IconButton } from '@astryxdesign/core/IconButton';
@@ -67,9 +67,12 @@ function MigrationFields({
 }) {
   const t = useMessages();
   const literal = scan.migrations.find((item) => item.id === target);
-  const choices = literal
-    ? scan.definitions.filter((d) => d.id && scan.choices[literal.key].includes(d.id))
-    : [];
+  const eligible = literal && scan.choices[literal.key];
+  const choices = useMemo(() => {
+    if (!eligible?.length) return [];
+    const ids = new Set(eligible);
+    return scan.definitions.filter(({ id }) => id && ids.has(id));
+  }, [scan.definitions, eligible]);
   return (
     <>
       <label>
@@ -178,9 +181,15 @@ function DuplicateChoices({
   );
 }
 
+function tokenUses(scan: Scan | undefined, token: Token) {
+  return {
+    direct: scan?.uses[token.name] ?? [],
+    utilities: token.theme ? (scan?.uses['utility:' + token.name] ?? []) : [],
+  };
+}
+
 function TokenEditor({
   token,
-  sites,
   scan,
   target,
   value,
@@ -193,7 +202,6 @@ function TokenEditor({
   onValue,
 }: {
   token: Token;
-  sites: Site[];
   scan?: Scan;
   target: string;
   value: string;
@@ -206,6 +214,18 @@ function TokenEditor({
   onValue(value: string): void;
 }) {
   const t = useMessages();
+  const sites = useMemo(() => {
+    const { direct, utilities } = tokenUses(scan, token);
+    // Read-only references can share a source line. Distinguish occurrences
+    // within the same location without tying unrelated rows to list order.
+    const occurrences = new Map<string, number>();
+    return [...direct, ...utilities].map((site) => {
+      const key = site.id ?? location(site);
+      const occurrence = occurrences.get(key) ?? 0;
+      occurrences.set(key, occurrence + 1);
+      return { ...site, rowKey: JSON.stringify([key, occurrence]) };
+    });
+  }, [scan, token]);
   return (
     <>
       <p>
@@ -248,8 +268,8 @@ function TokenEditor({
           <option value={token.id ?? ''} disabled={!token.id}>
             {t('Shared definition')} · {location(token)}
           </option>
-          {sites.map((site, index) => (
-            <option key={index} disabled={!site.id} value={site.id ?? 'readonly-' + index}>
+          {sites.map((site) => (
+            <option key={site.rowKey} disabled={!site.id} value={site.id ?? site.rowKey}>
               {t('One reference')} · {location(site)}
               {site.id ? '' : t(' (read-only)')}
             </option>
@@ -292,30 +312,99 @@ function TokenEditor({
           sites.length,
         )}
       </p>
-      {sites.map((site, index) => (
-        <p key={index}>{location(site)}</p>
+      {sites.map((site) => (
+        <p key={site.rowKey}>{location(site)}</p>
       ))}
     </>
   );
 }
 
-export function DesignTokens({
-  impactContext,
-  config,
+function TokenList({
+  scan,
+  query,
+  setQuery,
   disabled,
-  allow,
+  onDuplicates,
+  onMigrate,
+  onSelect,
 }: {
-  impactContext: ImpactContext;
-  allow: (id: string) => void;
-  config: EditorConfig;
+  scan: Scan;
+  query: string;
+  setQuery(query: string): void;
   disabled: boolean;
+  onDuplicates(): void;
+  onMigrate(): void;
+  onSelect(item: Token): void;
 }) {
   const t = useMessages();
+  const term = query.toLowerCase();
+  const filtered = term
+    ? scan.definitions.filter((item) =>
+        (item.name + ' ' + item.file + ' ' + item.value).toLowerCase().includes(term),
+      )
+    : scan.definitions;
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="secondary"
+        isDisabled={disabled}
+        label={t('Find duplicate CSS')}
+        onClick={onDuplicates}
+      />
+      {scan.migrations.length > 0 && (
+        <Button
+          size="sm"
+          variant="secondary"
+          label={t('Replace CSS literals ({0})', scan.migrations.length)}
+          onClick={onMigrate}
+        />
+      )}
+      <input
+        type="search"
+        aria-label={t('Filter tokens')}
+        placeholder={t('Search by token, value or file')}
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      <ScanNotice scan={scan} />
+      {!filtered.length && <p>{t('No matching definitions.')}</p>}
+      {filtered.map((item) => {
+        const { direct, utilities } = tokenUses(scan, item);
+        return (
+          <button
+            type="button"
+            className="token-row"
+            key={item.rowKey}
+            onClick={() => onSelect(item)}
+          >
+            <span
+              className="token-swatch"
+              style={{ backgroundColor: item.kind === 'color' ? item.value : undefined }}
+            />
+            <span>
+              <strong>{item.name}</strong>
+              <small>{location(item)}</small>
+            </span>
+            <span>
+              {item.value}
+              <small>
+                {item.id ? '' : t('Read-only · ')}
+                {t('{0} references', direct.length + utilities.length)}
+              </small>
+            </span>
+          </button>
+        );
+      })}
+    </>
+  );
+}
 
+function useTokenReview(config: EditorConfig, disabled: boolean) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [scan, setScan] = useState<Scan>();
   const [duplicates, setDuplicates] = useState<Duplicates>();
-  const [query, setQuery] = useState('');
+
   const [token, setToken] = useState<Token>();
   const [migrating, setMigrating] = useState(false);
   const [target, setTarget] = useState('');
@@ -368,15 +457,95 @@ export function DesignTokens({
       setPending(false);
     }
   }
-  function uses(item: Token) {
-    return [
-      ...(scan?.uses[item.name] ?? []),
-      ...(item.theme ? (scan?.uses['utility:' + item.name] ?? []) : []),
-    ];
+
+  function showList() {
+    setDuplicates(undefined);
+    setToken(undefined);
+    setMigrating(false);
+    reset();
   }
-  const filtered = scan?.definitions.filter((item) =>
-    (item.name + ' ' + item.file + ' ' + item.value).toLowerCase().includes(query.toLowerCase()),
-  );
+  function selectToken(item: Token) {
+    setToken(item);
+    setTarget(item.id ?? '');
+    setValue(item.id ? item.value : '');
+    reset();
+  }
+  function changeTarget(id: string) {
+    reset();
+    setTarget(id);
+    if (migrating) setValue('');
+  }
+  function changeValue(next: string) {
+    reset();
+    setValue(next);
+  }
+  return {
+    dialog,
+    scan,
+    duplicates,
+    token,
+    migrating,
+    target,
+    value,
+    files,
+    pending,
+    error,
+    request,
+    reset,
+    showList,
+    selectToken,
+    changeTarget,
+    changeValue,
+    editing: !!token || migrating || !!duplicates,
+    canReview: !!target && (!!duplicates || !!value.trim()),
+    open() {
+      showList();
+      setScan(undefined);
+      dialog.current?.showModal();
+      void request('scan');
+    },
+    findDuplicates() {
+      reset();
+      setTarget('');
+      void request('duplicates');
+    },
+    migrate() {
+      reset();
+      setTarget('');
+      setValue('');
+      setMigrating(true);
+    },
+  };
+}
+
+export function DesignTokens({
+  impactContext,
+  config,
+  disabled,
+  allow,
+}: {
+  impactContext: ImpactContext;
+  allow: (id: string) => void;
+  config: EditorConfig;
+  disabled: boolean;
+}) {
+  const t = useMessages();
+
+  const [query, setQuery] = useState('');
+  const review = useTokenReview(config, disabled);
+  const {
+    dialog,
+    scan,
+    duplicates,
+    token,
+    migrating,
+    target,
+    value,
+    files,
+    pending,
+    error,
+    editing,
+  } = review;
   return (
     <>
       <IconButton
@@ -388,19 +557,13 @@ export function DesignTokens({
         icon={<Icon icon={SwatchBook} size="sm" />}
         isDisabled={disabled || pending}
         onClick={() => {
-          setDuplicates(undefined);
-          setToken(undefined);
-          setMigrating(false);
-          setScan(undefined);
           setQuery('');
-          reset();
-          dialog.current?.showModal();
-          void request('scan');
+          review.open();
         }}
       />
       <dialog
         className="staged-dialog token-dialog"
-        onClose={reset}
+        onClose={review.reset}
         ref={dialog}
         aria-label={t('Design tokens')}
         onCancel={(e) => {
@@ -408,25 +571,7 @@ export function DesignTokens({
         }}
       >
         <div className="staged-dialog-body">
-          <header>
-            <div>
-              <h2>{duplicates ? t('Duplicate CSS') : (token?.name ?? t('Design tokens'))}</h2>
-              <p>
-                {duplicates
-                  ? t('Only adjacent identical declarations can be removed.')
-                  : token
-                    ? location(token)
-                    : t('CSS variables and Tailwind theme values')}
-              </p>
-            </div>
-            <Button
-              size="sm"
-              variant="ghost"
-              label={t('Close')}
-              isDisabled={pending}
-              onClick={() => dialog.current?.close()}
-            />
-          </header>
+          <TokenHeader review={review} />
           <div className="staged-review" aria-busy={pending}>
             {pending && <p role="status">{t('Reading source…')}</p>}
             {scan && migrating && (
@@ -436,15 +581,8 @@ export function DesignTokens({
                   pending={pending}
                   target={target}
                   value={value}
-                  onTarget={(id) => {
-                    reset();
-                    setTarget(id);
-                    setValue('');
-                  }}
-                  onValue={(next) => {
-                    reset();
-                    setValue(next);
-                  }}
+                  onTarget={review.changeTarget}
+                  onValue={review.changeValue}
                 />
                 {files && <SourceDiff files={files} />}
               </>
@@ -455,84 +593,25 @@ export function DesignTokens({
                   duplicates={duplicates}
                   pending={pending}
                   target={target}
-                  onTarget={(id) => {
-                    reset();
-                    setTarget(id);
-                  }}
+                  onTarget={review.changeTarget}
                 />
                 {files && <SourceDiff files={files} />}
               </>
             )}
-            {scan && !token && !migrating && !duplicates && !pending && (
-              <>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  isDisabled={pending || disabled}
-                  label={t('Find duplicate CSS')}
-                  onClick={() => {
-                    reset();
-                    setTarget('');
-                    void request('duplicates');
-                  }}
-                />
-                {scan.migrations.length > 0 && (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    label={t('Replace CSS literals ({0})', scan.migrations.length)}
-                    onClick={() => {
-                      reset();
-                      setTarget('');
-                      setValue('');
-                      setMigrating(true);
-                    }}
-                  />
-                )}
-                <input
-                  type="search"
-                  aria-label={t('Filter tokens')}
-                  placeholder={t('Search by token, value or file')}
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-                <ScanNotice scan={scan} />
-                {!filtered?.length && <p>{t('No matching definitions.')}</p>}
-                {filtered?.map((item) => (
-                  <button
-                    type="button"
-                    className="token-row"
-                    key={item.rowKey}
-                    onClick={() => {
-                      setToken(item);
-                      setTarget(item.id ?? '');
-                      setValue(item.id ? item.value : '');
-                      reset();
-                    }}
-                  >
-                    <span
-                      className="token-swatch"
-                      style={{ backgroundColor: item.kind === 'color' ? item.value : undefined }}
-                    />
-                    <span>
-                      <strong>{item.name}</strong>
-                      <small>{location(item)}</small>
-                    </span>
-                    <span>
-                      {item.value}
-                      <small>
-                        {item.id ? '' : t('Read-only · ')}
-                        {t('{0} references', uses(item).length)}
-                      </small>
-                    </span>
-                  </button>
-                ))}
-              </>
+            {scan && !editing && !pending && (
+              <TokenList
+                scan={scan}
+                query={query}
+                setQuery={setQuery}
+                disabled={disabled}
+                onDuplicates={review.findDuplicates}
+                onMigrate={review.migrate}
+                onSelect={review.selectToken}
+              />
             )}
             {token && (
               <TokenEditor
                 token={token}
-                sites={uses(token)}
                 scan={scan}
                 target={target}
                 value={value}
@@ -544,14 +623,8 @@ export function DesignTokens({
                   allow(id);
                   dialog.current?.close();
                 }}
-                onTarget={(id) => {
-                  reset();
-                  setTarget(id);
-                }}
-                onValue={(next) => {
-                  reset();
-                  setValue(next);
-                }}
+                onTarget={review.changeTarget}
+                onValue={review.changeValue}
               />
             )}
             {error && (
@@ -560,34 +633,65 @@ export function DesignTokens({
               </p>
             )}
           </div>
-          <footer>
-            {token || migrating || duplicates ? (
-              <>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  label={t('All tokens')}
-                  isDisabled={pending}
-                  onClick={() => {
-                    setDuplicates(undefined);
-                    setToken(undefined);
-                    setMigrating(false);
-                    reset();
-                  }}
-                />
-                <Button
-                  size="sm"
-                  label={files ? t('Apply change') : t('Review change')}
-                  isDisabled={pending || disabled || !target || (!duplicates && !value.trim())}
-                  onClick={() => void request(files ? 'apply' : 'preview')}
-                />
-              </>
-            ) : (
-              <p>{t('Static hex colors and lengths · select a token to see its scope')}</p>
-            )}
-          </footer>
+          <TokenFooter review={review} disabled={disabled} />
         </div>
       </dialog>
     </>
+  );
+}
+
+type TokenReview = ReturnType<typeof useTokenReview>;
+
+function TokenHeader({ review }: { review: TokenReview }) {
+  const t = useMessages();
+  const { duplicates, token, pending, dialog } = review;
+  return (
+    <header>
+      <div>
+        <h2>{duplicates ? t('Duplicate CSS') : (token?.name ?? t('Design tokens'))}</h2>
+        <p>
+          {duplicates
+            ? t('Only adjacent identical declarations can be removed.')
+            : token
+              ? location(token)
+              : t('CSS variables and Tailwind theme values')}
+        </p>
+      </div>
+      <Button
+        size="sm"
+        variant="ghost"
+        label={t('Close')}
+        isDisabled={pending}
+        onClick={() => dialog.current?.close()}
+      />
+    </header>
+  );
+}
+
+function TokenFooter({ review, disabled }: { review: TokenReview; disabled: boolean }) {
+  const t = useMessages();
+  const { editing, pending, files } = review;
+  return (
+    <footer>
+      {editing ? (
+        <>
+          <Button
+            variant="secondary"
+            size="sm"
+            label={t('All tokens')}
+            isDisabled={pending}
+            onClick={review.showList}
+          />
+          <Button
+            size="sm"
+            label={files ? t('Apply change') : t('Review change')}
+            isDisabled={pending || disabled || !review.canReview}
+            onClick={() => void review.request(files ? 'apply' : 'preview')}
+          />
+        </>
+      ) : (
+        <p>{t('Static hex colors and lengths · select a token to see its scope')}</p>
+      )}
+    </footer>
   );
 }

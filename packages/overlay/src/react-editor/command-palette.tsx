@@ -236,6 +236,103 @@ function PaletteResults({
   );
 }
 
+function usePaletteAction() {
+  const pending = useRef<AbortController | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => () => pending.current?.abort(), []);
+  function begin() {
+    const request = new AbortController();
+    pending.current = request;
+    setBusy(true);
+    return request;
+  }
+  function finish(request: AbortController) {
+    // An earlier request may settle after the palette has reopened.
+    if (pending.current !== request) return;
+    pending.current = null;
+    setBusy(false);
+  }
+  function cancel() {
+    const request = pending.current;
+    if (!request) return;
+    request.abort();
+    finish(request);
+  }
+  return { pending, busy, begin, finish, cancel };
+}
+
+function PaletteHeader({
+  titleId,
+  heading,
+  excerpt,
+  close,
+}: {
+  titleId: string;
+  heading: Ref<HTMLHeadingElement>;
+  excerpt: boolean;
+  close(): void;
+}) {
+  const t = useMessages();
+  const language = useLanguage();
+  return (
+    <header className="command-palette-header">
+      <h2 id={titleId} ref={heading} tabIndex={excerpt ? -1 : undefined}>
+        {excerpt ? t('Source excerpt') : paletteText(language, 'Command palette')}
+      </h2>
+      <IconButton
+        label={t('Close')}
+        size="sm"
+        variant="ghost"
+        icon={<Icon icon={X} size="sm" />}
+        onClick={close}
+      />
+    </header>
+  );
+}
+function PaletteExcerpt({ excerpt, onBack }: { excerpt: SourceExcerpt; onBack(): void }) {
+  const t = useMessages();
+  return (
+    <section className="command-palette-source">
+      <button type="button" onClick={onBack}>
+        {t('Back')}
+      </button>
+      <h3>{excerpt.file + ':' + excerpt.line}</h3>
+      <pre tabIndex={0}>
+        <code>
+          {excerpt.lines.map((line, index) => excerpt.first + index + '  ' + line).join('\n')}
+        </code>
+      </pre>
+    </section>
+  );
+}
+
+function usePaletteFocus(editor: EditorSession, open: boolean, excerpt: SourceExcerpt | undefined) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const previousFocus = useRef<HTMLElement | null>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const excerptHeading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    if (excerpt) excerptHeading.current?.focus();
+    else search.current?.focus();
+  }, [open, excerpt]);
+
+  function rememberFocus() {
+    const current = document.activeElement;
+    previousFocus.current = current instanceof HTMLElement ? current : null;
+  }
+  function restoreFocus() {
+    const original = previousFocus.current;
+    previousFocus.current = null;
+    if (original?.isConnected && original !== document.body && document.activeElement !== original)
+      original.focus({ preventScroll: true });
+    if (!original || document.activeElement !== original || original === document.body)
+      trigger.current?.focus({ preventScroll: true });
+    else editor.restoreCommandPaletteFocus(original);
+  }
+  return { trigger, search, excerptHeading, rememberFocus, restoreFocus };
+}
+
 export function CommandPalette({
   ref,
   config,
@@ -255,15 +352,10 @@ export function CommandPalette({
   openReview(): boolean;
   setPreference(setting: Setting): void;
 }) {
-  const t = useMessages();
   const language = useLanguage();
   const label = (key: string) => paletteText(language, key);
   const dialog = useRef<HTMLDialogElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const previousFocus = useRef<HTMLElement | null>(null);
-  const search = useRef<HTMLInputElement>(null);
-  const excerptHeading = useRef<HTMLHeadingElement>(null);
-  const pending = useRef<AbortController | null>(null);
+  const { pending, busy, begin, finish, cancel } = usePaletteAction();
   const { scan, loadCatalog, cancelCatalog } = usePaletteCatalog(config);
   const composing = useRef(false);
 
@@ -273,9 +365,14 @@ export function CommandPalette({
   const [recent, setRecent] = useState(() => readRecentCommands(config.workspaceId));
 
   const [activeId, setActiveId] = useState<string>();
-  const [busy, setBusy] = useState(false);
+
   const [feedback, setFeedback] = useState('');
   const [excerpt, setExcerpt] = useState<SourceExcerpt>();
+  const { trigger, search, excerptHeading, rememberFocus, restoreFocus } = usePaletteFocus(
+    editor,
+    open,
+    excerpt,
+  );
   const titleId = useId();
   const listId = useId();
   const { previewPath } = snapshot;
@@ -292,12 +389,6 @@ export function CommandPalette({
   const active = results[activeIndex];
 
   useLayoutEffect(() => {
-    if (!open) return;
-    if (excerpt) excerptHeading.current?.focus();
-    else search.current?.focus();
-  }, [open, excerpt]);
-
-  useLayoutEffect(() => {
     if (!excerpt && activeId && active?.id === activeId)
       document
         .getElementById(paletteOptionId(listId, activeIndex))
@@ -307,8 +398,7 @@ export function CommandPalette({
   function show() {
     const element = dialog.current;
     if (!element || element.open || document.querySelector('dialog:modal')) return false;
-    const current = document.activeElement;
-    previousFocus.current = current instanceof HTMLElement ? current : null;
+    rememberFocus();
     const saved = readRecentCommands(config.workspaceId);
     setRecent((values) => [...new Set([...saved, ...values])].slice(0, 12));
     loadCatalog();
@@ -326,18 +416,10 @@ export function CommandPalette({
 
   function close() {
     cancelCatalog();
-    pending.current?.abort();
-    pending.current = null;
-    setBusy(false);
+    cancel();
     setOpen(false);
     dialog.current?.close();
-    const original = previousFocus.current;
-    previousFocus.current = null;
-    if (original?.isConnected && original !== document.body && document.activeElement !== original)
-      original.focus({ preventScroll: true });
-    if (!original || document.activeElement !== original || original === document.body)
-      trigger.current?.focus({ preventScroll: true });
-    else editor.restoreCommandPaletteFocus(original);
+    restoreFocus();
   }
 
   function record(entry: PaletteEntry) {
@@ -354,10 +436,8 @@ export function CommandPalette({
       setFeedback(blocked);
       return;
     }
-    const request = new AbortController();
-    pending.current = request;
+    const request = begin();
     setFeedback('');
-    setBusy(true);
     try {
       let confirmed = true;
       switch (target.kind) {
@@ -425,10 +505,7 @@ export function CommandPalette({
       if (!request.signal.aborted)
         setFeedback(error instanceof Error ? error.message : String(error));
     } finally {
-      if (pending.current === request) {
-        pending.current = null;
-        setBusy(false);
-      }
+      finish(request);
     }
   }
 
@@ -490,30 +567,14 @@ export function CommandPalette({
           if (!composing.current) close();
         }}
       >
-        <header className="command-palette-header">
-          <h2 id={titleId} ref={excerptHeading} tabIndex={excerpt ? -1 : undefined}>
-            {excerpt ? t('Source excerpt') : label('Command palette')}
-          </h2>
-          <IconButton
-            label={t('Close')}
-            size="sm"
-            variant="ghost"
-            icon={<Icon icon={X} size="sm" />}
-            onClick={close}
-          />
-        </header>
+        <PaletteHeader
+          titleId={titleId}
+          heading={excerptHeading}
+          excerpt={!!excerpt}
+          close={close}
+        />
         {excerpt ? (
-          <section className="command-palette-source">
-            <button type="button" onClick={() => setExcerpt(undefined)}>
-              {t('Back')}
-            </button>
-            <h3>{excerpt.file + ':' + excerpt.line}</h3>
-            <pre tabIndex={0}>
-              <code>
-                {excerpt.lines.map((line, index) => excerpt.first + index + '  ' + line).join('\n')}
-              </code>
-            </pre>
-          </section>
+          <PaletteExcerpt excerpt={excerpt} onBack={() => setExcerpt(undefined)} />
         ) : (
           <>
             <input

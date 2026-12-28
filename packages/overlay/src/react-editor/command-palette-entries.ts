@@ -224,7 +224,7 @@ const searchableCategories = new Map(
 // Reuse normalized text across keystrokes without retaining closed palettes.
 const searchableEntries = new WeakMap<
   PaletteEntry,
-  { titles: string[]; aliases: string; category: string }
+  { title: string; japanese: string; aliases: string; category: string }
 >();
 
 function searchableEntry(entry: PaletteEntry) {
@@ -233,7 +233,8 @@ function searchableEntry(entry: PaletteEntry) {
     const title = normalize(paletteTitle(entry, 'en'));
     const japanese = entry.translateTitle ? normalize(paletteTitle(entry, 'ja')) : title;
     fields = {
-      titles: japanese === title ? [title] : [title, japanese],
+      title,
+      japanese,
       aliases: normalize([entry.detail, ...(entry.aliases ?? [])].join(' ')),
       category: searchableCategories.get(entry.category)!,
     };
@@ -260,6 +261,21 @@ function recentEntryId(id: string, entries: PaletteEntry[]) {
   return id;
 }
 
+function wordRank(
+  { title, japanese, aliases, category }: ReturnType<typeof searchableEntry>,
+  word: string,
+) {
+  if (word === title || word === japanese) return 0;
+  const primary = title.indexOf(word);
+  if (primary === 0) return 1;
+  const translated = japanese === title ? primary : japanese.indexOf(word);
+  if (translated === 0) return 1;
+  if (primary > 0 || translated > 0) return 2;
+  if (aliases.includes(word)) return 3;
+  if (category.includes(word)) return 4;
+  return -1;
+}
+
 export function searchPalette(entries: PaletteEntry[], query: string, recent: string[]) {
   const term = normalize(query.trim());
   if (!term) {
@@ -271,20 +287,21 @@ export function searchPalette(entries: PaletteEntry[], query: string, recent: st
   const words = term.split(/\s+/);
   const matches: { entry: PaletteEntry; rank: number }[] = [];
   for (const entry of entries) {
-    const { titles, aliases, category } = searchableEntry(entry);
+    const fields = searchableEntry(entry);
+    if (term === fields.title || term === fields.japanese) {
+      matches.push({ entry, rank: -1 });
+      continue;
+    }
     let rank = 0;
     for (const word of words) {
-      if (titles.includes(word)) continue;
-      if (titles.some((title) => title.startsWith(word))) rank += 1;
-      else if (titles.some((title) => title.includes(word))) rank += 2;
-      else if (aliases.includes(word)) rank += 3;
-      else if (category.includes(word)) rank += 4;
-      else {
+      const score = wordRank(fields, word);
+      if (score < 0) {
         rank = -1;
         break;
       }
+      rank += score;
     }
-    if (rank >= 0) matches.push({ entry, rank: titles.includes(term) ? -1 : rank });
+    if (rank >= 0) matches.push({ entry, rank });
   }
   return matches
     .sort((left, right) => left.rank - right.rank)
