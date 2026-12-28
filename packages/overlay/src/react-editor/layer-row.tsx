@@ -55,6 +55,7 @@ interface LayerRowProps {
   movable: boolean;
   peers?: string[];
   toggle(id: string): void;
+  notePointer(row: HTMLButtonElement | undefined): void;
   reorder: ReturnType<typeof useLayerReorder>['actions'];
   dragging: boolean;
   dragged: boolean;
@@ -82,6 +83,7 @@ export const LayerRow = memo(function LayerRow({
   movable,
   peers,
   toggle,
+  notePointer,
   reorder,
   dragging,
   dragged,
@@ -147,7 +149,12 @@ export const LayerRow = memo(function LayerRow({
         data-primary={primary}
         aria-keyshortcuts={peers ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
         onKeyDown={peers ? (event) => reorder.keyboard(event, layer.instanceId, peers) : undefined}
-        onClick={(event) => editor.select(layer, event.shiftKey)}
+        onClick={(event) => {
+          notePointer(
+            event.detail > 0 && !event.shiftKey && !primary ? event.currentTarget : undefined,
+          );
+          editor.select(layer, event.shiftKey);
+        }}
         title={label}
       >
         <TypeIcon className="layer-type" aria-hidden="true" />

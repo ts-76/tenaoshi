@@ -40,7 +40,6 @@ import {
   useState,
   useSyncExternalStore,
   type CSSProperties,
-  type MouseEvent,
   type Ref,
   type ReactNode,
 } from 'react';
@@ -182,21 +181,32 @@ function useLayerReveal(selectedId: string | undefined, query: string, revealed:
   const scroll = useRef<HTMLDivElement>(null);
   const pointerSelection = useRef<{
     row: HTMLButtonElement;
-    query: string;
-    revealed: boolean;
     expires: number;
   }>(undefined);
-  const [focusLayer, setFocusLayer] = useState<string>();
+  const pendingFocus = useRef<string>(undefined);
+  function primaryRow() {
+    return scroll.current?.querySelector<HTMLButtonElement>('.layer-select[data-primary="true"]');
+  }
+  function focusSelected(id: string) {
+    if (!revealed || id !== selectedId) return;
+    // No render is needed if the unfiltered row is already mounted.
+    const row = !query && primaryRow();
+    if (row) row.focus();
+    else pendingFocus.current = id;
+  }
+  useLayoutEffect(() => {
+    const id = pendingFocus.current;
+    if (!id) return;
+    pendingFocus.current = undefined;
+    if (!query && revealed && selectedId === id) primaryRow()?.focus();
+  });
   useEffect(() => {
-    const root = scroll.current;
-    const row = root?.querySelector<HTMLButtonElement>('.layer-select[data-primary="true"]');
+    const row = primaryRow();
     const pointer = pointerSelection.current;
     pointerSelection.current = undefined;
     if (!row) return;
     if (
       pointer?.row !== row ||
-      pointer.query !== query ||
-      pointer.revealed !== revealed ||
       pointer.expires < performance.now() ||
       !revealed ||
       typeof IntersectionObserver === 'undefined'
@@ -226,23 +236,59 @@ function useLayerReveal(selectedId: string | undefined, query: string, revealed:
     };
   }, [selectedId, query, revealed]);
 
-  useEffect(() => {
-    if (!focusLayer || query) return;
-    if (focusLayer === selectedId && revealed)
-      scroll.current
-        ?.querySelector<HTMLButtonElement>('.layer-select[data-primary="true"]')
-        ?.focus();
-    setFocusLayer(undefined);
-  }, [focusLayer, query, selectedId, revealed]);
+  // A filter or panel change invalidates visibility measured for the previous list.
+  useLayoutEffect(() => {
+    pointerSelection.current = undefined;
+  }, [query, revealed]);
+  const notePointer = useCallback((row: HTMLButtonElement | undefined) => {
+    pointerSelection.current = row ? { row, expires: performance.now() + 250 } : undefined;
+  }, []);
+  return { scroll, notePointer, focusSelected };
+}
 
-  function onClickCapture(event: MouseEvent<HTMLDivElement>) {
-    const row = (event.target as Element).closest<HTMLButtonElement>('.layer-select');
-    pointerSelection.current =
-      row && !row.disabled && event.detail > 0 && !event.shiftKey && row.dataset.primary !== 'true'
-        ? { row, query, revealed, expires: performance.now() + 250 }
-        : undefined;
+function useLayerBranches(layers: Layer[], selectedId: string | undefined) {
+  // Runtime instance IDs are random per document. Persist only authored locations
+  // plus their occurrence, never the page text, route, or protection state.
+  const layerKeys = useMemo(() => {
+    const keys = new Map<string, string>();
+    const counts = new Map<string, number>();
+    function visit(nodes: Layer[]) {
+      for (const node of nodes) {
+        const occurrence = counts.get(node.id) ?? 0;
+        counts.set(node.id, occurrence + 1);
+        keys.set(node.instanceId, JSON.stringify([node.id, occurrence]));
+        visit(node.children);
+      }
+    }
+    visit(layers);
+    return keys;
+  }, [layers]);
+  const [closed, setClosed] = useState<Set<string>>(() => new Set(workspace.closed));
+  useEffect(() => remember({ closed: [...closed] }), [closed]);
+  const [lastSelected, setLastSelected] = useState(selectedId);
+  if (selectedId !== lastSelected) {
+    setLastSelected(selectedId);
+    if (selectedId && closed.size) {
+      const branch = findBranch(layers, selectedId);
+      if (branch) setClosed((previous) => expandBranch(previous, branch, layerKeys));
+    }
   }
-  return { scroll, onClickCapture, focusSelected: setFocusLayer };
+  const toggle = useCallback((id: string) => {
+    setClosed((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  function expandSelected(id: string) {
+    const branch = findBranch(layers, id);
+    if (!branch) return false;
+    setClosed((previous) => expandBranch(previous, branch, layerKeys));
+    return true;
+  }
+  return { layerKeys, closed, toggle, expandSelected };
 }
 
 function Layers({
@@ -263,26 +309,8 @@ function Layers({
   const [showTools, setShowTools] = useState(false);
 
   const query = search.trim().toLowerCase();
-  // Runtime instance IDs are random per document. Persist only authored locations
-  // plus their occurrence, never the page text, route, or protection state.
-  const layerKeys = useMemo(() => {
-    const keys = new Map<string, string>();
-    const counts = new Map<string, number>();
-    function visit(nodes: Layer[]) {
-      for (const node of nodes) {
-        const occurrence = counts.get(node.id) ?? 0;
-        counts.set(node.id, occurrence + 1);
-        keys.set(node.instanceId, JSON.stringify([node.id, occurrence]));
-        visit(node.children);
-      }
-    }
-    visit(snapshot.layers);
-    return keys;
-  }, [snapshot.layers]);
-  const [closed, setClosed] = useState<Set<string>>(() => new Set(workspace.closed));
-  useEffect(() => remember({ closed: [...closed] }), [closed]);
   const selectedId = snapshot.selection?.instanceId;
-  const { scroll, onClickCapture, focusSelected } = useLayerReveal(selectedId, query, revealed);
+  const { scroll, notePointer, focusSelected } = useLayerReveal(selectedId, query, revealed);
   const targets = useMemo(() => layerMoveTargets(snapshot.layers), [snapshot.layers]);
   const canReorder =
     !query &&
@@ -292,23 +320,10 @@ function Layers({
     !snapshot.saving &&
     !snapshot.hasDraft;
   const reorder = useLayerReorder(editor, scroll, canReorder, targets);
-  const [lastSelected, setLastSelected] = useState(selectedId);
-  if (selectedId !== lastSelected) {
-    setLastSelected(selectedId);
-    if (selectedId && closed.size) {
-      const branch = findBranch(snapshot.layers, selectedId);
-      if (branch) setClosed((previous) => expandBranch(previous, branch, layerKeys));
-    }
-  }
-  const toggle = useCallback((id: string) => {
-    setClosed((previous) => {
-      const next = new Set(previous);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
-
+  const { layerKeys, closed, toggle, expandSelected } = useLayerBranches(
+    snapshot.layers,
+    selectedId,
+  );
   const results = useMemo(() => matchesLayers(snapshot.layers, query), [snapshot.layers, query]);
   const { protection, previewReady, saving } = snapshot;
   const { actions, dragged, drop } = reorder;
@@ -348,6 +363,7 @@ function Layers({
                   saving={saving}
                   movable={!!movable}
                   peers={peers}
+                  notePointer={notePointer}
                   toggle={toggle}
                   reorder={actions}
                   dragging={dragged !== null}
@@ -372,6 +388,7 @@ function Layers({
     editor,
     language,
     layerKeys,
+    notePointer,
     previewReady,
     protection,
     query,
@@ -406,10 +423,8 @@ function Layers({
             type="button"
             className="layer-current"
             onClick={() => {
-              const branch = findBranch(snapshot.layers, selectedId);
-              if (!branch) return;
+              if (!expandSelected(selectedId)) return;
               setSearch('');
-              setClosed((previous) => expandBranch(previous, branch, layerKeys));
               focusSelected(selectedId);
             }}
           >
@@ -432,7 +447,6 @@ function Layers({
         className="layer-scroll"
         data-show-tools={showTools}
         ref={scroll}
-        onClickCapture={onClickCapture}
         aria-label={t('Canvas layers')}
       >
         {[...snapshot.protection.deepLocks].map(([id, label]) => (

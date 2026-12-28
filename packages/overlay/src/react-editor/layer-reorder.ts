@@ -4,7 +4,8 @@ import {
   useEffect,
   useMemo,
   useRef,
-  useState,
+  useLayoutEffect,
+  useReducer,
   type KeyboardEvent,
   type PointerEvent,
   type RefObject,
@@ -195,6 +196,17 @@ type Gesture = {
   scrollFrame?: number;
 };
 
+type DragPreview = { dragged: string; drop: Drop | null } | null;
+
+function updatePreview(previous: DragPreview, next: DragPreview) {
+  if (!previous || !next) return next;
+  return previous.dragged === next.dragged &&
+    previous.drop?.id === next.drop?.id &&
+    previous.drop?.position === next.drop?.position
+    ? previous
+    : next;
+}
+
 export function useLayerReorder(
   editor: EditorSession,
   scroll: RefObject<HTMLDivElement | null>,
@@ -202,8 +214,7 @@ export function useLayerReorder(
   targets: ReturnType<typeof layerMoveTargets>,
 ) {
   const gesture = useRef<Gesture | null>(null);
-  const [dragged, setDragged] = useState<string | null>(null);
-  const [drop, setDrop] = useState<Drop | null>(null);
+  const [preview, showPreview] = useReducer(updatePreview, null);
 
   const clear = useCallback(() => {
     const current = gesture.current;
@@ -212,8 +223,7 @@ export function useLayerReorder(
     if (current.scrollFrame) cancelAnimationFrame(current.scrollFrame);
     if (current.handle.hasPointerCapture(current.pointerId))
       current.handle.releasePointerCapture(current.pointerId);
-    setDragged(null);
-    setDrop(null);
+    if (current.move) showPreview(null);
   }, []);
 
   useEffect(() => {
@@ -229,7 +239,7 @@ export function useLayerReorder(
     };
   }, [clear]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!enabled) clear();
   }, [clear, enabled]);
 
@@ -245,10 +255,7 @@ export function useLayerReorder(
     }
 
     function mark(current: Gesture) {
-      const target = hit(current);
-      setDrop((previous) =>
-        previous?.id === target?.id && previous?.position === target?.position ? previous : target,
-      );
+      showPreview({ dragged: current.id, drop: hit(current) });
     }
 
     function scrollAtEdge() {
@@ -296,7 +303,6 @@ export function useLayerReorder(
             return;
           }
           current.move = move;
-          setDragged(current.id);
           editor.hover();
           current.scrollFrame = requestAnimationFrame(scrollAtEdge);
         }
@@ -334,5 +340,5 @@ export function useLayerReorder(
     };
   }, [clear, editor, enabled, scroll, targets]);
 
-  return { actions, dragged, drop };
+  return { actions, dragged: preview?.dragged ?? null, drop: preview?.drop ?? null };
 }
