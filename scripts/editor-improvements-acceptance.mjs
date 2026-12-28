@@ -329,6 +329,10 @@ async function runAcceptance() {
       await layer('Static child').waitFor({ state: 'hidden' });
       await page.locator('.layer-current').press('Enter');
       await layer('Static child').and(page.locator(':focus')).waitFor();
+      assert.equal(await filter.inputValue(), '');
+      // No filter or expansion change is needed on the second reveal.
+      await page.locator('.layer-current').press('Enter');
+      await layer('Static child').and(page.locator(':focus')).waitFor();
       await reveal(properties);
       const overview = page.locator('.property-overview');
       await overview.filter({ hasText: 'app.css' }).waitFor();
