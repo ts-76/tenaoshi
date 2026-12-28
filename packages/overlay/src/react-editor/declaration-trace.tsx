@@ -68,6 +68,7 @@ export function useDeclarationTrace(
   useEffect(() => {
     if (!request) return;
     const controller = new AbortController();
+    let active = true;
     const { signal } = controller;
     void Promise.all(
       previewLonghands(request.property).map(async (name) => {
@@ -77,9 +78,12 @@ export function useDeclarationTrace(
         return { name, trace, rows: trace ? rankDeclarations(trace) : [] };
       }),
     ).then((items) => {
-      if (!signal.aborted) setResult({ request, items });
+      if (active) setResult({ request, items });
     });
-    return () => controller.abort();
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, [editor, request]);
   return request && result?.request === request ? result.items : undefined;
 }

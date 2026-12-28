@@ -416,9 +416,9 @@ export function useLivePreview(base: string, snapshot: EditorSnapshot) {
   const currentRoute = useRef<string>(undefined);
   const [followRevision, bumpFollowRevision] = useState(0);
   const [settings, setSettings] = useState(defaultSettings);
-  useEffect(() => {
-    if (settings.followUrl && snapshot.previewReady) setPath(snapshot.previewPath);
-  }, [settings.followUrl, snapshot.previewPath, snapshot.previewReady]);
+  // Keep the last ready route when following stops or the editor reconnects.
+  const following = settings.followUrl && snapshot.previewReady;
+  if (following && path !== snapshot.previewPath) setPath(snapshot.previewPath);
 
   function stopPopup() {
     if (!popup.current) return;
@@ -437,10 +437,7 @@ export function useLivePreview(base: string, snapshot: EditorSnapshot) {
     };
   }, []);
 
-  const url = appUrl(
-    base,
-    settings.followUrl && snapshot.previewReady ? snapshot.previewPath : path,
-  );
+  const url = appUrl(base, path);
   const scroll =
     settings.followScroll && snapshot.previewReady ? snapshot.previewScroll : undefined;
   const x = scroll?.x;

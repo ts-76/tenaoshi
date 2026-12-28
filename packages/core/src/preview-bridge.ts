@@ -1883,6 +1883,8 @@ export function tenaoshiBridge(
             else if (stamp.endsWith('/' + jsx.source)) {
               // A suffix only narrows the search. Require the complete canonical Vite stamp.
               if (!digests.has(stamp)) {
+                // Preserve DOM order and bound in-flight hashing on unbounded preview content.
+                // react-doctor-disable-next-line react-doctor/async-await-in-loop
                 digests.set(stamp, await stampDigest(stamp));
               }
               if (digests.get(stamp) === jsx.viteStampDigest) roots.push(node);

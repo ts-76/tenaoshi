@@ -238,12 +238,13 @@ export function useAnnotations(config: EditorConfig, visible: boolean, editor: E
   useEffect(() => {
     if (!url || !visible || pending) return;
     const controller = new AbortController();
+    let active = true;
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       const current = version.current;
       try {
         const result = await request(undefined, controller.signal);
-        if (!controller.signal.aborted && current === version.current) {
+        if (active && current === version.current) {
           receive(result.annotations);
           const next = result.activity;
           setActivity((old) =>
@@ -252,14 +253,15 @@ export function useAnnotations(config: EditorConfig, visible: boolean, editor: E
           setLoadError(undefined);
         }
       } catch (error) {
-        if (!controller.signal.aborted && current === version.current) {
+        if (active && current === version.current) {
           setLoadError(error instanceof Error ? error.message : 'Could not load annotations.');
         }
       }
-      if (!controller.signal.aborted) timer = setTimeout(refresh, 1500);
+      if (active) timer = setTimeout(refresh, 1500);
     }
     void refresh();
     return () => {
+      active = false;
       controller.abort();
       clearTimeout(timer);
     };

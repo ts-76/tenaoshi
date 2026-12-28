@@ -142,7 +142,7 @@ export class GitReview {
     const head = (await this.git('rev-parse', '--verify', 'HEAD').catch(() => '')).trim();
     if (!branch || !head) throw Error('Check out a branch with an initial commit, then refresh.');
     const dir = resolve(this.root, (await this.git('rev-parse', '--git-dir')).trimEnd());
-    for (const name of [
+    const markers = [
       'MERGE_HEAD',
       'rebase-apply',
       'rebase-merge',
@@ -150,15 +150,16 @@ export class GitReview {
       'REVERT_HEAD',
       'sequencer',
       ...(ownsIndexLock ? [] : ['index.lock']),
-    ]) {
-      if (
-        await access(join(dir, name)).then(
+    ];
+    const present = await Promise.all(
+      markers.map((name) =>
+        access(join(dir, name)).then(
           () => true,
           () => false,
-        )
-      )
-        throw Error(conflict);
-    }
+        ),
+      ),
+    );
+    if (present.some(Boolean)) throw Error(conflict);
     const raw = await this.git(
       'status',
       '--porcelain=v1',

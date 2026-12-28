@@ -163,7 +163,16 @@ function responsiveOverride(
   return { base, value, canRemove, shared };
 }
 
-function PropertyDetails({
+function describeOrigin(
+  origin: ReturnType<typeof previewOrigin>,
+  t: ReturnType<typeof useMessages>,
+) {
+  if (origin === 'inline') return t('Inline style');
+  if (origin === 'mixed') return t('Mixed sources');
+  return origin ? formatRule(origin) : t('Computed · source unknown');
+}
+
+function usePropertyDetails({
   editor,
   disabled,
   declarations,
@@ -209,16 +218,12 @@ function PropertyDetails({
   const destination = summary?.target;
   const moving = context.inlineHas(property);
   const rule = destination?.kind === 'css' ? destination.destination.rule : undefined;
-  // A new declaration can reuse an existing class without adding one to JSX.
-  const impactRule =
-    destination?.kind === 'new-rule' && !destination.className && !destination.module
-      ? { file: destination.file, selector: destination.selector, media: destination.media ?? null }
-      : rule;
-  const impact = useClassImpact(editor, impactRule, !pending, scopeRequest);
-  const impactScope =
-    (impact.result?.live?.count ?? 0) > 1 || (impact.result?.scan?.sites.length ?? 0) > 1
-      ? 'shared'
-      : (summary?.scope ?? 'unverified');
+  const { impact, impactRule, impactScope } = usePropertyImpact(
+    editor,
+    summary,
+    pending,
+    scopeRequest,
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const css = destination?.kind === 'css' ? destination.destination : undefined;
@@ -255,73 +260,169 @@ function PropertyDetails({
     return access.warning?.(property);
   }
   const note = explain();
-  const stagedBlock = note === 'Use Instant to edit layers that share this source.';
-  const source =
-    origin === 'inline'
-      ? t('Inline style')
-      : origin === 'mixed'
-        ? t('Mixed sources')
-        : origin
-          ? formatRule(origin)
-          : t('Computed · source unknown');
+  const stagedBlock =
+    note === 'Use Instant to edit layers that share this source.' ? note : undefined;
+  const source = describeOrigin(origin, t);
+  return {
+    editor,
+    disabled,
+    declarations,
+    pending,
+    selection,
+    context,
+    property,
+    setProperty,
+    stagedMode,
+    t,
+    open,
+    setOpen,
+    details,
+    impactDetails,
+    traces,
+    summary,
+    destination,
+    impactRule,
+    impact,
+    impactScope,
+    saving,
+    error,
+    css,
+    key,
+    graphTarget,
+    base,
+    value,
+    canRemove,
+    shared,
+    removeOverride,
+    note,
+    stagedBlock,
+    source,
+  };
+}
+
+function PropertyOverview({ model }: { model: ReturnType<typeof usePropertyDetails> }) {
+  const {
+    editor,
+    pending,
+    stagedMode,
+    t,
+    details,
+    impactDetails,
+    summary,
+    destination,
+    impactRule,
+    impactScope,
+    graphTarget,
+    stagedBlock,
+    source,
+  } = model;
+  return (
+    <div className="property-overview" aria-label={t('Writeback destination')}>
+      {pending ? (
+        t('Reading styles…')
+      ) : (
+        <>
+          <span>{t('Source')}</span>
+          <strong>{source}</strong>
+          <span>{t('Save to')}</span>
+          <strong>
+            {stagedBlock ? t(stagedBlock) : destination ? editLabel(destination) : t('Unavailable')}
+          </strong>
+          {summary?.file && (
+            <>
+              <span>{t('File')}</span>
+              <strong title={summary.file}>
+                {summary.file}
+                {summary.line ? ':' + summary.line : ' · ' + t('Line unverified')}
+              </strong>
+            </>
+          )}
+          <span>{t('State')}</span>
+          <strong>
+            {summary?.state ?? t('Default')} · {summary?.media ?? t('Base')}
+          </strong>
+          <span>{t('Writeback mode')}</span>
+          <strong>{t(stagedMode ? 'Staged' : 'Instant')}</strong>
+          <span>{t('Impact')}</span>
+          <strong>{t(impactMessage[impactScope])}</strong>
+          {impactRule && (
+            <button
+              type="button"
+              className="property-scope"
+              onClick={() => {
+                if (details.current) details.current.open = true;
+                if (impactDetails.current) {
+                  impactDetails.current.open = true;
+                  impactDetails.current.querySelector('summary')?.focus();
+                }
+              }}
+            >
+              {t('View uses')}
+            </button>
+          )}
+          {graphTarget && (
+            <button
+              type="button"
+              className="property-scope"
+              aria-controls="watch-ast"
+              onClick={() => editor.watchDependencies(graphTarget)}
+            >
+              {t('View dependencies')}
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function PropertyValues({ model }: { model: ReturnType<typeof usePropertyDetails> }) {
+  const { t, selection, property, source, css, base, editor, key, value, destination } = model;
+  return (
+    <dl>
+      <dt>{t('Computed')}</dt>
+      <dd>{selection.styles[property] || 'Unavailable'}</dd>
+      <dt>{t('Source')}</dt>
+      <dd>{source}</dd>
+      {css && (
+        <>
+          <dt>{t('Base rule')}</dt>
+          <dd>{(base && editor.cssValues(base)[key]) ?? t('Not set')}</dd>
+          {css.rule.media && (
+            <>
+              <dt>{t('Override')}</dt>
+              <dd>{value ?? t('Not set')}</dd>
+            </>
+          )}
+        </>
+      )}
+      <dt>{t('Save to')}</dt>
+      <dd>{editLabel(destination)}</dd>
+    </dl>
+  );
+}
+
+function PropertyDetails(props: Parameters<typeof usePropertyDetails>[0]) {
+  const model = usePropertyDetails(props);
+  const {
+    declarations,
+    pending,
+    selection,
+    context,
+    property,
+    setProperty,
+    t,
+    open,
+    setOpen,
+    details,
+    traces,
+    error,
+    key,
+    note,
+  } = model;
   return (
     <div className="property-destination">
-      <div className="property-overview" aria-label={t('Writeback destination')}>
-        {pending ? (
-          t('Reading styles…')
-        ) : (
-          <>
-            <span>{t('Source')}</span>
-            <strong>{source}</strong>
-            <span>{t('Save to')}</span>
-            <strong>
-              {stagedBlock ? t(note) : destination ? editLabel(destination) : t('Unavailable')}
-            </strong>
-            {summary?.file && (
-              <>
-                <span>{t('File')}</span>
-                <strong title={summary.file}>
-                  {summary.file}
-                  {summary.line ? ':' + summary.line : ' · ' + t('Line unverified')}
-                </strong>
-              </>
-            )}
-            <span>{t('State')}</span>
-            <strong>
-              {summary?.state ?? t('Default')} · {summary?.media ?? t('Base')}
-            </strong>
-            <span>{t('Writeback mode')}</span>
-            <strong>{t(stagedMode ? 'Staged' : 'Instant')}</strong>
-            <span>{t('Impact')}</span>
-            <strong>{t(impactMessage[impactScope])}</strong>
-            {impactRule && (
-              <button
-                type="button"
-                className="property-scope"
-                onClick={() => {
-                  if (details.current) details.current.open = true;
-                  if (impactDetails.current) {
-                    impactDetails.current.open = true;
-                    impactDetails.current.querySelector('summary')?.focus();
-                  }
-                }}
-              >
-                {t('View uses')}
-              </button>
-            )}
-            {graphTarget && (
-              <button
-                type="button"
-                className="property-scope"
-                aria-controls="watch-ast"
-                onClick={() => editor.watchDependencies(graphTarget)}
-              >
-                {t('View dependencies')}
-              </button>
-            )}
-          </>
-        )}
-      </div>
+      <PropertyOverview model={model} />
       <details
         ref={details}
         className="property-details"
@@ -347,26 +448,7 @@ function PropertyDetails({
         {pending ? (
           <p className="panel-message">{t('Reading styles…')}</p>
         ) : (
-          <dl>
-            <dt>{t('Computed')}</dt>
-            <dd>{selection.styles[property] || 'Unavailable'}</dd>
-            <dt>{t('Source')}</dt>
-            <dd>{source}</dd>
-            {css && (
-              <>
-                <dt>{t('Base rule')}</dt>
-                <dd>{(base && editor.cssValues(base)[key]) ?? t('Not set')}</dd>
-                {css.rule.media && (
-                  <>
-                    <dt>{t('Override')}</dt>
-                    <dd>{value ?? t('Not set')}</dd>
-                  </>
-                )}
-              </>
-            )}
-            <dt>{t('Save to')}</dt>
-            <dd>{editLabel(destination)}</dd>
-          </dl>
+          <PropertyValues model={model} />
         )}
         {open && !pending && !traces && <p>{t('Reading styles…')}</p>}
         {traces?.map((item) => (
@@ -378,45 +460,7 @@ function PropertyDetails({
             selection={selection}
           />
         ))}
-        {!pending && css && (
-          <button
-            type="button"
-            className="property-scope"
-            onClick={() =>
-              editor.watchCss({
-                kind: 'css',
-                file: css.source.file,
-                selector: css.rule.selector,
-                media: css.rule.media,
-                property: key,
-              })
-            }
-          >
-            {t('Watch CSS declaration')}
-          </button>
-        )}
-        {!pending && impactRule && (
-          <SharedImpact
-            editor={editor}
-            rule={impactRule}
-            detailsRef={impactDetails}
-            preloaded={impact}
-          />
-        )}
-        {!pending && shared && (
-          <p className="panel-message">
-            {t('Shared rule for {0}. Removal affects all matching widths.', shared)}
-          </p>
-        )}
-        {!pending && canRemove && (
-          <Button
-            size="sm"
-            variant="secondary"
-            label={t(shared ? 'Remove shared {0} override…' : 'Remove {0} override', key)}
-            isDisabled={disabled || saving}
-            onClick={() => void removeOverride()}
-          />
-        )}
+        <PropertyActions model={model} />
         {error && (
           <p className="field-error" role="alert">
             {error}
@@ -485,17 +529,18 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
     const selection = readSelection();
     if (!selection || !instance || !request) return;
     const controller = new AbortController();
+    let active = true;
     const { signal } = controller;
     void (async () => {
       const [sourceResult, previewResult] = await Promise.allSettled([
         editor.readStyleSources(selection, signal),
         editor.styleRules(instance, signal),
       ]);
-      if (signal.aborted) return;
+      if (!active) return;
       const sources = sourceResult.status === 'fulfilled' ? sourceResult.value : undefined;
       const preview = previewResult.status === 'fulfilled' ? previewResult.value : undefined;
       const reads = await editor.readAuthoredCssRules(preview?.rules ?? [], sources, width, signal);
-      if (signal.aborted) return;
+      if (!active) return;
       const error =
         sourceResult.status === 'rejected'
           ? sourceResult.reason
@@ -517,7 +562,7 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
         { direction, writingMode },
         (names) => editor.declarationTrace(instance, names, state, signal),
       );
-      if (signal.aborted) return;
+      if (!active) return;
       setFound({
         request,
         sources,
@@ -536,7 +581,10 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
         error: error instanceof Error ? error.message : undefined,
       });
     })();
-    return () => controller.abort();
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, [
     editor,
     instance,
@@ -792,16 +840,12 @@ export function useStyleScope(editor: EditorSession, snapshot: EditorSnapshot, w
 
 export type StyleScope = ReturnType<typeof useStyleScope>;
 
-export function useInspectorSource(
+export function useInspectorDeclarations(
   editor: EditorSession,
   selection: Selection | null,
   ready: boolean,
-  disabled: boolean,
-  stagedMode: boolean,
   scope: StyleScope,
 ) {
-  const t = useMessages();
-
   const [inline, setInline] = useState<{
     key: string;
     declarations: Record<string, string>;
@@ -901,6 +945,113 @@ export function useInspectorSource(
       ? (destination) => editor.stagedStylexValues(selection, destination)
       : undefined,
   };
+  return {
+    refreshInline,
+    inspectedProperty,
+    inspectProperty,
+    inlineSource,
+    authored,
+    inlineCss,
+    cssRules,
+    destinationContext,
+  };
+}
+
+function TailwindScopeControl({
+  scope,
+  selection,
+  disabled,
+  scopeControl,
+}: {
+  scope: StyleScope;
+  selection: Selection;
+  disabled: boolean;
+  scopeControl: React.RefObject<HTMLDivElement | null>;
+}) {
+  const t = useMessages();
+  const available = scope.preferred === 'tailwind' || scope.preferred === 'auto';
+  return (
+    <>
+      {available && scope.componentOptions.length > 0 && (
+        <div ref={scopeControl} className="inspector-row">
+          <span>{t('Scope')}</span>
+          <Selector
+            label="Tailwind edit scope"
+            isLabelHidden
+            width="100%"
+            size="sm"
+            value={scope.tailwindScope}
+            options={[
+              ...(!scope.selectedScope
+                ? [{ value: 'choose', label: 'Choose scope…', disabled: true }]
+                : []),
+              ...scope.componentOptions.map(({ value, label, reason, usage, variant }) => ({
+                value,
+                label:
+                  (usage ? 'Usage' : variant ? 'Variant' : 'Definition') +
+                  ' · ' +
+                  label +
+                  (reason ? ' · ' + reason : ''),
+                disabled: !!reason,
+              })),
+            ]}
+            onChange={(next) => {
+              if (next) scope.chooseTailwindScope(next);
+            }}
+            isDisabled={disabled}
+          />
+        </div>
+      )}
+      {scope.scopeIssue && (
+        <p className="field-error" role="alert">
+          {scope.scopeIssue}
+        </p>
+      )}
+      {available && scope.selectedScope && (
+        <div className="panel-message" role="status">
+          {scope.preferred === 'auto' && 'Tailwind only. '}
+          {scope.selectedScope.usage
+            ? `Edits the JSX call at ${scope.selectedScope.usage.file.split(/[\\/]/).at(-1)}:${scope.selectedScope.usage.line}:${scope.selectedScope.usage.column}, including repeated renders of that call.`
+            : scope.selectedScope.variant
+              ? `Changes every use of ${scope.selectedScope.variant.definition} with ${scope.selectedScope.variant.group}="${scope.selectedScope.variant.option}".`
+              : `Edits the shared definition at ${selection.source
+                  .split(/[\\/]/)
+                  .at(-1)
+                  ?.replace(/:[a-f0-9]{8,}$/i, '')}. All uses can change.`}
+        </div>
+      )}
+      {available &&
+        scope.sources?.editScopes &&
+        !scope.sources.editScopes.variants.length &&
+        scope.sources.tailwind.classes.some((item) => item.origin === 'cva-variant') && (
+          <p className="panel-message">
+            Variant unavailable. No unique active CVA class string could be verified.
+          </p>
+        )}
+    </>
+  );
+}
+
+export function useInspectorSource(
+  editor: EditorSession,
+  selection: Selection | null,
+  ready: boolean,
+  disabled: boolean,
+  stagedMode: boolean,
+  scope: StyleScope,
+) {
+  const t = useMessages();
+
+  const {
+    refreshInline,
+    inspectedProperty,
+    inspectProperty,
+    inlineSource,
+    authored,
+    inlineCss,
+    cssRules,
+    destinationContext,
+  } = useInspectorDeclarations(editor, selection, ready, scope);
   const sourceKey = JSON.stringify([
     scope.preferred,
     scope.tailwindScope,
@@ -1139,63 +1290,12 @@ export function useInspectorSource(
             isLoading={scope.pending}
           />
         </div>
-        {(scope.preferred === 'tailwind' || scope.preferred === 'auto') &&
-          scope.componentOptions.length > 0 && (
-            <div ref={scopeControl} className="inspector-row">
-              <span>{t('Scope')}</span>
-              <Selector
-                label="Tailwind edit scope"
-                isLabelHidden
-                width="100%"
-                size="sm"
-                value={scope.tailwindScope}
-                options={[
-                  ...(!scope.selectedScope
-                    ? [{ value: 'choose', label: 'Choose scope…', disabled: true }]
-                    : []),
-                  ...scope.componentOptions.map(({ value, label, reason, usage, variant }) => ({
-                    value,
-                    label:
-                      (usage ? 'Usage' : variant ? 'Variant' : 'Definition') +
-                      ' · ' +
-                      label +
-                      (reason ? ' · ' + reason : ''),
-                    disabled: !!reason,
-                  })),
-                ]}
-                onChange={(next) => {
-                  if (next) scope.chooseTailwindScope(next);
-                }}
-                isDisabled={disabled}
-              />
-            </div>
-          )}
-        {scope.scopeIssue && (
-          <p className="field-error" role="alert">
-            {scope.scopeIssue}
-          </p>
-        )}
-        {(scope.preferred === 'auto' || scope.preferred === 'tailwind') && scope.selectedScope && (
-          <div className="panel-message" role="status">
-            {scope.preferred === 'auto' && 'Tailwind only. '}
-            {scope.selectedScope.usage
-              ? `Edits the JSX call at ${scope.selectedScope.usage.file.split(/[\\/]/).at(-1)}:${scope.selectedScope.usage.line}:${scope.selectedScope.usage.column}, including repeated renders of that call.`
-              : scope.selectedScope.variant
-                ? `Changes every use of ${scope.selectedScope.variant.definition} with ${scope.selectedScope.variant.group}="${scope.selectedScope.variant.option}".`
-                : `Edits the shared definition at ${selection.source
-                    .split(/[\\/]/)
-                    .at(-1)
-                    ?.replace(/:[a-f0-9]{8,}$/i, '')}. All uses can change.`}
-          </div>
-        )}
-        {(scope.preferred === 'auto' || scope.preferred === 'tailwind') &&
-          scope.sources?.editScopes &&
-          !scope.sources.editScopes.variants.length &&
-          scope.sources.tailwind.classes.some((item) => item.origin === 'cva-variant') && (
-            <p className="panel-message">
-              Variant unavailable. No unique active CVA class string could be verified.
-            </p>
-          )}
+        <TailwindScopeControl
+          scope={scope}
+          selection={selection}
+          disabled={disabled}
+          scopeControl={scopeControl}
+        />
         <div className="inspector-row">
           <span>{t('State')}</span>
           <Selector
@@ -1238,22 +1338,13 @@ export function useInspectorSource(
             {stagedMode && t(' The canvas updates after Apply.')}
           </p>
         )}
-        {(selection.inlineStyle || Object.keys(inlineSource?.declarations ?? {}).length > 0) &&
-          /\.[jt]sx?:\d+:\d+(?::[a-f0-9]+)?$/i.test(selection.source) && (
-            <InlineMigration
-              key={selection.instanceId}
-              editor={editor}
-              selection={selection}
-              rules={scope.rules}
-              stylesheets={scope.stylesheets}
-              disabled={
-                disabled ||
-                scope.pending ||
-                selection.sharedInstances !== 1 ||
-                editor.getSnapshot().hasDraft
-              }
-            />
-          )}
+        <InlineMigrationControl
+          selection={selection}
+          scope={scope}
+          editor={editor}
+          disabled={disabled}
+          declarations={inlineSource?.declarations}
+        />
         {scope.issue && (
           <p className="field-error" role="alert">
             {scope.issue}
@@ -1269,4 +1360,122 @@ export function useInspectorSource(
     sourceKey,
     textEditable: inlineSource?.textEditable === true,
   };
+}
+
+function PropertyActions({ model }: { model: ReturnType<typeof usePropertyDetails> }) {
+  const {
+    pending,
+    css,
+    editor,
+    key,
+    t,
+    impactRule,
+    impactDetails,
+    impact,
+    shared,
+    canRemove,
+    disabled,
+    saving,
+    removeOverride,
+  } = model;
+  return (
+    <>
+      {!pending && css && (
+        <button
+          type="button"
+          className="property-scope"
+          onClick={() =>
+            editor.watchCss({
+              kind: 'css',
+              file: css.source.file,
+              selector: css.rule.selector,
+              media: css.rule.media,
+              property: key,
+            })
+          }
+        >
+          {t('Watch CSS declaration')}
+        </button>
+      )}
+      {!pending && impactRule && (
+        <SharedImpact
+          editor={editor}
+          rule={impactRule}
+          detailsRef={impactDetails}
+          preloaded={impact}
+        />
+      )}
+      {!pending && shared && (
+        <p className="panel-message">
+          {t('Shared rule for {0}. Removal affects all matching widths.', shared)}
+        </p>
+      )}
+      {!pending && canRemove && (
+        <Button
+          size="sm"
+          variant="secondary"
+          label={t(shared ? 'Remove shared {0} override…' : 'Remove {0} override', key)}
+          isDisabled={disabled || saving}
+          onClick={() => void removeOverride()}
+        />
+      )}
+    </>
+  );
+}
+
+function usePropertyImpact(
+  editor: EditorSession,
+  summary: ReturnType<typeof summarizeDestination>,
+  pending: boolean,
+  scopeRequest?: string,
+) {
+  const destination = summary?.target;
+  const rule = destination?.kind === 'css' ? destination.destination.rule : undefined;
+  // A new declaration can reuse an existing class without adding one to JSX.
+  const impactRule =
+    destination?.kind === 'new-rule' && !destination.className && !destination.module
+      ? { file: destination.file, selector: destination.selector, media: destination.media ?? null }
+      : rule;
+  const impact = useClassImpact(editor, impactRule, !pending, scopeRequest);
+  const impactScope =
+    (impact.result?.live?.count ?? 0) > 1 || (impact.result?.scan?.sites.length ?? 0) > 1
+      ? 'shared'
+      : (summary?.scope ?? 'unverified');
+  return { impact, impactRule, impactScope };
+}
+
+function InlineMigrationControl({
+  selection,
+  scope,
+  editor,
+  disabled,
+  declarations,
+}: {
+  selection: Selection;
+  scope: StyleScope;
+  editor: EditorSession;
+  disabled: boolean;
+  declarations?: Record<string, string>;
+}) {
+  return (
+    <>
+      {' '}
+      {(selection.inlineStyle || Object.keys(declarations ?? {}).length > 0) &&
+        /\.[jt]sx?:\d+:\d+(?::[a-f0-9]+)?$/i.test(selection.source) && (
+          <InlineMigration
+            key={selection.instanceId}
+            editor={editor}
+            selection={selection}
+            rules={scope.rules}
+            stylesheets={scope.stylesheets}
+            disabled={
+              disabled ||
+              scope.pending ||
+              selection.sharedInstances !== 1 ||
+              editor.getSnapshot().hasDraft
+            }
+          />
+        )}
+    </>
+  );
 }

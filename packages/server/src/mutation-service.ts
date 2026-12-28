@@ -953,7 +953,7 @@ export class MutationService {
           version,
           entry,
           existing: existingMotion(code, version),
-          available: motionPresets(code, version).filter((name) => !imports.includes(name)),
+          available: motionPresets(code, version, imports),
           authored: [] as string[],
         } as const,
       };
@@ -1471,6 +1471,7 @@ export class MutationService {
     const buffers = new Map<string, BufferState>();
     let sourceBytes = 0;
     const ids = new Set<string>();
+    let publicImages: Set<string> | undefined;
     const targets = operations.map((op) => {
       const kind = op.change?.type;
       const representation = op.authoringRepresentation ?? op.change?.authoringRepresentation;
@@ -1624,7 +1625,7 @@ export class MutationService {
           (!change.src ||
             (imported
               ? change.src !== imported.src || !imported.verify()
-              : !scanImages(this.paths).images.includes(change.src)))
+              : !(publicImages ??= new Set(scanImages(this.paths).images)).has(change.src)))
         )
           throw new Error('INVALID_TARGET: Choose an existing image from public/.');
         const refs = [

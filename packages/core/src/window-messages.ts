@@ -137,7 +137,7 @@ export function isPreviewAutoLayoutWrapper(
   if (element.localName !== 'div') return false;
   const marker = 'data-gl-auto-layout';
   const marked = element.getAttribute(marker) === '';
-  const allowed = [
+  const allowed = new Set([
     'style',
     marker,
     source,
@@ -145,9 +145,9 @@ export function isPreviewAutoLayoutWrapper(
     hover,
     selected,
     ...(marked ? ['class'] : []),
-  ];
+  ]);
   return (
-    element.getAttributeNames().every((name) => allowed.includes(name)) &&
+    element.getAttributeNames().every((name) => allowed.has(name)) &&
     (marked ||
       (element.style.display === 'flex' &&
         ['row', 'column', 'row-reverse', 'column-reverse'].includes(element.style.flexDirection)))

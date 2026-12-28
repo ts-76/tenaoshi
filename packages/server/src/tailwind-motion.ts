@@ -229,8 +229,10 @@ export function writeTailwindMotion(source: string, version: 3 | 4, input: unkno
   theme.append(...postcss.parse(additions).nodes.slice());
   return root.toString();
 }
-export function motionPresets(source: string, version: 3 | 4) {
+export function motionPresets(source: string, version: 3 | 4, importedCss = '') {
   return Object.keys(frames).filter((name) => {
+    // Reject names present anywhere in imported CSS before attempting a trial write.
+    if (importedCss.includes(name)) return false;
     try {
       writeTailwindMotion(source, version, { name, duration: 600, easing: 'ease', loop: false });
       return true;

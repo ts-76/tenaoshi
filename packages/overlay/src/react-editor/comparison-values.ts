@@ -91,42 +91,51 @@ export function comparisonColors(samples: ComparisonSample[]) {
   const hasMissingHue = samples.some(
     ({ values }) => missingHue(values.color) || missingHue(values['background-color']),
   );
-  const probe = document.createElement('span');
-  probe.hidden = true;
-  document.body.append(probe);
-  try {
-    for (const sample of samples)
-      for (const name of ['color', 'background-color']) {
-        const value = sample.values[name];
-        if (lab.has(value)) continue;
-        // Preserve serialized alpha: resolving legacy rgba() directly can round
-        // 0.5 to 128/255 before conversion to the common color space.
-        const rgb = /^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)$/.exec(value);
-        const input = rgb
-          ? 'color(srgb ' +
-            rgb
-              .slice(1, 4)
-              .map((v) => Number(v) / 255)
-              .join(' ') +
-            ' / ' +
-            (rgb[4] ?? 1) +
-            ')'
-          : value;
-        probe.style.color = '';
-        probe.style.color = 'oklab(from ' + input + ' l a b / alpha)';
-        lab.set(value, probe.style.color ? getComputedStyle(probe).color : value);
-        const srgb = /^color\(srgb ([^ ]+) ([^ ]+) ([^ )]+)(?: \/ [^ )]+)?\)$/.exec(input);
-        if (
-          hasMissingHue &&
-          srgb &&
-          Number(srgb[1]) === Number(srgb[2]) &&
-          Number(srgb[2]) === Number(srgb[3])
-        ) {
-          gray.set(value, grayConversions(probe, value, Number(srgb[1])));
-        }
+  const probes = new Map<string, HTMLSpanElement>();
+  const grays = new Map<string, number>();
+  const group = document.createElement('div');
+  group.hidden = true;
+  for (const sample of samples)
+    for (const name of ['color', 'background-color']) {
+      const value = sample.values[name];
+      if (probes.has(value)) continue;
+      const probe = document.createElement('span');
+      group.append(probe);
+      probes.set(value, probe);
+      // Preserve serialized alpha: resolving legacy rgba() directly can round
+      // 0.5 to 128/255 before conversion to the common color space.
+      const rgb = /^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)$/.exec(value);
+      const input = rgb
+        ? 'color(srgb ' +
+          rgb
+            .slice(1, 4)
+            .map((v) => Number(v) / 255)
+            .join(' ') +
+          ' / ' +
+          (rgb[4] ?? 1) +
+          ')'
+        : value;
+      probe.style.color = 'oklab(from ' + input + ' l a b / alpha)';
+      const srgb = /^color\(srgb ([^ ]+) ([^ ]+) ([^ )]+)(?: \/ [^ )]+)?\)$/.exec(input);
+      if (
+        hasMissingHue &&
+        srgb &&
+        Number(srgb[1]) === Number(srgb[2]) &&
+        Number(srgb[2]) === Number(srgb[3])
+      ) {
+        grays.set(value, Number(srgb[1]));
       }
+    }
+  document.body.append(group);
+  try {
+    for (const [value, probe] of probes) {
+      lab.set(value, probe.style.color ? getComputedStyle(probe).color : value);
+    }
+    for (const [value, channel] of grays) {
+      gray.set(value, grayConversions(probes.get(value)!, value, channel));
+    }
   } finally {
-    probe.remove();
+    group.remove();
   }
   return { lab, gray };
 }

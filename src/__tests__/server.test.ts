@@ -245,3 +245,38 @@ test('preview, jump, redo and conflict keep a two-file operation atomic', async 
   expect([f.read(), f.read('Other.tsx')]).toEqual([after, original + '// external']);
   expect((await history()).revision).toBe(redone.revision);
 });
+
+test('post-commit observers finish in registration order before the edit is acknowledged', async () => {
+  const f = await startTestProject();
+  const client = await f.connect();
+  const events: string[] = [];
+  const edit = f.edit({ type: 'text', value: 'Changed' });
+  // Client delivery can lag behind observer microtasks. Record the actual server send.
+  const [peer] = f.server['wss']!.clients;
+  const send = peer.send;
+  peer.send = new Proxy(send, {
+    apply(target, receiver, args) {
+      if (typeof args[0] === 'string') {
+        const message = JSON.parse(args[0]);
+        if (message.type === 'status' && message.transactionId === edit.transactionId)
+          events.push('status sent');
+      }
+      return Reflect.apply(target, receiver, args);
+    },
+  });
+  f.server.onEdit(async () => {
+    events.push('first started');
+    await Promise.resolve();
+    events.push('first finished');
+  });
+  f.server.onEdit(() => {
+    events.push('second');
+  });
+  try {
+    const response = await request(client, edit);
+    expect(response.success, response.error).toBe(true);
+    expect(events).toEqual(['first started', 'first finished', 'second', 'status sent']);
+  } finally {
+    peer.send = send;
+  }
+});

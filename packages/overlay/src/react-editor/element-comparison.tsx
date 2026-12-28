@@ -32,7 +32,8 @@ export function ElementComparison({
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const [revision, setRevision] = useState(0);
-  const [base, setBase] = useState(ids[0]);
+  const [chosenBase, setBase] = useState<string>();
+  const base = chosenBase ?? ids[0];
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(() => new Set());
   const [result, setResult] = useState<Awaited<
     ReturnType<EditorSession['compareElements']>

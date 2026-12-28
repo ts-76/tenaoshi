@@ -2533,3 +2533,16 @@ test('selector lists resolve :scope against the document, not the selected eleme
   } as unknown as Window;
   expect(inspectorRules(win, element)[0].matchedSelectors).toEqual(['.card', ':scope .nested']);
 });
+
+test('auto uses the last active important rule and respects an empty live priority list', () => {
+  const important = { ...css.source, important: ['width'] };
+  const first = { rule: css.rule, source: important };
+  const last = { rule: { ...css.rule, selector: '.last' }, source: important };
+  const inactive = { rule: { ...css.rule, media, matchesViewport: false }, source: important };
+  const cleared = {
+    rule: { ...css.rule, selector: '.cleared', cascade: { properties: ['width'], important: [] } },
+    source: important,
+  };
+  const context = routing({ rules: [first, last, inactive, cleared] });
+  expect(resolveStyleDestination(context, 'width')).toEqual({ kind: 'css', destination: last });
+});
