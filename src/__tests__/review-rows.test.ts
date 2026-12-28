@@ -1,5 +1,9 @@
 import { expect, test } from 'vite-plus/test';
-import { diffRows, textRows } from '../../packages/overlay/src/react-editor/review-rows.js';
+import {
+  diffRows,
+  textRows,
+  watchRows,
+} from '../../packages/overlay/src/react-editor/review-rows.js';
 
 test('repeated examples keep distinct keys when an unrelated example is inserted', () => {
   const rows = textRows(['a:1', 'a', 'a', '']);
@@ -23,4 +27,14 @@ test('diff rows advance only the side that contains the line', () => {
     'context:9',
   ]);
   expect(rows.map(({ kind, text }) => ({ kind, text }))).toEqual(lines);
+});
+
+test('Watch AST keeps both shorthand identifiers when another sibling appears', () => {
+  const location = { line: 2, column: 9, endLine: 2 };
+  const node = { type: 'Identifier', label: 'width', location };
+  const rows = watchRows([node, { ...node }]);
+  expect(rows[0].key).not.toBe(rows[1].key);
+  const inserted = watchRows([{ type: 'ObjectProperty', location }, node, { ...node }]);
+  expect(inserted.slice(1)).toEqual(rows);
+  expect(new Set(inserted.map((row) => row.key)).size).toBe(3);
 });
