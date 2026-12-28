@@ -162,6 +162,42 @@ createRoot(document.getElementById('root')).render(<button className="sample">La
   const [resetLayers, resetProperties] = await positions();
   assert.ok(resetLayers < resetProperties);
   await page.locator('.comparison-board').first().waitFor({ state: 'detached' });
+  await page.mouse.click(4, 900);
+  const board = page.locator('iframe[title="App preview"]');
+  const openMenus = page.locator('.toolbar-menu-panel:popover-open');
+  for (const menu of ['Tools', 'Board settings']) {
+    await page.locator('.layer-row').first().locator('.layer-select').click();
+    await page.getByRole('button', { name: menu, exact: true }).click();
+    await openMenus.waitFor();
+    const frameBox = await board.boundingBox();
+    const [x, y, frameWidth] = await target.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      return [rect.x + rect.width / 2, rect.y + rect.height / 2, innerWidth];
+    });
+    const scale = frameBox.width / frameWidth;
+    // A raw press checks that one click in the preview both dismisses and selects.
+    await page.mouse.click(frameBox.x + x * scale, frameBox.y + y * scale);
+    await openMenus.waitFor({ state: 'detached' });
+    await page.locator('.layer-select[data-primary=true]').filter({ hasText: 'Layout' }).waitFor();
+  }
+  await page.getByRole('button', { name: 'Board settings', exact: true }).click();
+  await openMenus.waitFor();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.waitForFunction(() => {
+    const rect = document.querySelector('.toolbar-menu-panel:popover-open').getBoundingClientRect();
+    return rect.left >= 0 && rect.right <= innerWidth;
+  });
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1500, height: 1000 });
+  await page.locator('.workbench[data-compact=false]').waitFor();
+  const separator = page.getByRole('separator', { name: 'Resize layers panel', exact: true });
+  for (let step = 0; step < 20; step++) await separator.press('ArrowLeft');
+  assert.equal((await layers.boundingBox()).width, 176);
+  await page.locator('.layer-options > summary').click();
+  const popup = await page.locator('.layer-options > label').boundingBox();
+  assert.ok(popup.x >= 0 && popup.x + popup.width <= 176, JSON.stringify(popup));
+  await page.locator('.layer-options input').check();
+  console.log('PASS menus yield to preview clicks and stay on screen in narrow layouts');
   assert.equal(await readFile(join(root, 'app.css'), 'utf8'), stylesheet);
   console.log(
     'PASS named layouts, legacy settings, panel widths, responsive fallback, and preservation of unsaved input',

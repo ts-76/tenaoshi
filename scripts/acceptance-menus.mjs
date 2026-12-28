@@ -9,8 +9,12 @@ export const inToolbarMenu = (page, name) =>
 async function reveal(page, control) {
   const id = await panels(page).filter({ has: control }).getAttribute('id');
   const panel = page.locator(`[id="${id}"]`);
-  if (!(await panel.evaluate((element) => element.matches(':popover-open'))))
-    await page.locator(`button[popovertarget="${id}"]`).click();
+  if (!(await panel.evaluate((element) => element.matches(':popover-open')))) {
+    const trigger = page.locator(`button[popovertarget="${id}"]`);
+    // Leave a keyboard-focused control first. Its tooltip can cover the trigger.
+    await trigger.focus();
+    await trigger.click();
+  }
   await control.waitFor();
   // Changing the language renames the control, so return its panel by id.
   return panel;
