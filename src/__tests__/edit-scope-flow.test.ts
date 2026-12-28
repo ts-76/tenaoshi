@@ -73,7 +73,7 @@ test('with a production build of React, the bridge reports the components whose 
   wrapper.return = page;
   el.__reactFiber$abc = host;
   // A memo wrapper repeats its child's props; the repeated usage is reported once.
-  expect(JSON.parse(JSON.stringify(vm.runInContext('tenaoshiOwners', context)(el)))).toEqual([
+  expect(structuredClone(vm.runInContext('tenaoshiOwners', context)(el))).toEqual([
     { name: 'Button', source: 'src/Button.tsx:6:10', props: { size: 'lg', id: 'c' }, root: true },
     { name: 'IconButton', source: 'src/main.tsx:8:7', props: { id: 'c' }, root: true },
   ]);
@@ -92,8 +92,7 @@ test('with a development build, the bridge reports the component that holds an i
     functions(script, ['tenaoshiComponentName', 'tenaoshiRootElement', 'tenaoshiOwners']),
     context,
   );
-  const owners = (el: any) =>
-    JSON.parse(JSON.stringify(vm.runInContext('tenaoshiOwners', context)(el)));
+  const owners = (el: any) => structuredClone(vm.runInContext('tenaoshiOwners', context)(el));
   // Page renders <Panel><em /></Panel>; Panel renders <Field />; Field renders <label><input /></label>.
   const label: any = {},
     input: any = {},
