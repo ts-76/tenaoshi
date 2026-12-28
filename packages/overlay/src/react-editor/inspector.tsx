@@ -752,6 +752,10 @@ function InsertPanel({ editor, snapshot }: Pick<InspectorProps, 'editor' | 'snap
   );
 }
 
+function showDestination(snapshot: Snapshot) {
+  return !snapshot.selectionLocked && !snapshot.insertTool && snapshot.selectedIds.length === 1;
+}
+
 function InspectorView({ editor, snapshot, styleScope, hasHeader = true }: InspectorProps) {
   const t = useMessages();
 
@@ -780,13 +784,9 @@ function InspectorView({ editor, snapshot, styleScope, hasHeader = true }: Inspe
           <SaveHint snapshot={snapshot} />
         </div>
       )}
-      {sourceControl &&
-        context &&
-        !snapshot.selectionLocked &&
-        !snapshot.insertTool &&
-        snapshot.selectedIds.length === 1 && (
-          <div className="inspector-destination">{sourceControl}</div>
-        )}
+      {sourceControl && context && showDestination(snapshot) && (
+        <div className="inspector-destination">{sourceControl}</div>
+      )}
       {snapshot.selectionLocked && !snapshot.insertTool ? (
         <p className="panel-message" role="status">
           {lockReason}
@@ -817,13 +817,13 @@ function InspectorView({ editor, snapshot, styleScope, hasHeader = true }: Inspe
             <p>{snapshot.selectedIds.length} layers selected</p>
           </div>
         )
-      ) : !selection || !context ? (
+      ) : !context ? (
         <div className="inspector-empty">
           <Icon icon={MousePointer2} size="md" />
           <p>{t('Select a layer to inspect its layout.')}</p>
         </div>
       ) : (
-        <div className="inspector-scroll" key={inspectorSelectionKey(selection)}>
+        <div className="inspector-scroll" key={inspectorSelectionKey(context.selection)}>
           <SelectionSummary context={context} snapshot={snapshot} styleScope={styleScope} />
           <Fragment key={sourceKey}>
             <LayoutSections context={context} snapshot={snapshot} disabled={disabled} />
@@ -849,8 +849,7 @@ function SelectionSummary({
   styleScope: StyleScope;
 }) {
   const t = useMessages();
-  const { selection, editor } = context;
-  const location = selectionSourceLocation(selection);
+  const { selection } = context;
   return (
     <section className="selection-summary" aria-label={t('Selected layer')}>
       <div className="selection-heading">
@@ -883,6 +882,16 @@ function SelectionSummary({
               : 'Changes apply to all of them.'}
         </p>
       )}
+      <SelectionFeedback context={context} snapshot={snapshot} />
+    </section>
+  );
+}
+
+function SelectionFeedback({ context, snapshot }: { context: FieldContext; snapshot: Snapshot }) {
+  const { editor, selection } = context;
+  const location = selectionSourceLocation(selection);
+  return (
+    <>
       {snapshot.error && snapshot.sourceReady && (
         <p role="alert" className="field-error">
           {notice(snapshot.error)}
@@ -908,7 +917,7 @@ function SelectionSummary({
           }}
         />
       )}
-    </section>
+    </>
   );
 }
 
