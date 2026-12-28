@@ -181,9 +181,15 @@ function DuplicateChoices({
   );
 }
 
+function tokenUses(scan: Scan | undefined, token: Token) {
+  return {
+    direct: scan?.uses[token.name] ?? [],
+    utilities: token.theme ? (scan?.uses['utility:' + token.name] ?? []) : [],
+  };
+}
+
 function TokenEditor({
   token,
-  sites,
   scan,
   target,
   value,
@@ -196,7 +202,7 @@ function TokenEditor({
   onValue,
 }: {
   token: Token;
-  sites: Site[];
+
   scan?: Scan;
   target: string;
   value: string;
@@ -209,6 +215,18 @@ function TokenEditor({
   onValue(value: string): void;
 }) {
   const t = useMessages();
+  const sites = useMemo(() => {
+    const { direct, utilities } = tokenUses(scan, token);
+    // Read-only references can share a source line. Distinguish occurrences
+    // within the same location without tying unrelated rows to list order.
+    const occurrences = new Map<string, number>();
+    return [...direct, ...utilities].map((site) => {
+      const key = site.id ?? location(site);
+      const occurrence = occurrences.get(key) ?? 0;
+      occurrences.set(key, occurrence + 1);
+      return { ...site, rowKey: JSON.stringify([key, occurrence]) };
+    });
+  }, [scan, token]);
   return (
     <>
       <p>
@@ -251,8 +269,8 @@ function TokenEditor({
           <option value={token.id ?? ''} disabled={!token.id}>
             {t('Shared definition')} · {location(token)}
           </option>
-          {sites.map((site, index) => (
-            <option key={index} disabled={!site.id} value={site.id ?? 'readonly-' + index}>
+          {sites.map((site) => (
+            <option key={site.rowKey} disabled={!site.id} value={site.id ?? site.rowKey}>
               {t('One reference')} · {location(site)}
               {site.id ? '' : t(' (read-only)')}
             </option>
@@ -295,8 +313,8 @@ function TokenEditor({
           sites.length,
         )}
       </p>
-      {sites.map((site, index) => (
-        <p key={index}>{location(site)}</p>
+      {sites.map((site) => (
+        <p key={site.rowKey}>{location(site)}</p>
       ))}
     </>
   );
@@ -370,12 +388,6 @@ export function DesignTokens({
     } finally {
       setPending(false);
     }
-  }
-  function uses(item: Token) {
-    return [
-      ...(scan?.uses[item.name] ?? []),
-      ...(item.theme ? (scan?.uses['utility:' + item.name] ?? []) : []),
-    ];
   }
   const filtered = scan?.definitions.filter((item) =>
     (item.name + ' ' + item.file + ' ' + item.value).toLowerCase().includes(query.toLowerCase()),
@@ -501,41 +513,44 @@ export function DesignTokens({
                 />
                 <ScanNotice scan={scan} />
                 {!filtered?.length && <p>{t('No matching definitions.')}</p>}
-                {filtered?.map((item) => (
-                  <button
-                    type="button"
-                    className="token-row"
-                    key={item.rowKey}
-                    onClick={() => {
-                      setToken(item);
-                      setTarget(item.id ?? '');
-                      setValue(item.id ? item.value : '');
-                      reset();
-                    }}
-                  >
-                    <span
-                      className="token-swatch"
-                      style={{ backgroundColor: item.kind === 'color' ? item.value : undefined }}
-                    />
-                    <span>
-                      <strong>{item.name}</strong>
-                      <small>{location(item)}</small>
-                    </span>
-                    <span>
-                      {item.value}
-                      <small>
-                        {item.id ? '' : t('Read-only · ')}
-                        {t('{0} references', uses(item).length)}
-                      </small>
-                    </span>
-                  </button>
-                ))}
+                {filtered?.map((item) => {
+                  const { direct, utilities } = tokenUses(scan, item);
+                  return (
+                    <button
+                      type="button"
+                      className="token-row"
+                      key={item.rowKey}
+                      onClick={() => {
+                        setToken(item);
+                        setTarget(item.id ?? '');
+                        setValue(item.id ? item.value : '');
+                        reset();
+                      }}
+                    >
+                      <span
+                        className="token-swatch"
+                        style={{ backgroundColor: item.kind === 'color' ? item.value : undefined }}
+                      />
+                      <span>
+                        <strong>{item.name}</strong>
+                        <small>{location(item)}</small>
+                      </span>
+                      <span>
+                        {item.value}
+                        <small>
+                          {item.id ? '' : t('Read-only · ')}
+                          {t('{0} references', direct.length + utilities.length)}
+                        </small>
+                      </span>
+                    </button>
+                  );
+                })}
               </>
             )}
             {token && (
               <TokenEditor
                 token={token}
-                sites={uses(token)}
+
                 scan={scan}
                 target={target}
                 value={value}
