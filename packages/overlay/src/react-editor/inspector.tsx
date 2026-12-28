@@ -752,14 +752,50 @@ function InsertPanel({ editor, snapshot }: Pick<InspectorProps, 'editor' | 'snap
   );
 }
 
-function showDestination(snapshot: Snapshot) {
-  return !snapshot.selectionLocked && !snapshot.insertTool && snapshot.selectedIds.length === 1;
+function inspectorMode(snapshot: Snapshot) {
+  if (snapshot.insertTool) return 'insert';
+  if (snapshot.selectionLocked) return 'locked';
+  if (snapshot.selectedIds.length > 1) return 'multiple';
+  return snapshot.selectedIds.length === 1 ? 'single' : 'empty';
+}
+
+function MultipleSelection({
+  editor,
+  snapshot,
+  styleScope,
+  disabled,
+}: InspectorProps & { disabled: boolean }) {
+  const { selection } = snapshot;
+  return selection ? (
+    <BatchInspector
+      key={snapshot.selectedIds.slice().sort().join(',')}
+      editor={editor}
+      selection={selection}
+      comparisonKey={JSON.stringify([
+        snapshot.selectedIds,
+        styleScope.width,
+        snapshot.previewPath,
+        snapshot.previewSuffix,
+        snapshot.previewReady,
+        snapshot.styleRulesRevision,
+        snapshot.previewStylesRevision,
+      ])}
+      ids={snapshot.selectedIds}
+      disabled={disabled}
+    />
+  ) : (
+    <div className="inspector-empty">
+      <Icon icon={Frame} size="md" />
+      <p>{snapshot.selectedIds.length} layers selected</p>
+    </div>
+  );
 }
 
 function InspectorView({ editor, snapshot, styleScope, hasHeader = true }: InspectorProps) {
   const t = useMessages();
 
   const { selection } = snapshot;
+  const mode = inspectorMode(snapshot);
   const baseDisabled = snapshot.connection !== 'ready' || snapshot.saving || snapshot.interacting;
   const disabled = baseDisabled || !snapshot.sourceReady;
   const { styleAccess, sourceControl, sourcePending, sourceKey, textEditable } = useInspectorSource(
@@ -784,39 +820,22 @@ function InspectorView({ editor, snapshot, styleScope, hasHeader = true }: Inspe
           <SaveHint snapshot={snapshot} />
         </div>
       )}
-      {sourceControl && context && showDestination(snapshot) && (
+      {sourceControl && context && mode === 'single' && (
         <div className="inspector-destination">{sourceControl}</div>
       )}
-      {snapshot.selectionLocked && !snapshot.insertTool ? (
+      {mode === 'locked' ? (
         <p className="panel-message" role="status">
           {lockReason}
         </p>
-      ) : snapshot.insertTool ? (
+      ) : mode === 'insert' ? (
         <InsertPanel editor={editor} snapshot={snapshot} />
-      ) : snapshot.selectedIds.length > 1 ? (
-        selection ? (
-          <BatchInspector
-            key={snapshot.selectedIds.slice().sort().join(',')}
-            editor={editor}
-            selection={selection}
-            comparisonKey={JSON.stringify([
-              snapshot.selectedIds,
-              styleScope.width,
-              snapshot.previewPath,
-              snapshot.previewSuffix,
-              snapshot.previewReady,
-              snapshot.styleRulesRevision,
-              snapshot.previewStylesRevision,
-            ])}
-            ids={snapshot.selectedIds}
-            disabled={baseDisabled}
-          />
-        ) : (
-          <div className="inspector-empty">
-            <Icon icon={Frame} size="md" />
-            <p>{snapshot.selectedIds.length} layers selected</p>
-          </div>
-        )
+      ) : mode === 'multiple' ? (
+        <MultipleSelection
+          editor={editor}
+          snapshot={snapshot}
+          styleScope={styleScope}
+          disabled={baseDisabled}
+        />
       ) : !context ? (
         <div className="inspector-empty">
           <Icon icon={MousePointer2} size="md" />
