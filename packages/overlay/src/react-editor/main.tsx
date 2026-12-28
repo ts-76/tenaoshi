@@ -40,7 +40,6 @@ import {
   useState,
   useSyncExternalStore,
   type CSSProperties,
-  type MouseEvent,
   type Ref,
   type ReactNode,
 } from 'react';
@@ -182,8 +181,6 @@ function useLayerReveal(selectedId: string | undefined, query: string, revealed:
   const scroll = useRef<HTMLDivElement>(null);
   const pointerSelection = useRef<{
     row: HTMLButtonElement;
-    query: string;
-    revealed: boolean;
     expires: number;
   }>(undefined);
   const [focusLayer, setFocusLayer] = useState<string>();
@@ -195,8 +192,6 @@ function useLayerReveal(selectedId: string | undefined, query: string, revealed:
     if (!row) return;
     if (
       pointer?.row !== row ||
-      pointer.query !== query ||
-      pointer.revealed !== revealed ||
       pointer.expires < performance.now() ||
       !revealed ||
       typeof IntersectionObserver === 'undefined'
@@ -235,14 +230,14 @@ function useLayerReveal(selectedId: string | undefined, query: string, revealed:
     setFocusLayer(undefined);
   }, [focusLayer, query, selectedId, revealed]);
 
-  function onClickCapture(event: MouseEvent<HTMLDivElement>) {
-    const row = (event.target as Element).closest<HTMLButtonElement>('.layer-select');
-    pointerSelection.current =
-      row && !row.disabled && event.detail > 0 && !event.shiftKey && row.dataset.primary !== 'true'
-        ? { row, query, revealed, expires: performance.now() + 250 }
-        : undefined;
-  }
-  return { scroll, onClickCapture, focusSelected: setFocusLayer };
+  // A filter or panel change invalidates visibility measured for the previous list.
+  useLayoutEffect(() => {
+    pointerSelection.current = undefined;
+  }, [query, revealed]);
+  const notePointer = useCallback((row: HTMLButtonElement | undefined) => {
+    pointerSelection.current = row ? { row, expires: performance.now() + 250 } : undefined;
+  }, []);
+  return { scroll, notePointer, focusSelected: setFocusLayer };
 }
 
 function Layers({
@@ -282,7 +277,7 @@ function Layers({
   const [closed, setClosed] = useState<Set<string>>(() => new Set(workspace.closed));
   useEffect(() => remember({ closed: [...closed] }), [closed]);
   const selectedId = snapshot.selection?.instanceId;
-  const { scroll, onClickCapture, focusSelected } = useLayerReveal(selectedId, query, revealed);
+  const { scroll, notePointer, focusSelected } = useLayerReveal(selectedId, query, revealed);
   const targets = useMemo(() => layerMoveTargets(snapshot.layers), [snapshot.layers]);
   const canReorder =
     !query &&
@@ -348,6 +343,7 @@ function Layers({
                   saving={saving}
                   movable={!!movable}
                   peers={peers}
+                  notePointer={notePointer}
                   toggle={toggle}
                   reorder={actions}
                   dragging={dragged !== null}
@@ -372,6 +368,7 @@ function Layers({
     editor,
     language,
     layerKeys,
+    notePointer,
     previewReady,
     protection,
     query,
@@ -432,7 +429,6 @@ function Layers({
         className="layer-scroll"
         data-show-tools={showTools}
         ref={scroll}
-        onClickCapture={onClickCapture}
         aria-label={t('Canvas layers')}
       >
         {[...snapshot.protection.deepLocks].map(([id, label]) => (
