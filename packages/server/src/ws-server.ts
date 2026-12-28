@@ -1468,6 +1468,8 @@ export class TenaoshiServer {
         for (const callback of this.editCallbacks) {
           // Observers run after persistence and cannot turn a committed result into a failure.
           try {
+            // Preserve operation and registration order, including asynchronous observers.
+            // react-doctor-disable-next-line react-doctor/async-await-in-loop
             await callback(op.filePath, op.line, op.column, op.change as EditChange, op.hash);
           } catch (error) {
             console.warn('[Tenaoshi] Post-commit observer failed:', error);

@@ -245,3 +245,20 @@ test('preview, jump, redo and conflict keep a two-file operation atomic', async 
   expect([f.read(), f.read('Other.tsx')]).toEqual([after, original + '// external']);
   expect((await history()).revision).toBe(redone.revision);
 });
+
+test('post-commit observers finish in registration order before the edit is acknowledged', async () => {
+  const f = await startTestProject();
+  const client = await f.connect();
+  const events: string[] = [];
+  f.server.onEdit(async () => {
+    events.push('first started');
+    await Promise.resolve();
+    events.push('first finished');
+  });
+  f.server.onEdit(() => {
+    events.push('second');
+  });
+  const response = await request(client, f.edit({ type: 'text', value: 'Changed' }));
+  expect(response.success, response.error).toBe(true);
+  expect(events).toEqual(['first started', 'first finished', 'second']);
+});
