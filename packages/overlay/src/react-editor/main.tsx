@@ -107,7 +107,7 @@ import '@astryxdesign/core/astryx.css';
 import '@astryxdesign/theme-neutral/theme.css';
 import './workbench.css';
 import './viewport-controls.css';
-import { Inspector, SaveHint } from './inspector.js';
+import { Inspector, SaveHint, SelectionHeading } from './inspector.js';
 import { useStyleScope, type StyleScope } from './inspector-source.js';
 import { layerMoveTargets, useLayerReorder } from './layer-reorder.js';
 import { LayerRow } from './layer-row.js';
@@ -2212,9 +2212,12 @@ function EditorProperties({ model }: { model: EditorWorkspace }) {
               aria-labelledby="right-tab-properties"
               hidden={rightTab !== 'properties'}
             >
-              <MotionEditor editor={editor} snapshot={snapshot} />
-              <SvgEditor editor={editor} snapshot={snapshot} />
-              <ImageAssets config={config} editor={editor} snapshot={snapshot} />
+              <SelectionHeading snapshot={snapshot} />
+              <div className="element-tools" role="group" aria-label={t('Element tools')}>
+                <MotionEditor editor={editor} snapshot={snapshot} />
+                <SvgEditor editor={editor} snapshot={snapshot} />
+                <ImageAssets config={config} editor={editor} snapshot={snapshot} />
+              </div>
               <Inspector
                 editor={editor}
                 snapshot={snapshot}

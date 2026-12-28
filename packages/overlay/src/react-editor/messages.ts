@@ -1036,6 +1036,7 @@ export const japanese: Readonly<Record<string, string>> = {
   'Source code': 'ソースコード',
   'JSX tools': 'JSXツール',
   'Select a JSX element': 'JSX要素を選択',
+  'Element tools': '要素の編集ツール',
   'Board settings': 'ボードの設定',
   'Reset positions': '位置をリセット',
   'Auto move': '自動で移動',

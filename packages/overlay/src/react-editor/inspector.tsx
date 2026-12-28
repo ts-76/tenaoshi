@@ -626,6 +626,26 @@ export function SaveHint({ snapshot }: { snapshot: Snapshot }) {
   ) : null;
 }
 
+// Name the edited element before anything that acts on it.
+export function SelectionHeading({ snapshot }: { snapshot: Snapshot }) {
+  const { selection } = snapshot;
+  if (!selection || inspectorMode(snapshot) !== 'single') return null;
+  return (
+    <div className="selection-title">
+      <div className="selection-heading">
+        <Icon icon={Frame} size="sm" />
+        <strong>{selection.text || selection.tag}</strong>
+      </div>
+      <span className="selection-source" title={selection.source}>
+        {selection.source
+          .split('/')
+          .pop()
+          ?.replace(/(:\d+:\d+):[a-f0-9]+$/i, '$1')}
+      </span>
+    </div>
+  );
+}
+
 type InspectorProps = {
   editor: EditorSession;
   snapshot: Snapshot;
@@ -820,10 +840,13 @@ function InspectorView({ editor, snapshot, styleScope, hasHeader = true }: Inspe
   return (
     <>
       {hasHeader && (
-        <div className="panel-header">
-          <h2>{t('Properties')}</h2>
-          <SaveHint snapshot={snapshot} />
-        </div>
+        <>
+          <div className="panel-header">
+            <h2>{t('Properties')}</h2>
+            <SaveHint snapshot={snapshot} />
+          </div>
+          <SelectionHeading snapshot={snapshot} />
+        </>
       )}
       {sourceControl && context && mode === 'single' && (
         <div className="inspector-destination">{sourceControl}</div>
@@ -876,16 +899,6 @@ function SelectionSummary({
   const { selection } = context;
   return (
     <section className="selection-summary" aria-label={t('Selected layer')}>
-      <div className="selection-heading">
-        <Icon icon={Frame} size="sm" />
-        <strong>{selection.text || selection.tag}</strong>
-      </div>
-      <span className="selection-source" title={selection.source}>
-        {selection.source
-          .split('/')
-          .pop()
-          ?.replace(/(:\d+:\d+):[a-f0-9]+$/i, '$1')}
-      </span>
       <TagRow
         {...context}
         disabled={

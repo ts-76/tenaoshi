@@ -542,6 +542,30 @@ body {
   border-inline-start: 1px solid var(--editor-border);
 }
 
+.selection-title {
+  flex: none;
+  min-width: 0;
+  padding: 10px 12px 6px;
+}
+.selection-title .selection-source {
+  display: block;
+}
+.element-tools {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 12px 10px;
+}
+.element-tools:not(:has(button)) {
+  display: none;
+}
+.inspector-destination .panel-message {
+  margin: 2px 0 0;
+}
+.selection-summary:empty {
+  display: none;
+}
 .selection-summary,
 .inspector-section {
   display: grid;
@@ -668,9 +692,20 @@ body {
   overflow-wrap: anywhere;
   color: var(--color-text-primary);
 }
-.property-scope {
+.property-links {
+  display: flex;
   grid-column: 1 / -1;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
+.property-scope {
   justify-self: start;
+}
+.property-links > .property-scope {
+  color: var(--editor-active-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
 }
 .edit-recovery-actions {
   display: flex;
