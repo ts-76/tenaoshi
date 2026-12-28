@@ -183,10 +183,25 @@ function useLayerReveal(selectedId: string | undefined, query: string, revealed:
     row: HTMLButtonElement;
     expires: number;
   }>(undefined);
-  const [focusLayer, setFocusLayer] = useState<string>();
+  const pendingFocus = useRef<string>(undefined);
+  function primaryRow() {
+    return scroll.current?.querySelector<HTMLButtonElement>('.layer-select[data-primary="true"]');
+  }
+  function focusSelected(id: string) {
+    if (!revealed || id !== selectedId) return;
+    // No render is needed if the unfiltered row is already mounted.
+    const row = !query && primaryRow();
+    if (row) row.focus();
+    else pendingFocus.current = id;
+  }
+  useLayoutEffect(() => {
+    const id = pendingFocus.current;
+    if (!id) return;
+    pendingFocus.current = undefined;
+    if (!query && revealed && selectedId === id) primaryRow()?.focus();
+  });
   useEffect(() => {
-    const root = scroll.current;
-    const row = root?.querySelector<HTMLButtonElement>('.layer-select[data-primary="true"]');
+    const row = primaryRow();
     const pointer = pointerSelection.current;
     pointerSelection.current = undefined;
     if (!row) return;
@@ -221,15 +236,6 @@ function useLayerReveal(selectedId: string | undefined, query: string, revealed:
     };
   }, [selectedId, query, revealed]);
 
-  useEffect(() => {
-    if (!focusLayer || query) return;
-    if (focusLayer === selectedId && revealed)
-      scroll.current
-        ?.querySelector<HTMLButtonElement>('.layer-select[data-primary="true"]')
-        ?.focus();
-    setFocusLayer(undefined);
-  }, [focusLayer, query, selectedId, revealed]);
-
   // A filter or panel change invalidates visibility measured for the previous list.
   useLayoutEffect(() => {
     pointerSelection.current = undefined;
@@ -237,7 +243,7 @@ function useLayerReveal(selectedId: string | undefined, query: string, revealed:
   const notePointer = useCallback((row: HTMLButtonElement | undefined) => {
     pointerSelection.current = row ? { row, expires: performance.now() + 250 } : undefined;
   }, []);
-  return { scroll, notePointer, focusSelected: setFocusLayer };
+  return { scroll, notePointer, focusSelected };
 }
 
 function Layers({
