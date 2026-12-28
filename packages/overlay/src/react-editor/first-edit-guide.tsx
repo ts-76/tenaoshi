@@ -140,6 +140,40 @@ function activeStep(
   return review.files.length ? 'compare' : 'noChange';
 }
 
+const startLabels = { new: 'start', active: 'resume', paused: 'resume', done: 'restart' } as const;
+
+function guideHistoryChanged(snapshot: EditorSnapshot, receipt?: HistoryReceipt) {
+  const currentEntry = snapshot.history?.stack[snapshot.history.currentIndex];
+  return !!(
+    snapshot.history &&
+    (snapshot.history.revision !== receipt?.revision || currentEntry?.id !== receipt?.entryId)
+  );
+}
+
+function guidePanel(
+  snapshot: EditorSnapshot,
+  draft: ReturnType<EditorSession['staged']['getSnapshot']>,
+  progress: Progress,
+  historyChanged: boolean,
+) {
+  const active = !!draft.guide;
+  const { receipt } = progress;
+  const step = active
+    ? activeStep(snapshot, draft, !!receipt, historyChanged)
+    : progress.status === 'done'
+      ? 'done'
+      : 'intro';
+
+  const exitLabel =
+    progress.status === 'done' || (active && receipt)
+      ? 'finish'
+      : active && draft.count
+        ? 'skipDraft'
+        : 'skip';
+  const files = active && draft.review.status === 'ready' ? draft.review.files : [];
+  return { step, exitLabel, files } as const;
+}
+
 export function useFirstEditGuide({
   editor,
   snapshot,
@@ -180,10 +214,7 @@ export function useFirstEditGuide({
 
   const { receipt } = progress;
   const active = Boolean(draft.guide);
-  const currentEntry = snapshot.history?.stack[snapshot.history.currentIndex];
-  const historyChanged =
-    snapshot.history &&
-    (snapshot.history.revision !== receipt?.revision || currentEntry?.id !== receipt?.entryId);
+  const historyChanged = guideHistoryChanged(snapshot, receipt);
   const kind = config.playground ? text.playground : text.project;
   const activeElsewhere = !active && draft.count > 0;
   const show = active || showCompletion || (config.playground && progress.status === 'new');
@@ -214,11 +245,7 @@ export function useFirstEditGuide({
     }
   }
 
-  const step = active
-    ? activeStep(snapshot, draft, !!receipt, !!historyChanged)
-    : progress.status === 'done'
-      ? 'done'
-      : 'intro';
+  const { step, exitLabel, files } = guidePanel(snapshot, draft, progress, historyChanged);
   return {
     openHelp: () => help.current?.showModal(),
     helpDialog: (
@@ -231,13 +258,7 @@ export function useFirstEditGuide({
         <footer>
           {!active && (
             <Button
-              label={
-                progress.status === 'paused' || progress.status === 'active'
-                  ? text.resume
-                  : progress.status === 'done'
-                    ? text.restart
-                    : text.start
-              }
+              label={text[startLabels[progress.status]]}
               size="sm"
               isDisabled={activeElsewhere || snapshot.saving}
               onClick={start}
@@ -259,10 +280,9 @@ export function useFirstEditGuide({
             {text.title} <small>{kind}</small>
           </h2>
           <p role="status">{activeElsewhere ? text.draft : text[step]}</p>
-          {active && draft.review.status === 'ready' && draft.review.files.length > 0 && (
+          {files.length > 0 && (
             <p>
-              {text.destinations}{' '}
-              <code>{draft.review.files.map(({ file }) => file).join(', ')}</code>
+              {text.destinations} <code>{files.map(({ file }) => file).join(', ')}</code>
             </p>
           )}
           {undoFailed && snapshot.actionError && <p role="alert">{notice(snapshot.actionError)}</p>}
@@ -280,13 +300,7 @@ export function useFirstEditGuide({
             openReview={openReview}
           />
           <Button
-            label={
-              progress.status === 'done' || (active && receipt)
-                ? text.finish
-                : draft.guide && draft.count
-                  ? text.skipDraft
-                  : text.skip
-            }
+            label={text[exitLabel]}
             size="sm"
             variant="ghost"
             isDisabled={draft.applying || snapshot.saving}
