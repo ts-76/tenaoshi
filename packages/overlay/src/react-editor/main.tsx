@@ -80,6 +80,7 @@ import {
   CircleQuestionMark,
   CodeXml,
   Columns3,
+  Crosshair,
   Download,
   Lock,
   Hand,
@@ -97,6 +98,7 @@ import {
   Scaling,
   Search,
   Settings,
+  SlidersHorizontal,
   Undo2,
   Wrench,
 } from 'lucide-react';
@@ -408,6 +410,36 @@ function Layers({
     <>
       <div className="panel-header">
         <h2>{t('Layers')}</h2>
+        {snapshot.selection && selectedId && layerKeys.has(selectedId) && (
+          <button
+            type="button"
+            className="layer-current"
+            title={t('Find selected layer')}
+            aria-label={
+              t('Find selected layer') + ' · ' + (snapshot.selection.text || snapshot.selection.tag)
+            }
+            onClick={() => {
+              if (!expandSelected(selectedId)) return;
+              setSearch('');
+              focusSelected(selectedId);
+            }}
+          >
+            <Icon icon={Crosshair} size="sm" />
+          </button>
+        )}
+        <details className="layer-options">
+          <summary aria-label={t('Layer options')} title={t('Layer options')}>
+            <Icon icon={SlidersHorizontal} size="sm" />
+          </summary>
+          <label>
+            <input
+              type="checkbox"
+              checked={showTools}
+              onChange={(e) => setShowTools(e.target.checked)}
+            />
+            {t('Always show lock and visibility controls')}
+          </label>
+        </details>
       </div>
       <div className="layer-search">
         <TextInput
@@ -422,30 +454,6 @@ function Layers({
           onChange={setSearch}
           hasClear
         />
-        {snapshot.selection && selectedId && layerKeys.has(selectedId) && (
-          <button
-            type="button"
-            className="layer-current"
-            onClick={() => {
-              if (!expandSelected(selectedId)) return;
-              setSearch('');
-              focusSelected(selectedId);
-            }}
-          >
-            {t('Find selected layer')} · {snapshot.selection.text || snapshot.selection.tag}
-          </button>
-        )}
-        <details className="layer-options">
-          <summary>{t('Layer options')}</summary>
-          <label>
-            <input
-              type="checkbox"
-              checked={showTools}
-              onChange={(e) => setShowTools(e.target.checked)}
-            />
-            {t('Always show lock and visibility controls')}
-          </label>
-        </details>
       </div>
       <div
         className="layer-scroll"

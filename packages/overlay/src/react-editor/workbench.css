@@ -189,28 +189,50 @@ body {
   padding: 0 8px 8px;
   border-block-end: 1px solid var(--editor-border);
 }
+.panel-header > h2 {
+  flex: 1;
+}
 .layer-current,
-.layer-options {
-  margin-top: 6px;
-  font-size: 12px;
-}
-.layer-current {
-  display: block;
-  width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: start;
-  padding: 5px 6px;
+.layer-options > summary {
+  display: grid;
+  place-items: center;
+  inline-size: 26px;
+  block-size: 26px;
   border: 0;
-  border-radius: 5px;
-  background: var(--editor-selected);
-  color: var(--editor-active-text);
+  border-radius: 6px;
+  padding: 0;
+  background: transparent;
+  color: var(--editor-muted);
+  list-style: none;
   cursor: pointer;
 }
-.layer-options summary {
-  cursor: pointer;
-  color: var(--editor-muted);
+.layer-options > summary::-webkit-details-marker {
+  display: none;
+}
+.layer-current:hover,
+.layer-options > summary:hover,
+.layer-options[open] > summary {
+  background: var(--editor-hover);
+  color: var(--color-text-primary);
+}
+.layer-options {
+  position: relative;
+  margin-inline: -4px;
+}
+.layer-options > label {
+  position: absolute;
+  z-index: 3;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-end: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  inline-size: 196px;
+  border: 1px solid var(--editor-border);
+  border-radius: 8px;
+  padding: 10px;
+  background: var(--editor-panel);
+  box-shadow: 0 8px 25px rgb(0 0 0 / 14%);
 }
 .layer-options input {
   vertical-align: middle;
@@ -974,11 +996,26 @@ input.inspector-swatch:not(:disabled) {
   border-radius: 4px;
   cursor: pointer;
 }
+/* Take unused controls out of the flow so the name gets the full row. */
 @media (hover: hover) {
   .layer-scroll[data-show-tools='false']
-    .layer-row:not(:hover):not(:focus-within)
-    .layer-toggle[data-affected='false'] {
+    .layer-row:not(:hover, :focus-within, [data-dragged='true'])
+    :is(.layer-toggle[data-affected='false'], .layer-grip) {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    inline-size: 22px;
     opacity: 0;
+  }
+  .layer-scroll[data-show-tools='false']
+    .layer-row:not(:hover, :focus-within, [data-dragged='true'])
+    .layer-toggle[data-affected='false'] {
+    inset-inline-end: 22px;
+  }
+  .layer-scroll[data-show-tools='false']
+    .layer-row:not(:hover, :focus-within, [data-dragged='true'])
+    .layer-toggle[data-affected='false']:has(+ .layer-toggle) {
+    inset-inline-end: 44px;
   }
 }
 .layer-toggle:hover {
