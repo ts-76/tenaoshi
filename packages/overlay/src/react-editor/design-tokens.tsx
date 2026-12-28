@@ -202,7 +202,6 @@ function TokenEditor({
   onValue,
 }: {
   token: Token;
-
   scan?: Scan;
   target: string;
   value: string;
@@ -401,23 +400,11 @@ function TokenList({
   );
 }
 
-export function DesignTokens({
-  impactContext,
-  config,
-  disabled,
-  allow,
-}: {
-  impactContext: ImpactContext;
-  allow: (id: string) => void;
-  config: EditorConfig;
-  disabled: boolean;
-}) {
-  const t = useMessages();
-
+function useTokenReview(config: EditorConfig, disabled: boolean) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [scan, setScan] = useState<Scan>();
   const [duplicates, setDuplicates] = useState<Duplicates>();
-  const [query, setQuery] = useState('');
+
   const [token, setToken] = useState<Token>();
   const [migrating, setMigrating] = useState(false);
   const [target, setTarget] = useState('');
@@ -470,6 +457,95 @@ export function DesignTokens({
       setPending(false);
     }
   }
+
+  function showList() {
+    setDuplicates(undefined);
+    setToken(undefined);
+    setMigrating(false);
+    reset();
+  }
+  function selectToken(item: Token) {
+    setToken(item);
+    setTarget(item.id ?? '');
+    setValue(item.id ? item.value : '');
+    reset();
+  }
+  function changeTarget(id: string) {
+    reset();
+    setTarget(id);
+    if (migrating) setValue('');
+  }
+  function changeValue(next: string) {
+    reset();
+    setValue(next);
+  }
+  return {
+    dialog,
+    scan,
+    duplicates,
+    token,
+    migrating,
+    target,
+    value,
+    files,
+    pending,
+    error,
+    request,
+    reset,
+    showList,
+    selectToken,
+    changeTarget,
+    changeValue,
+    editing: !!token || migrating || !!duplicates,
+    canReview: !!target && (!!duplicates || !!value.trim()),
+    open() {
+      showList();
+      setScan(undefined);
+      dialog.current?.showModal();
+      void request('scan');
+    },
+    findDuplicates() {
+      reset();
+      setTarget('');
+      void request('duplicates');
+    },
+    migrate() {
+      reset();
+      setTarget('');
+      setValue('');
+      setMigrating(true);
+    },
+  };
+}
+
+export function DesignTokens({
+  impactContext,
+  config,
+  disabled,
+  allow,
+}: {
+  impactContext: ImpactContext;
+  allow: (id: string) => void;
+  config: EditorConfig;
+  disabled: boolean;
+}) {
+  const t = useMessages();
+
+  const [query, setQuery] = useState('');
+  const review = useTokenReview(config, disabled);
+  const {
+    dialog,
+    scan,
+    duplicates,
+    token,
+    migrating,
+    target,
+    value,
+    files,
+    pending,
+    error,
+    editing,
+  } = review;
   return (
     <>
       <IconButton
@@ -481,19 +557,13 @@ export function DesignTokens({
         icon={<Icon icon={SwatchBook} size="sm" />}
         isDisabled={disabled || pending}
         onClick={() => {
-          setDuplicates(undefined);
-          setToken(undefined);
-          setMigrating(false);
-          setScan(undefined);
           setQuery('');
-          reset();
-          dialog.current?.showModal();
-          void request('scan');
+          review.open();
         }}
       />
       <dialog
         className="staged-dialog token-dialog"
-        onClose={reset}
+        onClose={review.reset}
         ref={dialog}
         aria-label={t('Design tokens')}
         onCancel={(e) => {
@@ -529,15 +599,8 @@ export function DesignTokens({
                   pending={pending}
                   target={target}
                   value={value}
-                  onTarget={(id) => {
-                    reset();
-                    setTarget(id);
-                    setValue('');
-                  }}
-                  onValue={(next) => {
-                    reset();
-                    setValue(next);
-                  }}
+                  onTarget={review.changeTarget}
+                  onValue={review.changeValue}
                 />
                 {files && <SourceDiff files={files} />}
               </>
@@ -548,43 +611,25 @@ export function DesignTokens({
                   duplicates={duplicates}
                   pending={pending}
                   target={target}
-                  onTarget={(id) => {
-                    reset();
-                    setTarget(id);
-                  }}
+                  onTarget={review.changeTarget}
                 />
                 {files && <SourceDiff files={files} />}
               </>
             )}
-            {scan && !token && !migrating && !duplicates && !pending && (
+            {scan && !editing && !pending && (
               <TokenList
                 scan={scan}
                 query={query}
                 setQuery={setQuery}
                 disabled={disabled}
-                onDuplicates={() => {
-                  reset();
-                  setTarget('');
-                  void request('duplicates');
-                }}
-                onMigrate={() => {
-                  reset();
-                  setTarget('');
-                  setValue('');
-                  setMigrating(true);
-                }}
-                onSelect={(item) => {
-                  setToken(item);
-                  setTarget(item.id ?? '');
-                  setValue(item.id ? item.value : '');
-                  reset();
-                }}
+                onDuplicates={review.findDuplicates}
+                onMigrate={review.migrate}
+                onSelect={review.selectToken}
               />
             )}
             {token && (
               <TokenEditor
                 token={token}
-
                 scan={scan}
                 target={target}
                 value={value}
@@ -596,14 +641,8 @@ export function DesignTokens({
                   allow(id);
                   dialog.current?.close();
                 }}
-                onTarget={(id) => {
-                  reset();
-                  setTarget(id);
-                }}
-                onValue={(next) => {
-                  reset();
-                  setValue(next);
-                }}
+                onTarget={review.changeTarget}
+                onValue={review.changeValue}
               />
             )}
             {error && (
@@ -613,25 +652,20 @@ export function DesignTokens({
             )}
           </div>
           <footer>
-            {token || migrating || duplicates ? (
+            {editing ? (
               <>
                 <Button
                   variant="secondary"
                   size="sm"
                   label={t('All tokens')}
                   isDisabled={pending}
-                  onClick={() => {
-                    setDuplicates(undefined);
-                    setToken(undefined);
-                    setMigrating(false);
-                    reset();
-                  }}
+                  onClick={review.showList}
                 />
                 <Button
                   size="sm"
                   label={files ? t('Apply change') : t('Review change')}
-                  isDisabled={pending || disabled || !target || (!duplicates && !value.trim())}
-                  onClick={() => void request(files ? 'apply' : 'preview')}
+                  isDisabled={pending || disabled || !review.canReview}
+                  onClick={() => void review.request(files ? 'apply' : 'preview')}
                 />
               </>
             ) : (
