@@ -377,6 +377,8 @@ function longhandOrigin(
   names: string[],
   proposed?: InspectorRule,
 ): InspectorRule | 'inline' | undefined {
+  const aliases = new Set(names);
+  const matches = (name: string) => aliases.has(name);
   const hasInline = names.some((name) => inline?.getPropertyValue(name));
   const inlineImportant = names.some((name) => inline?.getPropertyPriority(name) === 'important');
   let winner: InspectorRule | undefined;
@@ -385,9 +387,8 @@ function longhandOrigin(
     if (rule.media && !rule.matchesViewport && !rule.matchesMedia) continue;
     const cascade = rule.cascade;
     const writing = proposed && ruleKey(rule) === ruleKey(proposed);
-    if (!cascade || (!writing && !names.some((name) => cascade.properties.includes(name))))
-      continue;
-    const priority = names.some((name) => cascade.important.includes(name));
+    if (!cascade || (!writing && !cascade.properties.some(matches))) continue;
+    const priority = cascade.important.some(matches);
     if (winner) {
       if (important !== priority) {
         if (important) continue;

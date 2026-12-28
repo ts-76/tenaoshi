@@ -260,9 +260,16 @@ function activeCssRules(context: DestinationContext) {
 
 export function importantCssRule(context: DestinationContext, property: string) {
   const key = camelToKebab(property);
-  return activeCssRules(context)
-    .filter(({ rule, source }) => (rule.cascade?.important ?? source.important)?.includes(key))
-    .at(-1);
+  return lastImportantRule(activeCssRules(context), key);
+}
+
+function lastImportantRule(rules: CssDestination[], key: string) {
+  for (let i = rules.length - 1; i >= 0; i--) {
+    const { rule, source } = rules[i];
+    if ((rule.cascade?.important ?? source.important)?.some((name) => name === key))
+      return rules[i];
+  }
+  return undefined;
 }
 
 const sides = (name: string, block: string, inline: string) => ({
@@ -621,16 +628,16 @@ export function resolveStyleDestination(
       return verified(override);
     return verified(target);
   }
-  const important = importantCssRule(context, property);
-  if (important) return css(important);
   const key = camelToKebab(property);
+  const important = lastImportantRule(rules, key);
+  if (important) return css(important);
   const variants = [breakpoint, state].filter(Boolean);
   const authoredTailwind = sources?.tailwind.classes.some(
     (item) =>
       camelToKebab(item.property) === key &&
       (!item.variants.length ||
         (item.variants.length === variants.length &&
-          item.variants.every((variant) => variants.includes(variant)))),
+          item.variants.every((variant) => variant === breakpoint || variant === state))),
   );
   if (
     sources?.tailwind.available &&
