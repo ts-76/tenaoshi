@@ -403,32 +403,36 @@ function longhandOrigin(
   return winner;
 }
 
-function migrationOverlap(keys: string[]) {
-  const footprints = new Map<string, string[]>();
-  function footprint(name: string) {
-    let names = footprints.get(name);
-    if (!names) {
-      names = declarationProperties(name, 'var(--tenaoshi-value)').flatMap(equivalentProperties);
-      footprints.set(name, names);
+function migrationOverlap(keys: ReadonlySet<string>) {
+  const footprint = (name: string) =>
+    declarationProperties(name, 'var(--tenaoshi-value)').flatMap(equivalentProperties);
+  // Compare expanded properties directly. A common shorthand alone does not
+  // make two different longhands overlap.
+  const expanded = new Set<string>();
+  const shorthands = new Set<string>();
+  function expandKeys() {
+    for (const key of keys) {
+      for (const prop of footprint(key)) {
+        if (expanded.has(prop)) continue;
+        expanded.add(prop);
+        for (const shorthand of propertyShorthands(kebabToCamel(prop))) shorthands.add(shorthand);
+      }
     }
-    return names;
   }
-
   // Only overlap is shared across rules. Importance and source order belong to each occurrence.
   const results = new Map<string, boolean>();
   return (name: string) => {
+    if (!keys.size) return false;
+    if (keys.has(name) || keys.has('all') || name === 'all') return true;
     const cached = results.get(name);
     if (cached !== undefined) return cached;
-    const affects = keys.some((key) => {
-      if (key === name || key === 'all' || name === 'all') return true;
-      const left = footprint(key);
-      const right = footprint(name);
-      return (
-        left.some(
-          (prop) => right.includes(prop) || propertyShorthands(kebabToCamel(prop)).includes(name),
-        ) || right.some((prop) => propertyShorthands(kebabToCamel(prop)).includes(key))
+    if (!results.size) expandKeys();
+    const affects =
+      shorthands.has(name) ||
+      footprint(name).some(
+        (prop) =>
+          expanded.has(prop) || propertyShorthands(kebabToCamel(prop)).some((key) => keys.has(key)),
       );
-    });
     results.set(name, affects);
     return affects;
   };
@@ -469,7 +473,7 @@ export function assertMigrationCascade(
   };
   const toSheet = order(file);
   const toOffset = existing?.source.ruleOffset ?? options?.offset;
-  const keys = properties.map(camelToKebab);
+  const keys = new Set(properties.map(camelToKebab));
   const affects = migrationOverlap(keys);
   const hints = (rule: string) =>
     `(${rule}) would override this value. Choose that rule in Edit styles in.`;
@@ -496,7 +500,7 @@ export function assertMigrationCascade(
         sameRule &&
         options?.replaceImportant &&
         source?.important?.includes(name) &&
-        keys.includes(name)
+        keys.has(name)
       );
     if (source?.important?.some(important) || rule.cascade?.important.some(important)) {
       throw new Error('An important rule ' + hints(rule.selector));
