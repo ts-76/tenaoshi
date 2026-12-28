@@ -3,6 +3,7 @@ import { pollPreview } from './acceptance-poll.mjs';
 // Real-browser check of the editor hosted by the Vite dev server: the editor and the app have
 // different origins, edits still work, and app scripts cannot reach the editor. Run after vp run build.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -360,7 +361,13 @@ try {
   await workbenchButton.and(workbenchFrame.locator('[style*="translate:"]')).waitFor();
   assert.equal(read(), beforeMove);
   await page.mouse.up();
-  await waitForSource((css) => css.includes('translate:'), 'workbench body drag', 'responsive.css');
+  // The drag adds a class to App.tsx. Its reload can discard a click in the old preview
+  // even after the translation has reached disk.
+  await waitForSource(
+    (code) => code !== beforeMove && read('responsive.css').includes('translate:'),
+    'workbench body drag',
+  );
+  const movedRevision = createHash('sha256').update(read()).digest('hex');
   console.log(
     'PASS: React workbench drags the selected element across origins through the hosted bridge',
   );
@@ -384,7 +391,9 @@ try {
     await viewport.click();
     await page.getByRole('option', { name: label, exact: true }).click();
   }
-  await responsiveButton.click();
+  await responsiveButton
+    .and(workbenchFrame.locator(`[data-source-revision="${movedRevision}"]`))
+    .click();
   await expectTarget('Auto · .responsive · Base');
   assert.deepEqual(await responsiveButton.evaluate(dimensions), ['220px', '48px']);
   await setViewport('Tablet');
