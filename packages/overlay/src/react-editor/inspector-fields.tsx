@@ -255,29 +255,26 @@ export function usePropertyDraft(
 
 type StyleAction = ReturnType<typeof useStyleAction>;
 
-function FieldFeedback({
-  action,
-  editor,
-  id,
-  hideRecovery,
-}: {
-  action: StyleAction;
-  editor: EditorSession;
-  id: string;
-  hideRecovery?: boolean;
-}) {
-  const { conflict, block, error } = action;
+function useFieldFeedback(
+  { conflict, block, error }: StyleAction,
+  editor: EditorSession,
+  hideRecovery = false,
+) {
+  const id = useId();
   const recovery = conflict ?? (hideRecovery ? undefined : block);
-  return (
-    <>
-      {recovery && <EditRecovery id={id} block={recovery} editor={editor} />}
-      {error && !conflict && (
-        <p role="alert" className="field-error">
-          {notice(error)}
-        </p>
-      )}
-    </>
-  );
+  return {
+    describedBy: recovery ? id : undefined,
+    feedback: (
+      <>
+        {recovery && <EditRecovery id={id} block={recovery} editor={editor} />}
+        {error && !conflict && (
+          <p role="alert" className="field-error">
+            {notice(error)}
+          </p>
+        )}
+      </>
+    ),
+  };
 }
 
 function validatedValue(name: StyleProperty, draft: string, format: FieldFormat) {
@@ -378,8 +375,8 @@ export function StyleInput({
 }) {
   const t = useMessages();
   const action = useStyleAction(props);
-  const { value, pending, reason, block, conflict, saveStyles, reset } = action;
-  const reasonId = useId();
+  const { value, pending, reason, block, saveStyles, reset } = action;
+  const { describedBy, feedback } = useFieldFeedback(action, props.editor, hideRecovery);
   const [draft, setDraft] = usePropertyDraft(props, props.property);
   const observed = inputValue(value, format);
   const visual = draft ?? observed;
@@ -425,7 +422,7 @@ export function StyleInput({
         )}
         {controls?.swatch}
         <TextInput
-          aria-describedby={!hideRecovery && (conflict || block) ? reasonId : undefined}
+          aria-describedby={describedBy}
           label={props.label}
           isLabelHidden
           size="sm"
@@ -450,12 +447,7 @@ export function StyleInput({
         )}
       </div>
       {controls?.alphaControl}
-      <FieldFeedback
-        action={action}
-        editor={props.editor}
-        id={reasonId}
-        hideRecovery={hideRecovery}
-      />
+      {feedback}
       {!hideWarning && (
         <StyleWarning styleAccess={props.styleAccess} properties={[props.property]} />
       )}
@@ -472,8 +464,8 @@ export function StyleSelect({
   placeholder?: string;
 }) {
   const action = useStyleAction(props);
-  const { value, pending, reason, block, conflict, save, reset } = action;
-  const reasonId = useId();
+  const { value, pending, reason, block, save, reset } = action;
+  const { describedBy, feedback } = useFieldFeedback(action, props.editor);
   const disabled = props.disabled || pending || !!reason;
   const current = value === 'flex-start' ? 'start' : value === 'flex-end' ? 'end' : value;
   return (
@@ -486,7 +478,7 @@ export function StyleSelect({
       <div>
         <div className="metric-control" data-reset={!!reset}>
           <Selector
-            aria-describedby={conflict || block ? reasonId : undefined}
+            aria-describedby={describedBy}
             label={props.label}
             isLabelHidden
             size="sm"
@@ -502,7 +494,7 @@ export function StyleSelect({
           />
           {reset && <ResetButton label={props.label} disabled={disabled} onClick={() => reset()} />}
         </div>
-        <FieldFeedback action={action} editor={props.editor} id={reasonId} />
+        {feedback}
         <StyleWarning styleAccess={props.styleAccess} properties={[props.property]} />
       </div>
     </div>
