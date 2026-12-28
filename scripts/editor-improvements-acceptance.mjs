@@ -142,6 +142,33 @@ async function runAcceptance() {
     await writeFile(join(root, 'public', 'logo.png'), Buffer.from(png, 'base64'));
     await select('Receiver');
     const assets = page.getByRole('dialog', { name: 'Image assets' });
+    let scans = 0;
+    const countScans = (request) => {
+      if (
+        request.method() === 'POST' &&
+        request.postData() === JSON.stringify({ action: 'scan-images' })
+      )
+        scans++;
+    };
+    page.on('request', countScans);
+    await frame.locator('.destination').evaluate((el, png) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(
+        new File([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], 'dropped.png', {
+          type: 'image/png',
+        }),
+      );
+      el.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+    }, png);
+    await assets.getByText('Save to public/assets/dropped.png', { exact: true }).waitFor();
+    await assets.getByAltText('Local preview').evaluate((img) => img.decode());
+    const insertImage = assets.getByRole('button', { name: 'Insert image', exact: true });
+    assert.ok(await insertImage.isDisabled());
+    await assets.getByLabel('Decorative image').check();
+    assert.ok(await insertImage.isEnabled());
+    await assets.getByRole('button', { name: 'Close' }).click();
+    assert.equal(scans, 0, 'dropping a file does not scan the gallery');
+    await expectFile(source);
     const paste = (text) =>
       frame.locator('.destination').evaluate((el, text) => {
         const data = new DataTransfer();
@@ -193,6 +220,7 @@ async function runAcceptance() {
       );
       window.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, cancelable: true }));
     }, png);
+    assert.ok(await insertImage.isDisabled());
     await assets.getByLabel('Alternative text').fill('Logo');
     await btn('Insert image').click();
     await frame.locator('.destination img[alt="Logo"]').waitFor();
@@ -200,8 +228,10 @@ async function runAcceptance() {
     assert.ok(embedded.includes('data:image/png;base64,' + png));
     await layer('img').waitFor();
     await select('img');
+    assert.equal(scans, 0, 'pasting images and markup does not scan the gallery');
     await btn('Image assets').click();
     await assets.getByRole('button', { name: 'logo.png' }).click();
+    assert.equal(scans, 1);
     await btn('Replace image').click();
     await frame.locator('.destination img[src="/logo.png"][alt="Logo"]').waitFor();
     await btn('Undo').click();
@@ -214,12 +244,16 @@ async function runAcceptance() {
     await select('Receiver');
     await btn('Image assets').click();
     const search = assets.getByRole('searchbox');
+    await search.waitFor();
+    assert.equal(scans, 2);
     await search.fill('missing');
     assert.equal(await assets.locator('.image-grid button').count(), 0);
     await search.fill('LOGO');
     await assets.getByRole('button', { name: 'logo.png' }).click();
     await assets.getByRole('button', { name: 'Close' }).click();
     await expectFile(source);
+    assert.equal(scans, 2, 'filtering uses the loaded images');
+    page.off('request', countScans);
     await page.reload();
     await child.waitFor();
     console.log('PASS clipboard review, insertion, undo and public asset search');

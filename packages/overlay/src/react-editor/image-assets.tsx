@@ -1,7 +1,7 @@
 import { useMessages, detailError } from './language.js';
 import { createPortal } from 'react-dom';
 import { canContainImage, clipboardMarkup } from '@tenaoshi/core';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import type { EditorConfig } from '../editor-html.js';
 import { canInsert, type EditorSnapshot, type Selection } from './editor-model.js';
@@ -215,7 +215,6 @@ export function ImageAssets({
   const [decorative, setDecorative] = useState(false);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
-  const replace = target?.tag === 'img';
   const [local, setLocal] = useState<LocalImage>();
   useEffect(
     () => () => {
@@ -223,11 +222,15 @@ export function ImageAssets({
     },
     [local],
   );
-  useEffect(() =>
-    editor.onImageDrop((file, pasted) => {
-      if (!pending && !dialog.current?.open && !snapshot.interacting) void open(file, pasted);
-    }),
-  );
+  const receiveImage = useEffectEvent((file: File | null, pasted?: string) => {
+    if (pending || dialog.current?.open || snapshot.interacting) return;
+    openDialog();
+    if (pasted === undefined) choose(file);
+    else if (file && file.type !== 'image/svg+xml' && !/\.svg$/i.test(file.name))
+      choose(file, true);
+    else void readMarkup(file, pasted);
+  });
+  useEffect(() => editor.onImageDrop((file, pasted) => receiveImage(file, pasted)), [editor]);
   function choose(file: File | null, clipboard = false) {
     setMarkup('');
     setEmbed(clipboard);
@@ -241,7 +244,7 @@ export function ImageAssets({
     }
     setLocal({ file, url: URL.createObjectURL(file) });
   }
-  async function open(file?: File | null, pasted?: string) {
+  function openDialog() {
     setQuery('');
     setEmbed(false);
     setMarkup('');
@@ -254,29 +257,23 @@ export function ImageAssets({
     setError('');
     setLocal(undefined);
     dialog.current?.showModal();
-    if (pasted !== undefined) {
-      if (file && file.type !== 'image/svg+xml' && !/\.svg$/i.test(file.name)) {
-        choose(file, true);
-        return;
-      }
-      setPending(true);
-      try {
-        const text = file ? (file.size <= 32768 ? await file.text() : '') : pasted;
-        clipboardMarkup(text);
-        setMarkup(text);
-      } catch {
-        setError(
-          'Paste one raster image or a static HTML or SVG element up to 32 KiB without scripts, styles or links.',
-        );
-      } finally {
-        setPending(false);
-      }
-      return;
+  }
+  async function readMarkup(file: File | null, pasted: string) {
+    setPending(true);
+    try {
+      const text = file ? (file.size <= 32768 ? await file.text() : '') : pasted;
+      clipboardMarkup(text);
+      setMarkup(text);
+    } catch {
+      setError(
+        'Paste one raster image or a static HTML or SVG element up to 32 KiB without scripts, styles or links.',
+      );
+    } finally {
+      setPending(false);
     }
-    if (file !== undefined) {
-      choose(file);
-      return;
-    }
+  }
+  async function browseImages() {
+    openDialog();
     setPending(true);
     try {
       const response = await fetch(config.annotationsUrl!, {
@@ -317,17 +314,10 @@ export function ImageAssets({
       setPending(false);
     }
   }
-  const supported =
-    target && (replace && !markup ? snapshot.selection?.plainImage : canContainImage(target.tag));
-  const ready =
-    supported &&
-    !snapshot.selectionLocked &&
-    !snapshot.insertTool &&
-    canInsert(snapshot) &&
-    snapshot.sourceReady &&
-    snapshot.selectedIds.length === 1 &&
-    target?.sharedInstances === 1 &&
-    target.instanceId === snapshot.selection?.instanceId;
+  const destination = imageDestination(snapshot, target, markup);
+  const { ready, replace } = destination;
+  const hasImage = !!(markup || src || local) && !failed.has(src);
+  const needsAlt = !markup && !replace && !decorative && !alt.trim();
   return (
     <>
       <div className="image-launch" ref={launch}>
@@ -335,7 +325,7 @@ export function ImageAssets({
           size="sm"
           variant="secondary"
           label={t('Image assets')}
-          onClick={() => void open()}
+          onClick={() => void browseImages()}
           isDisabled={pending}
         />
       </div>
@@ -403,37 +393,14 @@ export function ImageAssets({
               </div>
               <footer>
                 <div className="image-description">
-                  {target && !supported ? (
-                    <span>
-                      {replace
-                        ? t('Edit picture or srcSet sources in code.')
-                        : t('Choose an HTML container that accepts images.')}
-                    </span>
-                  ) : !ready ? (
-                    <span>{t('Select a single editable JSX container or image first.')}</span>
-                  ) : markup ? null : replace ? (
-                    <span>{t('Keep the current alternative text and other attributes.')}</span>
-                  ) : (
-                    <>
-                      <label>
-                        {t('Alternative text')}{' '}
-                        <input
-                          maxLength={1000}
-                          disabled={decorative}
-                          value={alt}
-                          onChange={(e) => setAlt(e.target.value)}
-                        />
-                      </label>
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={decorative}
-                          onChange={(e) => setDecorative(e.target.checked)}
-                        />{' '}
-                        {t('Decorative image')}{' '}
-                      </label>
-                    </>
-                  )}
+                  <ImageDescription
+                    destination={destination}
+                    markup={markup}
+                    alt={alt}
+                    setAlt={setAlt}
+                    decorative={decorative}
+                    setDecorative={setDecorative}
+                  />
                   {error && <span role="alert">{detailError(error)}</span>}
                 </div>
                 <Button
@@ -441,13 +408,7 @@ export function ImageAssets({
                   label={
                     markup ? t('Insert markup') : replace ? t('Replace image') : t('Insert image')
                   }
-                  isDisabled={
-                    !ready ||
-                    pending ||
-                    (!markup && !src && !local) ||
-                    failed.has(src) ||
-                    (!markup && !replace && !decorative && !alt.trim())
-                  }
+                  isDisabled={!ready || pending || !hasImage || needsAlt}
                   onClick={save}
                 />
               </footer>
@@ -455,6 +416,70 @@ export function ImageAssets({
           </dialog>,
           host,
         )}
+    </>
+  );
+}
+
+function imageDestination(snapshot: EditorSnapshot, target: Selection | undefined, markup: string) {
+  const replace = target?.tag === 'img';
+  const supported =
+    target && (replace && !markup ? snapshot.selection?.plainImage : canContainImage(target.tag));
+  const ready =
+    supported &&
+    !snapshot.selectionLocked &&
+    !snapshot.insertTool &&
+    canInsert(snapshot) &&
+    snapshot.sourceReady &&
+    snapshot.selectedIds.length === 1 &&
+    target?.sharedInstances === 1 &&
+    target.instanceId === snapshot.selection?.instanceId;
+  return { ready, replace, unsupported: !!target && !supported };
+}
+function ImageDescription({
+  destination: { unsupported, ready, replace },
+  markup,
+  alt,
+  setAlt,
+  decorative,
+  setDecorative,
+}: {
+  destination: ReturnType<typeof imageDestination>;
+  markup: string;
+  alt: string;
+  setAlt(value: string): void;
+  decorative: boolean;
+  setDecorative(value: boolean): void;
+}) {
+  const t = useMessages();
+  return unsupported ? (
+    <span>
+      {replace
+        ? t('Edit picture or srcSet sources in code.')
+        : t('Choose an HTML container that accepts images.')}
+    </span>
+  ) : !ready ? (
+    <span>{t('Select a single editable JSX container or image first.')}</span>
+  ) : markup ? null : replace ? (
+    <span>{t('Keep the current alternative text and other attributes.')}</span>
+  ) : (
+    <>
+      <label>
+        {t('Alternative text')}{' '}
+        <input
+          maxLength={1000}
+          disabled={decorative}
+          value={alt}
+          onChange={(e) => setAlt(e.target.value)}
+        />
+      </label>
+      <label>
+        <input
+          type="checkbox"
+          checked={decorative}
+          onChange={(e) => setDecorative(e.target.checked)}
+        />{' '}
+        {t('Decorative image')}{' '}
+      </label>
     </>
   );
 }

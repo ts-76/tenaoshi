@@ -1,13 +1,27 @@
-import type { SourcePreviewFile } from '@tenaoshi/core';
+import type { SourcePreviewFile, WatchNode } from '@tenaoshi/core';
 
-// Equal labels can describe distinct elements. Only number repeats of the same text.
-export function textRows(values: readonly string[]) {
+// Number only siblings with the same identity, never unrelated rows.
+function occurrenceKeys() {
   const counts = new Map<string, number>();
-  return values.map((text) => {
+  return (text: string) => {
     const occurrence = counts.get(text) ?? 0;
     counts.set(text, occurrence + 1);
-    return { text, key: text + ':' + occurrence };
-  });
+    return text + ':' + occurrence;
+  };
+}
+
+export function textRows(values: readonly string[]) {
+  const key = occurrenceKeys();
+  return values.map((text) => ({ text, key: key(text) }));
+}
+
+export function watchRows(children: readonly WatchNode[]) {
+  // A shorthand property can have both a key and a value at the same position.
+  const key = occurrenceKeys();
+  return children.map((node) => ({
+    node,
+    key: key(node.type + ':' + node.location.line + ':' + node.location.column),
+  }));
 }
 
 export function diffRows({ beforeStart, afterStart, lines }: SourcePreviewFile['hunks'][number]) {

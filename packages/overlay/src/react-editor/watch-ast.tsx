@@ -1,3 +1,4 @@
+import { watchRows } from './review-rows.js';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { CodeXml } from 'lucide-react';
 import { Icon } from '@astryxdesign/core/Icon';
@@ -36,8 +37,8 @@ function AstNodes({ node }: { node: WatchNode }) {
       </small>
       {!!node.children?.length && (
         <ul>
-          {node.children.map((child, index) => (
-            <AstNodes key={index} node={child} />
+          {watchRows(node.children).map(({ node: child, key }) => (
+            <AstNodes key={key} node={child} />
           ))}
         </ul>
       )}
