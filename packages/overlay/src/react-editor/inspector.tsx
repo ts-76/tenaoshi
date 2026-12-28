@@ -654,10 +654,7 @@ function sameInspectorProps(previous: InspectorProps, next: InspectorProps) {
 
 export const Inspector = memo(InspectorView, sameInspectorProps);
 
-function InsertPanel({ editor, snapshot }: Pick<InspectorProps, 'editor' | 'snapshot'>) {
-  const t = useMessages();
-
-  const japanese = useLanguage() === 'ja';
+function insertionTarget(snapshot: Snapshot) {
   const { insertTool, frameTag, selection } = snapshot;
   const template =
     selection && /\.(vue|svelte|astro|html):\d+:\d+(?::[a-f0-9]+)?$/i.test(selection.source);
@@ -674,6 +671,15 @@ function InsertPanel({ editor, snapshot }: Pick<InspectorProps, 'editor' | 'snap
       ? selection
       : null;
   const conflict = parent && path?.find((layer) => forbiddenFrameAncestor(tag, layer.name));
+  return { template, path, tag, parent, conflict };
+}
+
+function InsertPanel({ editor, snapshot }: Pick<InspectorProps, 'editor' | 'snapshot'>) {
+  const t = useMessages();
+
+  const japanese = useLanguage() === 'ja';
+  const { insertTool, frameTag } = snapshot;
+  const { template, path, tag, parent, conflict } = insertionTarget(snapshot);
   return (
     <div className="inspector-scroll">
       <section className="inspector-section" aria-label={t('Insert layer')}>
