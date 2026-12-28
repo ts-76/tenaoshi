@@ -216,18 +216,20 @@ body {
   color: var(--color-text-primary);
 }
 .layer-options {
-  position: relative;
   margin-inline: -4px;
+}
+/* Anchor the options to the heading so they stay inside a narrow panel. */
+.panel-header:has(> .layer-options) {
+  position: relative;
 }
 .layer-options > label {
   position: absolute;
   z-index: 3;
   inset-block-start: calc(100% + 4px);
-  inset-inline-end: 0;
+  inset-inline: 8px;
   display: flex;
   align-items: center;
   gap: 8px;
-  inline-size: 196px;
   border: 1px solid var(--editor-border);
   border-radius: 8px;
   padding: 10px;
