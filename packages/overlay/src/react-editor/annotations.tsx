@@ -1,5 +1,5 @@
 import { confirmAction } from './confirm-dialog.js';
-import { useMessages, detailError } from './language.js';
+import { useMessages, detailError, useLanguage, message, type Language } from './language.js';
 import { CssComparison } from './css-comparison.js';
 import {
   startTransition,
@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type MouseEvent,
@@ -751,6 +752,80 @@ export function AnnotationPanel({
 
 const maxInlineBatchSize = 100;
 
+function inlineLocation({ file, line, column }: InlineStyleReference) {
+  return `${file}:${line}:${column}`;
+}
+
+function inlineReviewRows(
+  inlineScan: InlineStyleScan | undefined,
+  diagnostics: boolean,
+  language: Language,
+) {
+  const items = inlineScan?.items ?? [];
+
+  const issueCount = items.reduce((total, item) => total + item.issues.length, 0);
+  const rows = items.flatMap<{
+    item: (typeof items)[number];
+    key: string;
+    issue: number | undefined;
+    description: string;
+  }>((item) => {
+    const source = inlineLocation(item);
+    if (!diagnostics) return [{ item, key: source, issue: undefined, description: item.preview }];
+    return item.issues.map((finding, issue) => {
+      const { kind, property } = finding;
+      const displayValue = (entry: string) =>
+        property.startsWith('--') || !entry || entry.trim() !== entry
+          ? JSON.stringify(entry)
+          : entry;
+      const value =
+        finding.kind === 'repeated'
+          ? finding.values.map(displayValue).join(' → ')
+          : displayValue(finding.value);
+      const label =
+        kind === 'repeated'
+          ? message(language, 'Repeated property (source order)')
+          : kind === 'duplicate'
+            ? message(language, 'Duplicate declaration')
+            : kind === 'color'
+              ? message(language, 'Hardcoded color')
+              : message(language, 'Hardcoded spacing');
+      return {
+        item,
+        key: source + '#' + issue,
+        issue,
+        description: `${label} · ${property}: ${value}`,
+      };
+    });
+  });
+  return { items, rows, issueCount };
+}
+
+function InlineScanStatus({
+  inlineScan,
+  pending,
+}: {
+  inlineScan?: InlineStyleScan;
+  pending: boolean;
+}) {
+  const t = useMessages();
+  return (
+    <>
+      {' '}
+      {!inlineScan && pending && <p role="status">{t('Scanning JSX source…')}</p>}
+      {inlineScan?.limited && (
+        <p>{t('The scan reached its limit. The list shows partial results.')}</p>
+      )}
+      {!!inlineScan?.skipped && (
+        <p>{t('{0} files or folders could not be scanned.', inlineScan.skipped)}</p>
+      )}
+      {inlineScan && !inlineScan.items.length && (
+        <p>{t('No explicit style attributes found in scanned JSX source.')}</p>
+      )}
+    </>
+  );
+}
+
 export function InlineStyleReview({
   notes,
   viewport,
@@ -765,43 +840,11 @@ export function InlineStyleReview({
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [diagnostics, setDiagnostics] = useState(false);
   const { inlineScan, pending } = notes;
-  const items = inlineScan?.items ?? [];
-  const location = ({ file, line, column }: InlineStyleReference) => `${file}:${line}:${column}`;
-  const issueCount = items.reduce((total, item) => total + item.issues.length, 0);
-  const rows = items.flatMap<{
-    item: (typeof items)[number];
-    key: string;
-    issue: number | undefined;
-    description: string;
-  }>((item) => {
-    const source = location(item);
-    if (!diagnostics) return [{ item, key: source, issue: undefined, description: item.preview }];
-    return item.issues.map((finding, issue) => {
-      const { kind, property } = finding;
-      const displayValue = (entry: string) =>
-        property.startsWith('--') || !entry || entry.trim() !== entry
-          ? JSON.stringify(entry)
-          : entry;
-      const value =
-        finding.kind === 'repeated'
-          ? finding.values.map(displayValue).join(' → ')
-          : displayValue(finding.value);
-      const label =
-        kind === 'repeated'
-          ? t('Repeated property (source order)')
-          : kind === 'duplicate'
-            ? t('Duplicate declaration')
-            : kind === 'color'
-              ? t('Hardcoded color')
-              : t('Hardcoded spacing');
-      return {
-        item,
-        key: source + '#' + issue,
-        issue,
-        description: `${label} · ${property}: ${value}`,
-      };
-    });
-  });
+  const language = useLanguage();
+  const { items, rows, issueCount } = useMemo(
+    () => inlineReviewRows(inlineScan, diagnostics, language),
+    [inlineScan, diagnostics, language],
+  );
   const sendable = rows.filter(({ key }) => selected.has(key));
   const overLimit = sendable.length > maxInlineBatchSize;
 
@@ -848,16 +891,7 @@ export function InlineStyleReview({
           />
         </header>
         <div className="staged-review" aria-busy={pending}>
-          {!inlineScan && pending && <p role="status">{t('Scanning JSX source…')}</p>}
-          {inlineScan?.limited && (
-            <p>{t('The scan reached its limit. The list shows partial results.')}</p>
-          )}
-          {!!inlineScan?.skipped && (
-            <p>{t('{0} files or folders could not be scanned.', inlineScan.skipped)}</p>
-          )}
-          {inlineScan && !items.length && (
-            <p>{t('No explicit style attributes found in scanned JSX source.')}</p>
-          )}
+          <InlineScanStatus inlineScan={inlineScan} pending={pending} />
           {!!items.length && (
             <div className="inline-style-selection">
               <Button
@@ -923,7 +957,7 @@ export function InlineStyleReview({
                   <label key={key}>
                     <input
                       type="checkbox"
-                      aria-label={diagnostics ? location(item) + ' ' + description : key}
+                      aria-label={diagnostics ? inlineLocation(item) + ' ' + description : key}
                       checked={checked}
                       onChange={() => {
                         const next = new Set(selected);
@@ -934,7 +968,7 @@ export function InlineStyleReview({
                     />
                     <span>
                       <strong>
-                        {location(item)} · &lt;{item.element}&gt;
+                        {inlineLocation(item)} · &lt;{item.element}&gt;
                       </strong>
                       <code>{description}</code>
                     </span>
