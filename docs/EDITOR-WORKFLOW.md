@@ -1,6 +1,6 @@
 # From layer selection to Undo
 
-Open **What's New → Help → Start first edit guide** in your project, or start the guide
+Open **Settings → Help → Start first edit guide** in your project, or start the guide
 from the banner in `tenaoshi playground`. Review the save destination and diff before
 applying. The guide's Undo checks that its save is still the latest history entry.
 
