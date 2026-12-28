@@ -489,33 +489,7 @@ function WatchDetails({
   );
 }
 
-export function WatchAst({
-  editor,
-  snapshot,
-  annotations,
-  open,
-  setOpen,
-  impactContext,
-}: {
-  editor: EditorSession;
-  snapshot: EditorSnapshot;
-  annotations: Annotation[];
-  impactContext: ImpactContext;
-  open: boolean;
-  setOpen: React.Dispatch<React.SetStateAction<boolean>>;
-}) {
-  const t = useMessages();
-  const [view, setView] = useState<View>('Source');
-  const [version, setVersion] = useState<Version>('Saved');
-  const [requested, setRequested] = useState<{
-    owner?: string;
-    uniqueSource?: string;
-    path: string;
-    target: WatchTarget;
-    graph?: number;
-  }>();
-  const selection = snapshot.selection;
-  const [pinned, pin] = useState<{ identity: string; target: WatchTarget }>();
+function useWatchVersion(editor: EditorSession, annotations: Annotation[], version: Version) {
   const [batchId, setBatchId] = useState<string>();
   const batches = new Map<string, string>();
   for (const note of annotations) {
@@ -541,6 +515,19 @@ export function WatchAst({
             ]),
         )
       : undefined;
+  return { batches, batch, setBatchId, draft, draftId, mode, proposalRevision };
+}
+
+function useWatchTarget(editor: EditorSession, snapshot: EditorSnapshot, open: boolean) {
+  const [requested, setRequested] = useState<{
+    owner?: string;
+    uniqueSource?: string;
+    path: string;
+    target: WatchTarget;
+    graph?: number;
+  }>();
+  const selection = snapshot.selection;
+  const [pinned, pin] = useState<{ identity: string; target: WatchTarget }>();
   const request =
     requested?.owner === selection?.instanceId ||
     (requested?.uniqueSource &&
@@ -565,6 +552,37 @@ export function WatchAst({
   const retained = snapshot.selectedIds.length === 0 && last?.path === path ? last : undefined;
   const target = pinned?.target ?? live ?? retained?.target;
   const identity = pinned?.identity ?? (live ? liveIdentity : (retained?.identity ?? ''));
+  return { request, setRequested, pinned, pin, target, identity };
+}
+
+export function WatchAst({
+  editor,
+  snapshot,
+  annotations,
+  open,
+  setOpen,
+  impactContext,
+}: {
+  editor: EditorSession;
+  snapshot: EditorSnapshot;
+  annotations: Annotation[];
+  impactContext: ImpactContext;
+  open: boolean;
+  setOpen: React.Dispatch<React.SetStateAction<boolean>>;
+}) {
+  const t = useMessages();
+  const [view, setView] = useState<View>('Source');
+  const [version, setVersion] = useState<Version>('Saved');
+  const { batches, batch, setBatchId, draft, draftId, mode, proposalRevision } = useWatchVersion(
+    editor,
+    annotations,
+    version,
+  );
+  const { request, setRequested, pinned, pin, target, identity } = useWatchTarget(
+    editor,
+    snapshot,
+    open,
+  );
   const toggle = useRef<HTMLSpanElement>(null);
   useEffect(
     () =>
@@ -592,8 +610,9 @@ export function WatchAst({
           setOpen((old) => !old);
         }
       }),
-    [editor, setOpen],
+    [editor, setOpen, pin, setRequested],
   );
+
   function close() {
     setOpen(false);
     toggle.current?.querySelector('button')?.focus();
