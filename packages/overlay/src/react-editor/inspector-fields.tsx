@@ -253,6 +253,33 @@ export function usePropertyDraft(
   return [recovered ?? (input?.key === key ? input.value : null), setDraft] as const;
 }
 
+type StyleAction = ReturnType<typeof useStyleAction>;
+
+function FieldFeedback({
+  action,
+  editor,
+  id,
+  hideRecovery,
+}: {
+  action: StyleAction;
+  editor: EditorSession;
+  id: string;
+  hideRecovery?: boolean;
+}) {
+  const { conflict, block, error } = action;
+  const recovery = conflict ?? (hideRecovery ? undefined : block);
+  return (
+    <>
+      {recovery && <EditRecovery id={id} block={recovery} editor={editor} />}
+      {error && !conflict && (
+        <p role="alert" className="field-error">
+          {notice(error)}
+        </p>
+      )}
+    </>
+  );
+}
+
 export function StyleInput({
   axis,
   format = 'length',
@@ -271,8 +298,8 @@ export function StyleInput({
   hideRecovery?: boolean;
 }) {
   const t = useMessages();
-  const { value, pending, error, reason, block, conflict, saveStyles, reset } =
-    useStyleAction(props);
+  const action = useStyleAction(props);
+  const { value, pending, reason, block, conflict, saveStyles, reset } = action;
   const reasonId = useId();
   const [draft, setDraft] = usePropertyDraft(props, props.property);
   const observed = inputValue(value, format);
@@ -403,15 +430,12 @@ export function StyleInput({
           )}
         </div>
       )}
-      {conflict && <EditRecovery id={reasonId} block={conflict} editor={props.editor} />}
-      {!conflict && block && !hideRecovery && (
-        <EditRecovery id={reasonId} block={block} editor={props.editor} />
-      )}
-      {error && !conflict && (
-        <p role="alert" className="field-error">
-          {notice(error)}
-        </p>
-      )}
+      <FieldFeedback
+        action={action}
+        editor={props.editor}
+        id={reasonId}
+        hideRecovery={hideRecovery}
+      />
       {!hideWarning && (
         <StyleWarning styleAccess={props.styleAccess} properties={[props.property]} />
       )}
@@ -427,7 +451,8 @@ export function StyleSelect({
   options: { value: string; label: string }[];
   placeholder?: string;
 }) {
-  const { value, pending, error, reason, block, conflict, save, reset } = useStyleAction(props);
+  const action = useStyleAction(props);
+  const { value, pending, reason, block, conflict, save, reset } = action;
   const reasonId = useId();
   const disabled = props.disabled || pending || !!reason;
   const current = value === 'flex-start' ? 'start' : value === 'flex-end' ? 'end' : value;
@@ -457,13 +482,7 @@ export function StyleSelect({
           />
           {reset && <ResetButton label={props.label} disabled={disabled} onClick={() => reset()} />}
         </div>
-        {conflict && <EditRecovery id={reasonId} block={conflict} editor={props.editor} />}
-        {!conflict && block && <EditRecovery id={reasonId} block={block} editor={props.editor} />}
-        {error && !conflict && (
-          <p role="alert" className="field-error">
-            {notice(error)}
-          </p>
-        )}
+        <FieldFeedback action={action} editor={props.editor} id={reasonId} />
         <StyleWarning styleAccess={props.styleAccess} properties={[props.property]} />
       </div>
     </div>
