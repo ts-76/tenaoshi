@@ -1055,6 +1055,50 @@ document.body.append(<section className="legacy-layout-fixture">
   const guideX = Number((await guide.getAttribute('aria-label')).match(/\d+/)[0]);
   await direct.and(reactFrame.locator('[data-tenaoshi-workbench-draggable]')).waitFor();
   const snapGuide = page.locator('.tenaoshi-canvas-snap-guide[data-axis="x"]');
+  async function startBorderDrag() {
+    await moveBorder.waitFor();
+    const hit = await page.waitForFunction(() => {
+      const border = document.querySelector('.tenaoshi-canvas-move-border');
+      if (!border) return false;
+      const bounds = border.getBoundingClientRect();
+      // The ruler guide can cover part of the border.
+      const y = bounds.y + 3;
+      for (const fraction of [0.25, 0.75]) {
+        const x = bounds.x + bounds.width * fraction;
+        if (document.elementFromPoint(x, y) === border) return { x, y };
+      }
+      return false;
+    });
+    const { x, y } = await hit.jsonValue();
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    return { x, y };
+  }
+
+  // Change scale by keyboard while the border still holds the pointer.
+  const fitZoom = await zoom.textContent();
+  const cssBeforeZoom = fs.readFileSync(path.join(project, 'fixture.css'), 'utf8');
+  const borderStart = await startBorderDrag();
+  await page.mouse.move(borderStart.x + (guideX - startX) * guideScale, borderStart.y, {
+    steps: 5,
+  });
+  await snapGuide.waitFor();
+  const dragLabel = page.locator('.canvas-label-host .canvas-selection-size');
+  await dragLabel.waitFor();
+  await tools.getByRole('button', { name: 'Zoom in' }).press('Enter');
+  assert.notEqual(await zoom.textContent(), fitZoom);
+  await snapGuide.waitFor({ state: 'detached' });
+  await dragLabel.waitFor({ state: 'detached' });
+  await waitForStyles(direct, { translate: 'none' });
+  await page.mouse.up();
+  assert.equal(fs.readFileSync(path.join(project, 'fixture.css'), 'utf8'), cssBeforeZoom);
+  assert.equal(fs.readFileSync(appFile, 'utf8'), beforeStaging);
+  await tools.getByRole('button', { name: 'Fit' }).click();
+  await direct.hover({ trial: true });
+  console.log(
+    'PASS: zoom cancels the border drag and clears its indicators before pointer release',
+  );
+
   async function dragBodyToGuide() {
     const draggable = direct.and(reactFrame.locator('[data-tenaoshi-workbench-draggable]'));
     const rect = await pollPreview(
@@ -1090,9 +1134,10 @@ document.body.append(<section className="legacy-layout-fixture">
   }
   await dragBodyToGuide();
   await page.keyboard.press('Escape');
-  await page.mouse.up();
   await snapGuide.waitFor({ state: 'detached' });
   await page.locator('.canvas-selection-size').filter({ hasText: '160 × 60' }).waitFor();
+  assert.equal(await page.locator('.canvas-label-host .canvas-selection-size').count(), 0);
+  await page.mouse.up();
   await waitForStyles(direct, { translate: 'none' });
   assert.equal(fs.readFileSync(appFile, 'utf8'), beforeStaging);
   for (const edge of ['left', 'right']) {
@@ -1147,18 +1192,7 @@ document.body.append(<section className="legacy-layout-fixture">
   );
 
   await layersPanel.getByRole('button', { name: 'Edited on the canvas', exact: true }).click();
-  await moveBorder.waitFor();
-  const hit = await page.waitForFunction(() => {
-    const border = document.querySelector('.tenaoshi-canvas-move-border');
-    if (!border) return false;
-    const bounds = border.getBoundingClientRect();
-    const x = bounds.x + bounds.width / 4;
-    const y = bounds.y + 3;
-    return document.elementFromPoint(x, y) === border && { x, y };
-  });
-  const { x: borderX, y: borderY } = await hit.jsonValue();
-  await page.mouse.move(borderX, borderY);
-  await page.mouse.down();
+  const { x: borderX, y: borderY } = await startBorderDrag();
   await page.mouse.move(borderX + 24, borderY, { steps: 5 });
   await direct.and(reactFrame.locator('[style*="translate:"]')).waitFor();
   assert.equal(fs.readFileSync(appFile, 'utf8'), beforeStaging);
@@ -1235,6 +1269,13 @@ document.body.append(<section className="legacy-layout-fixture">
     await page.locator('.canvas-drop-frame[data-insertion="true"]').waitFor();
     await page.locator('.canvas-drop-line').waitFor();
   }
+  await dragLayoutCard(targetContainer);
+  assert.equal(await page.locator('.canvas-label-host .canvas-selection-size').count(), 0);
+  await page.keyboard.press('Escape');
+  await page.locator('.canvas-drop-line').waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.canvas-drop-frame').count(), 0);
+  await page.mouse.up();
+  assert.equal(fs.readFileSync(appFile, 'utf8'), beforeFlow);
   await dragLayoutCard(sourceContainer.getByText('Stay in place', { exact: true }), 0.8);
   assert.equal(fs.readFileSync(appFile, 'utf8'), beforeFlow);
   await page.mouse.up();

@@ -4,12 +4,13 @@ import {
   useEffectEvent,
   useLayoutEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
   type KeyboardEvent,
   type PointerEvent,
 } from 'react';
-import { createPortal } from 'react-dom';
+import { CanvasIndicators, CanvasSelectionLabel } from './canvas-feedback.js';
 import type { CanvasAbsoluteBasis, CanvasBox, CanvasLanding, WorkbenchDrag } from '@tenaoshi/core';
 import {
   absoluteMoveStyles,
@@ -188,109 +189,103 @@ function movesInRule(scope: StyleScope) {
   return !!scope.destination && (scope.preferred !== 'auto' || !!scope.destination.rule.media);
 }
 
-export function CanvasEditing({
-  labelHost,
-  editor,
-  snapshot,
-  scale,
-  viewportWidth,
-  viewportHeight,
-  moveMode,
-  styleScope,
-  guides = noGuides,
-}: {
-  editor: EditorSession;
-  snapshot: ReturnType<EditorSession['getSnapshot']>;
-  scale: number;
-  viewportWidth: number;
-  viewportHeight: number;
-  moveMode: MoveMode;
-  styleScope: StyleScope;
-  guides?: readonly CanvasGuide[];
-  labelHost: HTMLDivElement | null;
-}) {
-  const { selection } = snapshot;
+function editAt(
+  editor: EditorSession,
+  guides: readonly CanvasGuide[],
+  drag: Drag,
+  event: DragPoint,
+  draft = false,
+): {
+  styles: Styles;
+  alignment: Partial<Point>;
+  offset?: Point;
+  destination?: Point;
+} {
+  const inputScale = drag.handle ? drag.scale : 1;
+  const x = (event.clientX - drag.x) / inputScale;
+  const y = (event.clientY - drag.y) / inputScale;
+  if ('direction' in drag.gesture) {
+    return {
+      styles: resizeStyles(drag.target, drag.gesture.direction, x, y, draft),
+      alignment: {},
+    };
+  }
+  if (!drag.preview && Math.hypot(x, y) * drag.scale < 4) return { styles: {}, alignment: {} };
+  if (!x && !y && !draft) return { styles: {}, alignment: {} };
+  const { rect, translate: origin } = drag.gesture;
+  const { previewScroll, previewDocumentId, previewScrolling } = editor.getSnapshot();
+  const viewport = drag.snapViewport;
+  if (
+    viewport &&
+    (viewport.documentId !== previewDocumentId ||
+      viewport.scroll.x !== previewScroll.x ||
+      viewport.scroll.y !== previewScroll.y ||
+      previewScrolling)
+  ) {
+    viewport.request.abort();
+    drag.snapViewport = undefined;
+    drag.gapSnap = undefined;
+  }
+  const snapping = !event.altKey && !!(x || y);
+  const movement = moveLayer(
+    rect,
+    origin,
+    { x, y },
+    snapping ? guides : noGuides,
+    6 / drag.scale,
+    snapping ? drag.gapSnap : undefined,
+  );
+  return {
+    styles: movement.changed || draft ? { translate: movement.translate } : {},
+    alignment: movement.alignment,
+    offset: movement.offset,
+    destination: { x: rect.x + movement.offset.x, y: rect.y + movement.offset.y },
+  };
+}
+
+interface DragFeedback {
+  landing: CanvasLanding | null;
+  offset?: Point;
+  alignment: Partial<Point>;
+}
+
+const idleFeedback: DragFeedback = { landing: null, alignment: {} };
+
+// Placement replies and animation frames arrive independently. Each updates
+// only its own indicators, while cancellation clears the entire gesture.
+function updateFeedback(
+  previous: DragFeedback,
+  action:
+    | { type: 'reset' }
+    | { type: 'landing'; landing: CanvasLanding | null }
+    | { type: 'move'; offset?: Point; alignment: Partial<Point> },
+): DragFeedback {
+  if (action.type === 'reset') return idleFeedback;
+  if (action.type === 'landing')
+    return previous.landing === action.landing
+      ? previous
+      : { ...previous, landing: action.landing };
+  const { offset, alignment } = action;
+  if (
+    previous.offset?.x === offset?.x &&
+    previous.offset?.y === offset?.y &&
+    previous.alignment.x === alignment.x &&
+    previous.alignment.y === alignment.y
+  )
+    return previous;
+  return { landing: previous.landing, offset, alignment };
+}
+
+function useCanvasDrag(
+  editor: EditorSession,
+  canEdit: boolean,
+  selection: Selection | null,
+  styleScope: StyleScope,
+  scale: number,
+  moveMode: MoveMode,
+) {
   const current = useRef<Drag | null>(null);
-  const liveScope = useRef(styleScope);
-  const settling = useRef(false);
-  const targets = useMemo(() => layerMoveTargets(snapshot.layers), [snapshot.layers]);
-  const [landing, setLanding] = useState<CanvasLanding | null>(null);
-  const [offset, setOffset] = useState<Point>();
-  const [alignment, setAlignment] = useState<Partial<Point>>({});
-  const distanceLabel = useRef<HTMLSpanElement>(null);
-  const [labelBounds, setLabelBounds] = useState<{ top: number; bottom: number; height: number }>();
-  const showDistance = !!offset && !landing?.insertion && !snapshot.previewScrolling;
-  useLayoutEffect(() => {
-    const scene = labelHost?.closest<HTMLElement>('.canvas-scroll');
-    const label = distanceLabel.current;
-    if (!showDistance || !labelHost || !scene || !label) return;
-    const dock = scene.closest('.canvas')?.querySelector('.canvas-dock');
-    const measure = () => {
-      const view = scene.getBoundingClientRect();
-      const board = labelHost.getBoundingClientRect();
-      const left = view.left - board.left;
-      const top = view.top - board.top;
-      const bottom =
-        Math.min(view.top + scene.clientHeight, dock?.getBoundingClientRect().top ?? view.bottom) -
-        board.top;
-      const height = label.offsetHeight;
-      setLabelBounds((old) =>
-        old?.top === top && old.bottom === bottom && old.height === height
-          ? old
-          : { top, bottom, height },
-      );
-      // Leave room for the panel resize handles when the label fits.
-      labelHost.style.setProperty(
-        '--label-inset',
-        `clamp(0px, calc(${scene.clientWidth / 2}px - 50%), 8px)`,
-      );
-      labelHost.style.setProperty('--scene-left', left + 'px');
-      labelHost.style.setProperty('--scene-right', left + scene.clientWidth + 'px');
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(scene);
-    observer.observe(labelHost);
-    observer.observe(label);
-    if (dock) observer.observe(dock);
-    scene.addEventListener('scroll', measure);
-    return () => {
-      scene.removeEventListener('scroll', measure);
-      observer.disconnect();
-    };
-  }, [labelHost, showDistance]);
-
-  const canEdit =
-    !snapshot.insertTool &&
-    !styleScope.state &&
-    styleScope.canvasReady &&
-    styleScope.ready &&
-    styleScope.width === viewportWidth &&
-    canEditCanvasSelection(snapshot, selection);
-  const rect = selection?.rect;
-  const hasHandles =
-    !snapshot.selectionLocked && snapshot.sourceReady && selection?.sharedInstances === 1;
-  const translate = parseTranslate(selection?.styles.translate);
-  const movement =
-    hasHandles &&
-    rect &&
-    rect.width > 0 &&
-    rect.height > 0 &&
-    translate &&
-    CSS.supports('translate', '1px 1px')
-      ? { rect, translate }
-      : null;
-  const dragTarget = canEdit && movement ? selection.instanceId : null;
-
-  useLayoutEffect(() => {
-    liveScope.current = styleScope;
-  }, [styleScope]);
-
-  useEffect(() => {
-    editor.setCanvasDragTarget(dragTarget, scale);
-    return () => editor.setCanvasDragTarget(null, 0);
-  }, [editor, dragTarget, scale]);
-
+  const [feedback, dispatch] = useReducer(updateFeedback, idleFeedback);
   const reset = useCallback(
     (cancelPreview = true) => {
       const resize = current.current;
@@ -302,11 +297,7 @@ export function CanvasEditing({
         resize.handle.releasePointerCapture(resize.pointerId);
       if (cancelPreview && !resize.handle) editor.cancelCanvasDrag(resize.pointerId);
       if (resize.previewed) editor.setCanvasStylePreview(resize.target);
-      setLanding(null);
-      setOffset(undefined);
-      setAlignment((previous) =>
-        previous.x === undefined && previous.y === undefined ? previous : {},
-      );
+      dispatch({ type: 'reset' });
     },
     [editor],
   );
@@ -324,11 +315,13 @@ export function CanvasEditing({
     };
   }, [reset]);
 
-  useEffect(() => {
+  // Remove an invalid drag before painting the next selection or viewport.
+  useLayoutEffect(() => {
     const resize = current.current;
     if (
       resize &&
       (!canEdit ||
+        !selection ||
         resize.styleScope !== styleScope ||
         resize.scale !== scale ||
         resize.mode !== moveMode ||
@@ -337,6 +330,98 @@ export function CanvasEditing({
     )
       reset();
   }, [canEdit, reset, scale, moveMode, selection, styleScope]);
+
+  function prepareDragSnap(drag: Drag) {
+    if ('direction' in drag.gesture) return;
+    const { rect } = drag.gesture;
+    const { previewScroll, previewDocumentId, previewScrolling } = editor.getSnapshot();
+    if (previewScrolling) return;
+    const request = new AbortController();
+    drag.snapViewport = { scroll: previewScroll, documentId: previewDocumentId, request };
+    void editor.measureCanvasSnapSiblings(drag.target.instanceId, request.signal).then(
+      (boxes) => {
+        if (current.current === drag && drag.snapViewport && boxes.length >= 2)
+          drag.gapSnap = prepareCanvasGapSnap(rect, boxes);
+      },
+      () => {
+        // A missing measurement still allows ordinary movement and ruler snapping.
+      },
+    );
+  }
+
+  return { current, reset, feedback, dispatch, prepareDragSnap };
+}
+
+interface CanvasEditingProps {
+  editor: EditorSession;
+  snapshot: ReturnType<EditorSession['getSnapshot']>;
+  scale: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  moveMode: MoveMode;
+  styleScope: StyleScope;
+  guides?: readonly CanvasGuide[];
+  labelHost: HTMLDivElement | null;
+}
+
+function moveGesture(selection: Selection) {
+  const { rect } = selection;
+  if (!rect || !(rect.width > 0 && rect.height > 0)) return null;
+  const translate = parseTranslate(selection.styles.translate);
+  return translate && CSS.supports('translate', '1px 1px') ? { rect, translate } : null;
+}
+
+function supportsGridHandles(selection: Selection) {
+  return (
+    selection.styles.display?.includes('grid') &&
+    !/(?:^|;)\s*(?:grid(?:-[\w-]+)?|(?:row-|column-)?gap|all)\s*:/i.test(
+      selection.inlineStyle ?? '',
+    )
+  );
+}
+
+function useCanvasControls({
+  editor,
+  snapshot,
+  scale,
+  viewportWidth,
+  moveMode,
+  styleScope,
+  guides = noGuides,
+}: CanvasEditingProps) {
+  const { selection } = snapshot;
+  const liveScope = useRef(styleScope);
+  const settling = useRef(false);
+  const targets = useMemo(() => layerMoveTargets(snapshot.layers), [snapshot.layers]);
+  const canEdit =
+    !snapshot.insertTool &&
+    !styleScope.state &&
+    styleScope.canvasReady &&
+    styleScope.ready &&
+    styleScope.width === viewportWidth &&
+    canEditCanvasSelection(snapshot, selection);
+  const hasHandles =
+    !snapshot.selectionLocked && snapshot.sourceReady && selection?.sharedInstances === 1;
+  const movement = hasHandles ? moveGesture(selection) : null;
+  const dragTarget = canEdit && movement ? selection.instanceId : null;
+
+  useLayoutEffect(() => {
+    liveScope.current = styleScope;
+  }, [styleScope]);
+
+  useEffect(() => {
+    editor.setCanvasDragTarget(dragTarget, scale);
+    return () => editor.setCanvasDragTarget(null, 0);
+  }, [editor, dragTarget, scale]);
+
+  const { current, reset, dispatch, prepareDragSnap, feedback } = useCanvasDrag(
+    editor,
+    canEdit,
+    selection,
+    styleScope,
+    scale,
+    moveMode,
+  );
 
   async function save(target: Selection, styles: Styles, scope: StyleScope) {
     if (
@@ -368,24 +453,6 @@ export function CanvasEditing({
     }
   }
 
-  function prepareDragSnap(drag: Drag) {
-    if ('direction' in drag.gesture) return;
-    const { rect } = drag.gesture;
-    const { previewScroll, previewDocumentId, previewScrolling } = editor.getSnapshot();
-    if (previewScrolling) return;
-    const request = new AbortController();
-    drag.snapViewport = { scroll: previewScroll, documentId: previewDocumentId, request };
-    void editor.measureCanvasSnapSiblings(drag.target.instanceId, request.signal).then(
-      (boxes) => {
-        if (current.current === drag && drag.snapViewport && boxes.length >= 2)
-          drag.gapSnap = prepareCanvasGapSnap(rect, boxes);
-      },
-      () => {
-        // A missing measurement still allows ordinary movement and ruler snapping.
-      },
-    );
-  }
-
   function begin(event: PointerEvent<HTMLButtonElement>, gesture: Gesture) {
     if (current.current || settling.current || !canEdit || !event.isPrimary || event.button !== 0)
       return;
@@ -407,58 +474,6 @@ export function CanvasEditing({
     prepareDragSnap(current.current);
   }
 
-  function editAt(
-    drag: Drag,
-    event: DragPoint,
-    draft = false,
-  ): {
-    styles: Styles;
-    alignment: Partial<Point>;
-    offset?: Point;
-    destination?: Point;
-  } {
-    const inputScale = drag.handle ? drag.scale : 1;
-    const x = (event.clientX - drag.x) / inputScale;
-    const y = (event.clientY - drag.y) / inputScale;
-    if ('direction' in drag.gesture) {
-      return {
-        styles: resizeStyles(drag.target, drag.gesture.direction, x, y, draft),
-        alignment: {},
-      };
-    }
-    if (!drag.preview && Math.hypot(x, y) * drag.scale < 4) return { styles: {}, alignment: {} };
-    if (!x && !y && !draft) return { styles: {}, alignment: {} };
-    const { rect, translate: origin } = drag.gesture;
-    const { previewScroll, previewDocumentId, previewScrolling } = editor.getSnapshot();
-    const viewport = drag.snapViewport;
-    if (
-      viewport &&
-      (viewport.documentId !== previewDocumentId ||
-        viewport.scroll.x !== previewScroll.x ||
-        viewport.scroll.y !== previewScroll.y ||
-        previewScrolling)
-    ) {
-      viewport.request.abort();
-      drag.snapViewport = undefined;
-      drag.gapSnap = undefined;
-    }
-    const snapping = !event.altKey && !!(x || y);
-    const movement = moveLayer(
-      rect,
-      origin,
-      { x, y },
-      snapping ? guides : noGuides,
-      6 / drag.scale,
-      snapping ? drag.gapSnap : undefined,
-    );
-    return {
-      styles: movement.changed || draft ? { translate: movement.translate } : {},
-      alignment: movement.alignment,
-      offset: movement.offset,
-      destination: { x: rect.x + movement.offset.x, y: rect.y + movement.offset.y },
-    };
-  }
-
   function dragPoint(drag: Drag, event: DragPoint): Point | undefined {
     return drag.handle
       ? editor.canvasPoint(event.clientX, event.clientY, drag.scale)
@@ -473,15 +488,19 @@ export function CanvasEditing({
     drag.checkingLanding = false;
     if (current.current !== drag) return;
     const next = chooseCanvasLanding(targets, drag.target.instanceId, result?.candidates ?? []);
-    setLanding(next && drag.mode === 'absolute' ? { ...next, insertion: undefined } : next);
+    dispatch({
+      type: 'landing',
+      landing: next && drag.mode === 'absolute' ? { ...next, insertion: undefined } : next,
+    });
     if (point !== drag.point) void inspectLanding(drag);
   }
 
   function move(event: DragPoint) {
     const resize = current.current;
     if (!resize || resize.pointerId !== event.pointerId) return;
-    if (!resize.preview && !Object.keys(editAt(resize, event).styles).length) return;
-    resize.preview = editAt(resize, event, true);
+    if (!resize.preview && !Object.keys(editAt(editor, guides, resize, event).styles).length)
+      return;
+    resize.preview = editAt(editor, guides, resize, event, true);
     if (!('direction' in resize.gesture) && !movesInRule(resize.styleScope)) {
       if (resize.mode === 'auto' && resize.layerMove === undefined)
         resize.layerMove = editor.prepareLayerMove(resize.target.instanceId);
@@ -497,11 +516,11 @@ export function CanvasEditing({
         resize.styleScope.previewRules(resize.preview.styles, resize.target.inlineStyle),
       );
       void inspectLanding(resize);
-      setOffset(resize.preview.offset);
-      const next = resize.preview.alignment;
-      setAlignment((previous) =>
-        previous.x === next.x && previous.y === next.y ? previous : next,
-      );
+      dispatch({
+        type: 'move',
+        offset: resize.preview.offset,
+        alignment: resize.preview.alignment,
+      });
     });
   }
 
@@ -520,7 +539,7 @@ export function CanvasEditing({
   async function finish(event: DragPoint) {
     const drag = current.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
-    const { styles, destination: desired } = editAt(drag, event);
+    const { styles, destination: desired } = editAt(editor, guides, drag, event);
     const currentPoint = dragPoint(drag, event);
     const point = 'direction' in drag.gesture || !drag.preview ? undefined : currentPoint;
     reset(false);
@@ -638,6 +657,38 @@ export function CanvasEditing({
     void save(selection, styles, styleScope);
   }
 
+  const gestureHandlers = (gesture: Gesture) => ({
+    onPointerDown: (event: PointerEvent<HTMLButtonElement>) => begin(event, gesture),
+    onPointerMove: move,
+    onPointerUp: finish,
+    onPointerCancel: () => reset(),
+    onLostPointerCapture: () => reset(),
+    onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void nudge(event, gesture),
+  });
+
+  return { canEdit, hasHandles, movement, feedback, gestureHandlers };
+}
+
+export function CanvasEditing(props: CanvasEditingProps) {
+  const {
+    editor,
+    snapshot,
+    scale,
+    viewportWidth,
+    viewportHeight,
+    moveMode,
+    styleScope,
+    labelHost,
+  } = props;
+  const { selection } = snapshot;
+  const rect = selection?.rect;
+  const {
+    canEdit,
+    hasHandles,
+    movement,
+    feedback: { landing, alignment, offset },
+    gestureHandlers,
+  } = useCanvasControls(props);
   const menu = <ContextMenu editor={editor} snapshot={snapshot} />;
   if (snapshot.insertTool)
     return (
@@ -659,77 +710,10 @@ export function CanvasEditing({
     snapshot.selectedIds.length !== 1
   )
     return menu;
-  const above = rect.y * scale;
-  const below = (viewportHeight - rect.y - rect.height) * scale;
-  const centerX = (rect.x + rect.width / 2) * scale;
-  // Percentages in translateX refer to the label's own width. Prefer the
-  // layer center, then the board center when the label exceeds the board.
-  const boardWidth = viewportWidth * scale;
-  const leftLimit = `min(${-centerX}px, calc(${boardWidth / 2 - centerX}px - 50%))`;
-  const preferred = `clamp(${leftLimit}, -50%, calc(${boardWidth - centerX}px - 100%))`;
-  // The portal can extend beyond the artboard, but not the visible canvas.
-  const layerBottom = above + rect.height * scale;
-  const labelTop =
-    labelBounds &&
-    Math.max(
-      labelBounds.top,
-      Math.min(
-        labelBounds.bottom - labelBounds.height,
-        layerBottom + 9 + labelBounds.height <= labelBounds.bottom
-          ? layerBottom + 9
-          : above - 32 - labelBounds.height,
-      ),
-    );
-  const dimensionsPlacement = below >= 32 ? 'below' : above >= 52 ? 'above' : 'inside';
-  const dimensions = `${Math.round(rect.width)} × ${Math.round(rect.height)}`;
-  const gestureHandlers = (gesture: Gesture) => ({
-    onPointerDown: (event: PointerEvent<HTMLButtonElement>) => begin(event, gesture),
-    onPointerMove: move,
-    onPointerUp: finish,
-    onPointerCancel: () => reset(),
-    onLostPointerCapture: () => reset(),
-    onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void nudge(event, gesture),
-  });
-
-  const layerBox = ({ x, y, width, height }: CanvasBox) => ({
-    left: x * scale,
-    top: y * scale,
-    width: width * scale,
-    height: height * scale,
-  });
   return (
     <>
       {menu}
-      {landing && (
-        <div
-          className="canvas-drop-frame"
-          data-insertion={!!landing.insertion}
-          style={layerBox(landing.rect)}
-          aria-hidden="true"
-        />
-      )}
-      {landing?.insertion && (
-        <div
-          className="canvas-drop-line"
-          data-axis={landing.insertion.axis}
-          style={layerBox(landing.insertion.line)}
-          aria-hidden="true"
-        />
-      )}
-      {!landing?.insertion && alignment.x !== undefined && (
-        <div
-          className="tenaoshi-canvas-snap-guide"
-          data-axis="x"
-          style={{ left: alignment.x * scale }}
-        />
-      )}
-      {!landing?.insertion && alignment.y !== undefined && (
-        <div
-          className="tenaoshi-canvas-snap-guide"
-          data-axis="y"
-          style={{ top: alignment.y * scale }}
-        />
-      )}
+      <CanvasIndicators landing={landing} alignment={alignment} scale={scale} />
       <div
         className="tenaoshi-canvas-resize"
         data-scrolling={snapshot.previewScrolling}
@@ -754,33 +738,14 @@ export function CanvasEditing({
           height: rect.height * scale,
         }}
       >
-        {showDistance && offset && labelHost ? (
-          createPortal(
-            <span
-              ref={distanceLabel}
-              className="canvas-selection-size"
-              style={{
-                left: centerX,
-                top: labelTop,
-                transform: `translateX(clamp(calc(var(--scene-left) + var(--label-inset) - ${centerX}px), ${preferred}, calc(var(--scene-right) - var(--label-inset) - ${centerX}px - 100%)))`,
-              }}
-            >
-              {`ΔX ${Number(offset.x.toFixed(2))} px · ΔY ${Number(offset.y.toFixed(2))} px`}
-            </span>,
-            labelHost,
-          )
-        ) : (
-          <span
-            className="canvas-selection-size"
-            data-placement={dimensionsPlacement}
-            aria-hidden="true"
-            style={{
-              transform: `translateX(clamp(${-centerX}px, -50%, calc(${viewportWidth * scale - centerX}px - 100%)))`,
-            }}
-          >
-            {dimensions}
-          </span>
-        )}
+        <CanvasSelectionLabel
+          rect={rect}
+          scale={scale}
+          viewportWidth={viewportWidth}
+          viewportHeight={viewportHeight}
+          labelHost={labelHost}
+          offset={landing?.insertion || snapshot.previewScrolling ? undefined : offset}
+        />
         {movement && (
           <button
             type="button"
@@ -792,21 +757,16 @@ export function CanvasEditing({
             {...gestureHandlers(movement)}
           />
         )}
-        {hasHandles &&
-          selection.styles.display?.includes('grid') &&
-          !snapshot.stagedMode &&
-          !/(?:^|;)\s*(?:grid(?:-[\w-]+)?|(?:row-|column-)?gap|all)\s*:/i.test(
-            selection.inlineStyle ?? '',
-          ) && (
-            <CanvasGrid
-              scale={scale}
-              key={JSON.stringify([selection.instanceId, styleScope.request, styleScope.preferred])}
-              editor={editor}
-              selection={selection}
-              scope={styleScope}
-              enabled={canEdit}
-            />
-          )}
+        {hasHandles && !snapshot.stagedMode && supportsGridHandles(selection) && (
+          <CanvasGrid
+            scale={scale}
+            key={JSON.stringify([selection.instanceId, styleScope.request, styleScope.preferred])}
+            editor={editor}
+            selection={selection}
+            scope={styleScope}
+            enabled={canEdit}
+          />
+        )}
         {hasHandles &&
           handles.map((direction) => (
             <button
