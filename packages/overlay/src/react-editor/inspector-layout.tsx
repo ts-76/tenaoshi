@@ -53,6 +53,23 @@ export function alignmentCell(direction: string, wrap: string, justify: string, 
   return column ? { x: cross, y: main } : { x: main, y: cross };
 }
 
+const directions = [
+  {
+    value: 'row',
+    label: 'Horizontal',
+    normal: ArrowRight,
+    reverse: ArrowLeft,
+    reverseTitle: 'Horizontal reverse · switch to horizontal',
+  },
+  {
+    value: 'column',
+    label: 'Vertical',
+    normal: ArrowDown,
+    reverse: ArrowUp,
+    reverseTitle: 'Vertical reverse · switch to vertical',
+  },
+] as const;
+
 function FlexDirectionRow({
   context,
   direction,
@@ -71,8 +88,6 @@ function FlexDirectionRow({
   const column = currentDirection.startsWith('column');
   const reversed = currentDirection.endsWith('-reverse');
   const wrapping = currentWrap === 'wrap' || currentWrap === 'wrap-reverse';
-  const Horizontal = reversed && !column ? ArrowLeft : ArrowRight;
-  const Vertical = reversed && column ? ArrowUp : ArrowDown;
   return (
     <div className="inspector-row">
       <span>Direction</span>
@@ -83,38 +98,27 @@ function FlexDirectionRow({
           aria-label="Direction"
           {...inspectOnActivation(context, 'flexDirection')}
         >
-          <button
-            type="button"
-            className="inspector-layout-button"
-            aria-label="Horizontal"
-            aria-pressed={!column}
-            title={
-              direction.reason ??
-              (!column && reversed ? 'Horizontal reverse · switch to horizontal' : 'Horizontal')
-            }
-            disabled={disabled || !!direction.reason}
-            onClick={() => {
-              if (currentDirection !== 'row') direction.save(() => 'row');
-            }}
-          >
-            <Horizontal size={14} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="inspector-layout-button"
-            aria-label="Vertical"
-            aria-pressed={column}
-            title={
-              direction.reason ??
-              (column && reversed ? 'Vertical reverse · switch to vertical' : 'Vertical')
-            }
-            disabled={disabled || !!direction.reason}
-            onClick={() => {
-              if (currentDirection !== 'column') direction.save(() => 'column');
-            }}
-          >
-            <Vertical size={14} aria-hidden="true" />
-          </button>
+          {directions.map(({ value, label, normal, reverse, reverseTitle }) => {
+            const active = column === (value === 'column');
+            const flipped = active && reversed;
+            const Arrow = flipped ? reverse : normal;
+            return (
+              <button
+                key={value}
+                type="button"
+                className="inspector-layout-button"
+                aria-label={label}
+                aria-pressed={active}
+                title={direction.reason ?? (flipped ? reverseTitle : label)}
+                disabled={disabled || !!direction.reason}
+                onClick={() => {
+                  if (currentDirection !== value) direction.save(() => value);
+                }}
+              >
+                <Arrow size={14} aria-hidden="true" />
+              </button>
+            );
+          })}
         </div>
         {/* Figma keeps wrap beside the direction toggle. */}
         <button
@@ -151,19 +155,30 @@ function FlexDirectionRow({
   );
 }
 
+function flexValue(
+  context: FieldContext,
+  property: 'flexDirection' | 'flexWrap' | 'alignItems' | 'justifyContent',
+  value: string | undefined,
+  fallback: string,
+) {
+  return value || context.selection.styles[property] || fallback;
+}
+
 export function FlexLayoutControls(context: FieldContext) {
   const direction = useStyleAction({ ...context, property: 'flexDirection', label: 'Direction' });
   const wrap = useStyleAction({ ...context, property: 'flexWrap', label: 'Wrap' });
   const alignment = useStyleAction({ ...context, property: 'alignItems', label: 'Align items' });
-  const currentDirection = direction.value || context.selection.styles.flexDirection || 'row';
-  const currentWrap = wrap.value || context.selection.styles.flexWrap || 'nowrap';
+  const currentDirection = flexValue(context, 'flexDirection', direction.value, 'row');
+  const currentWrap = flexValue(context, 'flexWrap', wrap.value, 'nowrap');
   const disabled = context.disabled || direction.pending || wrap.pending || alignment.pending;
   const alignmentReason = context.styleAccess?.reason?.('justifyContent') ?? alignment.reason;
-  const justify =
-    context.styleAccess?.read('justifyContent') ||
-    context.selection.styles.justifyContent ||
-    'normal';
-  const align = alignment.value || context.selection.styles.alignItems || 'normal';
+  const justify = flexValue(
+    context,
+    'justifyContent',
+    context.styleAccess?.read('justifyContent'),
+    'normal',
+  );
+  const align = flexValue(context, 'alignItems', alignment.value, 'normal');
   const error = direction.error || wrap.error || alignment.error;
 
   return (
