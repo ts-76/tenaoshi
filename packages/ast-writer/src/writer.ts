@@ -438,6 +438,7 @@ function unsupportedValue(property: string, value: string): never {
 /** Encode a single balanced CSS value as a Tailwind arbitrary value. */
 function encodeValue(property: string, value: string): string {
   const stack: string[] = [];
+  let urlDepth = 0;
   let encoded = '',
     quote = '';
   for (let i = 0; i < value.length; i++) {
@@ -450,21 +451,20 @@ function encodeValue(property: string, value: string): string {
     } else if (char === '"' || char === "'") {
       quote = char;
     } else if (char === '(' || char === '[') {
-      stack.push(char === '[' ? ']' : /url$/i.test(value.slice(0, i)) ? 'url' : ')');
+      const open = char === '[' ? ']' : /url$/i.test(value.slice(i - 3, i)) ? 'url' : ')';
+      if (open === 'url') urlDepth++;
+      stack.push(open);
     } else if (char === ')' || char === ']') {
       const open = stack.pop();
+      if (open === 'url') urlDepth--;
       if (open !== char && !(open === 'url' && char === ')')) unsupportedValue(property, value);
     } else if (char === ';' || char === '!' || char === '<' || char === '>') {
       unsupportedValue(property, value);
     }
     if (/\s/.test(char)) {
-      if (stack.includes('url')) unsupportedValue(property, value);
+      if (urlDepth) unsupportedValue(property, value);
       encoded += '_';
-    } else if (
-      char === '_' &&
-      !stack.includes('url') &&
-      !/var\(\s*--[^\s,()]*$/.test(value.slice(0, i))
-    ) {
+    } else if (char === '_' && urlDepth === 0 && !/var\(\s*--[^\s,()]*$/.test(value.slice(0, i))) {
       encoded += '\\_';
     } else {
       encoded += char;
@@ -841,14 +841,23 @@ const SIDES: Record<string, string> = {
   marginLeft: 'l',
 };
 
-/** Properties whose classes set part of `property`, such as `px-4` for padding. */
-function overlappingProperties(property: string): string[] {
-  const sides = SIDES[property];
-  if (!sides) return [property];
+// Class inspection checks every panel property for each token. The overlap
+// between spacing utilities depends only on the fixed side table.
+const SPACING_OVERLAPS = new Map<string, readonly string[]>();
+for (const [property, edges] of Object.entries(SIDES)) {
+  const sides = new Set(edges);
   const family = property.startsWith('padding') ? 'padding' : 'margin';
-  return Object.keys(SIDES).filter(
-    (other) => other.startsWith(family) && [...SIDES[other]].some((side) => sides.includes(side)),
+  SPACING_OVERLAPS.set(
+    property,
+    Object.keys(SIDES).filter(
+      (other) => other.startsWith(family) && [...SIDES[other]].some((side) => sides.has(side)),
+    ),
   );
+}
+
+/** Properties whose classes set part of `property`, such as `px-4` for padding. */
+function overlappingProperties(property: string): readonly string[] {
+  return SPACING_OVERLAPS.get(property) ?? [property];
 }
 
 /** Classes that set part of a property without being one of its own, such as `size-9` for width. */
@@ -919,9 +928,11 @@ function planClassEdit(
 ): ClassEditPlan {
   const variants = mutationVariants({ breakpoint, pseudoState }, [...theme.breakpoints.keys()]);
   const inScope = (token: string) => {
-    const prefixes = splitClassVariants(token).slice(0, -1);
-    return (
-      prefixes.length === variants.length && variants.every((variant) => prefixes.includes(variant))
+    // A mutation has at most one breakpoint and one pseudo-state, in either order.
+    const parts = splitClassVariants(token);
+    if (parts.length !== variants.length + 1) return false;
+    return variants.every(
+      (variant) => parts[0] === variant || (variants.length === 2 && parts[1] === variant),
     );
   };
 
@@ -1432,11 +1443,8 @@ function mutateVariant(
   );
   const label = property.replace(/[A-Z]/g, (letter) => ' ' + letter.toLowerCase());
   for (const piece of pieces) {
-    if (
-      own.includes(piece) ||
-      (piece.cvaCall === definition && piece.variant?.group === variant.group)
-    )
-      continue;
+    // All selected pieces were validated above as members of this group.
+    if (piece.cvaCall === definition && piece.variant?.group === variant.group) continue;
     for (const token of piece.tokens) {
       if (token.prefix !== undefined && plan.overlapsPartial(token.prefix)) {
         throw new Error(

@@ -84,6 +84,33 @@ describe('Tailwind property authoring', () => {
     ).toContainEqual({ property, className: next, variants: [], origin: 'expression' });
   });
 
+  test('reports only the affected sides and keeps spacing families separate', () => {
+    const records = tailwindClassProperties('<div className="px-4 py-3 mt-2" />', 1, 1);
+    const properties = (token: string) =>
+      records
+        .filter((item) => item.className === token)
+        .map((item) => item.property)
+        .sort();
+    expect(properties('px-4')).toEqual(['paddingLeft', 'paddingRight']);
+    expect(properties('py-3')).toEqual(['paddingBottom', 'paddingTop']);
+    expect(properties('mt-2')).toEqual(['marginTop']);
+  });
+
+  test('preserves variant order without matching a repeated breakpoint', () => {
+    expect(
+      updateClassString('hover:md:p-2 md:md:p-4 hover:p-3', 'padding', '16px', 'md', 'hover'),
+    ).toBe('md:md:p-4 hover:p-3 hover:md:p-4');
+  });
+
+  test('keeps URL underscores literal and resumes escaping after the closing parenthesis', () => {
+    expect(
+      updateClassString('', 'backgroundImage', 'url(/a_(b).png), var(--img, fallback_name)'),
+    ).toBe('bg-[url(/a_(b).png),_var(--img,_fallback\\_name)]');
+    expect(() => updateClassString('', 'backgroundImage', 'url(/a_(b) c.png)')).toThrow(
+      'No exact Tailwind value',
+    );
+  });
+
   test('does not replace unrelated, unrecognized or differently scoped utilities', () => {
     const input =
       'border-dotted border-4 border-red-500 border-widget border-t-2 hover:border-8 md:hover:border-2';
