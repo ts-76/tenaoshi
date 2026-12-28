@@ -571,25 +571,7 @@ export function DesignTokens({
         }}
       >
         <div className="staged-dialog-body">
-          <header>
-            <div>
-              <h2>{duplicates ? t('Duplicate CSS') : (token?.name ?? t('Design tokens'))}</h2>
-              <p>
-                {duplicates
-                  ? t('Only adjacent identical declarations can be removed.')
-                  : token
-                    ? location(token)
-                    : t('CSS variables and Tailwind theme values')}
-              </p>
-            </div>
-            <Button
-              size="sm"
-              variant="ghost"
-              label={t('Close')}
-              isDisabled={pending}
-              onClick={() => dialog.current?.close()}
-            />
-          </header>
+          <TokenHeader review={review} />
           <div className="staged-review" aria-busy={pending}>
             {pending && <p role="status">{t('Reading source…')}</p>}
             {scan && migrating && (
@@ -651,29 +633,65 @@ export function DesignTokens({
               </p>
             )}
           </div>
-          <footer>
-            {editing ? (
-              <>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  label={t('All tokens')}
-                  isDisabled={pending}
-                  onClick={review.showList}
-                />
-                <Button
-                  size="sm"
-                  label={files ? t('Apply change') : t('Review change')}
-                  isDisabled={pending || disabled || !review.canReview}
-                  onClick={() => void review.request(files ? 'apply' : 'preview')}
-                />
-              </>
-            ) : (
-              <p>{t('Static hex colors and lengths · select a token to see its scope')}</p>
-            )}
-          </footer>
+          <TokenFooter review={review} disabled={disabled} />
         </div>
       </dialog>
     </>
+  );
+}
+
+type TokenReview = ReturnType<typeof useTokenReview>;
+
+function TokenHeader({ review }: { review: TokenReview }) {
+  const t = useMessages();
+  const { duplicates, token, pending, dialog } = review;
+  return (
+    <header>
+      <div>
+        <h2>{duplicates ? t('Duplicate CSS') : (token?.name ?? t('Design tokens'))}</h2>
+        <p>
+          {duplicates
+            ? t('Only adjacent identical declarations can be removed.')
+            : token
+              ? location(token)
+              : t('CSS variables and Tailwind theme values')}
+        </p>
+      </div>
+      <Button
+        size="sm"
+        variant="ghost"
+        label={t('Close')}
+        isDisabled={pending}
+        onClick={() => dialog.current?.close()}
+      />
+    </header>
+  );
+}
+
+function TokenFooter({ review, disabled }: { review: TokenReview; disabled: boolean }) {
+  const t = useMessages();
+  const { editing, pending, files } = review;
+  return (
+    <footer>
+      {editing ? (
+        <>
+          <Button
+            variant="secondary"
+            size="sm"
+            label={t('All tokens')}
+            isDisabled={pending}
+            onClick={review.showList}
+          />
+          <Button
+            size="sm"
+            label={files ? t('Apply change') : t('Review change')}
+            isDisabled={pending || disabled || !review.canReview}
+            onClick={() => void review.request(files ? 'apply' : 'preview')}
+          />
+        </>
+      ) : (
+        <p>{t('Static hex colors and lengths · select a token to see its scope')}</p>
+      )}
+    </footer>
   );
 }
