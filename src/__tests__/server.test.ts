@@ -250,6 +250,20 @@ test('post-commit observers finish in registration order before the edit is ackn
   const f = await startTestProject();
   const client = await f.connect();
   const events: string[] = [];
+  const edit = f.edit({ type: 'text', value: 'Changed' });
+  // Client delivery can lag behind observer microtasks. Record the actual server send.
+  const [peer] = f.server['wss']!.clients;
+  const send = peer.send;
+  peer.send = new Proxy(send, {
+    apply(target, receiver, args) {
+      if (typeof args[0] === 'string') {
+        const message = JSON.parse(args[0]);
+        if (message.type === 'status' && message.transactionId === edit.transactionId)
+          events.push('status sent');
+      }
+      return Reflect.apply(target, receiver, args);
+    },
+  });
   f.server.onEdit(async () => {
     events.push('first started');
     await Promise.resolve();
@@ -258,7 +272,11 @@ test('post-commit observers finish in registration order before the edit is ackn
   f.server.onEdit(() => {
     events.push('second');
   });
-  const response = await request(client, f.edit({ type: 'text', value: 'Changed' }));
-  expect(response.success, response.error).toBe(true);
-  expect(events).toEqual(['first started', 'first finished', 'second']);
+  try {
+    const response = await request(client, edit);
+    expect(response.success, response.error).toBe(true);
+    expect(events).toEqual(['first started', 'first finished', 'second', 'status sent']);
+  } finally {
+    peer.send = send;
+  }
 });
