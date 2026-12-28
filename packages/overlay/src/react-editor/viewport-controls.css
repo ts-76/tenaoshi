@@ -28,6 +28,12 @@
   gap: 4px;
   min-inline-size: 0;
 }
+/* Keep notices below the controls instead of between them. */
+.viewport-warning {
+  flex-basis: 100%;
+  color: var(--editor-muted);
+  font-size: 12px;
+}
 .viewport-rotate {
   display: inline-flex;
   align-items: center;

@@ -49,6 +49,9 @@ body {
   height: var(--editor-header-height);
   padding-inline: 8px;
 }
+.workbench-header > button {
+  font-size: 12px;
+}
 .wordmark {
   font-weight: 700;
   letter-spacing: -0.02em;

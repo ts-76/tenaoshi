@@ -1148,15 +1148,6 @@ function CanvasControls({ model }: { model: CanvasModel }) {
               setSplit(compareWidths ? 'single' : 'horizontal');
             }}
           />
-          {layout &&
-            Object.entries(schemeWarnings).map(
-              ([index, reason]) =>
-                reason && (
-                  <span key={index} role="status">
-                    Board {Number(index) + 1} · {reason}
-                  </span>
-                ),
-            )}
         </div>
         <div className="viewport-group">
           <Selector
@@ -1181,6 +1172,15 @@ function CanvasControls({ model }: { model: CanvasModel }) {
           {livePreviewControl}
           <ExportMenu model={model} />
         </div>
+        {layout &&
+          Object.entries(schemeWarnings).map(
+            ([index, reason]) =>
+              reason && (
+                <span key={index} className="viewport-warning" role="status">
+                  Board {Number(index) + 1} · {reason}
+                </span>
+              ),
+          )}
       </div>
     </>
   );
