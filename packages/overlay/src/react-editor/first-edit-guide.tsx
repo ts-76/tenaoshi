@@ -154,12 +154,12 @@ function guidePanel(
   snapshot: EditorSnapshot,
   draft: ReturnType<EditorSession['staged']['getSnapshot']>,
   progress: Progress,
-  historyChanged: boolean,
   showCompletion: boolean,
   playground: boolean,
 ) {
   const active = !!draft.guide;
   const { receipt } = progress;
+  const historyChanged = guideHistoryChanged(snapshot, receipt);
   const step = active
     ? activeStep(snapshot, draft, !!receipt, historyChanged)
     : progress.status === 'done'
@@ -176,7 +176,7 @@ function guidePanel(
   const activeElsewhere = !active && draft.count > 0;
   const show = active || showCompletion || (playground && progress.status === 'new');
 
-  return { step, exitLabel, files, activeElsewhere, show } as const;
+  return { step, exitLabel, files, active, activeElsewhere, show, historyChanged } as const;
 }
 
 export function useFirstEditGuide({
@@ -217,8 +217,14 @@ export function useFirstEditGuide({
   }, [key, staged]);
 
   const { receipt } = progress;
-  const active = Boolean(draft.guide);
-  const historyChanged = guideHistoryChanged(snapshot, receipt);
+  const { step, exitLabel, files, active, activeElsewhere, show, historyChanged } = guidePanel(
+    snapshot,
+    draft,
+    progress,
+    showCompletion,
+    !!config.playground,
+  );
+
   const kind = config.playground ? text.playground : text.project;
   function start() {
     if (snapshot.saving || !staged.startGuide(Boolean(receipt))) return;
@@ -246,14 +252,44 @@ export function useFirstEditGuide({
     }
   }
 
-  const { step, exitLabel, files, activeElsewhere, show } = guidePanel(
-    snapshot,
-    draft,
-    progress,
-    historyChanged,
-    showCompletion,
-    !!config.playground,
-  );
+  function renderAction() {
+    switch (step) {
+      case 'intro':
+        return (
+          <Button
+            label={text.start}
+            size="sm"
+            isDisabled={snapshot.saving || activeElsewhere}
+            onClick={start}
+          />
+        );
+      case 'saved':
+        return (
+          <Button
+            label={text.undo}
+            size="sm"
+            isDisabled={snapshot.saving || !snapshot.history || snapshot.interacting}
+            onClick={() => void undo()}
+          />
+        );
+      case 'change':
+        return openProperties ? (
+          <Button label={text.properties} size="sm" onClick={openProperties} />
+        ) : null;
+      case 'destination':
+        return <Button label={text.inspect} size="sm" onClick={() => void staged.review()} />;
+      case 'noChange':
+        return <Button label={text.discard} size="sm" onClick={staged.discard} />;
+      case 'compare':
+      case 'recover':
+        return (
+          <Button label={text.review} size="sm" isDisabled={draft.applying} onClick={openReview} />
+        );
+      default:
+        return null;
+    }
+  }
+
   return {
     openHelp: () => help.current?.showModal(),
     helpDialog: (
@@ -282,17 +318,7 @@ export function useFirstEditGuide({
           {undoFailed && snapshot.actionError && <p role="alert">{notice(snapshot.actionError)}</p>}
         </div>
         <div className="first-edit-actions">
-          <GuideAction
-            step={step}
-            snapshot={snapshot}
-            staged={staged}
-            applying={draft.applying}
-            activeElsewhere={activeElsewhere}
-            start={start}
-            undo={undo}
-            openProperties={openProperties}
-            openReview={openReview}
-          />
+          {renderAction()}
           <Button
             label={text[exitLabel]}
             size="sm"
@@ -313,63 +339,6 @@ export function useFirstEditGuide({
       },
     },
   };
-}
-
-function GuideAction({
-  step,
-  snapshot,
-  staged,
-  applying,
-  activeElsewhere,
-  start,
-  undo,
-  openProperties,
-  openReview,
-}: {
-  step: ReturnType<typeof activeStep> | 'intro' | 'done';
-  snapshot: EditorSnapshot;
-  staged: EditorSession['staged'];
-  applying: boolean;
-  activeElsewhere: boolean;
-  start(): void;
-  undo(): Promise<void>;
-  openProperties?: () => void;
-  openReview(): void;
-}) {
-  const text = messages[useLanguage()];
-  switch (step) {
-    case 'intro':
-      return (
-        <Button
-          label={text.start}
-          size="sm"
-          isDisabled={snapshot.saving || activeElsewhere}
-          onClick={start}
-        />
-      );
-    case 'saved':
-      return (
-        <Button
-          label={text.undo}
-          size="sm"
-          isDisabled={snapshot.saving || !snapshot.history || snapshot.interacting}
-          onClick={() => void undo()}
-        />
-      );
-    case 'change':
-      return openProperties ? (
-        <Button label={text.properties} size="sm" onClick={openProperties} />
-      ) : null;
-    case 'destination':
-      return <Button label={text.inspect} size="sm" onClick={() => void staged.review()} />;
-    case 'noChange':
-      return <Button label={text.discard} size="sm" onClick={staged.discard} />;
-    case 'compare':
-    case 'recover':
-      return <Button label={text.review} size="sm" isDisabled={applying} onClick={openReview} />;
-    default:
-      return null;
-  }
 }
 
 function GuideHelp({
