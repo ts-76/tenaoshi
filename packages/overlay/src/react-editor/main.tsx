@@ -246,6 +246,51 @@ function useLayerReveal(selectedId: string | undefined, query: string, revealed:
   return { scroll, notePointer, focusSelected };
 }
 
+function useLayerBranches(layers: Layer[], selectedId: string | undefined) {
+  // Runtime instance IDs are random per document. Persist only authored locations
+  // plus their occurrence, never the page text, route, or protection state.
+  const layerKeys = useMemo(() => {
+    const keys = new Map<string, string>();
+    const counts = new Map<string, number>();
+    function visit(nodes: Layer[]) {
+      for (const node of nodes) {
+        const occurrence = counts.get(node.id) ?? 0;
+        counts.set(node.id, occurrence + 1);
+        keys.set(node.instanceId, JSON.stringify([node.id, occurrence]));
+        visit(node.children);
+      }
+    }
+    visit(layers);
+    return keys;
+  }, [layers]);
+  const [closed, setClosed] = useState<Set<string>>(() => new Set(workspace.closed));
+  useEffect(() => remember({ closed: [...closed] }), [closed]);
+  const [lastSelected, setLastSelected] = useState(selectedId);
+  if (selectedId !== lastSelected) {
+    setLastSelected(selectedId);
+    if (selectedId && closed.size) {
+      const branch = findBranch(layers, selectedId);
+      if (branch) setClosed((previous) => expandBranch(previous, branch, layerKeys));
+    }
+  }
+  const toggle = useCallback((id: string) => {
+    setClosed((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  function expandSelected(id: string) {
+    const branch = findBranch(layers, id);
+    if (!branch) return false;
+    setClosed((previous) => expandBranch(previous, branch, layerKeys));
+    return true;
+  }
+  return { layerKeys, closed, toggle, expandSelected };
+}
+
 function Layers({
   gitConfig,
   editor,
@@ -264,24 +309,6 @@ function Layers({
   const [showTools, setShowTools] = useState(false);
 
   const query = search.trim().toLowerCase();
-  // Runtime instance IDs are random per document. Persist only authored locations
-  // plus their occurrence, never the page text, route, or protection state.
-  const layerKeys = useMemo(() => {
-    const keys = new Map<string, string>();
-    const counts = new Map<string, number>();
-    function visit(nodes: Layer[]) {
-      for (const node of nodes) {
-        const occurrence = counts.get(node.id) ?? 0;
-        counts.set(node.id, occurrence + 1);
-        keys.set(node.instanceId, JSON.stringify([node.id, occurrence]));
-        visit(node.children);
-      }
-    }
-    visit(snapshot.layers);
-    return keys;
-  }, [snapshot.layers]);
-  const [closed, setClosed] = useState<Set<string>>(() => new Set(workspace.closed));
-  useEffect(() => remember({ closed: [...closed] }), [closed]);
   const selectedId = snapshot.selection?.instanceId;
   const { scroll, notePointer, focusSelected } = useLayerReveal(selectedId, query, revealed);
   const targets = useMemo(() => layerMoveTargets(snapshot.layers), [snapshot.layers]);
@@ -293,23 +320,10 @@ function Layers({
     !snapshot.saving &&
     !snapshot.hasDraft;
   const reorder = useLayerReorder(editor, scroll, canReorder, targets);
-  const [lastSelected, setLastSelected] = useState(selectedId);
-  if (selectedId !== lastSelected) {
-    setLastSelected(selectedId);
-    if (selectedId && closed.size) {
-      const branch = findBranch(snapshot.layers, selectedId);
-      if (branch) setClosed((previous) => expandBranch(previous, branch, layerKeys));
-    }
-  }
-  const toggle = useCallback((id: string) => {
-    setClosed((previous) => {
-      const next = new Set(previous);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
-
+  const { layerKeys, closed, toggle, expandSelected } = useLayerBranches(
+    snapshot.layers,
+    selectedId,
+  );
   const results = useMemo(() => matchesLayers(snapshot.layers, query), [snapshot.layers, query]);
   const { protection, previewReady, saving } = snapshot;
   const { actions, dragged, drop } = reorder;
@@ -409,10 +423,8 @@ function Layers({
             type="button"
             className="layer-current"
             onClick={() => {
-              const branch = findBranch(snapshot.layers, selectedId);
-              if (!branch) return;
+              if (!expandSelected(selectedId)) return;
               setSearch('');
-              setClosed((previous) => expandBranch(previous, branch, layerKeys));
               focusSelected(selectedId);
             }}
           >
