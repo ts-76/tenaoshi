@@ -2393,6 +2393,7 @@ export function tenaoshiBridge(
           : undefined;
         // The declaration ranking does not model animation or transition origins.
         // Include paused and filling effects, but ignore unrelated properties.
+        let traceProperties;
         if (
           trace &&
           e.data.computeProperty &&
@@ -2400,11 +2401,14 @@ export function tenaoshiBridge(
             const effect = animation.effect;
             if (!effect || effect.pseudoElement || effect.getComputedTiming().progress == null)
               return false;
+            traceProperties ??= new Set(names);
             return effect
               .getKeyframes()
               .some((frame) =>
                 Object.keys(frame).some((key) =>
-                  names.includes(key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase())),
+                  traceProperties.has(
+                    key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase()),
+                  ),
                 ),
               );
           })
@@ -2487,6 +2491,12 @@ export function tenaoshiBridge(
           var owner = sheet && sheet.ownerNode;
           return (owner && owner.parentElement) || document.documentElement;
         }
+        function beyondLimit(root, selector, target) {
+          for (const limit of root.querySelectorAll(selector)) {
+            if (limit.contains(target)) return true;
+          }
+          return false;
+        }
         // Use the browser's :scope matching against each concrete root. The
         // root itself is eligible, but descendants beyond a scope limit aren't.
         function scopedMatch(node, selector, scope, target) {
@@ -2497,21 +2507,14 @@ export function tenaoshiBridge(
           for (var root = node; root; root = root.parentElement) {
             if (scope.root && root !== scope.root) continue;
             if (!scopedMatch(root, scope.start, scope.outer, target)) continue;
-            if (scope.end) {
-              var limits = root.querySelectorAll(scope.end);
-              if (
-                Array.from(limits).some(function (limit) {
-                  return limit.contains(target);
-                })
-              )
-                continue;
+            if (scope.end && beyondLimit(root, scope.end, target)) continue;
+            if (root === node) {
+              if (root.matches(selector)) return true;
+            } else {
+              for (const match of root.querySelectorAll(selector)) {
+                if (match === node) return true;
+              }
             }
-            if (
-              root === node
-                ? root.matches(selector)
-                : Array.from(root.querySelectorAll(selector)).includes(node)
-            )
-              return true;
           }
           return false;
         }

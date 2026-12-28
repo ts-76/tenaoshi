@@ -2516,3 +2516,20 @@ test.each([false, true])(
     expect(summary?.file).toBe('/fixture/spacing.ts');
   },
 );
+
+test('selector lists resolve :scope against the document, not the selected element', () => {
+  vi.stubGlobal('Element', class {});
+  const element = { matches: () => true } as unknown as Element;
+  const selectorText = ':scope > .card, .card, :scope .nested';
+  const win = {
+    location: new URL(origin),
+    document: {
+      querySelectorAll: (selector: string) =>
+        selector === ':scope .nested' ? [{}, element] : [{}],
+      styleSheets: [
+        { href: origin + '/site.css', cssRules: [{ type: 1, selectorText, style: [] }] },
+      ],
+    },
+  } as unknown as Window;
+  expect(inspectorRules(win, element)[0].matchedSelectors).toEqual(['.card', ':scope .nested']);
+});
