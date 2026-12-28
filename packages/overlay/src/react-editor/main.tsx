@@ -55,7 +55,7 @@ import {
 import { layoutWidths, type PreviewSplit, type WorkspaceArrangement } from './workspace-layouts.js';
 import { WorkspaceLayoutPicker } from './workspace-layout-picker.js';
 import { WhatsNew } from './whats-new.js';
-import { MenuGroup, MenuItem, ToolbarMenu } from './toolbar-menu.js';
+import { MenuGroup, MenuItem, PreviewPresses, ToolbarMenu } from './toolbar-menu.js';
 import { useFirstEditGuide } from './first-edit-guide.js';
 import { LocalExport } from './local-export.js';
 import { captureBoard } from './preview-sharing.js';
@@ -2311,96 +2311,98 @@ function Editor({ editor, config }: { editor: EditorSession; config: EditorConfi
   } = model;
   return (
     <Theme theme={neutralTheme} mode={appearance}>
-      <Layout
-        className="workbench"
-        data-appearance={appearance}
-        data-compact={compact}
-        data-layers-dock={dock.layers}
-        data-properties-dock={dock.properties}
-        padding={0}
-        height="fill"
-        header={<EditorHeader model={model} />}
-        start={
-          <>
-            <LayoutPanel
-              className="layers-panel workbench-panel"
-              id="layers-panel"
-              hidden={!showLayers}
-              padding={0}
-              hasDivider
-              isScrollable={false}
-              role="complementary"
-              label={t('Layers panel')}
-              resizable={compact ? undefined : layers.props}
-            >
-              <Layers editor={editor} snapshot={snapshot} revealed={showLayers} />
-            </LayoutPanel>
-            {showLayers && !compact && (
-              <ResizeHandle
-                className="layers-dock-handle"
-                resizable={layers.props}
-                label={t('Resize layers panel')}
-                isReversed={dock.layers === 'right'}
-                isAlwaysVisible={false}
-                pillPlacement="center"
+      <PreviewPresses value={editor.onPreviewPointerDown}>
+        <Layout
+          className="workbench"
+          data-appearance={appearance}
+          data-compact={compact}
+          data-layers-dock={dock.layers}
+          data-properties-dock={dock.properties}
+          padding={0}
+          height="fill"
+          header={<EditorHeader model={model} />}
+          start={
+            <>
+              <LayoutPanel
+                className="layers-panel workbench-panel"
+                id="layers-panel"
+                hidden={!showLayers}
+                padding={0}
+                hasDivider
+                isScrollable={false}
+                role="complementary"
+                label={t('Layers panel')}
+                resizable={compact ? undefined : layers.props}
+              >
+                <Layers editor={editor} snapshot={snapshot} revealed={showLayers} />
+              </LayoutPanel>
+              {showLayers && !compact && (
+                <ResizeHandle
+                  className="layers-dock-handle"
+                  resizable={layers.props}
+                  label={t('Resize layers panel')}
+                  isReversed={dock.layers === 'right'}
+                  isAlwaysVisible={false}
+                  pillPlacement="center"
+                />
+              )}
+            </>
+          }
+          content={
+            <div className="live-preview-layout" data-placement={livePreview.placement}>
+              <Canvas
+                ref={canvas}
+                layout={layout}
+                setLayout={setLayout}
+                editor={editor}
+                viewport={config.viewport}
+                snapshot={snapshot}
+                styleScope={styleScope}
+                split={split}
+                setSplit={setSplit}
+                compact={compact}
+                livePreviewControl={
+                  <>
+                    <LivePreviewControl
+                      placement={livePreview.selectedPlacement}
+                      ready={snapshot.previewReady}
+                      change={livePreview.change}
+                      openTab={() =>
+                        window.open(
+                          comparisonUrl(
+                            editor.livePreviewBase,
+                            snapshot.previewPath,
+                            snapshot.previewSuffix,
+                          ),
+                          '_blank',
+                          'noopener,noreferrer',
+                        )
+                      }
+                    />
+                    {livePreview.blockerNotice}
+                  </>
+                }
+                sizing={sizing}
+                annotations={
+                  config.annotationsUrl && rightTab === 'annotations'
+                    ? {
+                        notes: annotations,
+                        center,
+                        placing: placing && !annotations.pending,
+                        onPlace: (point, size) => {
+                          void composeAnnotation(point, size);
+                        },
+                        onSelect: focusAnnotation,
+                      }
+                    : undefined
+                }
               />
-            )}
-          </>
-        }
-        content={
-          <div className="live-preview-layout" data-placement={livePreview.placement}>
-            <Canvas
-              ref={canvas}
-              layout={layout}
-              setLayout={setLayout}
-              editor={editor}
-              viewport={config.viewport}
-              snapshot={snapshot}
-              styleScope={styleScope}
-              split={split}
-              setSplit={setSplit}
-              compact={compact}
-              livePreviewControl={
-                <>
-                  <LivePreviewControl
-                    placement={livePreview.selectedPlacement}
-                    ready={snapshot.previewReady}
-                    change={livePreview.change}
-                    openTab={() =>
-                      window.open(
-                        comparisonUrl(
-                          editor.livePreviewBase,
-                          snapshot.previewPath,
-                          snapshot.previewSuffix,
-                        ),
-                        '_blank',
-                        'noopener,noreferrer',
-                      )
-                    }
-                  />
-                  {livePreview.blockerNotice}
-                </>
-              }
-              sizing={sizing}
-              annotations={
-                config.annotationsUrl && rightTab === 'annotations'
-                  ? {
-                      notes: annotations,
-                      center,
-                      placing: placing && !annotations.pending,
-                      onPlace: (point, size) => {
-                        void composeAnnotation(point, size);
-                      },
-                      onSelect: focusAnnotation,
-                    }
-                  : undefined
-              }
-            />
-            {livePreview.pane}
-          </div>
-        }
-        end={<EditorProperties model={model} />}
-      />
+              {livePreview.pane}
+            </div>
+          }
+          end={<EditorProperties model={model} />}
+        />
+      </PreviewPresses>
     </Theme>
   );
 }

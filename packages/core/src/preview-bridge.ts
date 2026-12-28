@@ -1176,6 +1176,8 @@ export function tenaoshiBridge(
   document.addEventListener(
     'pointerdown',
     function (e) {
+      // The editor cannot see this press, and selecting prevents a focus change.
+      postToEditor({ type: 'tenaoshi:preview-pointerdown' }, '*');
       if (interactionMode) return;
       workbenchDrag.clearClick();
       if (e.target.isContentEditable) return;
