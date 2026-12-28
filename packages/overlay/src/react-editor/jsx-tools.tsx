@@ -214,7 +214,7 @@ export function JsxTools({ editor, config }: { editor: EditorSession; config: Ed
                   <button onClick={() => void run('extract')}>Preview extraction</button>
                   <button onClick={() => void run('park')}>Park static element</button>
                   {items.map((item, i) => (
-                    <p key={i}>
+                    <p key={JSON.stringify([file, item.line, item.column])}>
                       <strong>
                         {file}:{item.line}:{item.column} · &lt;{item.parent}&gt;
                       </strong>{' '}
