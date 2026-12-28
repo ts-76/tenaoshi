@@ -320,6 +320,87 @@ function TokenEditor({
   );
 }
 
+function TokenList({
+  scan,
+  query,
+  setQuery,
+  disabled,
+  onDuplicates,
+  onMigrate,
+  onSelect,
+}: {
+  scan: Scan;
+  query: string;
+  setQuery(query: string): void;
+  disabled: boolean;
+  onDuplicates(): void;
+  onMigrate(): void;
+  onSelect(item: Token): void;
+}) {
+  const t = useMessages();
+  const term = query.toLowerCase();
+  const filtered = term
+    ? scan.definitions.filter((item) =>
+        (item.name + ' ' + item.file + ' ' + item.value).toLowerCase().includes(term),
+      )
+    : scan.definitions;
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="secondary"
+        isDisabled={disabled}
+        label={t('Find duplicate CSS')}
+        onClick={onDuplicates}
+      />
+      {scan.migrations.length > 0 && (
+        <Button
+          size="sm"
+          variant="secondary"
+          label={t('Replace CSS literals ({0})', scan.migrations.length)}
+          onClick={onMigrate}
+        />
+      )}
+      <input
+        type="search"
+        aria-label={t('Filter tokens')}
+        placeholder={t('Search by token, value or file')}
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      <ScanNotice scan={scan} />
+      {!filtered.length && <p>{t('No matching definitions.')}</p>}
+      {filtered.map((item) => {
+        const { direct, utilities } = tokenUses(scan, item);
+        return (
+          <button
+            type="button"
+            className="token-row"
+            key={item.rowKey}
+            onClick={() => onSelect(item)}
+          >
+            <span
+              className="token-swatch"
+              style={{ backgroundColor: item.kind === 'color' ? item.value : undefined }}
+            />
+            <span>
+              <strong>{item.name}</strong>
+              <small>{location(item)}</small>
+            </span>
+            <span>
+              {item.value}
+              <small>
+                {item.id ? '' : t('Read-only · ')}
+                {t('{0} references', direct.length + utilities.length)}
+              </small>
+            </span>
+          </button>
+        );
+      })}
+    </>
+  );
+}
+
 export function DesignTokens({
   impactContext,
   config,
@@ -389,9 +470,6 @@ export function DesignTokens({
       setPending(false);
     }
   }
-  const filtered = scan?.definitions.filter((item) =>
-    (item.name + ' ' + item.file + ' ' + item.value).toLowerCase().includes(query.toLowerCase()),
-  );
   return (
     <>
       <IconButton
@@ -479,73 +557,29 @@ export function DesignTokens({
               </>
             )}
             {scan && !token && !migrating && !duplicates && !pending && (
-              <>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  isDisabled={pending || disabled}
-                  label={t('Find duplicate CSS')}
-                  onClick={() => {
-                    reset();
-                    setTarget('');
-                    void request('duplicates');
-                  }}
-                />
-                {scan.migrations.length > 0 && (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    label={t('Replace CSS literals ({0})', scan.migrations.length)}
-                    onClick={() => {
-                      reset();
-                      setTarget('');
-                      setValue('');
-                      setMigrating(true);
-                    }}
-                  />
-                )}
-                <input
-                  type="search"
-                  aria-label={t('Filter tokens')}
-                  placeholder={t('Search by token, value or file')}
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-                <ScanNotice scan={scan} />
-                {!filtered?.length && <p>{t('No matching definitions.')}</p>}
-                {filtered?.map((item) => {
-                  const { direct, utilities } = tokenUses(scan, item);
-                  return (
-                    <button
-                      type="button"
-                      className="token-row"
-                      key={item.rowKey}
-                      onClick={() => {
-                        setToken(item);
-                        setTarget(item.id ?? '');
-                        setValue(item.id ? item.value : '');
-                        reset();
-                      }}
-                    >
-                      <span
-                        className="token-swatch"
-                        style={{ backgroundColor: item.kind === 'color' ? item.value : undefined }}
-                      />
-                      <span>
-                        <strong>{item.name}</strong>
-                        <small>{location(item)}</small>
-                      </span>
-                      <span>
-                        {item.value}
-                        <small>
-                          {item.id ? '' : t('Read-only · ')}
-                          {t('{0} references', direct.length + utilities.length)}
-                        </small>
-                      </span>
-                    </button>
-                  );
-                })}
-              </>
+              <TokenList
+                scan={scan}
+                query={query}
+                setQuery={setQuery}
+                disabled={disabled}
+                onDuplicates={() => {
+                  reset();
+                  setTarget('');
+                  void request('duplicates');
+                }}
+                onMigrate={() => {
+                  reset();
+                  setTarget('');
+                  setValue('');
+                  setMigrating(true);
+                }}
+                onSelect={(item) => {
+                  setToken(item);
+                  setTarget(item.id ?? '');
+                  setValue(item.id ? item.value : '');
+                  reset();
+                }}
+              />
             )}
             {token && (
               <TokenEditor
