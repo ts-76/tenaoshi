@@ -81,6 +81,14 @@ function useDependencyPath(
   return { rootQuery, rootId, shown };
 }
 
+function dependencyRoutes(branch?: DependencyBranch) {
+  return branch
+    ? [branch.node, ...branch.neighbors.map(({ node }) => node)].flatMap(({ route }) =>
+        route && !/[[\]:*]/.test(route) ? [route] : [],
+      )
+    : [];
+}
+
 export function WatchDependencies({
   editor,
   source,
@@ -113,18 +121,6 @@ export function WatchDependencies({
   );
   const branch = shown?.branch;
   const pathLength = branch?.pathLength;
-  useEffect(() => {
-    if (pathLength !== undefined && pathLength < trail.length) {
-      setTrail(trail.slice(0, pathLength));
-      setOrigin(Math.min(origin, pathLength));
-      setOffset(0);
-    }
-  }, [pathLength, trail, origin]);
-  const routes = branch
-    ? [branch.node, ...branch.neighbors.map(({ node }) => node)].flatMap(({ route }) =>
-        route && !/[[\]:*]/.test(route) ? [route] : [],
-      )
-    : [];
   const ancestors = new Set(trail.slice(Math.max(0, origin - 1)).map(({ id }) => id));
   if (origin === 0 && rootId !== undefined) ancestors.add(rootId);
   const exhausted = trail.length >= maxDependencyPath || trail.length - origin >= depth - 1;
@@ -133,6 +129,10 @@ export function WatchDependencies({
     setOrigin(Math.min(origin, length));
     setOffset(0);
   }
+  // The server returns the valid prefix after an edge disappears. Reset pagination
+  // before committing the shorter path, just as for breadcrumb navigation.
+  if (pathLength !== undefined && pathLength < trail.length) navigate(pathLength);
+
   function nodeLink(node: DependencyNode) {
     const { file, line, column } = node.location;
     return (
@@ -200,7 +200,7 @@ export function WatchDependencies({
           <button type="button" onClick={() => navigate(0)}>
             {t('Start')}
           </button>
-          {trail.slice(0, pathLength ?? trail.length).map((node, index) => (
+          {trail.map((node, index) => (
             <button
               type="button"
               key={index + ':' + node.id}
@@ -275,7 +275,7 @@ export function WatchDependencies({
           </div>
         </>
       )}
-      {renderImpact?.(routes)}
+      {renderImpact?.(dependencyRoutes(branch))}
     </section>
   );
 }
