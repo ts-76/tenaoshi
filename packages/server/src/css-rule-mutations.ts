@@ -404,6 +404,24 @@ export function workspaceClassDeclarations(root: Root, selector: string, file: s
   return [...declarations.values()];
 }
 
+// A shorthand participates in the cascade for each of these editable fields.
+const gridColumns = 'grid-template-columns';
+const gridRows = 'grid-template-rows';
+const gridFields = [gridColumns, gridRows, 'row-gap', 'column-gap', 'gap'];
+const gridTargets = new Map<string, string[]>([
+  ['all', gridFields],
+  ['grid', [gridColumns, gridRows]],
+  ['grid-template', [gridColumns, gridRows]],
+  [gridColumns, [gridColumns]],
+  [gridRows, [gridRows]],
+  ['gap', ['gap', 'row-gap', 'column-gap']],
+  ['grid-gap', ['gap', 'row-gap', 'column-gap']],
+  ['row-gap', ['row-gap']],
+  ['grid-row-gap', ['row-gap']],
+  ['column-gap', ['column-gap']],
+  ['grid-column-gap', ['column-gap']],
+]);
+
 export function inspectCssRule(source: string, target: CssRuleTarget, file = 'style.css') {
   const root = parseStylesheet(source, file);
   const rule = findRule(root, target, file);
@@ -412,10 +430,17 @@ export function inspectCssRule(source: string, target: CssRuleTarget, file = 'st
   const declarations = new Map<string, string>();
   const ambiguous = new Set<string>();
   const important = new Set<string>();
+  const gridWinners = new Map<string, Declaration>();
   for (const node of rule.nodes ?? []) {
     if (node.type !== 'decl') continue;
     const property = node.prop.toLowerCase();
     if (!cssProperty.test(property)) continue;
+    const fields = gridTargets.get(property);
+    if (fields) {
+      for (const field of fields) {
+        if (node.important || !gridWinners.get(field)?.important) gridWinners.set(field, node);
+      }
+    }
     if (declarations.has(property)) ambiguous.add(property);
     declarations.set(property, node.value);
     const reason = functions && sassValueReason(node.value, functions);
@@ -424,27 +449,8 @@ export function inspectCssRule(source: string, target: CssRuleTarget, file = 'st
   }
   // CSSOM expands shorthands. Check the original declaration order here,
   // before duplicate properties are omitted from the inspector payload.
-  for (const field of [
-    'grid-template-columns',
-    'grid-template-rows',
-    'row-gap',
-    'column-gap',
-    'gap',
-  ]) {
-    if (!declarations.has(field)) continue;
-    const related = field.startsWith('grid-template-')
-      ? ['grid', 'grid-template', 'all', field]
-      : ['all', 'gap', 'grid-gap', field, 'grid-' + field];
-    let winner: Declaration | undefined;
-    for (const node of rule.nodes ?? []) {
-      if (
-        node.type === 'decl' &&
-        related.includes(node.prop.toLowerCase()) &&
-        (!winner?.important || node.important)
-      )
-        winner = node;
-    }
-    if (winner && winner.prop.toLowerCase() !== field)
+  for (const [field, winner] of gridWinners) {
+    if (declarations.has(field) && winner.prop.toLowerCase() !== field)
       readOnly[field] ??= `${winner.prop} overrides ${field} in this rule.`;
   }
   return {
