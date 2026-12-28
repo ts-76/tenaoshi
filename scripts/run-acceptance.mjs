@@ -27,7 +27,8 @@ const checks = [
   ['hosted', 'mixed-styles', 'preview'],
   ['ci', 'inspector-scope', 'editing'],
   ['hosted', 'edit-recovery', 'editing'],
-  ['hosted', 'preview-recovery', 'preview'],
+  // Recovery restarts both the editor and Vite on their original ports.
+  ['hosted', 'preview-recovery', 'preview', 'serial'],
   ['hosted', 'draft-recovery', 'editing'],
   ['hosted', 'live-preview', 'preview'],
   ['hosted', 'project-health', 'consumer', 'serial'],

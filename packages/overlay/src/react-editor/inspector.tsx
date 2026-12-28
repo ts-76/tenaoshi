@@ -654,10 +654,7 @@ function sameInspectorProps(previous: InspectorProps, next: InspectorProps) {
 
 export const Inspector = memo(InspectorView, sameInspectorProps);
 
-function InsertPanel({ editor, snapshot }: Pick<InspectorProps, 'editor' | 'snapshot'>) {
-  const t = useMessages();
-
-  const japanese = useLanguage() === 'ja';
+function insertionTarget(snapshot: Snapshot) {
   const { insertTool, frameTag, selection } = snapshot;
   const template =
     selection && /\.(vue|svelte|astro|html):\d+:\d+(?::[a-f0-9]+)?$/i.test(selection.source);
@@ -674,6 +671,15 @@ function InsertPanel({ editor, snapshot }: Pick<InspectorProps, 'editor' | 'snap
       ? selection
       : null;
   const conflict = parent && path?.find((layer) => forbiddenFrameAncestor(tag, layer.name));
+  return { template, path, tag, parent, conflict };
+}
+
+function InsertPanel({ editor, snapshot }: Pick<InspectorProps, 'editor' | 'snapshot'>) {
+  const t = useMessages();
+
+  const japanese = useLanguage() === 'ja';
+  const { insertTool, frameTag } = snapshot;
+  const { template, path, tag, parent, conflict } = insertionTarget(snapshot);
   return (
     <div className="inspector-scroll">
       <section className="inspector-section" aria-label={t('Insert layer')}>
@@ -746,12 +752,57 @@ function InsertPanel({ editor, snapshot }: Pick<InspectorProps, 'editor' | 'snap
   );
 }
 
+function inspectorMode(snapshot: Snapshot) {
+  if (snapshot.insertTool) return 'insert';
+  if (snapshot.selectionLocked) return 'locked';
+  if (snapshot.selectedIds.length > 1) return 'multiple';
+  return snapshot.selectedIds.length === 1 ? 'single' : 'empty';
+}
+
+function inspectorAvailability(snapshot: Snapshot) {
+  // Batch editing checks each layer's source separately.
+  const batchDisabled = snapshot.connection !== 'ready' || snapshot.saving || snapshot.interacting;
+  return { batchDisabled, disabled: batchDisabled || !snapshot.sourceReady };
+}
+
+function MultipleSelection({
+  editor,
+  snapshot,
+  styleScope,
+  disabled,
+}: InspectorProps & { disabled: boolean }) {
+  const { selection } = snapshot;
+  return selection ? (
+    <BatchInspector
+      key={snapshot.selectedIds.slice().sort().join(',')}
+      editor={editor}
+      selection={selection}
+      comparisonKey={JSON.stringify([
+        snapshot.selectedIds,
+        styleScope.width,
+        snapshot.previewPath,
+        snapshot.previewSuffix,
+        snapshot.previewReady,
+        snapshot.styleRulesRevision,
+        snapshot.previewStylesRevision,
+      ])}
+      ids={snapshot.selectedIds}
+      disabled={disabled}
+    />
+  ) : (
+    <div className="inspector-empty">
+      <Icon icon={Frame} size="md" />
+      <p>{snapshot.selectedIds.length} layers selected</p>
+    </div>
+  );
+}
+
 function InspectorView({ editor, snapshot, styleScope, hasHeader = true }: InspectorProps) {
   const t = useMessages();
 
   const { selection } = snapshot;
-  const baseDisabled = snapshot.connection !== 'ready' || snapshot.saving || snapshot.interacting;
-  const disabled = baseDisabled || !snapshot.sourceReady;
+  const mode = inspectorMode(snapshot);
+  const { batchDisabled, disabled } = inspectorAvailability(snapshot);
   const { styleAccess, sourceControl, sourcePending, sourceKey, textEditable } = useInspectorSource(
     editor,
     snapshot.selectedIds.length < 2 ? selection : null,
@@ -766,10 +817,6 @@ function InspectorView({ editor, snapshot, styleScope, hasHeader = true }: Inspe
     disabled: disabled || sourcePending,
     styleAccess,
   };
-  const display = styleAccess?.read('display') || selection?.styles.display;
-  const position = styleAccess?.read('position') || selection?.styles.position;
-  const isFlex = !!display?.includes('flex');
-  const isGrid = !!display?.includes('grid');
   return (
     <>
       {hasHeader && (
@@ -778,310 +825,349 @@ function InspectorView({ editor, snapshot, styleScope, hasHeader = true }: Inspe
           <SaveHint snapshot={snapshot} />
         </div>
       )}
-      {sourceControl &&
-        context &&
-        !snapshot.selectionLocked &&
-        !snapshot.insertTool &&
-        snapshot.selectedIds.length === 1 && (
-          <div className="inspector-destination">{sourceControl}</div>
-        )}
-      {snapshot.selectionLocked && !snapshot.insertTool ? (
+      {sourceControl && context && mode === 'single' && (
+        <div className="inspector-destination">{sourceControl}</div>
+      )}
+      {mode === 'locked' ? (
         <p className="panel-message" role="status">
           {lockReason}
         </p>
-      ) : snapshot.insertTool ? (
+      ) : mode === 'insert' ? (
         <InsertPanel editor={editor} snapshot={snapshot} />
-      ) : snapshot.selectedIds.length > 1 ? (
-        selection ? (
-          <BatchInspector
-            key={snapshot.selectedIds.slice().sort().join(',')}
-            editor={editor}
-            selection={selection}
-            comparisonKey={JSON.stringify([
-              snapshot.selectedIds,
-              styleScope.width,
-              snapshot.previewPath,
-              snapshot.previewSuffix,
-              snapshot.previewReady,
-              snapshot.styleRulesRevision,
-              snapshot.previewStylesRevision,
-            ])}
-            ids={snapshot.selectedIds}
-            disabled={baseDisabled}
-          />
-        ) : (
-          <div className="inspector-empty">
-            <Icon icon={Frame} size="md" />
-            <p>{snapshot.selectedIds.length} layers selected</p>
-          </div>
-        )
-      ) : !selection || !context ? (
+      ) : mode === 'multiple' ? (
+        <MultipleSelection
+          editor={editor}
+          snapshot={snapshot}
+          styleScope={styleScope}
+          disabled={batchDisabled}
+        />
+      ) : !context ? (
         <div className="inspector-empty">
           <Icon icon={MousePointer2} size="md" />
           <p>{t('Select a layer to inspect its layout.')}</p>
         </div>
       ) : (
-        <div className="inspector-scroll" key={inspectorSelectionKey(selection)}>
-          <section className="selection-summary" aria-label={t('Selected layer')}>
-            <div className="selection-heading">
-              <Icon icon={Frame} size="sm" />
-              <strong>{selection.text || selection.tag}</strong>
-            </div>
-            <span className="selection-source" title={selection.source}>
-              {selection.source
-                .split('/')
-                .pop()
-                ?.replace(/(:\d+:\d+):[a-f0-9]+$/i, '$1')}
-            </span>
-            <TagRow
-              {...context}
-              disabled={
-                context.disabled ||
-                snapshot.hasDraft ||
-                Boolean(snapshot.insertTool) ||
-                selection.sharedInstances !== 1
-              }
-            />
-            {selection.sharedInstances > 1 && (
-              <p className="panel-message">
-                {selection.sharedInstances} layers share this source.{' '}
-                {(styleScope.preferred === 'auto' || styleScope.preferred === 'tailwind') &&
-                styleScope.componentOptions.length
-                  ? 'Choose a Scope for Tailwind edits.'
-                  : snapshot.stagedMode
-                    ? 'Use Instant to edit them together.'
-                    : 'Changes apply to all of them.'}
-              </p>
-            )}
-            {snapshot.error && snapshot.sourceReady && (
-              <p role="alert" className="field-error">
-                {notice(snapshot.error)}
-              </p>
-            )}
-            {!snapshot.sourceReady && (
-              <EditRecovery
-                editor={editor}
-                block={{
-                  kind: 'stale',
-                  message:
-                    snapshot.error ??
-                    (selectionSourceLocation(selection)
-                      ? 'Waiting for an editable source mapping.'
-                      : 'The selected element has no editable source mapping. Select an authored layer.'),
-                  ...(snapshot.connection === 'ready' &&
-                    selectionSourceLocation(selection) && {
-                      recovery: {
-                        label: 'Recheck selected source',
-                        run: editor.recheckSelectedSource,
-                      },
-                    }),
-                }}
-              />
-            )}
-          </section>
+        <div className="inspector-scroll" key={inspectorSelectionKey(context.selection)}>
+          <SelectionSummary context={context} snapshot={snapshot} styleScope={styleScope} />
           <Fragment key={sourceKey}>
-            <section className="inspector-section">
-              <div className="inspector-section-heading">
-                <h3>{t('Layout')}</h3>
-                {snapshot.removableAutoLayout && (
-                  <Button
-                    label={t('Remove auto layout')}
-                    size="sm"
-                    variant="ghost"
-                    isDisabled={disabled || snapshot.hasDraft}
-                    onClick={() => void editor.removeAutoLayout()}
-                  />
-                )}
-              </div>
-              <StyleSelect
-                {...context}
-                property="display"
-                label={t('Display')}
-                options={displayOptions}
-              />
-              {isFlex && <FlexLayoutControls {...context} />}
-              {isGrid && (
-                <>
-                  <ValueRow
-                    {...context}
-                    property="gridTemplateColumns"
-                    label={t('Columns')}
-                    format="grid"
-                    placeholder={t('3 or 1fr 2fr')}
-                  />
-                  <ValueRow
-                    {...context}
-                    property="gridTemplateRows"
-                    label={t('Rows')}
-                    format="grid"
-                    placeholder={t('2 or auto 1fr')}
-                  />
-                  <StyleSelect
-                    {...context}
-                    property="gridAutoFlow"
-                    label={t('Grid flow')}
-                    options={gridFlowOptions.map((o) => ({ ...o, label: t(o.label) }))}
-                  />
-                </>
-              )}
-              {(isFlex || isGrid) && (
-                <>
-                  <StyleSelect
-                    {...context}
-                    property="justifyContent"
-                    label={t('Distribute')}
-                    options={distributionOptions}
-                  />
-                  {isGrid && (
-                    <StyleSelect
-                      {...context}
-                      property="alignItems"
-                      label={t('Align items')}
-                      options={alignOptions}
-                    />
-                  )}
-                  <MetricRow label={t('Gap')} fields={gapFields} context={context} />
-                </>
-              )}
-              <SizeControls {...context} />
-              <details className="inspector-details">
-                <summary>Size limits and overflow</summary>
-                <div className="inspector-details-content">
-                  <MetricRow label={t('Min size')} fields={minSizeFields} context={context} />
-                  <MetricRow label={t('Max size')} fields={maxSizeFields} context={context} />
-                  <StyleSelect
-                    {...context}
-                    property="overflow"
-                    label={t('Overflow')}
-                    options={overflowOptions}
-                  />
-                </div>
-              </details>
-            </section>
-            <section className="inspector-section">
-              <h3>{t('Position')}</h3>
-              <StyleSelect
-                {...context}
-                property="position"
-                label={t('Placement')}
-                options={positionOptions}
-              />
-              {position && position !== 'static' && (
-                <MetricRow label={t('Insets')} fields={insetFields} context={context} />
-              )}
-              {(selection.sizing.mainAxis || selection.sizing.gridItem) && (
-                <StyleSelect
-                  {...context}
-                  property="alignSelf"
-                  label={t('Align self')}
-                  options={alignSelfOptions}
-                />
-              )}
-            </section>
-            <section className="inspector-section">
-              <h3>{t('Spacing')}</h3>
-              <MetricRow label={t('Padding')} fields={paddingFields} context={context} />
-              <MetricRow label={t('Margin')} fields={marginFields} context={context} />
-            </section>
-            <section className="inspector-section">
-              <h3>{t('Typography')}</h3>
-              {textEditable && selection.textEditable && (
-                <TextRow
-                  {...context}
-                  disabled={
-                    context.disabled ||
-                    !!styleAccess?.scoped ||
-                    (snapshot.stagedMode && selection.sharedInstances !== 1)
-                  }
-                />
-              )}
-              <ValueRow {...context} property="fontFamily" label={t('Font family')} format="css" />
-              <ValueRow {...context} property="fontSize" label={t('Font size')} />
-              <StyleSelect
-                {...context}
-                property="fontWeight"
-                label={t('Weight')}
-                options={fontWeights}
-              />
-              <ValueRow {...context} property="lineHeight" label={t('Line height')} format="css" />
-              <ValueRow {...context} property="letterSpacing" label={t('Letter spacing')} />
-              <StyleSelect
-                {...context}
-                property="fontStyle"
-                label={t('Font style')}
-                options={fontStyles}
-              />
-              <StyleSelect
-                {...context}
-                property="textDecorationLine"
-                label={t('Decoration')}
-                options={decorations}
-              />
-              <StyleSelect
-                {...context}
-                property="textAlign"
-                label={t('Text align')}
-                options={textAlignment}
-              />
-              <ValueRow {...context} property="color" label={t('Text color')} format="color" />
-            </section>
-            <section className="inspector-section">
-              <h3>{t('Appearance')}</h3>
-              <ValueRow {...context} property="backgroundColor" label={t('Fill')} format="color" />
-              <ValueRow {...context} property="backgroundImage" label={t('Image')} format="css" />
-              <GradientBuilder {...context} />
-              <ValueRow {...context} property="borderRadius" label={t('Corners')} />
-              <details className="inspector-details">
-                <summary>Individual corners</summary>
-                <div className="inspector-details-content">
-                  <MetricRow label={t('Radius')} fields={cornerFields} context={context} />
-                </div>
-              </details>
-              <ValueRow
-                {...context}
-                property="opacity"
-                label={t('Opacity')}
-                format="percent"
-                suffix="%"
-              />
-            </section>
-            <section className="inspector-section">
-              <h3>{t('Stroke')}</h3>
-              <StyleSelect
-                {...context}
-                property="borderStyle"
-                label={t('Border style')}
-                options={borderStyles}
-              />
-              <ValueRow {...context} property="borderWidth" label={t('Border width')} />
-              <ValueRow
-                {...context}
-                property="borderColor"
-                label={t('Border color')}
-                format="color"
-              />
-            </section>
-            <section className="inspector-section">
-              <h3>{t('Effects')}</h3>
-              <StyleSelect
-                {...context}
-                property="boxShadow"
-                label={t('Shadow preset')}
-                options={shadowOptions}
-                placeholder="Choose…"
-              />
-              <ValueRow
-                {...context}
-                property="boxShadow"
-                label={t('Box shadow')}
-                format="css"
-                placeholder="0 4px 12px rgb(0 0 0 / 15%)"
-              />
-              <ShadowBuilder {...context} />
-            </section>
+            <LayoutSections context={context} snapshot={snapshot} disabled={disabled} />
+            <AppearanceSections
+              context={context}
+              stagedMode={snapshot.stagedMode}
+              textEditable={textEditable}
+            />
           </Fragment>
         </div>
       )}
+    </>
+  );
+}
+
+function SelectionSummary({
+  context,
+  snapshot,
+  styleScope,
+}: {
+  context: FieldContext;
+  snapshot: Snapshot;
+  styleScope: StyleScope;
+}) {
+  const t = useMessages();
+  const { selection } = context;
+  return (
+    <section className="selection-summary" aria-label={t('Selected layer')}>
+      <div className="selection-heading">
+        <Icon icon={Frame} size="sm" />
+        <strong>{selection.text || selection.tag}</strong>
+      </div>
+      <span className="selection-source" title={selection.source}>
+        {selection.source
+          .split('/')
+          .pop()
+          ?.replace(/(:\d+:\d+):[a-f0-9]+$/i, '$1')}
+      </span>
+      <TagRow
+        {...context}
+        disabled={
+          context.disabled ||
+          snapshot.hasDraft ||
+          Boolean(snapshot.insertTool) ||
+          selection.sharedInstances !== 1
+        }
+      />
+      {selection.sharedInstances > 1 && (
+        <p className="panel-message">
+          {selection.sharedInstances} layers share this source.{' '}
+          {(styleScope.preferred === 'auto' || styleScope.preferred === 'tailwind') &&
+          styleScope.componentOptions.length
+            ? 'Choose a Scope for Tailwind edits.'
+            : snapshot.stagedMode
+              ? 'Use Instant to edit them together.'
+              : 'Changes apply to all of them.'}
+        </p>
+      )}
+      <SelectionFeedback context={context} snapshot={snapshot} />
+    </section>
+  );
+}
+
+function SelectionFeedback({ context, snapshot }: { context: FieldContext; snapshot: Snapshot }) {
+  const { editor, selection } = context;
+  const location = selectionSourceLocation(selection);
+  return (
+    <>
+      {snapshot.error && snapshot.sourceReady && (
+        <p role="alert" className="field-error">
+          {notice(snapshot.error)}
+        </p>
+      )}
+      {!snapshot.sourceReady && (
+        <EditRecovery
+          editor={editor}
+          block={{
+            kind: 'stale',
+            message:
+              snapshot.error ??
+              (location
+                ? 'Waiting for an editable source mapping.'
+                : 'The selected element has no editable source mapping. Select an authored layer.'),
+            ...(snapshot.connection === 'ready' &&
+              location && {
+                recovery: {
+                  label: 'Recheck selected source',
+                  run: editor.recheckSelectedSource,
+                },
+              }),
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function LayoutSections({
+  context,
+  snapshot,
+  disabled,
+}: {
+  context: FieldContext;
+  snapshot: Snapshot;
+  disabled: boolean;
+}) {
+  const t = useMessages();
+  const { selection, editor, styleAccess } = context;
+  const display = styleAccess?.read('display') || selection.styles.display;
+  const position = styleAccess?.read('position') || selection.styles.position;
+  const isFlex = !!display?.includes('flex');
+  const isGrid = !!display?.includes('grid');
+  return (
+    <>
+      <section className="inspector-section">
+        <div className="inspector-section-heading">
+          <h3>{t('Layout')}</h3>
+          {snapshot.removableAutoLayout && (
+            <Button
+              label={t('Remove auto layout')}
+              size="sm"
+              variant="ghost"
+              isDisabled={disabled || snapshot.hasDraft}
+              onClick={() => void editor.removeAutoLayout()}
+            />
+          )}
+        </div>
+        <StyleSelect
+          {...context}
+          property="display"
+          label={t('Display')}
+          options={displayOptions}
+        />
+        {isFlex && <FlexLayoutControls {...context} />}
+        {isGrid && (
+          <>
+            <ValueRow
+              {...context}
+              property="gridTemplateColumns"
+              label={t('Columns')}
+              format="grid"
+              placeholder={t('3 or 1fr 2fr')}
+            />
+            <ValueRow
+              {...context}
+              property="gridTemplateRows"
+              label={t('Rows')}
+              format="grid"
+              placeholder={t('2 or auto 1fr')}
+            />
+            <StyleSelect
+              {...context}
+              property="gridAutoFlow"
+              label={t('Grid flow')}
+              options={gridFlowOptions.map((o) => ({ ...o, label: t(o.label) }))}
+            />
+          </>
+        )}
+        {(isFlex || isGrid) && (
+          <>
+            <StyleSelect
+              {...context}
+              property="justifyContent"
+              label={t('Distribute')}
+              options={distributionOptions}
+            />
+            {isGrid && (
+              <StyleSelect
+                {...context}
+                property="alignItems"
+                label={t('Align items')}
+                options={alignOptions}
+              />
+            )}
+            <MetricRow label={t('Gap')} fields={gapFields} context={context} />
+          </>
+        )}
+        <SizeControls {...context} />
+        <details className="inspector-details">
+          <summary>Size limits and overflow</summary>
+          <div className="inspector-details-content">
+            <MetricRow label={t('Min size')} fields={minSizeFields} context={context} />
+            <MetricRow label={t('Max size')} fields={maxSizeFields} context={context} />
+            <StyleSelect
+              {...context}
+              property="overflow"
+              label={t('Overflow')}
+              options={overflowOptions}
+            />
+          </div>
+        </details>
+      </section>
+      <section className="inspector-section">
+        <h3>{t('Position')}</h3>
+        <StyleSelect
+          {...context}
+          property="position"
+          label={t('Placement')}
+          options={positionOptions}
+        />
+        {position && position !== 'static' && (
+          <MetricRow label={t('Insets')} fields={insetFields} context={context} />
+        )}
+        {(selection.sizing.mainAxis || selection.sizing.gridItem) && (
+          <StyleSelect
+            {...context}
+            property="alignSelf"
+            label={t('Align self')}
+            options={alignSelfOptions}
+          />
+        )}
+      </section>
+      <section className="inspector-section">
+        <h3>{t('Spacing')}</h3>
+        <MetricRow label={t('Padding')} fields={paddingFields} context={context} />
+        <MetricRow label={t('Margin')} fields={marginFields} context={context} />
+      </section>
+    </>
+  );
+}
+
+function AppearanceSections({
+  context,
+  stagedMode,
+  textEditable,
+}: {
+  context: FieldContext;
+  stagedMode: boolean;
+  textEditable: boolean;
+}) {
+  const t = useMessages();
+  const { selection, styleAccess } = context;
+  return (
+    <>
+      <section className="inspector-section">
+        <h3>{t('Typography')}</h3>
+        {textEditable && selection.textEditable && (
+          <TextRow
+            {...context}
+            disabled={
+              context.disabled ||
+              !!styleAccess?.scoped ||
+              (stagedMode && selection.sharedInstances !== 1)
+            }
+          />
+        )}
+        <ValueRow {...context} property="fontFamily" label={t('Font family')} format="css" />
+        <ValueRow {...context} property="fontSize" label={t('Font size')} />
+        <StyleSelect {...context} property="fontWeight" label={t('Weight')} options={fontWeights} />
+        <ValueRow {...context} property="lineHeight" label={t('Line height')} format="css" />
+        <ValueRow {...context} property="letterSpacing" label={t('Letter spacing')} />
+        <StyleSelect
+          {...context}
+          property="fontStyle"
+          label={t('Font style')}
+          options={fontStyles}
+        />
+        <StyleSelect
+          {...context}
+          property="textDecorationLine"
+          label={t('Decoration')}
+          options={decorations}
+        />
+        <StyleSelect
+          {...context}
+          property="textAlign"
+          label={t('Text align')}
+          options={textAlignment}
+        />
+        <ValueRow {...context} property="color" label={t('Text color')} format="color" />
+      </section>
+      <section className="inspector-section">
+        <h3>{t('Appearance')}</h3>
+        <ValueRow {...context} property="backgroundColor" label={t('Fill')} format="color" />
+        <ValueRow {...context} property="backgroundImage" label={t('Image')} format="css" />
+        <GradientBuilder {...context} />
+        <ValueRow {...context} property="borderRadius" label={t('Corners')} />
+        <details className="inspector-details">
+          <summary>Individual corners</summary>
+          <div className="inspector-details-content">
+            <MetricRow label={t('Radius')} fields={cornerFields} context={context} />
+          </div>
+        </details>
+        <ValueRow
+          {...context}
+          property="opacity"
+          label={t('Opacity')}
+          format="percent"
+          suffix="%"
+        />
+      </section>
+      <section className="inspector-section">
+        <h3>{t('Stroke')}</h3>
+        <StyleSelect
+          {...context}
+          property="borderStyle"
+          label={t('Border style')}
+          options={borderStyles}
+        />
+        <ValueRow {...context} property="borderWidth" label={t('Border width')} />
+        <ValueRow {...context} property="borderColor" label={t('Border color')} format="color" />
+      </section>
+      <section className="inspector-section">
+        <h3>{t('Effects')}</h3>
+        <StyleSelect
+          {...context}
+          property="boxShadow"
+          label={t('Shadow preset')}
+          options={shadowOptions}
+          placeholder="Choose…"
+        />
+        <ValueRow
+          {...context}
+          property="boxShadow"
+          label={t('Box shadow')}
+          format="css"
+          placeholder="0 4px 12px rgb(0 0 0 / 15%)"
+        />
+        <ShadowBuilder {...context} />
+      </section>
     </>
   );
 }

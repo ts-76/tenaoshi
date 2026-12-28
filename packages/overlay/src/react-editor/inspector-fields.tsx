@@ -253,6 +253,109 @@ export function usePropertyDraft(
   return [recovered ?? (input?.key === key ? input.value : null), setDraft] as const;
 }
 
+type StyleAction = ReturnType<typeof useStyleAction>;
+
+function useFieldFeedback(
+  { conflict, block, error }: StyleAction,
+  editor: EditorSession,
+  hideRecovery = false,
+) {
+  const id = useId();
+  const recovery = conflict ?? (hideRecovery ? undefined : block);
+  return {
+    describedBy: recovery ? id : undefined,
+    feedback: (
+      <>
+        {recovery && <EditRecovery id={id} block={recovery} editor={editor} />}
+        {error && !conflict && (
+          <p role="alert" className="field-error">
+            {notice(error)}
+          </p>
+        )}
+      </>
+    ),
+  };
+}
+
+function validatedValue(name: StyleProperty, draft: string, format: FieldFormat) {
+  const next = cssValue(draft, format);
+  const property = name.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
+  if (!CSS.supports(property, next)) {
+    throw new Error(
+      /^-[\d.]+$/.test(draft.trim()) && format === 'length'
+        ? 'Enter a non-negative pixel value.'
+        : 'Enter a valid CSS value.',
+    );
+  }
+  return next;
+}
+
+function colorControls(
+  colorValue: string,
+  label: string,
+  disabled: boolean,
+  dirty: boolean,
+  setDraft: (value: string) => void,
+  commit: () => void,
+  t: ReturnType<typeof useMessages>,
+) {
+  const color = pickerColor(colorValue);
+  const alpha = color ? Math.round(color.a * 100) : 100;
+  const hex = color ? toHex(color) : '#000000';
+  const contextDependent = /\\|\b(?:currentcolor|var|env|attr|light-dark)\b/i;
+  const preview =
+    !color && !contextDependent.test(colorValue) && CSS.supports('color', colorValue)
+      ? colorValue
+      : undefined;
+
+  return {
+    swatch: color ? (
+      <input
+        type="color"
+        className="inspector-swatch"
+        aria-label={t('{0} picker', label)}
+        value={hex}
+        disabled={disabled}
+        onChange={(event) => setDraft(colorWithAlpha(event.currentTarget.value, color.a))}
+      />
+    ) : (
+      <span className="inspector-swatch inspector-color-preview" aria-hidden="true">
+        <span style={{ backgroundColor: preview }} />
+      </span>
+    ),
+    alphaControl: (color || dirty) && (
+      <div className="inspector-alpha">
+        {color && (
+          <>
+            <input
+              type="range"
+              aria-label={t('{0} alpha', label)}
+              min={0}
+              max={100}
+              value={alpha}
+              disabled={disabled}
+              onChange={(event) =>
+                setDraft(colorWithAlpha(hex, event.currentTarget.valueAsNumber / 100))
+              }
+            />
+            <span aria-hidden="true">{alpha}%</span>
+          </>
+        )}
+        {dirty && (
+          <Button
+            label={t('Apply')}
+            aria-label={t('Apply {0}', label)}
+            size="sm"
+            variant="ghost"
+            isDisabled={disabled}
+            onClick={commit}
+          />
+        )}
+      </div>
+    ),
+  };
+}
+
 export function StyleInput({
   axis,
   format = 'length',
@@ -271,25 +374,17 @@ export function StyleInput({
   hideRecovery?: boolean;
 }) {
   const t = useMessages();
-  const { value, pending, error, reason, block, conflict, saveStyles, reset } =
-    useStyleAction(props);
-  const reasonId = useId();
+  const action = useStyleAction(props);
+  const { value, pending, reason, block, saveStyles, reset } = action;
+  const { describedBy, feedback } = useFieldFeedback(action, props.editor, hideRecovery);
   const [draft, setDraft] = usePropertyDraft(props, props.property);
   const observed = inputValue(value, format);
   const visual = draft ?? observed;
   const disabled = props.disabled || pending || !!reason;
   const dirty = draft !== null && draft.trim() !== observed;
-  const colorValue = visual.trim();
-  const color = format === 'color' ? pickerColor(colorValue) : null;
-  const alpha = color ? Math.round(color.a * 100) : 100;
-  const hex = color ? toHex(color) : '#000000';
-  const contextDependent = /\\|\b(?:currentcolor|var|env|attr|light-dark)\b/i;
-  const preview =
-    format === 'color' &&
-    !color &&
-    !contextDependent.test(colorValue) &&
-    CSS.supports('color', colorValue)
-      ? colorValue
+  const controls =
+    format === 'color'
+      ? colorControls(visual.trim(), props.label, disabled, dirty, setDraft, commit, t)
       : undefined;
 
   function commit() {
@@ -297,15 +392,7 @@ export function StyleInput({
     saveStyles(
       () => {
         try {
-          const next = cssValue(draft, format);
-          const property = props.property.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
-          if (!CSS.supports(property, next)) {
-            throw new Error(
-              /^-[\d.]+$/.test(draft.trim()) && format === 'length'
-                ? 'Enter a non-negative pixel value.'
-                : 'Enter a valid CSS value.',
-            );
-          }
+          const next = validatedValue(props.property, draft, format);
           return stylesForValue?.(next) ?? { [props.property]: next };
         } catch (error) {
           setDraft(null);
@@ -333,23 +420,9 @@ export function StyleInput({
             {axis}
           </span>
         )}
-        {format === 'color' &&
-          (color ? (
-            <input
-              type="color"
-              className="inspector-swatch"
-              aria-label={t('{0} picker', props.label)}
-              value={hex}
-              disabled={disabled}
-              onChange={(event) => setDraft(colorWithAlpha(event.currentTarget.value, color.a))}
-            />
-          ) : (
-            <span className="inspector-swatch inspector-color-preview" aria-hidden="true">
-              <span style={{ backgroundColor: preview }} />
-            </span>
-          ))}
+        {controls?.swatch}
         <TextInput
-          aria-describedby={!hideRecovery && (conflict || block) ? reasonId : undefined}
+          aria-describedby={describedBy}
           label={props.label}
           isLabelHidden
           size="sm"
@@ -373,45 +446,8 @@ export function StyleInput({
           />
         )}
       </div>
-      {format === 'color' && (color || dirty) && (
-        <div className="inspector-alpha">
-          {color && (
-            <>
-              <input
-                type="range"
-                aria-label={t('{0} alpha', props.label)}
-                min={0}
-                max={100}
-                value={alpha}
-                disabled={disabled}
-                onChange={(event) =>
-                  setDraft(colorWithAlpha(hex, event.currentTarget.valueAsNumber / 100))
-                }
-              />
-              <span aria-hidden="true">{alpha}%</span>
-            </>
-          )}
-          {dirty && (
-            <Button
-              label={t('Apply')}
-              aria-label={t('Apply {0}', props.label)}
-              size="sm"
-              variant="ghost"
-              isDisabled={disabled}
-              onClick={commit}
-            />
-          )}
-        </div>
-      )}
-      {conflict && <EditRecovery id={reasonId} block={conflict} editor={props.editor} />}
-      {!conflict && block && !hideRecovery && (
-        <EditRecovery id={reasonId} block={block} editor={props.editor} />
-      )}
-      {error && !conflict && (
-        <p role="alert" className="field-error">
-          {notice(error)}
-        </p>
-      )}
+      {controls?.alphaControl}
+      {feedback}
       {!hideWarning && (
         <StyleWarning styleAccess={props.styleAccess} properties={[props.property]} />
       )}
@@ -427,8 +463,9 @@ export function StyleSelect({
   options: { value: string; label: string }[];
   placeholder?: string;
 }) {
-  const { value, pending, error, reason, block, conflict, save, reset } = useStyleAction(props);
-  const reasonId = useId();
+  const action = useStyleAction(props);
+  const { value, pending, reason, block, save, reset } = action;
+  const { describedBy, feedback } = useFieldFeedback(action, props.editor);
   const disabled = props.disabled || pending || !!reason;
   const current = value === 'flex-start' ? 'start' : value === 'flex-end' ? 'end' : value;
   return (
@@ -441,7 +478,7 @@ export function StyleSelect({
       <div>
         <div className="metric-control" data-reset={!!reset}>
           <Selector
-            aria-describedby={conflict || block ? reasonId : undefined}
+            aria-describedby={describedBy}
             label={props.label}
             isLabelHidden
             size="sm"
@@ -457,13 +494,7 @@ export function StyleSelect({
           />
           {reset && <ResetButton label={props.label} disabled={disabled} onClick={() => reset()} />}
         </div>
-        {conflict && <EditRecovery id={reasonId} block={conflict} editor={props.editor} />}
-        {!conflict && block && <EditRecovery id={reasonId} block={block} editor={props.editor} />}
-        {error && !conflict && (
-          <p role="alert" className="field-error">
-            {notice(error)}
-          </p>
-        )}
+        {feedback}
         <StyleWarning styleAccess={props.styleAccess} properties={[props.property]} />
       </div>
     </div>
