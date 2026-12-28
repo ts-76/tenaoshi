@@ -225,6 +225,7 @@ async function runAcceptance() {
     await select('Receiver');
     await btn('Image assets').click();
     const search = assets.getByRole('searchbox');
+    await search.waitFor();
     assert.equal(scans, 2);
     await search.fill('missing');
     assert.equal(await assets.locator('.image-grid button').count(), 0);
