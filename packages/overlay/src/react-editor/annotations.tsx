@@ -166,8 +166,12 @@ export function useAnnotations(config: EditorConfig, visible: boolean, editor: E
         body: command ? JSON.stringify(command) : undefined,
         signal,
       });
+      if (!response.ok) {
+        const failure = await response.json().catch(() => undefined);
+        throw new Error(failure?.error ?? 'Could not load annotations.');
+      }
       const result = (await response.json().catch(() => undefined)) as Reply | undefined;
-      if (!response.ok || !Array.isArray(result?.annotations)) {
+      if (!Array.isArray(result?.annotations)) {
         throw new Error(result?.error ?? 'Could not load annotations.');
       }
       return result;
