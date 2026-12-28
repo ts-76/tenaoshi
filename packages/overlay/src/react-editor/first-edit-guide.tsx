@@ -214,44 +214,11 @@ export function useFirstEditGuide({
     }
   }
 
-  let instruction = text.intro;
-  let action = null;
-  if (active) {
-    const step = activeStep(snapshot, draft, !!receipt, !!historyChanged);
-    instruction = text[step];
-    if (step === 'saved') {
-      action = (
-        <Button
-          label={text.undo}
-          size="sm"
-          isDisabled={snapshot.saving || !snapshot.history || snapshot.interacting}
-          onClick={() => void undo()}
-        />
-      );
-    } else if (step === 'change' && openProperties) {
-      action = <Button label={text.properties} size="sm" onClick={openProperties} />;
-    } else if (step === 'destination') {
-      action = <Button label={text.inspect} size="sm" onClick={() => void staged.review()} />;
-    } else if (step === 'noChange') {
-      action = <Button label={text.discard} size="sm" onClick={staged.discard} />;
-    } else if (step === 'compare' || step === 'recover') {
-      action = (
-        <Button label={text.review} size="sm" isDisabled={draft.applying} onClick={openReview} />
-      );
-    }
-  } else if (progress.status === 'done') {
-    instruction = text.done;
-  } else {
-    action = (
-      <Button
-        label={text.start}
-        size="sm"
-        isDisabled={snapshot.saving || activeElsewhere}
-        onClick={start}
-      />
-    );
-  }
-
+  const step = active
+    ? activeStep(snapshot, draft, !!receipt, !!historyChanged)
+    : progress.status === 'done'
+      ? 'done'
+      : 'intro';
   return {
     openHelp: () => help.current?.showModal(),
     helpDialog: (
@@ -291,7 +258,7 @@ export function useFirstEditGuide({
           <h2 id={guideTitleId}>
             {text.title} <small>{kind}</small>
           </h2>
-          <p role="status">{activeElsewhere ? text.draft : instruction}</p>
+          <p role="status">{activeElsewhere ? text.draft : text[step]}</p>
           {active && draft.review.status === 'ready' && draft.review.files.length > 0 && (
             <p>
               {text.destinations}{' '}
@@ -301,7 +268,17 @@ export function useFirstEditGuide({
           {undoFailed && snapshot.actionError && <p role="alert">{notice(snapshot.actionError)}</p>}
         </div>
         <div className="first-edit-actions">
-          {action}
+          <GuideAction
+            step={step}
+            snapshot={snapshot}
+            staged={staged}
+            applying={draft.applying}
+            activeElsewhere={activeElsewhere}
+            start={start}
+            undo={undo}
+            openProperties={openProperties}
+            openReview={openReview}
+          />
           <Button
             label={
               progress.status === 'done' || (active && receipt)
@@ -328,4 +305,61 @@ export function useFirstEditGuide({
       },
     },
   };
+}
+
+function GuideAction({
+  step,
+  snapshot,
+  staged,
+  applying,
+  activeElsewhere,
+  start,
+  undo,
+  openProperties,
+  openReview,
+}: {
+  step: ReturnType<typeof activeStep> | 'intro' | 'done';
+  snapshot: EditorSnapshot;
+  staged: EditorSession['staged'];
+  applying: boolean;
+  activeElsewhere: boolean;
+  start(): void;
+  undo(): Promise<void>;
+  openProperties?: () => void;
+  openReview(): void;
+}) {
+  const text = messages[useLanguage()];
+  switch (step) {
+    case 'intro':
+      return (
+        <Button
+          label={text.start}
+          size="sm"
+          isDisabled={snapshot.saving || activeElsewhere}
+          onClick={start}
+        />
+      );
+    case 'saved':
+      return (
+        <Button
+          label={text.undo}
+          size="sm"
+          isDisabled={snapshot.saving || !snapshot.history || snapshot.interacting}
+          onClick={() => void undo()}
+        />
+      );
+    case 'change':
+      return openProperties ? (
+        <Button label={text.properties} size="sm" onClick={openProperties} />
+      ) : null;
+    case 'destination':
+      return <Button label={text.inspect} size="sm" onClick={() => void staged.review()} />;
+    case 'noChange':
+      return <Button label={text.discard} size="sm" onClick={staged.discard} />;
+    case 'compare':
+    case 'recover':
+      return <Button label={text.review} size="sm" isDisabled={applying} onClick={openReview} />;
+    default:
+      return null;
+  }
 }
