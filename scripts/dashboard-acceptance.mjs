@@ -8,6 +8,7 @@ import {
   repo,
   setups,
   useMixedComponent,
+  useNuxtRoot,
   usePageStylesheet,
 } from './dashboard/fixtures.mjs';
 import { verifyNextProduction, verifyProduction, verifySetup } from './dashboard/production.mjs';
@@ -44,22 +45,27 @@ try {
   for (const project of projects.flatMap((app) =>
     app.name === 'next'
       ? [app, { ...app, turbo: true }, { ...app, pageStylesheet: true }]
-      : app.name === 'solid'
-        ? [app, { ...app, tsx: true }]
-        : ['vue', 'svelte'].includes(app.name)
-          ? [app, { ...app, mixed: true }]
-          : [app],
+      : app.name === 'nuxt'
+        ? ['app', 'src/', '.'].map((srcDir) => ({ ...app, srcDir }))
+        : app.name === 'solid'
+          ? [app, { ...app, tsx: true }]
+          : ['vue', 'svelte'].includes(app.name)
+            ? [app, { ...app, mixed: true }]
+            : [app],
   )) {
     controller.signal.throwIfAborted();
-    const label = project.turbo
-      ? 'next (Turbopack)'
-      : project.pageStylesheet
-        ? 'next (page CSS only)'
-        : project.tsx
-          ? 'solid (TSX)'
-          : project.name + (project.mixed ? ' (same component)' : '');
+    const label = project.srcDir
+      ? 'nuxt (' + project.srcDir + ')'
+      : project.turbo
+        ? 'next (Turbopack)'
+        : project.pageStylesheet
+          ? 'next (page CSS only)'
+          : project.tsx
+            ? 'solid (TSX)'
+            : project.name + (project.mixed ? ' (same component)' : '');
     console.log('Checking dashboard:', label);
     try {
+      if (project.srcDir) useNuxtRoot(project);
       if (project.tsx) {
         const target = join(project.src, 'Overview.tsx');
         renameSync(project.target, target);

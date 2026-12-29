@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -33,6 +33,7 @@ export function prepare(root, names) {
       filter: (file) =>
         !/(?:^|[\\/])(?:node_modules|\.[^\\/]+|tenaoshi-components\.json)$/.test(file),
     });
+    if (name === 'nuxt') return { name, app, cli };
     if (ui) cpSync(join(shared, ui), src, { recursive: true });
     cpSync(join(shared, 'style.css'), join(src, 'style.css'));
     if (name !== 'html') cpSync(join(shared, 'projects.js'), join(src, 'projects.js'));
@@ -103,4 +104,34 @@ export function useMixedComponent({ src, target, name }) {
       'header { isolation: isolate; }</style>\n',
   );
   return path;
+}
+
+// Each variant starts from fresh authored files, even if a previous check failed.
+export function useNuxtRoot(project) {
+  const { app, srcDir } = project;
+  const src = join(app, srcDir);
+  for (const dir of ['.nuxt', 'src', 'app'])
+    rmSync(join(app, dir), { recursive: true, force: true });
+  const config = readFileSync(join(fixtures, 'apps/nuxt/nuxt.config.mjs'), 'utf8');
+  writeFileSync(
+    join(app, 'nuxt.config.mjs'),
+    srcDir === 'app' ? config : config.replace('devtools:', `srcDir: '${srcDir}', devtools:`),
+  );
+  cpSync(join(fixtures, 'apps/nuxt/app'), src, { recursive: true });
+  const components = srcDir === '.' ? join(app, 'src') : src;
+  cpSync(join(fixtures, 'shared/vue/App.vue'), join(components, 'StudioBoard.vue'));
+  cpSync(join(fixtures, 'shared/vue/Overview.vue'), join(components, 'Overview.vue'));
+  for (const file of ['projects.js', 'style.css'])
+    cpSync(join(fixtures, 'shared', file), join(components, file));
+  if (srcDir === '.') {
+    const index = join(src, 'pages/index.vue');
+    writeFileSync(
+      index,
+      readFileSync(index, 'utf8').replace('../StudioBoard.vue', '../src/StudioBoard.vue'),
+    );
+  }
+  project.src = components;
+  project.target = join(components, 'Overview.vue');
+  project.details = join(src, 'pages/details.vue');
+  cpSync(project.target, join(app, 'Overview.vue'));
 }

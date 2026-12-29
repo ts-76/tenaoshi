@@ -9,10 +9,11 @@ const title = 'プロジェクト概要';
 const replacement = '更新したプロジェクト概要';
 const read = (path) => readFileSync(path, 'utf8');
 
-function sources({ app, src }) {
+function sources({ app, src, details }) {
   const files = readdirSync(src, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name));
+  if (details) files.push(details);
   for (const entry of readdirSync(app, { withFileTypes: true })) {
     if (entry.isFile() && /\.(?:html|vue|css|[cm]?jsx?)$/.test(entry.name)) {
       files.push(join(app, entry.name));
@@ -53,6 +54,11 @@ export async function verifyDashboard(project, page, url, editor) {
       errors.push(message.text());
   });
   page.setDefaultTimeout(15000);
+  if (project.srcDir) {
+    const html = await (await page.request.get(url)).text();
+    assert.ok(html.includes('data-source="' + key + ':'));
+    assert.match(html, /<html[^>]*data-tenaoshi-defer/);
+  }
   await filterProjects(page, url);
   console.log(name, 'PASS: filtering and search');
 
@@ -79,7 +85,8 @@ export async function verifyDashboard(project, page, url, editor) {
   async function checkRevision(element, file) {
     const code = read(file);
     const id = await element.getAttribute('data-source');
-    const [, path, line, column] = id.match(/^(.+?):(\d+):(\d+):[a-f0-9]{8}$/);
+    const [, path, line, column] = id.match(/^(.+?):(\d+):(\d+)(?::[a-f0-9]{8})?$/);
+    if (name === 'next') assert.match(id, /:[a-f0-9]{8}$/);
     assert.equal(resolve(app, path), file);
     assert.ok(
       code
@@ -94,7 +101,8 @@ export async function verifyDashboard(project, page, url, editor) {
     );
   }
   await openEditor();
-  if (name === 'next') {
+  if (project.srcDir) assert.equal(await h1.evaluate(() => location.pathname), '/');
+  if (name === 'next' || project.srcDir) {
     assert.equal(await h1.evaluate(() => window.__tenaoshiHydrated), true);
     await checkRevision(h1, target);
   }
@@ -149,7 +157,7 @@ export async function verifyDashboard(project, page, url, editor) {
   await expect(field).toHaveValue(replacement);
   await button('Apply text').click();
   await expect(h1).toHaveText(replacement, { timeout: 15000 });
-  if (name === 'next') await checkRevision(h1, target);
+  if (name === 'next' || project.srcDir) await checkRevision(h1, target);
   if (project.mixed) {
     await expect(h1).toHaveAttribute('data-tenaoshi-selected');
     await expect(field).toHaveValue(replacement);
@@ -249,6 +257,9 @@ export async function verifyDashboard(project, page, url, editor) {
     await expect(h1).not.toHaveCSS('width', '157px', { timeout: 15000 });
     assert.deepEqual(sources(project), original);
     console.log(name, 'PASS: authored CSS width and class, refresh and Undo');
+  }
+  if ((name === 'next' && !project.pageStylesheet) || project.srcDir) {
+    if (project.srcDir) await openEditor();
     const documentStart = await h1.evaluate(() => performance.timeOrigin);
     await button('Preview').click();
     await frame.getByRole('link', { name: 'Details', exact: true }).click();
@@ -256,12 +267,15 @@ export async function verifyDashboard(project, page, url, editor) {
     await expect(details).toHaveText('Details');
     assert.equal(await details.evaluate(() => performance.timeOrigin), documentStart);
     await button('Select').click();
-    const file = join(src, 'details/page.jsx');
+    const file = project.details ?? join(src, 'details/page.jsx');
     const source = read(file);
     await checkRevision(details, file);
     await details.click();
     await expect(field).toHaveValue('Details');
+    await expect(field).toBeEditable();
+    await field.click();
     await field.fill('More details');
+    await expect(field).toHaveValue('More details');
     await button('Apply text').click();
     await expect(details).toHaveText('More details', { timeout: 15000 });
     assert.equal(read(file), source.replace('>Details<', '>More details<'));
@@ -270,7 +284,12 @@ export async function verifyDashboard(project, page, url, editor) {
     await expect(details).toHaveText('Details', { timeout: 15000 });
     await checkRevision(details, file);
     assert.deepEqual(sources(project), original);
-    console.log(name, 'PASS: client navigation to a Server Component, revision and Undo');
+    console.log(name, 'PASS: client navigation, revision and Undo');
+  }
+  if (name === 'next' && !project.pageStylesheet) {
+    const details = frame.locator('main h1');
+    const file = join(src, 'details/page.jsx');
+    const source = read(file);
 
     await details.click();
     await page.getByLabel('Writeback mode').selectOption('staged');

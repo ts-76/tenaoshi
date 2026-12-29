@@ -1,5 +1,5 @@
 <script setup>
-import StudioBoard from './src/App.vue';
+import StudioBoard from '../StudioBoard.vue';
 </script>
 
 <template>
