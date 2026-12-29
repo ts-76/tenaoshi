@@ -200,7 +200,7 @@ and Undo on both pages. Keep the edits within one static subtree in one file.
 
 ### Additional checks on the development branch
 
-- **Bindings and repeated rows**. Vue and Svelte can edit one literal beside an interpolation. Astro and Solid require a whole literal. Keep dynamic class and style expressions in source. Only the [keyed inline Vue example](DASHBOARD.md#one-row) supports a single data edit, in Staged mode. Other shared rows stay protected.
+- **Bindings and repeated rows**. Vue and Svelte can edit one literal beside an interpolation. Astro and Solid require a whole literal. Keep dynamic class and style expressions in source. The [keyed Vue and Svelte examples](DASHBOARD.md#one-row) support a single data edit in Staged mode. Other shared rows stay protected.
 - **Existing apps**. The [public starter checks](DASHBOARD.md#public-starters) used packed Tenaoshi with Vue, Svelte, Solid and Astro. Text, class, CSS and Undo passed. Heading deletion was allowed only in the Solid example.
 - **Astro**. Register the appropriate Astro integration and the Vite plugin once. For Vue, Svelte and Solid, select the child after `client:load` or scroll it into view for `client:visible`. Check the filename before applying. React was tested with `client:load`. Moving across an Island is refused.
 - **Routing**. Append `?previewPath=/board` to the isolated CLI editor URL for Next.js and SvelteKit or `?previewPath=/board/` for Nuxt and SolidStart. Match the [app base and source layout](DASHBOARD.md#routes-and-production). For SolidStart with `appRoot: 'client'`, also set `solidStartAppRoot: 'client'` on the stamping plugin. The local production checks cover Nitro node-server and SvelteKit adapter-node only.

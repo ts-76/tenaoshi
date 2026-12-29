@@ -221,13 +221,21 @@ The plain CSS cases in the main table still require an unambiguous destination. 
 
 ### One row
 
-In the Vue fixture, reverse the displayed order, hide Alpha and select Beta. Use **Staged** mode and review the change to Bravo. Only the string in the inline data changes. Restore the display order and filter, then undo. The accepted example is deliberately narrow.
+In either the Vue or Svelte fixture, reverse the displayed order, hide Alpha and select Beta. Use **Staged** mode and review the change to Bravo. Only the string in the inline data changes. Restore the display order and filter, then undo. The accepted example is deliberately narrow.
 
 ```text
 <ul><li v-for='row in [{"id":"a","text":"Alpha"},{"id":"b","text":"Beta"}]' :key="row.id" :data-row-key="row.id">{{ row.text }}</li></ul>
 ```
 
-Use native static ancestors and exactly these three directives. The single-quoted array is compact canonical JSON with fields `id`, then `text`. IDs must be unique and match `[A-Za-z0-9_-]{1,64}`. Use nonempty trimmed text without `<`, `>`, `&` or single quotes. The visible key and text must match the source. A single reviewed edit cannot be rebased onto changed data. Vue variables, duplicate keys, computed values, Svelte `each`, Astro and React `map`, and Solid `For` have no individual data writer. Filtering a shared row down to one result never authorizes deletion.
+```text
+<ul>{#each [{"id":"a","text":"Alpha"},{"id":"b","text":"Beta"}] as row (row.id)}
+  <li data-row-key={row.id}>{row.text}</li>
+{/each}</ul>
+```
+
+Use native static ancestors. In Vue, keep exactly the three directives shown above. In Svelte, use one `li`, `span` or `p` with only the key attribute and the text expression shown. Omit the index and fallback block.
+
+Both examples require compact canonical JSON with fields `id`, then `text`. IDs must be unique and match `[A-Za-z0-9_-]{1,64}`. Use nonempty trimmed text without `<`, `>`, `&` or single quotes. The visible key and text must match the source. A single reviewed edit cannot be rebased onto changed data. Arrays referenced by a variable, duplicate keys and computed values are refused. Individual data edits in Astro and React `map` and Solid `For` remain unsupported. Filtering a shared row down to one result never authorizes deletion.
 
 ## Public starters
 
