@@ -112,7 +112,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [react, vue, svelte, astro, astro-react, solid, html]
+        app: [react, vue, svelte, astro, astro-react, solid, html, next, nuxt, sveltekit]
     steps:
       - uses: actions/checkout@v7
 
