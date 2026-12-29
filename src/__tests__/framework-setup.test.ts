@@ -23,7 +23,10 @@ function fixture(dep: string, files: Record<string, string>) {
     mkdirSync(dirname(join(root, file)), { recursive: true });
     writeFileSync(join(root, file), code);
   };
-  write('package.json', JSON.stringify({ dependencies: { [dep]: '*' } }));
+  write(
+    'package.json',
+    JSON.stringify({ dependencies: { [dep]: dep === '@solidjs/start' ? '2.2.6' : '*' } }),
+  );
   for (const [file, code] of Object.entries(files)) write(file, code);
   return { root, write, read: (file: string) => readFileSync(join(root, file), 'utf8') };
 }
@@ -121,4 +124,17 @@ test('SvelteKit sequences an existing hook and preserves the Svelte 5 layout', a
     'tenaoshiSequence(tenaoshiOriginal, tenaoshiHandle)',
   );
   expect(f.read('src/routes/+layout.svelte')).toContain('<div>{@render children()}</div>');
+});
+
+test('SolidStart honors appRoot with one plugin and preserves the router layout', async () => {
+  const f = await exercise('@solidjs/start', {
+    'vite.config.ts':
+      "import {solidStart} from '@solidjs/start/config';export default {plugins:[solidStart({appRoot:'client'})]}",
+    'client/entry-server.tsx':
+      'export default createHandler(()=><StartServer document={p=><html lang="ja"><body>{p.children}</body></html>}/>);',
+    'client/app.tsx':
+      'function Layout(p){return <main>{p.children}</main>}export default function App(){return <Router root={Layout}><FileRoutes/></Router>}',
+  });
+  expect(f.read('vite.config.ts')).toContain('solidStartAppRoot: "client"');
+  expect(f.read('client/app.tsx')).toContain('return <main>{p.children}</main>');
 });
