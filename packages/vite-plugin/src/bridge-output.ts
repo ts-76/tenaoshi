@@ -18,6 +18,7 @@ export function injectAstroBridge(stampedCode: string, relativePath: string, bri
   // hold positions in the file on disk. `is:inline` keeps Astro from processing the script.
 
   const script = `<script is:inline>${bridgeScript}</script>`;
+  if (stampedCode.includes(script)) return stampedCode;
   const head = /<head(\s[^>]*)?>/;
   if (head.test(stampedCode)) {
     stampedCode = stampedCode.replace(head, (tag) => tag + script);

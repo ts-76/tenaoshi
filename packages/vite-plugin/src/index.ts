@@ -1,7 +1,10 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import { Plugin } from 'vite';
+import { readFileSync } from 'node:fs';
+import { isAbsolute, relative } from 'node:path';
 import {
   loadConfigFromDisk,
+  sourceSyntax,
   detectProjectAdapters,
   type ProjectAdapters,
   DEFAULT_CONFIG,
@@ -20,6 +23,7 @@ export { buildBridgeScript } from '@tenaoshi/core';
  */
 export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plugin {
   let isDev = false;
+  let serving = false;
   let configReady: Promise<void> = Promise.resolve();
   let rootDir = process.cwd();
   let project: ProjectAdapters;
@@ -33,12 +37,33 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
     DEFAULT_CONFIG.snapThresholdPx,
   );
 
-  const stamp = (code: string, file: string, target: 'page' | 'module') =>
-    stampSource(code, file, { rootDir, project, config: tenaoshiConfig }, target);
+  const stamp = (code: string, file: string, target: 'page' | 'module') => {
+    const local = relative(rootDir, file);
+    if (
+      isAbsolute(local) ||
+      local
+        .split(/[\\/]/)
+        .some((part) =>
+          ['..', 'node_modules', '.next', '.nuxt', '.svelte-kit', '.astro', 'dist'].includes(part),
+        )
+    )
+      return null;
+    // A pre-hook can still receive another plugin's generated code. Only the
+    // dev server can vouch for its backing file, including in middleware mode.
+    if (serving) {
+      try {
+        if (readFileSync(file, 'utf8') !== code) return null;
+      } catch {
+        return null;
+      }
+    }
+    return stampSource(code, file, { rootDir, project, config: tenaoshiConfig }, target);
+  };
 
   return {
     name: 'vite-plugin-tenaoshi-source-stamping',
     enforce: 'pre',
+    apply: 'serve',
 
     // Remove X-Frame-Options so Tenaoshi can embed the app in an iframe.
     // Different ports = different origins; browsers refuse the iframe if this header is set.
@@ -81,6 +106,8 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
     },
 
     configureServer(server) {
+      if (!isDev) return;
+      serving = true;
       // ── EDITOR AT /__tenaoshi/ ──────────────────────────────────────────────
       // Tenaoshi's server attaches to this dev server: the editor, its assets and
       // its socket share the app's origin, so the preview needs no proxy and
@@ -119,11 +146,10 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
         // Vite's server.close() does not always emit 'close' on the HTTP server (for example
         // when it never listened), so closeBundle below stops the editor as well.
         let stopped: Promise<void> | null = null;
-        stopEditor = () =>
+        const stop = () =>
           (stopped ??= tenaoshi.then((instance) => instance.stop()).catch(() => {}));
-        httpServer.once('close', () => {
-          stopEditor?.();
-        });
+        stopEditor = stop;
+        httpServer.once('close', stop);
       }
 
       // ── IFRAME EMBEDDING FIX ─────────────────────────────────────────────
@@ -193,7 +219,7 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
       // 'pre' gives the page as it is on disk, so stamped positions match the source file.
       order: 'pre',
       handler(html: string, ctx?: { filename?: string }) {
-        if (!isDev) return html;
+        if (!isDev || html.includes(bridgeScript)) return html;
         // Stamp before the bridge goes in: the bridge script would move every later line.
         const page = ctx?.filename ? (stamp(html, ctx.filename, 'page')?.code ?? html) : html;
         return injectPageBridge(page, bridgeScript, !project.frameworks.length);
@@ -204,27 +230,23 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
       // 'pre' runs this before other plugins compile the file. Astro's own plugin comes first in
       // the plugin list; without this, the stamper saw compiled JavaScript and wrote wrong positions.
       order: 'pre',
-      handler(code: string, id: string) {
-        // Only stamp in development mode (command === 'serve')
-        if (!isDev) return null;
-
-        const cleanId = id.split('?')[0];
-        // Skip Astro virtual script/style modules — these contain extracted
-        // TypeScript/CSS, not HTML templates. Stamping them would corrupt
-        // TS generics like Omit<T> or NodeListOf<E>.
-        if (id.includes('?astro&type=script') || id.includes('?astro&type=style')) {
-          return null;
-        }
-        if (cleanId.includes('node_modules')) {
-          return null;
-        }
-
-        if (!/\.(?:[jt]sx|vue|svelte|astro|html)$/i.test(cleanId)) return null;
+      handler(code: string, id: string, options) {
+        if (!isDev || id.includes('\0') || !isAbsolute(id)) return null;
+        // Vite cache keys preserve source bytes. Other queries can denote
+        // virtual scripts, styles, raw assets or compiled template fragments.
+        const [cleanId, query, extra] = id.split('?', 3);
+        if (extra !== undefined) return null;
+        if (query && !/^(?:t=\d+|v=[\da-f]+)(?:&(?:t=\d+|v=[\da-f]+))*$/i.test(query)) return null;
+        const grammar = sourceSyntax(cleanId);
+        if (!grammar || (grammar === 'jsx' && !/\.[jt]sx$/i.test(cleanId))) return null;
         const result = stamp(code, cleanId, 'module');
         if (!result) return null;
         const { syntax, projectFile, map } = result;
         let output = result.code;
-        if (syntax === 'jsx') output += hmrInjection;
+        if (syntax === 'jsx') {
+          if (output === code) return null;
+          if (!options?.ssr) output += hmrInjection;
+        }
         if (syntax === 'astro') output = injectAstroBridge(output, projectFile, bridgeScript);
         return { code: output, map };
       },
@@ -233,7 +255,7 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
 }
 
 const hmrInjection = `
-  if (import.meta.hot && window !== window.top) {
+  if (import.meta.hot && typeof window !== 'undefined' && window !== window.top) {
     const __tenaoshiAfterUpdate = function() {
       if (window.__tenaoshi_refresh_pending__) return;
       window.__tenaoshi_refresh_pending__ = true;
