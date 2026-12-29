@@ -139,4 +139,6 @@ export function useNuxtRoot(project) {
   project.target = join(components, 'Overview.vue');
   project.details = join(src, 'pages/details.vue');
   cpSync(project.target, join(app, 'Overview.vue'));
+  cpSync(project.details, join(app, 'details.vue'));
+  cpSync(join(components, 'style.css'), join(app, 'style.css'));
 }

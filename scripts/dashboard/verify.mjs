@@ -13,7 +13,7 @@ const title = 'プロジェクト概要';
 const replacement = '更新したプロジェクト概要';
 const read = (path) => readFileSync(path, 'utf8');
 
-function sources({ app, src, details }) {
+function sources({ app, src, details, srcDir }) {
   const files = readdirSync(src, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name));
@@ -23,7 +23,15 @@ function sources({ app, src, details }) {
       files.push(join(app, entry.name));
     }
   }
-  return Object.fromEntries(files.map((file) => [relative(app, file), read(file)]));
+  const snapshot = Object.fromEntries(files.map((file) => [relative(app, file), read(file)]));
+  if (srcDir) {
+    for (const entry of readdirSync(join(app, '.nuxt'), { recursive: true, withFileTypes: true })) {
+      if (!entry.isFile() || !/\.(?:css|vue|[cm]?[jt]s)$/.test(entry.name)) continue;
+      const path = join(entry.parentPath, entry.name);
+      snapshot[relative(app, path)] = createHash('sha256').update(readFileSync(path)).digest('hex');
+    }
+  }
+  return snapshot;
 }
 
 async function filterProjects(page, url) {
@@ -338,12 +346,34 @@ export async function verifyDashboard(project, page, url, editor) {
   if ((name === 'next' && !project.pageStylesheet) || project.details) {
     if (project.details) await openEditor();
     const documentStart = await h1.evaluate(() => performance.timeOrigin);
+    if (name === 'nuxt') {
+      await checkRevision(h1, target);
+      assert.equal(await h1.evaluate(() => window.__tenaoshiHydrated), true);
+      await verifyTemplateStyles({
+        page,
+        button,
+        h1,
+        header,
+        original,
+        key,
+        css,
+        project,
+        readSources: () => sources(project),
+      });
+      await checkRevision(h1, target);
+      await h1.click();
+      await expect(field).toHaveValue(title);
+    }
     await button('Preview').click();
     await frame.getByRole('link', { name: 'Details', exact: true }).click();
     const details = frame.locator('main h1');
     await expect(details).toHaveText('Details');
     assert.equal(await details.evaluate(() => performance.timeOrigin), documentStart);
     await button('Select').click();
+    if (name === 'nuxt') {
+      await expect(frame.locator('[data-tenaoshi-selected]')).toHaveCount(0);
+      await expect(field).toHaveCount(0);
+    }
     const file = project.details ?? join(src, 'details/page.jsx');
     const source = read(file);
     await checkRevision(details, file);
@@ -367,6 +397,31 @@ export async function verifyDashboard(project, page, url, editor) {
     if (solidStart)
       assert.equal(await details.evaluate(() => performance.timeOrigin), documentStart);
     console.log(name, 'PASS: client navigation, revision and Undo');
+    if (name === 'nuxt') {
+      await verifyTemplateStyles({
+        page,
+        button,
+        h1: details,
+        original,
+        key: relative(app, file),
+        css: relative(app, join(app, project.srcDir, 'details.css')),
+        project,
+        readSources: () => sources(project),
+        beforeConflict: async () => {
+          await details.evaluate(() => history.back());
+          await expect(h1).toHaveText(title);
+          await expect(frame.locator('[data-tenaoshi-selected]')).toHaveCount(0);
+          await expect(field).toHaveCount(0);
+          await checkRevision(h1, target);
+          assert.equal(await h1.evaluate(() => performance.timeOrigin), documentStart);
+        },
+      });
+      await expect(field).toHaveCount(0);
+      await page.keyboard.press('Delete');
+      await expect(undo).toBeDisabled();
+      assert.deepEqual(sources(project), original);
+      console.log(name, 'PASS: no stale selection or approval after Back');
+    }
     if (solidStart) {
       await checkStructure(file);
       await checkRevision(details, file);

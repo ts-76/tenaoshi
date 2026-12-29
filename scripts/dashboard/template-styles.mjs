@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { expect } from 'playwright/test';
 
 export async function verifyTemplateStyles({
@@ -13,6 +13,7 @@ export async function verifyTemplateStyles({
   css,
   readSources,
   project,
+  beforeConflict,
 }) {
   const mode = page.getByLabel('Writeback mode');
   const destination = page.getByRole('combobox', { name: 'Edit styles in', exact: true });
@@ -24,12 +25,12 @@ export async function verifyTemplateStyles({
   const before = await h1.evaluate((el) => getComputedStyle(el).width);
   const stamp = await h1.getAttribute('data-source');
   assert.ok(stamp);
-  assert.equal(resolve(project.app, stamp.replace(/:\d+:\d+$/, '')), project.target);
+  assert.equal(resolve(project.app, stamp.replace(/:\d+:\d+$/, '')), join(project.app, key));
   await h1.click();
   await expect(h1).toHaveAttribute('data-tenaoshi-selected');
   await mode.selectOption('staged');
   await destination.click();
-  await page.getByRole('option', { name: 'New class in style.css', exact: true }).click();
+  await page.getByRole('option', { name: 'New class in ' + basename(css), exact: true }).click();
 
   async function stage(value, expected) {
     await width.fill(String(value));
@@ -69,7 +70,7 @@ export async function verifyTemplateStyles({
   await h1.click();
   await destination.click();
   await page
-    .getByRole('option', { name: '.' + className + ' · Base · style.css', exact: true })
+    .getByRole('option', { name: '.' + className + ' · Base · ' + basename(css), exact: true })
     .click();
   await stage(315, added);
   await expect(dialog.locator('pre')).toHaveCount(1);
@@ -88,11 +89,23 @@ export async function verifyTemplateStyles({
   await expect(undo).toBeDisabled();
   console.log(project.name, 'PASS: reviewed class, CSS width and both Undo steps');
 
-  if (project.mixed) {
+  if (project.mixed || beforeConflict) {
     await h1.click();
     await destination.click();
-    await page.getByRole('option', { name: 'New class in style.css', exact: true }).click();
+    await page.getByRole('option', { name: 'New class in ' + basename(css), exact: true }).click();
     await stage(280, original);
+    if (beforeConflict) {
+      await beforeConflict();
+      // Back must not retarget the open review to the new page's heading.
+      await expect(dialog.locator('pre')).toHaveCount(2);
+      await expect(dialog.getByLabel('Diff for ' + key, { exact: true })).toContainText(
+        '<h1 class=',
+      );
+      await expect(dialog.getByLabel('Diff for ' + css, { exact: true })).toContainText(
+        'width: 280px;',
+      );
+      assert.deepEqual(readSources(), original);
+    }
     const external = original[css] + '\n/* external */\n';
     const path = join(project.app, css);
     try {
