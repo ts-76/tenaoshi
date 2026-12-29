@@ -452,6 +452,25 @@ async function checkStaticRegion(file: string, source: string, guarded: string[]
     );
     expect(f.read()).toBe(source);
   }
+  // Both roots accept new children. Neither can be moved into the other tree.
+  const root = f.op(file, '<header', { type: 'delete' });
+  const other = f.op(file, '<footer', { type: 'insert', elementType: 'frame' });
+  const capabilities = f.service.inspectStyleSources(file, root).capabilities!.blocked;
+  expect(capabilities.delete).toBeTruthy();
+  expect(capabilities.move).toBeTruthy();
+  expect(f.service.inspectStyleSources(file, other).capabilities!.blocked.insert).toBeUndefined();
+  for (const op of [
+    root,
+    f.op(file, '<p>', { type: 'reparent', parentId: id('<footer') }),
+    f.op(file, '<header', { type: 'reorder-sibling', siblingId: id('<footer'), position: 'after' }),
+  ]) {
+    const history = f.history.getState();
+    const result = await f.service.execute('boundary-' + op.change.type, [op]);
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/^UNSUPPORTED_OPERATION:/);
+    expect(f.read()).toBe(source);
+    expect(f.history.getState()).toEqual(history);
+  }
   for (const marker of guarded) {
     const op = f.op(file, marker, { type: 'insert', elementType: 'text' });
     expect(f.service.inspectStyleSources(file, op).capabilities?.blocked.insert).toBeTruthy();
@@ -469,7 +488,7 @@ async function checkStaticRegion(file: string, source: string, guarded: string[]
 test('Vue scopes static edits within an SFC with directives, slots and scoped CSS', async () => {
   const source = [
     '<script setup lang="ts">const rows = [1]</script>',
-    '<template><main>' + staticHeader + '<footer>End</footer>',
+    '<template><main>' + staticHeader + '<footer><p>End</p></footer>',
     '<section v-if="rows.length"><div id="condition"></div></section>',
     '<div v-for="x in rows"><div id="row"></div></div>',
     '<Widget><div id="component"></div></Widget><slot><div id="slot"></div></slot>',
@@ -490,7 +509,7 @@ test('Vue scopes static edits within an SFC with directives, slots and scoped CS
 test('Svelte scopes edits away from state, blocks, snippets and directives', async () => {
   const source = [
     '<script>let rows = $state([1]); let name = $state("")</script>',
-    '<main>' + staticHeader + '<footer>End</footer>',
+    '<main>' + staticHeader + '<footer><p>End</p></footer>',
     '{#if rows.length}<div id="condition"></div>{/if}',
     '{#each rows as row}<div id="row"></div>{/each}',
     '<Widget><div id="component"></div></Widget>',
@@ -516,7 +535,7 @@ test('Astro preserves frontmatter, scripts and component boundaries around a sta
     'const items = ["日本😀"];',
     '---',
     '<!doctype html><html><head><title>ページ</title></head><body>',
-    '<main><aside>😀</aside>' + staticHeader + '<footer>End</footer>',
+    '<main><aside>😀</aside>' + staticHeader + '<footer><p>End</p></footer>',
     '{items.map(item => <div id="row">{item}</div>)}',
     '<Card client:load><div id="component"></div></Card>',
     '<slot><div id="slot"></div></slot>',
