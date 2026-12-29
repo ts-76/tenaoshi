@@ -32,7 +32,7 @@ import { verifyDashboard } from './dashboard/verify.mjs';
 import { checkComponentStyles, componentStylesFixture } from './dashboard/component-styles.mjs';
 import { dynamicClassesFixture, checkDynamicClasses } from './dashboard/dynamic-classes.mjs';
 import { dynamicStylesFixture, checkDynamicStyles } from './dashboard/dynamic-styles.mjs';
-import { dynamicFixture, checkDynamic } from './dashboard/dynamic.mjs';
+import { rowsFixture, checkRows, dynamicFixture, checkDynamic } from './dashboard/dynamic.mjs';
 import { installPacked, upstreamFixture, checkUpstream } from './dashboard/upstream.mjs';
 import { islandFixture, checkIslands } from './dashboard/islands.mjs';
 import { configureRoutes, checkRoutes } from './dashboard/roots.mjs';
@@ -46,6 +46,7 @@ const upstream = mode === '--upstream';
 const routes = mode === '--base' || mode === '--layout';
 const scoped = mode === '--scoped';
 const dynamic = new Map([
+  ['--rows', { fixture: rowsFixture, check: checkRows }],
   ['--dynamic', { fixture: dynamicFixture, check: checkDynamic }],
   ['--dynamic-classes', { fixture: dynamicClassesFixture, check: checkDynamicClasses }],
   ['--dynamic-styles', { fixture: dynamicStylesFixture, check: checkDynamicStyles }],
@@ -61,6 +62,7 @@ function supportedApps() {
   const templates = ['vue', 'svelte', 'solid', 'astro'];
   if (routes) return routed;
   if (scoped) return ['vue', 'svelte', 'astro'];
+  if (mode === '--rows') return ['react', 'astro', 'solid'];
   if (dynamic || upstream) return templates;
   if (compat) return ['react', ...templates, ...routed];
   return Object.keys(setups);

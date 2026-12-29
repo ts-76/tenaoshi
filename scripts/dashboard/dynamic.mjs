@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { expect } from 'playwright/test';
 
 const fixtures = {
@@ -161,52 +162,88 @@ export async function checkDynamic(project, page, url, editor) {
     await expect.poll(read).toBe(original);
     await expect(commented).toHaveText('Commented');
   }
-  if (mixed) {
-    const row = frame.locator('[data-row-key="b"]');
-    const first = frame.locator('[data-row-key="a"]');
-    await button('Preview').click();
-    const reversed = () =>
-      row.evaluate(
-        (el) =>
-          el.getBoundingClientRect().top < el.previousElementSibling.getBoundingClientRect().top,
-      );
-    await frame.locator('#reverse').click();
-    await expect.poll(reversed).toBe(true);
-    await frame.locator('#filter').click();
-    await expect(first).toBeHidden();
-    await button('Select').click();
-    await row.click();
-    await expect(page.locator('.selection-summary')).toContainText(
-      'Use Staged mode to review one keyed row.',
-    );
-    await expect(field).toHaveCount(0);
-    await page.keyboard.press('Delete');
-    await expect(row).toHaveText('Beta');
-    await expect(button('Undo')).toBeDisabled();
-    assert.equal(read(), original);
-    await page.getByLabel('Writeback mode').selectOption('staged');
-    await expect(field).toHaveValue('Beta');
-    await field.fill('Bravo');
-    await button('Apply text').click();
-    await button('Review changes').click();
-    const dialog = page.getByRole('dialog', { name: 'Source changes' });
-    await expect(dialog.locator('pre')).toContainText('"Bravo"');
-    assert.equal(read(), original);
-    await button('Apply changes').click();
-    await expect(row).toHaveText('Bravo');
-    await button('Preview').click();
-    if (await first.isHidden()) await frame.locator('#filter').click();
-    await expect(first).toBeVisible();
-    if (await reversed()) await frame.locator('#reverse').click();
-    await expect.poll(reversed).toBe(false);
-    await expect(first).toHaveText('Alpha');
-    await expect(row).toHaveText('Bravo');
-    await button('Select').click();
-    assert.equal(read(), original.replace('Beta', 'Bravo'));
-    await button('Undo').click();
-    await expect(row).toHaveText('Beta');
-    assert.equal(read(), original);
-    console.log('PASS: keyed data only after review and Undo');
-  }
+  if (mixed) await checkKeyedRow(page, frame, field, button, read, original);
   console.log(name, 'PASS: dynamic bindings, authored text, state change and Undo');
+}
+
+async function checkKeyedRow(page, frame, field, button, read, original) {
+  const row = frame.locator('[data-row-key="b"]');
+  const first = frame.locator('[data-row-key="a"]');
+  await button('Preview').click();
+  const reversed = () =>
+    row.evaluate(
+      (el) =>
+        el.getBoundingClientRect().top < el.previousElementSibling.getBoundingClientRect().top,
+    );
+  await frame.locator('#reverse').click();
+  await expect.poll(reversed).toBe(true);
+  await frame.locator('#filter').click();
+  await expect(first).toBeHidden();
+  await button('Select').click();
+  await row.click();
+  await expect(page.locator('.selection-summary')).toContainText(
+    'Use Staged mode to review one keyed row.',
+  );
+  await expect(field).toHaveCount(0);
+  await page.keyboard.press('Delete');
+  await expect(row).toHaveText('Beta');
+  await expect(button('Undo')).toBeDisabled();
+  assert.equal(read(), original);
+  await page.getByLabel('Writeback mode').selectOption('staged');
+  await expect(field).toHaveValue('Beta');
+  await field.fill('Bravo');
+  await button('Apply text').click();
+  await button('Review changes').click();
+  const dialog = page.getByRole('dialog', { name: 'Source changes' });
+  await expect(dialog.locator('pre')).toContainText('"Bravo"');
+  assert.equal(read(), original);
+  await button('Apply changes').click();
+  await expect(row).toHaveText('Bravo');
+  await button('Preview').click();
+  if (await first.isHidden()) await frame.locator('#filter').click();
+  await expect(first).toBeVisible();
+  if (await reversed()) await frame.locator('#reverse').click();
+  await expect.poll(reversed).toBe(false);
+  await expect(first).toHaveText('Alpha');
+  await expect(row).toHaveText('Bravo');
+  await button('Select').click();
+  assert.equal(read(), original.replace('Beta', 'Bravo'));
+  await button('Undo').click();
+  await expect(row).toHaveText('Beta');
+  assert.equal(read(), original);
+  console.log('PASS: keyed data only after review and Undo');
+}
+
+export function rowsFixture({ name, target, src }) {
+  const data = '[{"id":"a","text":"Alpha"},{"id":"b","text":"Beta"}]';
+  const list =
+    name === 'solid'
+      ? `<For each={${data}}>{row => <li data-row-key={row.id}>{row.text}</li>}</For>`
+      : `{${data}.map(row => <li ${name === 'react' ? 'key={row.id} ' : ''}data-row-key={row.id}>{row.text}</li>)}`;
+  const header = `<header><input type="checkbox" id="reverse"/><input type="checkbox" id="filter"/><ul>${list}</ul></header>`;
+  const imports = name === 'solid' ? "import {For} from 'solid-js';" : "import React from 'react';";
+  writeFileSync(
+    target,
+    name === 'astro'
+      ? header
+      : `${imports}
+export default function Overview() {return ${header}}`,
+  );
+  appendFileSync(
+    join(src, 'style.css'),
+    `
+#reverse:checked ~ ul {display:flex; flex-direction:column-reverse}
+#filter:checked ~ ul [data-row-key="a"] {display:none}
+`,
+  );
+}
+export async function checkRows({ name, target }, page, url, editor) {
+  const read = () => readFileSync(target, 'utf8');
+  const frame = page.frameLocator('iframe[title="App preview"]');
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const field = page.getByRole('textbox', { name: 'Text content', exact: true });
+  await page.goto(editor);
+  await frame.locator('html[data-tenaoshi-design-mode]').waitFor({ state: 'attached' });
+  await checkKeyedRow(page, frame, field, button, read, read());
+  console.log(name, 'PASS: keyed row after filtering and reversing display order');
 }
