@@ -532,3 +532,9 @@ test('keeps same-file Solid moves within the selected static region', async () =
   expect(f.read()).toBe(code);
   expect(f.history.getState().stack).toHaveLength(0);
 });
+
+test('SolidStart custom source root cannot escape the project', () => {
+  for (const solidStartAppRoot of ['../app', '/outside', 'client/../app', 'app\\routes', '.next']) {
+    expect(() => tenaoshiSourceStamping({ solidStartAppRoot })).toThrow(/solidStartAppRoot/);
+  }
+});

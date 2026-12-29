@@ -28,12 +28,17 @@ export function tenaoshiSourceStamping(
     editor?: boolean;
     /** Absolute source root shared with the CLI when Nuxt serves a nested srcDir. */
     projectRoot?: string;
+    /** Match SolidStart's appRoot when the routes directory moves with it. */
+    solidStartAppRoot?: string;
   } = {},
 ): Plugin {
   let isDev = false;
   let serving = false;
   let configReady: Promise<void> = Promise.resolve();
   let rootDir = process.cwd();
+  const solidRoot = options.solidStartAppRoot ?? 'src';
+  if (!/^[\w-]+(?:\/[\w-]+)*$/.test(solidRoot))
+    throw new Error('Tenaoshi solidStartAppRoot must be a relative directory inside the project.');
   let project: ProjectAdapters;
   /** Stops the attached editor once; set while one is running. */
   let stopEditor: (() => Promise<void>) | null = null;
@@ -242,7 +247,7 @@ export function tenaoshiSourceStamping(
             !serving ||
             project.metaFramework !== 'solidstart' ||
             !project.frameworks.includes('solid') ||
-            !isSolidStartPage(rootDir, cleanId, query)
+            !isSolidStartPage(rootDir, cleanId, query, solidRoot)
           )
             return null;
         }
