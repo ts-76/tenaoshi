@@ -392,3 +392,97 @@ test('complex HTML keeps literal edits independent of structural restrictions', 
   expect((await f.service.execute('save', [edit])).success).toBe(true);
   expect(f.read()).toBe(source.replace('Title', 'Updated'));
 });
+
+const staticHeader = '<header><h1>Title</h1><p>Intro</p><div></div></header>';
+async function checkStaticRegion(file: string, source: string, guarded: string[]) {
+  const f = project(file, source);
+  const id = (marker: string) => {
+    const edit = f.op(file, marker, { type: 'delete' });
+    return file + ':' + edit.line + ':' + edit.column;
+  };
+  const edits: [string, MutationOperation['change'], string][] = [
+    [
+      '<header',
+      { type: 'insert', elementType: 'text' },
+      staticHeader.replace('</header>', '<span>New text</span></header>'),
+    ],
+    ['<p>', { type: 'delete' }, staticHeader.replace('<p>Intro</p>', '')],
+    [
+      '<p>',
+      { type: 'reparent', parentId: id('<div>') },
+      '<header><h1>Title</h1><div><p>Intro</p></div></header>',
+    ],
+    [
+      '<h1>',
+      { type: 'reorder-sibling', siblingId: id('<p>'), position: 'after' },
+      '<header><p>Intro</p><h1>Title</h1><div></div></header>',
+    ],
+    ['<h1>', { type: 'text', value: 'Updated' }, staticHeader.replace('Title', 'Updated')],
+    [
+      '<p>',
+      { type: 'class', property: 'padding', value: 16 },
+      staticHeader.replace('<p>', '<p class="p-4">'),
+    ],
+    [
+      '<p>',
+      { type: 'style', authoringRepresentation: 'tailwind', value: { opacity: '0.5' } },
+      staticHeader.replace('<p>', '<p class="opacity-[0.5]">'),
+    ],
+  ];
+  for (const [marker, change, expected] of edits) {
+    const op = f.op(file, marker, change);
+    const caps = f.service.inspectStyleSources(file, op).capabilities!;
+    expect(
+      caps.blocked[
+        change.type === 'reparent' || change.type === 'reorder-sibling'
+          ? 'move'
+          : (change.type as 'text' | 'class' | 'style' | 'insert' | 'delete')
+      ],
+    ).toBeUndefined();
+    const later = id('<footer');
+    const result = await f.service.execute('save-' + change.type, [op]);
+    expect(result.success, result.error).toBe(true);
+    expect(f.read()).toBe(source.replace(staticHeader, expected));
+    const footer = f.op(file, '<footer', { type: 'delete' });
+    expect(
+      result.selectionRemaps.find((remap) => remap.oldSourceId.endsWith(later))?.newCoordinates,
+    ).toMatchObject({ line: footer.line, column: footer.column });
+    expect((await f.service.restoreHistory('undo-' + change.type, f.history, 'undo')).success).toBe(
+      true,
+    );
+    expect(f.read()).toBe(source);
+  }
+  for (const marker of guarded) {
+    const op = f.op(file, marker, { type: 'insert', elementType: 'text' });
+    expect(f.service.inspectStyleSources(file, op).capabilities?.blocked.insert).toBeTruthy();
+    for (const invalid of [op, f.op(file, '<p>', { type: 'reparent', parentId: id(marker) })]) {
+      const history = f.history.getState();
+      expect(
+        (await f.service.execute('reject-' + marker + invalid.change.type, [invalid])).success,
+      ).toBe(false);
+      expect(f.read()).toBe(source);
+      expect(f.history.getState()).toEqual(history);
+    }
+  }
+}
+
+test('Vue scopes static edits within an SFC with directives, slots and scoped CSS', async () => {
+  const source = [
+    '<script setup lang="ts">const rows = [1]</script>',
+    '<template><main>' + staticHeader + '<footer>End</footer>',
+    '<section v-if="rows.length"><div id="condition"></div></section>',
+    '<div v-for="x in rows"><div id="row"></div></div>',
+    '<Widget><div id="component"></div></Widget><slot><div id="slot"></div></slot>',
+    '<section :class="classes" :style="styles">{{ name }}</section>',
+    '</main></template>',
+    '<style scoped>h1 { color: blue }</style>',
+  ].join('\r\n');
+  await checkStaticRegion('Mixed.vue', source, [
+    '<main>',
+    '<div id="condition"',
+    '<div id="row"',
+    '<div id="component"',
+    '<div id="slot"',
+    '<section :class',
+  ]);
+});
