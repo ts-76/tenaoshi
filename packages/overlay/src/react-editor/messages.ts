@@ -10,6 +10,7 @@ export const japanese: Readonly<Record<string, string>> = {
     'この要素は複数の行で共有されます。データまたは共通テンプレートをソースで編集してください。',
   'Choose explicitly closed static elements in one template. Edit components, bindings and control flow in source.':
     '同じテンプレート内で終了タグがある静的な要素を選択してください。コンポーネント、バインド、制御構文はソースで編集してください。',
+  'Edit the fixed text in Properties.': 'プロパティで固定テキストを編集してください。',
   'Select one literal text segment.': '固定テキストをひとつ選択してください。',
   'Preserve the dynamic Vue binding in source.':
     'Vue の動的バインディングは原本で編集してください。',

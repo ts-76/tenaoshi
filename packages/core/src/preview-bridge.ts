@@ -260,6 +260,15 @@ export function tenaoshiBridge(
   }
   var interactionMode = false;
   var inlineEditEpoch = 0;
+  var inlineRequest = 0;
+  var pendingInline;
+  document.addEventListener(
+    'pointerdown',
+    function () {
+      pendingInline?.(false);
+    },
+    true,
+  );
   var routeEpoch = 0;
   var editorShortcuts = false;
   var commandPaletteFocus = null;
@@ -1350,7 +1359,7 @@ export function tenaoshiBridge(
 
   document.addEventListener(
     'dblclick',
-    function (e) {
+    async function (e) {
       if (interactionMode || e.target.isContentEditable) return;
       var el = resolveElementAtPoint(e.clientX, e.clientY);
       if (el) {
@@ -1377,6 +1386,47 @@ export function tenaoshiBridge(
           var originalText = el.textContent;
           var editEpoch = inlineEditEpoch;
           var editRoute = routeEpoch;
+          // An interpolation can render into the very same text node as its literal.
+          var stamp = el.getAttribute('__TENAOSHI_SOURCE_ATTR__') || '';
+          if (/\.(vue|svelte):\d+:\d+/i.test(stamp)) {
+            pendingInline?.(false);
+            var requestId = ++inlineRequest;
+            var allowed = await new Promise(function (resolve) {
+              var timer = setTimeout(function () {
+                finish(false);
+              }, 5000);
+              function finish(result) {
+                clearTimeout(timer);
+                pendingInline = null;
+                resolve(result);
+              }
+              pendingInline = finish;
+              postToEditor(
+                {
+                  type: 'tenaoshi:check-inline-text',
+                  requestId,
+                  documentId: previewDocumentId,
+                  epoch: editEpoch,
+                  instanceId: elementInstances.identify(el),
+                  source: stamp,
+                  text: textVal,
+                },
+                '*',
+              );
+            });
+            if (
+              !allowed ||
+              interactionMode ||
+              selected !== el ||
+              !el.isConnected ||
+              editEpoch !== inlineEditEpoch ||
+              editRoute !== routeEpoch ||
+              el.textContent !== originalText ||
+              el.getAttribute('__TENAOSHI_SOURCE_ATTR__') !== stamp ||
+              blockedLayers.has(elementInstances.identify(el))
+            )
+              return;
+          }
           var originalContentEditable = el.getAttribute('contenteditable');
           el.contentEditable = 'plaintext-only';
           el.focus();
@@ -2738,6 +2788,11 @@ export function tenaoshiBridge(
         answer = runFrameQuery(e.data.query, e.data.payload);
       } catch (_) {}
       postToEditor({ type: 'tenaoshi:query-result', id: e.data.id, result: answer }, '*');
+      return;
+    }
+    if (e.data.type === 'tenaoshi:checked-inline-text') {
+      if (e.data.requestId === inlineRequest && e.data.documentId === previewDocumentId)
+        pendingInline?.(e.data.allowed === true);
       return;
     }
     if (e.data.type === 'tenaoshi:set-inline-edit-epoch') {

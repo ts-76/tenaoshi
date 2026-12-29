@@ -163,7 +163,7 @@ export function updateVueSFCText(
   code: string,
   id: string,
   text: string,
-  literal?: (value: string) => void,
+  literal?: (value: string, whole: boolean) => void,
 ): string {
   const node = target(code, id);
   if (node === null) return code;
@@ -182,7 +182,7 @@ export function updateVueSFCText(
     throw new Error('UNSUPPORTED_OPERATION: Select one literal text segment.');
   const child = literals[0],
     raw = child.loc.source;
-  literal?.(child.content.trim());
+  literal?.(child.content.trim(), node.children.length === 1);
   const index = node.children.indexOf(child);
   const [lead, trail] = formattingWhitespace(raw, {
     before: index > 0,

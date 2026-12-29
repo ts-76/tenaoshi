@@ -1787,6 +1787,19 @@ export function createEditorSession(
       ) {
         canvasDragListeners.forEach((listener) => listener(data));
       }
+    } else if (data.type === 'tenaoshi:check-inline-text') {
+      const target = snapshot.selection;
+      if (
+        target &&
+        data.epoch === inlineEditEpoch &&
+        data.documentId === snapshot.previewDocumentId &&
+        data.instanceId === target.instanceId &&
+        data.source === target.previewSource &&
+        typeof data.text === 'string' &&
+        Number.isInteger(data.requestId)
+      ) {
+        void checkInlineText(target, data);
+      }
     } else if (data.type === 'tenaoshi:inline-text-edit') {
       if (
         data.epoch === inlineEditEpoch &&
@@ -1915,7 +1928,8 @@ export function createEditorSession(
       if (
         change.type === 'text' &&
         snapshot.sourceCapabilities?.literalText !== undefined &&
-        snapshot.sourceCapabilities.literalText !== target.text
+        (snapshot.sourceCapabilities.mixedText ||
+          snapshot.sourceCapabilities.literalText !== target.text)
       ) {
         staged.stageMany([{ edit }]);
         return;
@@ -3614,6 +3628,8 @@ export function createEditorSession(
     wholeLiteral = false,
   ) {
     const restrictions = snapshot.sourceCapabilities;
+    if (!wholeLiteral && restrictions?.mixedText)
+      throw new Error(translate('Edit the fixed text in Properties.'));
     const row = restrictions?.row;
     if (
       wholeLiteral &&
@@ -3633,6 +3649,7 @@ export function createEditorSession(
     const mirror =
       !snapshot.stagedMode &&
       canEditCanvasSelection(snapshot, target) &&
+      !restrictions?.mixedText &&
       (restrictions?.literalText === undefined || restrictions.literalText === target.text);
     if (mirror)
       sendToComparisonBoards({
@@ -3661,6 +3678,40 @@ export function createEditorSession(
           true,
         );
     }
+  }
+
+  async function checkInlineText(
+    target: Selection,
+    request: { requestId: number; documentId: string; epoch: number; text: string },
+  ) {
+    const capabilities =
+      snapshot.sourceCapabilities ??
+      (await readStyleSources(target).catch(() => undefined))?.capabilities;
+    if (
+      request.epoch !== inlineEditEpoch ||
+      request.documentId !== snapshot.previewDocumentId ||
+      snapshot.selection?.instanceId !== target.instanceId
+    )
+      return;
+    const allowed =
+      canEditCanvasSelection(snapshot, target) &&
+      !capabilities?.blocked.text &&
+      !capabilities?.mixedText &&
+      capabilities?.literalText === request.text;
+    sendToPreview({
+      type: 'tenaoshi:checked-inline-text',
+      requestId: request.requestId,
+      documentId: request.documentId,
+      allowed,
+    });
+    if (!allowed)
+      reportActionError(
+        translate(
+          capabilities?.mixedText
+            ? 'Edit the fixed text in Properties.'
+            : 'Select one literal text segment.',
+        ),
+      );
   }
 
   async function saveCanvasText(edit: {

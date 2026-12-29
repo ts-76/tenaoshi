@@ -37,6 +37,7 @@ export interface SourceWriter {
     insertable: boolean;
     htmlRepaired?: boolean;
     literalText?: string;
+    mixedText?: boolean;
     styleRestriction?: string;
     classProperties(theme: TailwindTheme): ReturnType<typeof tailwindClassProperties>;
   };
@@ -82,6 +83,7 @@ export function sourceWriterFor(file: string, solid = false): SourceWriter {
       let classEditable = false;
       let textEditable = false;
       let literalText: string | undefined;
+      let mixedText = false;
       let styleRestriction: string | undefined;
       try {
         writer.readStyle(code, line, column);
@@ -101,8 +103,9 @@ export function sourceWriterFor(file: string, solid = false): SourceWriter {
         // A bound class is not evidence of a static utility.
       }
       try {
-        writer.setText(code, line, column, 'Text', (value) => {
+        writer.setText(code, line, column, 'Text', (value, whole) => {
           literalText = value;
+          mixedText = !whole;
         });
         textEditable = true;
       } catch {
@@ -127,6 +130,7 @@ export function sourceWriterFor(file: string, solid = false): SourceWriter {
         classEditable,
         textEditable,
         literalText,
+        mixedText,
         styleRestriction,
         staticClasses: [...usedClasses],
         usedClasses,
@@ -189,6 +193,7 @@ export function sourceCapabilities(
   return {
     scope: 'single',
     blocked,
+    ...(info.mixedText && { mixedText: true }),
     ...(info.textEditable && info.literalText !== undefined && { literalText: info.literalText }),
   };
 }

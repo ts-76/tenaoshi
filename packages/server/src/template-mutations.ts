@@ -65,7 +65,7 @@ export interface TemplateWriter {
     line: number,
     column: number,
     text: string,
-    literal?: (value: string) => void,
+    literal?: (value: string, whole: boolean) => void,
   ): string;
 }
 
@@ -314,7 +314,10 @@ export function transformTemplateBatch(
       case 'text':
         if (typeof change.value !== 'string')
           throw new Error('INVALID_OPERATION: Text must be a string.');
-        code = writer.setText(code, line, column, change.value);
+        code = writer.setText(code, line, column, change.value, (_, whole) => {
+          if (!whole && change.wholeLiteral === false)
+            throw new Error('UNSUPPORTED_OPERATION: Edit the fixed text in Properties.');
+        });
         break;
       default:
         throw new Error(

@@ -218,7 +218,7 @@ export function setSvelteTextAt(
   line: number,
   column: number,
   text: string,
-  literal?: (value: string) => void,
+  literal?: (value: string, whole: boolean) => void,
 ): string {
   const node = target(code, line, column);
   if (!node) throw new Error(`NODE_NOT_FOUND: No template element exists at ${line}:${column}.`);
@@ -229,7 +229,7 @@ export function setSvelteTextAt(
   );
   if (literals.length !== 1)
     throw new Error('UNSUPPORTED_OPERATION: Select one literal text segment.');
-  literal?.(literals[0].data.trim());
+  literal?.(literals[0].data.trim(), node.fragment.nodes.length === 1);
   const raw = code.slice(literals[0].start, literals[0].end);
   const nodes = node.fragment.nodes,
     index = nodes.indexOf(literals[0]);
