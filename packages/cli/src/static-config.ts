@@ -1,14 +1,18 @@
-import { parse } from '@babel/parser';
+import { parse, type parseExpression } from '@babel/parser';
 
 export function requireStatic(ok: unknown): asserts ok {
   if (!ok) throw new Error('Cannot verify a static framework setup.');
 }
-export type ConfigObject = ReturnType<typeof configObject>;
-export function entries(object: ConfigObject) {
-  const props = new Map<
-    string,
-    Extract<ConfigObject['properties'][number], { type: 'ObjectProperty' }>['value']
-  >();
+export type ConfigObject = Omit<
+  Extract<ReturnType<typeof parseExpression>, { type: 'ObjectExpression' }>,
+  'comments' | 'errors' | 'tokens'
+>;
+type ConfigMap = Map<
+  string,
+  Extract<ConfigObject['properties'][number], { type: 'ObjectProperty' }>['value']
+>;
+export function entries(object: ConfigObject): ConfigMap {
+  const props: ConfigMap = new Map();
   for (const p of object.properties) {
     requireStatic(
       p.type === 'ObjectProperty' &&
@@ -21,7 +25,7 @@ export function entries(object: ConfigObject) {
   }
   return props;
 }
-export function configObject(code: string, wrapper: string) {
+export function configObject(code: string, wrapper: string): ConfigObject {
   const program = parse(code, { sourceType: 'module', plugins: ['typescript'] }).program;
   const last = program.body.at(-1);
   requireStatic(
