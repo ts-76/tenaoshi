@@ -72,6 +72,7 @@ export function stampHTMLTemplate(
     // Document metadata is not on the canvas, and the Svelte compiler rejects attributes on <title>.
     .replace(/<svelte:head[\s\S]*?<\/svelte:head>/gi, (match) => ' '.repeat(match.length));
 
+  const vue = /\.vue$/i.test(filepath);
   const tagRegex = /<([a-zA-Z][a-zA-Z0-9.-]*)/g;
   let match: RegExpExecArray | null;
   const stamp = tagAttributePattern(sourceAttribute);
@@ -89,6 +90,10 @@ export function stampHTMLTemplate(
     // A component tag (`<PlanCard>`, `<Card.Header>`) is not an element. In Vue the attribute would
     // fall through to the component's root element and replace that element's own stamp.
     if (/^[A-Z]/.test(tagName) || tagName.includes('.')) continue;
+
+    // Vue Router registers these components globally. Stamps on router-view
+    // reach the matched page as fallthrough attributes, even for a fragment.
+    if (vue && /^(?:router-view|routerView|router-link|routerLink)$/.test(tagName)) continue;
 
     const index = match.index;
     // `<svelte:head>` and other namespaced tags: an attribute placed after "svelte" would break the tag.
