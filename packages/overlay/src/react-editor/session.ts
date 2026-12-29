@@ -3684,15 +3684,21 @@ export function createEditorSession(
     target: Selection,
     request: { requestId: number; documentId: string; epoch: number; text: string },
   ) {
+    const current = () =>
+      request.epoch === inlineEditEpoch &&
+      request.documentId === snapshot.previewDocumentId &&
+      snapshot.selection?.instanceId === target.instanceId &&
+      snapshot.selection.source === target.source &&
+      snapshot.selection.previewDigest === target.previewDigest;
+    // The first click requests the tree. The double-click can arrive before its reply.
+    if (!snapshot.sourceReady) {
+      const ref = sourceRef(target.source);
+      if (!ref || !(await layerRevision(ref.file)) || !current() || !snapshot.sourceReady) return;
+    }
     const capabilities =
       snapshot.sourceCapabilities ??
       (await readStyleSources(target).catch(() => undefined))?.capabilities;
-    if (
-      request.epoch !== inlineEditEpoch ||
-      request.documentId !== snapshot.previewDocumentId ||
-      snapshot.selection?.instanceId !== target.instanceId
-    )
-      return;
+    if (!current()) return;
     const allowed =
       canEditCanvasSelection(snapshot, target) &&
       !capabilities?.blocked.text &&
