@@ -996,6 +996,7 @@ test('a new canvas selection cancels a pending automatic selection', () => {
 
 test.each([
   'verified',
+  'pending selection',
   'missing remap',
   'missing digest',
   'wrong digest',
@@ -1022,6 +1023,11 @@ test.each([
       f.server({ type: 'tree', file: path, requestedFile: path, digest: before });
       const save = f.editor.writeText(f.editor.getSnapshot().selection!, 'updated');
       const tree = scenario === 'repeated' ? [moved, { ...moved, instanceId: 'copy' }] : [moved];
+      const child = { ...layer('child', 12), id: path + ':1:12' };
+      if (scenario === 'pending selection') {
+        tree.push(child);
+        f.editor.jsxSelection(child.id);
+      }
       f.preview({ type: 'tenaoshi:dom-tree', tree, rendered: true });
       f.preview({
         type: 'tenaoshi:clear-selection',
@@ -1062,6 +1068,8 @@ test.each([
       );
       if (scenario === 'verified')
         expect(selections).toMatchObject([{ id: moved.id, instanceId: moved.instanceId }]);
+      else if (scenario === 'pending selection')
+        expect(selections).toMatchObject([{ id: child.id, instanceId: child.instanceId }]);
       else expect(selections).toEqual([]);
     } finally {
       f.stop();

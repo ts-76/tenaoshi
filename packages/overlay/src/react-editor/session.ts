@@ -1720,7 +1720,10 @@ export function createEditorSession(
           layerPath(snapshot.layers, previous.instanceId)
         )
           return;
-        restore = savedReplacement(previous, 'ambiguous', data.remountedTemplate);
+        // A template remount can also replace the previously selected parent.
+        // Do not let its recovery override the result of a move or insertion.
+        if (!selectAfterRender && !restoringStructure())
+          restore = savedReplacement(previous, 'ambiguous', data.remountedTemplate);
       }
       menuAfterSelect = undefined;
       update({
