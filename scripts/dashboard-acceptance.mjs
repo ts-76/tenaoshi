@@ -31,6 +31,7 @@ import { verifyDashboard } from './dashboard/verify.mjs';
 
 import { checkComponentStyles, componentStylesFixture } from './dashboard/component-styles.mjs';
 import { dynamicClassesFixture, checkDynamicClasses } from './dashboard/dynamic-classes.mjs';
+import { dynamicStylesFixture, checkDynamicStyles } from './dashboard/dynamic-styles.mjs';
 import { dynamicFixture, checkDynamic } from './dashboard/dynamic.mjs';
 import { installPacked, upstreamFixture, checkUpstream } from './dashboard/upstream.mjs';
 import { islandFixture, checkIslands } from './dashboard/islands.mjs';
@@ -47,6 +48,7 @@ const scoped = mode === '--scoped';
 const dynamic = new Map([
   ['--dynamic', { fixture: dynamicFixture, check: checkDynamic }],
   ['--dynamic-classes', { fixture: dynamicClassesFixture, check: checkDynamicClasses }],
+  ['--dynamic-styles', { fixture: dynamicStylesFixture, check: checkDynamicStyles }],
 ]).get(mode);
 const modern = mode === '--compat-vite8';
 const compat = modern || mode === '--compat';
