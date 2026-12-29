@@ -206,7 +206,7 @@ export async function verifyDashboard(project, page, url, editor) {
   console.log(name, 'PASS: heading source, save, preview and Undo');
 
   await openEditor();
-  if (['vue', 'svelte'].includes(name)) {
+  if (['vue', 'svelte', 'astro', 'astro-react', 'html'].includes(name)) {
     await verifyTemplateStyles({
       page,
       button,
