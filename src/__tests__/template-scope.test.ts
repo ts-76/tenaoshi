@@ -243,3 +243,60 @@ test('HTML keeps the document shell and refuses edits outside body', async () =>
   expect((await f.service.restoreHistory('undo', f.history, 'undo')).success).toBe(true);
   expect(f.read()).toBe(source);
 });
+
+test('JSX and literal HTML share one history entry and remap later siblings independently', async () => {
+  const jsx =
+    '// Keep spacing\nconst Page = () => <main><p className="p-2">Old</p><b>Keep</b></main>;\n';
+  const html = '<!-- Keep spacing -->\n<main><p class="p-2">{old}</p><b>Keep</b></main>\n';
+  const f = project('Page.tsx', jsx);
+  f.add('index.html', html);
+  const edits = ['Page.tsx', 'index.html'].flatMap((file) => {
+    const text = f.op(file, '<p ', { type: 'text', value: 'Updated' });
+    expect(f.service.inspectStyleSources(file, text).staticClasses).toEqual(['p-2']);
+    expect(f.service.inspectInlineStyles(file, text).textEditable).toBe(true);
+    return [
+      text,
+      {
+        ...f.op(file, '<p ', { type: 'class', property: 'padding', value: 16 }),
+        operationId: file + '-padding',
+        breakpoint: 'md',
+      },
+    ];
+  });
+  const saved = await f.service.execute('both', edits);
+  expect(saved.success, saved.error).toBe(true);
+  expect(f.history.getState().stack).toHaveLength(1);
+  const expected = [jsx.replace('Old', 'Updated'), html.replace('{old}', 'Updated')].map((code) =>
+    code.replace('p-2', 'p-2 md:p-4'),
+  );
+  for (const [index, file] of ['Page.tsx', 'index.html'].entries()) {
+    const column = (code: string) => code.split('\n')[1].indexOf('<b>') + 1;
+    expect(f.read(file)).toBe(expected[index]);
+    expect(saved.selectionRemaps).toContainEqual(
+      expect.objectContaining({
+        oldSourceId: file + ':2:' + column([jsx, html][index]),
+        newCoordinates: { line: 2, column: column(expected[index]) },
+        newDigest: contentDigest(expected[index]),
+      }),
+    );
+  }
+  expect((await f.service.restoreHistory('undo', f.history, 'undo')).success).toBe(true);
+  expect([f.read(), f.read('index.html')]).toEqual([jsx, html]);
+  expect((await f.service.restoreHistory('redo', f.history, 'redo')).success).toBe(true);
+  expect([f.read(), f.read('index.html')]).toEqual(expected);
+});
+
+test('a dynamic Astro expression refuses the whole batch including a valid JSX edit', async () => {
+  const jsx = 'const Page = () => <p>Old</p>;';
+  const astro = '<p>{old}</p>';
+  const f = project('Page.tsx', jsx);
+  f.add('Page.astro', astro);
+  const result = await f.service.execute(
+    'refused',
+    ['Page.tsx', 'Page.astro'].map((file) => f.op(file, '<p>', { type: 'text', value: 'Updated' })),
+  );
+  expect(result.success).toBe(false);
+  expect(result.error).toContain('UNSUPPORTED_OPERATION');
+  expect([f.read(), f.read('Page.astro')]).toEqual([jsx, astro]);
+  expect(f.history.getState().stack).toEqual([]);
+});
