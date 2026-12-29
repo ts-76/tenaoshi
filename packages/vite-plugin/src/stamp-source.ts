@@ -39,7 +39,12 @@ export function stampSource(
   if (project.metaFramework === 'sveltekit' && isKitServerSource(projectFile)) return null;
   const { sourceAttribute } = config;
   if (syntax === 'jsx') {
-    return { syntax, projectFile, ...stampJSX(code, file, sourceAttribute) };
+    return {
+      syntax,
+      adapter: selection.adapter,
+      projectFile,
+      ...stampJSX(code, file, sourceAttribute),
+    };
   }
   if (syntax === 'astro') {
     let page: ReturnType<typeof analyzeAstro>;
