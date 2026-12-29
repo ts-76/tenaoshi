@@ -55,7 +55,8 @@ import {
 import { parse } from '@babel/parser';
 import type { HistoryStore } from './history-manager.js';
 import { importImage, validateImage, scanImages } from './image-assets.js';
-import { cvaSourceLoader, remapCvaSource, resolveCvaImport } from './cva-sources.js';
+import { cvaSourceLoader, remapCvaSource } from './cva-sources.js';
+import { resolveRelativeModule } from './relative-module.js';
 import { ProjectPaths } from './project-paths.js';
 import { sourcePreview } from './source-preview.js';
 import { gitCheckout, matchStagedTarget } from './staged-source.js';
@@ -1312,7 +1313,7 @@ export class MutationService {
   private cvaImportMatches(entry: CvaImportResolution) {
     try {
       return (
-        resolveCvaImport(entry.from, entry.specifier, (file) => this.resolveFile(file)) ===
+        resolveRelativeModule(entry.from, entry.specifier, (file) => this.resolveFile(file)) ===
         entry.file
       );
     } catch {
@@ -1382,7 +1383,7 @@ export class MutationService {
               ? selected.imports.find(
                   (entry) => entry.from === from && entry.specifier === specifier,
                 )?.file
-              : resolveCvaImport(from, specifier, (candidate) => candidate);
+              : resolveRelativeModule(from, specifier, (candidate) => candidate);
             if (expected !== file)
               throw new SourceError(
                 'STALE_DIGEST',
