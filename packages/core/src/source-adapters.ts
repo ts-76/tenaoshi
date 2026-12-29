@@ -36,3 +36,8 @@ export const sourceAdapters = [
 
 export type SourceAdapterId = (typeof sourceAdapters)[number]['id'];
 export type JsxFramework = Extract<(typeof sourceAdapters)[number], { syntax: 'jsx' }>['id'];
+
+/** SvelteKit's conventional private modules, relative to the project root. */
+export function isKitServerSource(file: string): boolean {
+  return /(?:^|\/)(?:lib\/server\/|\+server\.|[^/]+\.server\.)/i.test(file.replaceAll('\\', '/'));
+}

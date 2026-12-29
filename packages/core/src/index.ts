@@ -16,6 +16,7 @@ export {
 export { indexSourceLines } from './source-lines.js';
 export { detectProjectMeta, detectProjectAdapters, type ProjectAdapters } from './detect.js';
 export {
+  isKitServerSource,
   sourceSyntax,
   sourceAdapters,
   type JsxFramework,

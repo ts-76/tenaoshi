@@ -5,6 +5,7 @@ import { relative, resolve } from 'node:path';
 import {
   adapterWriteRefusal,
   indexSourceLines,
+  isKitServerSource,
   selectSourceAdapter,
   sourceSyntax,
   stampHTMLTemplate,
@@ -35,6 +36,7 @@ export function stampSource(
 
   // Keep the existing wire formats. Vite JSX has absolute IDs, templates use project IDs.
   const projectFile = relative(rootDir, file).replaceAll('\\', '/');
+  if (project.metaFramework === 'sveltekit' && isKitServerSource(projectFile)) return null;
   const { sourceAttribute } = config;
   if (syntax === 'jsx') {
     return { syntax, projectFile, ...stampJSX(code, file, sourceAttribute) };

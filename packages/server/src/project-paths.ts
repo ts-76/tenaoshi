@@ -1,5 +1,9 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
-import { generatedStylesheetReason } from '@tenaoshi/core';
+import {
+  detectProjectAdapters,
+  generatedStylesheetReason,
+  isKitServerSource,
+} from '@tenaoshi/core';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -78,6 +82,11 @@ export class ProjectPaths {
     // generated modules into apparently authored source.
     for (const file of [path.resolve(this.root, target.replaceAll('\\', '/')), canonical]) {
       const local = path.relative(this.root, file);
+      if (
+        isKitServerSource(local) &&
+        detectProjectAdapters(this.root).metaFramework === 'sveltekit'
+      )
+        throw new Error('INVALID_PATH: SvelteKit server-only modules cannot be edited.');
       if (
         local
           .split(path.sep)
