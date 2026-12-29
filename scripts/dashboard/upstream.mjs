@@ -87,8 +87,8 @@ export function upstreamFixture(project, root) {
 export async function checkUpstream({ name, target, src }, page, url, editor) {
   const original = read(target);
   const frame = page.frameLocator('iframe[title="App preview"]');
-  const heading = frame.locator(name === 'astro' ? '#links .button' : 'h1');
-  const title = name === 'astro' ? 'Read our docs' : 'Get started';
+  const heading = frame.locator(name === 'astro' ? '#news h2' : 'h1');
+  const title = name === 'astro' ? "What's New in Astro 7.0?" : 'Get started';
   const button = (name) => page.getByRole('button', { name, exact: true });
   const undo = button('Undo');
   const field = page.getByRole('textbox', { name: 'Text content', exact: true });
@@ -97,9 +97,13 @@ export async function checkUpstream({ name, target, src }, page, url, editor) {
     await frame.locator('html[data-tenaoshi-design-mode]').waitFor({ state: 'attached' });
     await heading.click();
     await expect(field).toHaveValue(title);
+    await expect(field).toBeEditable();
+    await expect(page.getByRole('combobox', { name: 'Edit styles in', exact: true })).toBeEnabled();
   }
   await select();
+  await field.click();
   await field.fill('Revised');
+  await expect(field).toHaveValue('Revised');
   await button('Apply text').click();
   await expect(heading).toHaveText('Revised');
   assert.equal(read(target), original.replace(title, 'Revised'));
@@ -122,7 +126,7 @@ export async function checkUpstream({ name, target, src }, page, url, editor) {
   assert.equal(read(target), original);
   await button('Apply changes').click();
   await expect(heading).toHaveCSS('width', '240px');
-  assert.match(read(target), name === 'astro' ? /class="button [^"]+"/ : /<h[12] class="[^"]+">/);
+  assert.match(read(target), /<h[12] class="[^"]+">/);
   assert.match(read(sheet), /width: 240px/);
   await undo.click();
   await expect.poll(() => read(target)).toBe(original);
