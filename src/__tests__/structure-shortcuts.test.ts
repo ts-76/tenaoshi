@@ -993,3 +993,78 @@ test('a new canvas selection cancels a pending automatic selection', () => {
     f.stop();
   }
 });
+
+test.each([
+  'verified',
+  'missing remap',
+  'missing digest',
+  'wrong digest',
+  'old digest',
+  'wrong instance',
+  'repeated',
+])(
+  'a same-position template remount needs a unique layer and saved revision (%s)',
+  async (scenario) => {
+    const path = '/fixture/App.svelte';
+    const before = 'a'.repeat(64);
+    const after = 'b'.repeat(64);
+    const selected = { ...layer('selected', 7), id: path + ':1:7' };
+    const moved = { ...selected, instanceId: 'new' };
+    const f = connect([selected]);
+    try {
+      f.preview({
+        type: 'tenaoshi:overlay',
+        source: selected.id,
+        instanceId: selected.instanceId,
+        sourceDigest: before,
+        computedStyles: { tagName: 'span', display: 'block' },
+      });
+      f.server({ type: 'tree', file: path, requestedFile: path, digest: before });
+      const save = f.editor.writeText(f.editor.getSnapshot().selection!, 'updated');
+      const tree = scenario === 'repeated' ? [moved, { ...moved, instanceId: 'copy' }] : [moved];
+      f.preview({ type: 'tenaoshi:dom-tree', tree, rendered: true });
+      f.preview({
+        type: 'tenaoshi:clear-selection',
+        ambiguousInstanceId: selected.instanceId,
+        remountedTemplate:
+          scenario === 'missing digest'
+            ? undefined
+            : {
+                instanceId: scenario === 'wrong instance' ? 'other' : moved.instanceId,
+                digest:
+                  scenario === 'wrong digest'
+                    ? 'c'.repeat(64)
+                    : scenario === 'old digest'
+                      ? before
+                      : after,
+              },
+      });
+      f.server({
+        type: 'status',
+        transactionId: f.sent.at(-1).batchId,
+        success: true,
+        changedFiles: [{ path, newDigest: after }],
+        selectionRemaps:
+          scenario === 'missing remap'
+            ? []
+            : [
+                {
+                  oldSourceId: selected.id,
+                  oldHash: '00000000',
+                  newHash: '00000000',
+                  newCoordinates: { line: 1, column: 7 },
+                },
+              ],
+      });
+      await save;
+      const selections = f.posted.filter(
+        (message) => message.type === 'tenaoshi:select-element-by-id',
+      );
+      if (scenario === 'verified')
+        expect(selections).toMatchObject([{ id: moved.id, instanceId: moved.instanceId }]);
+      else expect(selections).toEqual([]);
+    } finally {
+      f.stop();
+    }
+  },
+);
