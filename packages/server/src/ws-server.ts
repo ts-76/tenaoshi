@@ -1166,6 +1166,7 @@ export class TenaoshiServer {
                     file,
                     { line, column, expectedDigest },
                     message.owners,
+                    message.rowKey,
                   );
                   ws.send(
                     JSON.stringify({ type: 'style-sources', requestId, success: true, sources }),

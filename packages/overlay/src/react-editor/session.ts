@@ -1688,6 +1688,8 @@ export function createEditorSession(
               ? data.computedStyles.tagName
               : 'Element',
           text: typeof data.textContent === 'string' ? data.textContent : undefined,
+          rowKey:
+            typeof data.rowKey === 'string' && data.rowKey.length <= 64 ? data.rowKey : undefined,
           textEditable: data.textEditable === true,
           applicationText: data.applicationText === true,
           sharedInstances: findLayers(snapshot.layers, source, true).length,
@@ -2174,6 +2176,7 @@ export function createEditorSession(
       { file, line, column, expectedDigest, hash },
       target.owners,
       signal,
+      target.rowKey,
     );
     const current = selectedSource(target);
     if (
@@ -2203,6 +2206,7 @@ export function createEditorSession(
     ref: ElementEditRef,
     componentOwners?: ComponentOwner[],
     signal?: AbortSignal,
+    rowKey?: string,
   ) {
     const { file, line, column, expectedDigest } = ref;
     const owners = componentOwners?.map((owner) => {
@@ -2218,6 +2222,7 @@ export function createEditorSession(
       'server',
       {
         type: 'inspect-style-sources',
+        ...(rowKey && { rowKey }),
         file,
         line,
         column,
@@ -3600,6 +3605,20 @@ export function createEditorSession(
     wholeLiteral = false,
   ) {
     const restrictions = snapshot.sourceCapabilities;
+    const row = restrictions?.row;
+    if (
+      wholeLiteral &&
+      row &&
+      snapshot.stagedMode &&
+      row.key === target.rowKey &&
+      row.text === target.text &&
+      !snapshot.hasDraft
+    ) {
+      staged.stageMany([
+        { edit: { ...selectedEdit(target), change: { type: 'text', value, row } } },
+      ]);
+      return;
+    }
     if (restrictions?.blocked.text && (wholeLiteral || restrictions.scope === 'shared'))
       throw new Error(translate(restrictions.blocked.text));
     const mirror =

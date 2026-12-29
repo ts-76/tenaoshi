@@ -1,6 +1,7 @@
 import { projectHealthJapanese } from './project-health-messages.js';
 
 export const japanese: Readonly<Record<string, string>> = {
+  'Use Staged mode to review one keyed row.': 'ステージモードでキーに対応する1件を確認できます。',
   Class: 'クラス',
   Style: 'スタイル',
   Move: '移動',

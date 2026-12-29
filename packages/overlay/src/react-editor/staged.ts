@@ -50,7 +50,7 @@ export interface StagedEdit {
         };
       }
     | { type: 'append-class'; value: string }
-    | { type: 'text'; value: string; wholeLiteral?: boolean };
+    | { type: 'text'; value: string; wholeLiteral?: boolean; row?: { key: string; text: string } };
 }
 
 export interface PreviewTarget {

@@ -5,6 +5,7 @@ import {
   motionPresets,
   writeTailwindMotion,
 } from './tailwind-motion.js';
+import { vueRow } from '@tenaoshi/adapter-vue';
 import { inspectMotion, writeMotion } from './css-motion.js';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -408,7 +409,7 @@ export class MutationService {
         }
         if (latest.digest === op.expectedDigest) proposed.push(op);
         else if (op.change.cvaTarget) block('dependency', source.file);
-        else if (strict) block('overlap', source.file);
+        else if (strict || op.change.row) block('overlap', source.file);
         else if (!reason) {
           const match = matchStagedTarget(source.file, source.before, latest.before, op);
           if (typeof match === 'string') block(match, source.file);
@@ -1135,6 +1136,7 @@ export class MutationService {
     file: string,
     target: { line: number; column: number; expectedDigest: string },
     owners?: unknown,
+    rowKey?: string,
   ): StyleSources {
     const { line, column, expectedDigest } = target;
     const { digest, sources } = this.inspectSource(
@@ -1178,10 +1180,15 @@ export class MutationService {
             file: path.resolve(path.dirname(canonical), ref.importPath),
           }));
         const refusal = adapterWriteRefusal(selection, project);
+        const capabilities = refusal
+          ? blockedSource(refusal)
+          : sourceCapabilities(writer, info, selection.adapter === 'solid');
+        if (writer.syntax === 'vue' && capabilities.scope === 'shared' && rowKey) {
+          const row = vueRow(code, line, column, rowKey);
+          if (row) capabilities.row = { key: rowKey, text: row.text };
+        }
         const sources: Omit<StyleSources, 'digest'> = {
-          capabilities: refusal
-            ? blockedSource(refusal)
-            : sourceCapabilities(writer, info, selection.adapter === 'solid'),
+          capabilities,
           tailwind: {
             available,
             version: theme.version,
@@ -1878,6 +1885,11 @@ export class MutationService {
           'The source review has expired. Review the draft again.',
         );
       checkCheckout();
+      if (
+        operations.some((op) => op.change.row !== undefined) &&
+        (!reviewed || operations.length !== 1 || !/\.vue$/i.test(operations[0].filePath))
+      )
+        throw new Error('UNSUPPORTED_OPERATION: Review and approve one keyed Vue row at a time.');
       if (!reviewed && operations.some((op) => op.change.cvaTarget))
         throw new SourceError(
           'STALE_DIGEST',

@@ -624,3 +624,44 @@ test.each([
     expect(f.history.getState()).toEqual(history);
   },
 );
+
+const rows = '[{"id":"a","text":"First"},{"id":"b","text":"Second"}]';
+const keyed = (data: string) =>
+  `<template><ul><li v-for='row in ${data}' :key="row.id" :data-row-key="row.id">{{ row.text }}</li></ul></template>`;
+const rowChange = { type: 'text', row: { key: 'b', text: 'Second' }, value: 'Edited' } as const;
+test('a keyed Vue row needs review, an unchanged source and a matching literal', async () => {
+  const source = keyed(rows);
+  const f = project('List.vue', source);
+  const op = f.op('List.vue', '<li', rowChange);
+  const caps = f.service.inspectStyleSources('List.vue', op, undefined, 'b').capabilities!;
+  expect(caps.row).toEqual(rowChange.row);
+  expect(caps.blocked.delete).toBeTruthy();
+  expect((await f.service.execute('direct', [op])).success).toBe(false);
+  const draft = f.service.beginStaged();
+  f.service.captureStaged(draft, [op]);
+  const { reviewed } = f.service.reviewStaged(draft, [op]);
+  expect(reviewed).toBeDefined();
+  f.add('List.vue', source + '\n');
+  expect((await f.service.execute('stale', [op], reviewed)).success).toBe(false);
+  expect(f.read()).toBe(source + '\n');
+  expect(f.history.getState().stack).toHaveLength(0);
+  f.add('List.vue', source);
+  expect((await f.service.execute('approved', [op], reviewed)).success).toBe(true);
+  expect(f.read()).toBe(source.replace('Second', 'Edited'));
+  expect((await f.service.restoreHistory('undo', f.history, 'undo')).success).toBe(true);
+  expect(f.read()).toBe(source);
+});
+test.each([
+  keyed(rows.replace('"a"', '"b"')),
+  keyed('rows'),
+  keyed(rows.replace('"Second"', 'getText()')),
+  keyed(rows).replace(':key="row.id"', ':key="index"'),
+  keyed(rows).replace('row.text', 'row.text + suffix'),
+  keyed(rows).replace('Second', 'Other'),
+])('refuses an unproven row in %s', async (source) => {
+  const f = project('List.vue', source);
+  const op = f.op('List.vue', '<li', rowChange);
+  expect((await f.service.preview([op])).success).toBe(false);
+  expect(f.read()).toBe(source);
+  expect(f.history.getState().stack).toHaveLength(0);
+});

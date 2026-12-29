@@ -138,6 +138,7 @@ export interface SourceCapabilities {
   scope: 'single' | 'shared';
   /** The single authored segment, without adjacent interpolations. */
   literalText?: string;
+  row?: { key: string; text: string };
   blocked: Partial<Record<SourceAction, string>>;
 }
 

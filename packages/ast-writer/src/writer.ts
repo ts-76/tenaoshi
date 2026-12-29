@@ -1794,6 +1794,7 @@ export interface JSXMutation extends MutationScope {
       scope?: string;
       layoutPosition?: string;
       wholeLiteral?: boolean;
+      row?: { key: string; text: string };
       removeEmptyAttribute?: boolean;
       /** Edit one cva variant option instead of the element's own classes. */
       variant?: VariantOption;

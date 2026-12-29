@@ -922,7 +922,15 @@ function SelectionSummary({
           snapshot.sourceCapabilities?.scope === 'shared'
         }
       />
-      {snapshot.sourceCapabilities?.scope === 'shared' && blocked?.text ? (
+      {snapshot.sourceCapabilities?.row &&
+      snapshot.sourceCapabilities.row.key === selection.rowKey &&
+      snapshot.sourceCapabilities.row.text === selection.text ? (
+        snapshot.stagedMode ? (
+          <TextRow {...context} disabled={context.disabled || snapshot.hasDraft} />
+        ) : (
+          <p className="panel-message">{t('Use Staged mode to review one keyed row.')}</p>
+        )
+      ) : snapshot.sourceCapabilities?.scope === 'shared' && blocked?.text ? (
         <p className="panel-message">{t(blocked.text)}</p>
       ) : blocked && Object.keys(blocked).length > 0 ? (
         <details className="panel-message">

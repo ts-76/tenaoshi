@@ -121,6 +121,7 @@ export interface Selection {
   text?: string;
   textEditable: boolean;
   applicationText?: boolean;
+  rowKey?: string;
   sharedInstances: number;
 }
 

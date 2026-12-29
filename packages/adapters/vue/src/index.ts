@@ -209,3 +209,121 @@ export function listVueElements(code: string): { line: number; column: number }[
   if (ast) walk(ast);
   return result;
 }
+
+// A deliberately small data language: the array is the v-for expression
+// itself. No scope lookup, script execution, aliases or runtime ordering.
+export function vueRow(code: string, line: number, column: number, key: string) {
+  if (typeof key !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(key)) return;
+  const { descriptor, errors } = parse(code);
+  if (
+    errors.length ||
+    !descriptor.template?.ast ||
+    descriptor.template.src ||
+    descriptor.template.lang
+  )
+    return;
+  let nodes = descriptor.template.ast.children;
+  while (true) {
+    const node = nodes.find(
+      (n) =>
+        n.type === 1 &&
+        (n.loc.start.line < line || (n.loc.start.line === line && n.loc.start.column <= column)) &&
+        (n.loc.end.line > line || (n.loc.end.line === line && n.loc.end.column > column)),
+    );
+    if (node?.type !== 1 || node.tagType !== 0) return;
+    if (node.loc.start.line !== line || node.loc.start.column !== column) {
+      if (node.props.some((p) => p.type !== 6)) return;
+      nodes = node.children;
+      continue;
+    }
+    const child = node.children[0];
+    if (
+      node.children.length !== 1 ||
+      child.type !== 5 ||
+      child.content.loc.source.trim() !== 'row.text' ||
+      node.props.length !== 3
+    )
+      return;
+    let array;
+    const bindings = new Set<string>();
+    for (const prop of node.props) {
+      if (prop.type !== 7 || prop.modifiers.length || !prop.exp) return;
+      if (prop.name === 'for' && !prop.arg) array = prop.exp.loc;
+      else if (
+        prop.name === 'bind' &&
+        prop.arg?.type === 4 &&
+        prop.arg.isStatic &&
+        prop.exp.loc.source === 'row.id'
+      )
+        bindings.add(prop.arg.content);
+      else return;
+    }
+    if (
+      !array ||
+      !bindings.has('key') ||
+      !bindings.has('data-row-key') ||
+      code[array.start.offset - 1] !== "'"
+    )
+      return;
+    const prefix = /^row\s+in\s+/.exec(array.source)?.[0];
+    if (!prefix || array.source.length > 32768 || /[<>&']/.test(array.source)) return;
+    const raw = array.source.slice(prefix.length);
+    // Require canonical JSON so duplicate fields and computed keys cannot
+    // disappear during parsing. The offset comes from the serialized prefix.
+    let rows;
+    try {
+      rows = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    if (!Array.isArray(rows) || JSON.stringify(rows) !== raw) return;
+    const seen = new Set<string>();
+    let result;
+    let offset = array.start.offset + prefix.length + 1;
+    for (const item of rows) {
+      if (
+        !item ||
+        Object.keys(item).join() !== 'id,text' ||
+        typeof item.id !== 'string' ||
+        !/^[A-Za-z0-9_-]{1,64}$/.test(item.id) ||
+        seen.has(item.id) ||
+        typeof item.text !== 'string' ||
+        !item.text ||
+        item.text.trim() !== item.text
+      )
+        return;
+      seen.add(item.id);
+      const serialized = JSON.stringify(item);
+      if (item.id === key) {
+        const end = offset + serialized.length - 1;
+        result = { text: item.text, start: end - JSON.stringify(item.text).length, end };
+      }
+      offset += serialized.length + 1;
+    }
+    return result;
+  }
+}
+
+export function editVueRow(
+  code: string,
+  line: number,
+  column: number,
+  key: string,
+  previous: string,
+  value: string,
+) {
+  const row = vueRow(code, line, column, key);
+  if (
+    !row ||
+    row.text !== previous ||
+    typeof value !== 'string' ||
+    !value ||
+    value.trim() !== value ||
+    /[<>&']/.test(value)
+  )
+    throw new Error('UNSUPPORTED_OPERATION: Choose one unchanged keyed row with plain text.');
+  const next = replace(code, row.start, row.end, JSON.stringify(value));
+  if (vueRow(next, line, column, key)?.text !== value)
+    throw new Error('UNSUPPORTED_OPERATION: The row key could not be verified.');
+  return next;
+}

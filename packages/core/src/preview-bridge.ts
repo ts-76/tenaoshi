@@ -1158,6 +1158,7 @@ export function tenaoshiBridge(
         applicationText:
           (el instanceof HTMLElement && el.isContentEditable) ||
           !!el.closest('input, textarea, select, [role~="textbox"]'),
+        rowKey: el.getAttribute('data-row-key'),
         textContent: getElementTextContent(el),
       },
       '*',

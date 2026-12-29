@@ -11,6 +11,7 @@ import {
   type TailwindTheme,
 } from '@tenaoshi/core';
 import {
+  editVueRow,
   listVueElements,
   vueStructurePath,
   repeatedVueElement,
@@ -227,6 +228,12 @@ export function transformTemplateBatch(
     }
     if (checkHTML && !checkHTML(line, column))
       throw new Error('UNSUPPORTED_OPERATION: ' + htmlRepairReason);
+    if (change.row !== undefined) {
+      if (syntax !== 'vue' || change.type !== 'text' || !change.row || edits.length !== 1)
+        throw new Error('UNSUPPORTED_OPERATION: Review one keyed Vue row at a time.');
+      code = editVueRow(code, line, column, change.row.key, change.row.text, change.value);
+      continue;
+    }
     if (writer.repeated(source, line, column))
       throw new Error('UNSUPPORTED_OPERATION: ' + sharedSourceReason);
     // A dynamic style can override the proposed utility or external rule.
