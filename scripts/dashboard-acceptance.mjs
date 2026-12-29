@@ -53,6 +53,7 @@ import {
 import { configureRoutes, checkRoutes } from './dashboard/roots.mjs';
 import { projectRoutesFixture, checkProjectRoutes } from './dashboard/project-routes.mjs';
 import { callerFixture, checkCaller } from './dashboard/caller.mjs';
+import { classFixture, checkClasses } from './dashboard/shared-classes.mjs';
 import { batchFixture, checkBatch } from './dashboard/component-batch.mjs';
 import { mixedFixture, checkMixed } from './dashboard/mixed-text.mjs';
 const engines = { chromium, firefox, webkit };
@@ -67,6 +68,7 @@ const scoped = mode === '--scoped';
 const setup = mode === '--setup';
 const projectRoutes = mode === '--project-routes';
 const dynamic = new Map([
+  ['--shared-classes', { fixture: classFixture, check: checkClasses }],
   ['--component-batch', { fixture: batchFixture, check: checkBatch }],
   ['--mixed-text', { fixture: mixedFixture, check: checkMixed }],
   ['--caller', { fixture: callerFixture, check: checkCaller }],
@@ -88,6 +90,7 @@ if (manual && requested.length !== 1) throw new Error('Pass --manual followed by
 function supportedApps() {
   const routed = ['next', 'nuxt', 'sveltekit', 'solidstart'];
   const templates = ['vue', 'svelte', 'solid', 'astro'];
+  if (mode === '--shared-classes') return ['solid'];
   if (mode === '--mixed-text') return ['astro', 'solid'];
   if (mode === '--caller') return ['vue', 'svelte'];
   if (projectRoutes) return ['vue', 'solid', 'astro'];
