@@ -262,10 +262,15 @@ export function diagnose(directory: string, target?: ViteTarget) {
     return result('review', 'Check that package.json is readable and contains a JSON object.');
   }
   const astro = !!deps.astro;
-  if (deps.nuxt || deps['@sveltejs/kit'])
+  if (deps.nuxt)
     return result(
       'review',
-      'Check the host integration manually. Verify the Vite plugin order, project root and separate editor process.',
+      'Nuxt: keep srcDir. Check vite.plugins, editor: false, an absolute projectRoot matching the CLI directory and the app:mounted hook. See scripts/dashboard/apps/nuxt. Run pnpm exec tenaoshi <app-port> separately.',
+    );
+  if (deps['@sveltejs/kit'])
+    return result(
+      'review',
+      'SvelteKit: check editor: false before sveltekit(), app.html and the navigation hooks in +layout.svelte. See scripts/dashboard/apps/sveltekit. Run pnpm exec tenaoshi <app-port> separately.',
     );
   if (!deps.next && !astro && !deps.vite && !deps['vite-plus'])
     return result(
@@ -317,7 +322,7 @@ export function diagnose(directory: string, target?: ViteTarget) {
   if (deps.next) {
     return result(
       'review',
-      'Next.js App Router: check tenaoshi/next-loader, the layout and PreviewReady against examples/next-app. Use next dev --webpack and pnpm exec tenaoshi <app-port>.',
+      'Next.js App Router: check tenaoshi/next-loader, the layout and PreviewReady against examples/next-app. Check the startup banner for next dev --turbopack or use next dev --webpack. Run pnpm exec tenaoshi <app-port> separately.',
     );
   }
   const { frameworks } = detectProjectAdapters(root);
