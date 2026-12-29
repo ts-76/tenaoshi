@@ -29,6 +29,7 @@ import {
 import { withServers } from './dashboard/servers.mjs';
 import { verifyDashboard } from './dashboard/verify.mjs';
 
+import { setupFixture } from './dashboard/framework-setup.mjs';
 import { checkComponentStyles, componentStylesFixture } from './dashboard/component-styles.mjs';
 import { dynamicClassesFixture, checkDynamicClasses } from './dashboard/dynamic-classes.mjs';
 import {
@@ -63,7 +64,8 @@ const requested = process.argv.slice(2);
 const mode = requested[0]?.startsWith('--') ? requested.shift() : undefined;
 const manual = mode === '--manual';
 const upstream = mode === '--upstream';
-const routes = mode === '--base' || mode === '--layout';
+const frameworkSetup = mode === '--framework-setup';
+const routes = frameworkSetup || mode === '--base' || mode === '--layout';
 const lifecycle = mode?.match(/^--island-(idle|media|only)$/)?.[1];
 const scoped = mode === '--scoped';
 const setup = mode === '--setup';
@@ -100,6 +102,7 @@ function supportedApps() {
   if (mode === '--mixed-text') return ['astro', 'solid'];
   if (mode === '--caller') return ['vue', 'svelte'];
   if (projectRoutes) return ['vue', 'solid', 'astro'];
+  if (frameworkSetup) return ['next'];
   if (routes) return routed;
   if (scoped || mode === '--component-batch') return ['vue', 'svelte', 'astro'];
   if (lifecycle || mode === '--island-styles')
@@ -116,7 +119,7 @@ if (names.some((name) => !supported.includes(name)))
   throw new Error('Expected one or more of ' + supported.join(', '));
 
 function variants(app) {
-  if (compat && app.name === 'next') return [app, { ...app, turbo: true }];
+  if ((compat || frameworkSetup) && app.name === 'next') return [app, { ...app, turbo: true }];
   if (compat && app.name === 'nuxt') return [{ ...app, srcDir: 'app' }];
   if (projectRoutes && app.name === 'solid')
     return [
@@ -247,7 +250,8 @@ async function runChecks(projects) {
       if (project.pageStylesheet) usePageStylesheet(project);
       if (project.mixed) project.target = useMixedComponent(project);
       if (project.island) islandFixture(project);
-      if (routes) configureRoutes(project, mode);
+      if (frameworkSetup) setupFixture(project);
+      else if (routes) configureRoutes(project, mode);
       else if (upstream) upstreamFixture(project, root);
       else if (scoped) componentStylesFixture(project);
       else if (dynamic) dynamic.fixture(project);
