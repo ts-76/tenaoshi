@@ -73,6 +73,7 @@ test('distinguishes Pages Router from an App Router needing manual checks', () =
   project('next');
   expect(diagnose(root).status).toBe('unsupported');
   write('src/app/layout.jsx', '');
+  expect(diagnose(root).message).toContain('--turbopack');
   expect(diagnose(root)).toMatchObject({
     status: 'review',
     message: expect.stringContaining('--webpack'),
@@ -386,4 +387,15 @@ test('does not offer the React automatic setup in mixed JSX or host configs', ()
     expect(setup(root).ok).toBe(false);
     expect(read()).toBe('export default {}');
   }
+});
+
+test.each([
+  ['nuxt', 'projectRoot'],
+  ['@sveltejs/kit', '+layout.svelte'],
+])('requests manual verification of %s host setup', (name, requirement) => {
+  write('package.json', JSON.stringify({ devDependencies: { [name]: '*' } }));
+  const result = diagnose(root);
+  expect(result.status).toBe('review');
+  expect(result.message).toContain(requirement);
+  expect(result.message).toContain('tenaoshi <app-port>');
 });
