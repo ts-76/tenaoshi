@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { expect } from 'playwright/test';
+import { verifyKitRoutes } from './kit-routes.mjs';
 import { projects } from './shared/projects.js';
 
 const title = 'プロジェクト概要';
@@ -54,7 +55,8 @@ export async function verifyDashboard(project, page, url, editor) {
       errors.push(message.text());
   });
   page.setDefaultTimeout(15000);
-  if (project.srcDir) {
+  const routed = project.srcDir || name === 'sveltekit';
+  if (routed) {
     const html = await (await page.request.get(url)).text();
     assert.ok(html.includes('data-source="' + key + ':'));
     assert.match(html, /<html[^>]*data-tenaoshi-defer/);
@@ -101,8 +103,8 @@ export async function verifyDashboard(project, page, url, editor) {
     );
   }
   await openEditor();
-  if (project.srcDir) assert.equal(await h1.evaluate(() => location.pathname), '/');
-  if (name === 'next' || project.srcDir) {
+  if (routed) assert.equal(await h1.evaluate(() => location.pathname), '/');
+  if (name === 'next' || routed) {
     assert.equal(await h1.evaluate(() => window.__tenaoshiHydrated), true);
     await checkRevision(h1, target);
   }
@@ -157,7 +159,7 @@ export async function verifyDashboard(project, page, url, editor) {
   await expect(field).toHaveValue(replacement);
   await button('Apply text').click();
   await expect(h1).toHaveText(replacement, { timeout: 15000 });
-  if (name === 'next' || project.srcDir) await checkRevision(h1, target);
+  if (name === 'next' || routed) await checkRevision(h1, target);
   if (project.mixed) {
     await expect(h1).toHaveAttribute('data-tenaoshi-selected');
     await expect(field).toHaveValue(replacement);
@@ -313,6 +315,17 @@ export async function verifyDashboard(project, page, url, editor) {
       writeFileSync(file, source);
     }
     console.log(name, 'PASS: external change blocked approval');
+  }
+  if (name === 'sveltekit') {
+    await openEditor();
+    await verifyKitRoutes({
+      page,
+      frame,
+      button,
+      field,
+      original,
+      readSources: () => sources(project),
+    });
   }
   if (name === 'astro-react') {
     await openEditor();
