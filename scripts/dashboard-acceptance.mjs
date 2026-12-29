@@ -17,6 +17,7 @@ import { verifyDashboard } from './dashboard/verify.mjs';
 
 import { dynamicFixture, checkDynamic } from './dashboard/dynamic.mjs';
 import { installPacked, upstreamFixture, checkUpstream } from './dashboard/upstream.mjs';
+import { islandFixture, checkIslands } from './dashboard/islands.mjs';
 const requested = process.argv.slice(2);
 const upstream = requested[0] === '--upstream';
 const dynamic = upstream || requested[0] === '--dynamic';
@@ -91,6 +92,7 @@ try {
       }
       if (project.pageStylesheet) usePageStylesheet(project);
       if (project.mixed) project.target = useMixedComponent(project);
+      if (project.island) islandFixture(project);
       if (upstream) upstreamFixture(project, root);
       else if (dynamic) dynamicFixture(project);
       else if (!project.cli) verifySetup(project);
@@ -101,12 +103,15 @@ try {
           viewport: { width: 1560, height: 960 },
         });
         try {
-          await (upstream ? checkUpstream : dynamic ? checkDynamic : verifyDashboard)(
-            project,
-            page,
-            url,
-            editor,
-          );
+          await (
+            project.island
+              ? checkIslands
+              : upstream
+                ? checkUpstream
+                : dynamic
+                  ? checkDynamic
+                  : verifyDashboard
+          )(project, page, url, editor);
         } finally {
           await page.close();
         }

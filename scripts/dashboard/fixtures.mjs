@@ -11,6 +11,9 @@ export const setups = {
   vue: { ui: 'vue', extension: 'vue' },
   svelte: { ui: 'svelte', extension: 'svelte' },
   astro: { extension: 'astro' },
+  'astro-vue': { island: 'vue' },
+  'astro-svelte': { island: 'svelte' },
+  'astro-solid': { island: 'jsx' },
   'astro-react': { extension: 'astro' },
   solid: { ui: 'solid', extension: 'jsx' },
   solidstart: { ui: 'solid', extension: 'jsx', cli: true },
@@ -34,6 +37,7 @@ export function prepare(root, names) {
       filter: (file) =>
         !/(?:^|[\\/])(?:node_modules|\.[^\\/]+|tenaoshi-components\.json)$/.test(file),
     });
+    if (setups[name].island) return { name, app, src, island: setups[name].island };
     if (name === 'nuxt') return { name, app, cli };
     // Keep the shared App.jsx distinct from SolidStart's app.jsx on macOS.
     const board = name === 'solidstart' ? join(src, 'board') : src;

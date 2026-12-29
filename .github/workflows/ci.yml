@@ -113,7 +113,22 @@ jobs:
       fail-fast: false
       matrix:
         app:
-          [react, vue, svelte, astro, astro-react, solid, html, next, nuxt, sveltekit, solidstart]
+          [
+            react,
+            vue,
+            svelte,
+            astro,
+            astro-react,
+            astro-vue,
+            astro-svelte,
+            astro-solid,
+            solid,
+            html,
+            next,
+            nuxt,
+            sveltekit,
+            solidstart,
+          ]
     steps:
       - uses: actions/checkout@v7
 

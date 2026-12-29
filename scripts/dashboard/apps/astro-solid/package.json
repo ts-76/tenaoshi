@@ -1,0 +1,10 @@
+{
+  "name": "studio-astro-solid",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@astrojs/solid-js": "7.1.6",
+    "astro": "7.5.1",
+    "solid-js": "1.9.21"
+  }
+}

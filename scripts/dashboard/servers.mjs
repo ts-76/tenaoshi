@@ -91,17 +91,16 @@ export async function withServers({ app, name, cli, turbo }, signal, check) {
   }
   try {
     const port = await availablePort();
-    const entry =
-      {
-        next: 'next/dist/bin/next',
-        nuxt: 'nuxt/bin/nuxt.mjs',
-        astro: 'astro/bin/astro.mjs',
-        'astro-react': 'astro/bin/astro.mjs',
-      }[name] ?? 'vite/bin/vite.js';
+    const entry = name.startsWith('astro')
+      ? 'astro/bin/astro.mjs'
+      : ({
+          next: 'next/dist/bin/next',
+          nuxt: 'nuxt/bin/nuxt.mjs',
+        }[name] ?? 'vite/bin/vite.js');
     const flags =
       name === 'next'
         ? ['dev', turbo ? '--turbopack' : '--webpack', '--hostname', host]
-        : ['astro', 'astro-react', 'nuxt'].includes(name)
+        : name.startsWith('astro') || name === 'nuxt'
           ? ['dev', '--host', host]
           : ['--host', host, '--strictPort'];
     const banner = await start(

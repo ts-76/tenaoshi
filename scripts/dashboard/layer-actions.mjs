@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { expect } from 'playwright/test';
 
-export async function moveInside(page, from, to) {
+export async function moveInside(page, from, to, allowed = true) {
   const grip = from.locator('.layer-grip');
   await grip.scrollIntoViewIfNeeded();
   await to.scrollIntoViewIfNeeded();
@@ -12,7 +12,8 @@ export async function moveInside(page, from, to) {
   await page.mouse.down();
   try {
     await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 5 });
-    await expect(to).toHaveAttribute('data-drop', 'inside');
+    if (allowed) await expect(to).toHaveAttribute('data-drop', 'inside');
+    else await expect(to).not.toHaveAttribute('data-drop', /.+/);
   } finally {
     await page.mouse.up();
   }

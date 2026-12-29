@@ -20,8 +20,7 @@ export function verifySetup({ app, name }) {
 }
 
 export function verifyProduction({ app, name }) {
-  const entry =
-    name === 'astro' || name === 'astro-react' ? 'astro/bin/astro.mjs' : 'vite/bin/vite.js';
+  const entry = name.startsWith('astro') ? 'astro/bin/astro.mjs' : 'vite/bin/vite.js';
   execFileSync(process.execPath, [join(app, 'node_modules', entry), 'build'], {
     cwd: app,
     stdio: 'inherit',
