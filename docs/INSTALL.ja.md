@@ -156,7 +156,7 @@ export default defineConfig({
 
 Vue・Svelte・Astro・HTML の構造変更は、同じ静的な範囲内に限ります。表やスクリプトの隣にある HTML のヘッダーでも、原本と DOM の親子関係が一意なら編集できます。範囲のルートの削除や、範囲をまたぐ移動はできません。
 
-Vue・Svelte・Astro・HTML では、静的な見出しにクラスを追加し、外部の `style.css` で幅を変更しました。Nuxt は全3構成で初期表示の `style.css` と遷移先の `details.css` を個別に確認しました。コンポーネント内の scoped CSS や Island 内のスタイル変更は未検証です。HTML でブラウザーの補正により同じ開始タグから複数の要素ができた場合など、位置が曖昧な編集は拒否します。
+Vue・Svelte・Astro・HTML では、静的な見出しにクラスを追加し、外部の `style.css` で幅を変更しました。Nuxt は全3構成で初期表示の `style.css` と遷移先の `details.css` を個別に確認しました。Vue の `<style scoped>`、Svelte・Astro の `<style>` では、[コンポーネント内の既存ルール](DASHBOARD.md#component-styles)を選んで幅を変更できます。Island 内のスタイル変更は未検証です。HTML でブラウザーの補正により同じ開始タグから複数の要素ができた場合など、位置が曖昧な編集は拒否します。
 
 Solid・SolidStart の構造変更は、同じファイルにある静的な要素のまとまりの中で、通常フローのまま行います。絶対配置での挿入やコンポーネント境界をまたぐ移動は対象外です。
 
@@ -167,6 +167,7 @@ Vue・Svelte・React・Solid・SolidStart の一覧を 1 件に絞っても、�
 ### 開発版の追加検証
 
 - **動的な表示**。Vue・Svelte は補間に隣接する固定文言が1か所なら、その文言だけを編集できます。Astro・Solid は文言全体が固定のときに限ります。動的なクラスやスタイルの式は保護し、上書きの可能性がある CSS は保存しません。
+- **クラスと幅**。Vue・Svelte・Astro・Solid では、[動的なクラス名が特定できる場合](DASHBOARD.md#dynamic-bindings)に、重複しない固定クラスを追加・変更できます。固定クラスが1つで、ほかの属性が色を切り替える条件式だけなら、外部 CSS の既存の `width` を変更できます。幅も動的な場合や保存先が曖昧な場合は保存できません。
 - **一覧の1件**。[Vue・Svelte の例](DASHBOARD.md#one-row) のように同じファイル内の JSON 配列と一意のキー、表示中の文字列が一致した場合に限り、Staged モードで1件の文言を変更できます。レビュー画面で対象のデータを確認してください。重複キー、外部データ、計算値、ほかの繰り返し構文は拒否します。
 - **公開サンプル**。Vue・Svelte・Solid・Astro の[固定した公開例](DASHBOARD.md#public-starters) に配布用パッケージを導入し、文言・クラス・CSS の保存と Undo を確認しました。見出しの削除ができたのは Solid の例です。他の3例では静的な編集範囲を越えるため拒否しました。
 - **サブパス配信**。アプリ側の設定に合わせ、ローカル CLI の編集用 URL に Next.js・SvelteKit は `?previewPath=/board`、Nuxt・SolidStart は `?previewPath=/board/` を付けます。SolidStart で `appRoot: 'client'` を指定する場合はプラグインにも `solidStartAppRoot: 'client'` を渡します。[独自配置と配信パス](DASHBOARD.md#routes-and-production) は別々に確認しました。

@@ -49,8 +49,7 @@ the template and stylesheet before applying. Select the new rule, change Width t
 315px and check that only the stylesheet changes. The [test](../scripts/dashboard/template-styles.mjs)
 checks selection, computed width, the authored class and the exact files after both
 saves and both Undo steps. Generated scoping classes stay out of the source.
-These checks cover ordinary CSS. Edits inside scoped style blocks and Island styles
-are unverified. See [template limits](TEMPLATE-EDITING.md).
+These checks cover external CSS. See [component styles](#component-styles) for scoped rules and [template limits](TEMPLATE-EDITING.md) for editing constraints. Island styles remain unverified.
 Preview checks wait for the live DOM to reflect saved source, including hosts that reload the page.
 A `configured` diagnosis alone says nothing about editability.
 
@@ -206,18 +205,37 @@ reordering, moving and deletion in these mixed components are covered by
 - The baseline uses separate Vue, Svelte and Astro headers. HTML keeps its table and script in the same document, outside the [static structure subset](TEMPLATE-EDITING.md#static-structure-editing).
 - The results below are for the development checkout on macOS 27.2.1, 2026-12-29. They cover the named configurations only. Other server engines, deployment targets, custom render helpers and arbitrary source roots remain unverified.
 
+## Component styles
+
+Run `vp run test:dashboard --scoped`. Select the heading in Staged mode, choose
+`.sample` in the component file under **Edit styles in**, and change Width from
+153px to 245px. The [fixture](../scripts/dashboard/component-styles.mjs) checks
+the diff, computed width, Undo and a conflicting edit during review. An external
+`.sample` rule must stay unchanged.
+
+Vue requires `<style scoped>`. Svelte and Astro use their default scoped `<style>`.
+The editor matches a Vite development stylesheet to the same component and
+block index. It accepts existing plain CSS declarations on a simple class
+or tag selector. It refuses ambiguous rules, media queries and preprocessors.
+Generated scope identifiers never belong in the saved selector.
+
 ## Dynamic bindings
 
 Run `vp run test:dashboard --dynamic`. In [these fixtures](../scripts/dashboard/dynamic.mjs) the editor changes Board to Plan, toggles state in Preview, then undoes the edit. The saved file must differ only at the literal. Astro toggles a DOM class in a client script. Its frontmatter expression is server-rendered.
 
-| Selected element                        | Text                                    | Class and CSS                                                                                                                        |
-| --------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Vue `:class` and `:style`               | One fixed segment next to `{{ … }}`     | Keep the bound class and style in source                                                                                             |
-| Svelte `class:active` and `style:width` | One fixed segment next to an expression | No style write with the dynamic style present. With only a class directive, a distinct literal token is allowed in transaction tests |
-| Astro `class:list` and style expression | Whole literal only                      | Bound attributes protected                                                                                                           |
-| Solid `classList` and signal            | Whole literal only                      | Computed class and style edits protected                                                                                             |
+| Selected element                        | Text                                    | Class and CSS                            |
+| --------------------------------------- | --------------------------------------- | ---------------------------------------- |
+| Vue `:class` and `:style`               | One fixed segment next to `{{ … }}`     | Keep the bound class and style in source |
+| Svelte `class:active` and `style:width` | One fixed segment next to an expression | No style write with a bound width        |
+| Astro `class:list` and style expression | Whole literal only                      | Bound attributes protected               |
+| Solid `classList` and signal            | Whole literal only                      | Computed class and style edits protected |
 
-The plain CSS cases in the main table still require an unambiguous destination. No attempt is made to prove disjoint CSS properties within dynamic style objects. Spreads, several candidate text segments and changed revisions can block a write. The [transaction tests](../src/__tests__/template-scope.test.ts) check rejection without history changes.
+Two additional Chromium checks use separate fixtures for Vue, Svelte, Astro and Solid. In Preview, toggle the state before saving, after applying the staged diff and after Undo. Astro toggles the DOM with a client script. Its frontmatter runs on the server.
+
+- Run [`vp run test:dashboard --dynamic-classes`](../scripts/dashboard/dynamic-classes.mjs). Choose **New class in style.css**. The editor adds a fixed class beside Vue `:class`, Svelte `class:active`, Astro `class:list` or Solid `classList`. Use literal object keys such as `{ active: on }` for class maps. In Solid, place `class` first. Dynamic names stay reserved even when inactive. Overlapping tokens, computed keys and spreads block the edit.
+- Run [`vp run test:dashboard --dynamic-styles`](../scripts/dashboard/dynamic-styles.mjs). Choose the existing `.dynamic-title` rule in `style.css`. Change Width from 180px to 240px. Only an existing base `width` in ordinary external CSS is eligible. The element has one fixed class and a conditional color, with no other attributes. Use `{ color: on ? 'red' : 'blue' }` or Svelte `style:color={on ? 'red' : 'blue'}`. The color stays in source. Dynamic widths, computed keys, spreads, competing width declarations and changes to the destination block the edit.
+
+The [class](../src/__tests__/dynamic-classes.test.ts) and [style](../src/__tests__/dynamic-color.test.ts) transaction tests cover rejected edits and revision conflicts.
 
 ### One row
 
