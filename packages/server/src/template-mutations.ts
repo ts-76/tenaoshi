@@ -1,5 +1,5 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
-import { editTemplateStructure } from './template-structure.js';
+import { editTemplateStructure, type StructurePath } from './template-structure.js';
 import { layoutStyles, updateClassString, type JSXMutation } from '@tenaoshi/ast-writer';
 import {
   camelToKebab,
@@ -42,6 +42,7 @@ type Edit = Pick<JSXMutation, 'line' | 'column' | 'change'>;
 /** How one template language finds an element by the position of its opening tag and rewrites it. */
 export interface TemplateWriter {
   label: string;
+  structurePath?: StructurePath;
   repeated(code: string, line: number, column: number): boolean;
   list(code: string): { line: number; column: number }[];
   readClass(code: string, line: number, column: number): string | null;
@@ -198,7 +199,7 @@ export function transformTemplateBatch(
       ['insert', 'delete', 'reorder-sibling', 'reparent'].includes(change.type),
     )
   )
-    return editTemplateStructure(source, edits, writer.label, writer.list);
+    return editTemplateStructure(source, edits, writer.label, writer.list, writer.structurePath);
   const before = writer.list(source);
   let code = source;
   // Later positions first: an edit never moves a target that is still to come.

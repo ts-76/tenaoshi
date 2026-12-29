@@ -97,7 +97,7 @@ export function sourceWriterFor(file: string): SourceWriter {
           [line - 1]?.slice(column - 1)
           .match(/^<([\w:.-]+)/)?.[1] ?? 'layer';
       return {
-        ...templateStructureAt(code, writer.label, writer.list, line, column),
+        ...templateStructureAt(code, writer.label, writer.list, line, column, writer.structurePath),
         repeated: writer.repeated(code, line, column),
         classEditable,
         textEditable,
