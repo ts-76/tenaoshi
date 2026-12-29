@@ -43,28 +43,30 @@ export interface SourceWriter {
   ): ReturnType<typeof transformJSXBatch>;
 }
 
-const jsxWriter: SourceWriter = {
-  syntax: 'jsx',
-  inspectInlineStyles,
-  inspectClasses(code, line, column) {
-    const info = inspectJsxClasses(code, line, column);
-    return {
-      ...info,
-      insertable:
-        /^[a-z]/.test(info.tag) &&
-        !/^(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/.test(
-          info.tag,
-        ),
-      classProperties: (theme) => tailwindClassProperties(code, line, column, theme),
-    };
-  },
-  transform: transformJSXBatch,
-};
+function jsxWriter(attribute: 'className' | 'class'): SourceWriter {
+  return {
+    syntax: 'jsx',
+    inspectInlineStyles: (code, line, column) => inspectInlineStyles(code, line, column, attribute),
+    inspectClasses(code, line, column) {
+      const info = inspectJsxClasses(code, line, column, attribute);
+      return {
+        ...info,
+        insertable:
+          /^[a-z]/.test(info.tag) &&
+          !/^(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/.test(
+            info.tag,
+          ),
+        classProperties: (theme) => tailwindClassProperties(code, line, column, theme, attribute),
+      };
+    },
+    transform: (source, edits, options) => transformJSXBatch(source, edits, options, attribute),
+  };
+}
 
-export function sourceWriterFor(file: string): SourceWriter {
+export function sourceWriterFor(file: string, solid = false): SourceWriter {
   const syntax = sourceSyntax(file);
   if (!syntax) throw new Error('UNSUPPORTED_OPERATION: Unsupported source file type.');
-  if (syntax === 'jsx') return jsxWriter;
+  if (syntax === 'jsx') return jsxWriter(solid ? 'class' : 'className');
   const writer = templateWriters[syntax];
   return {
     syntax,
@@ -152,11 +154,9 @@ export function sourceCapabilities(
   if (!info.directChild)
     blocked.delete = blocked.move = jsx ? 'Select a direct JSX child.' : staticStructureReason;
   if (solid) {
-    blocked.class =
-      blocked.style =
-      blocked.delete =
-      blocked.move =
-        'Solid JSX only supports text edits and in-flow text insertion.';
+    if (!info.classEditable) blocked.style = blocked.class;
+    blocked.delete = blocked.move =
+      'Solid JSX only supports in-flow text insertion for structure edits.';
   }
   return { scope: 'single', blocked };
 }

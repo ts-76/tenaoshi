@@ -116,16 +116,19 @@ export function selectSourceAdapter(
   return { adapter: 'jsx', reason: 'syntax-only' };
 }
 
-// The legacy JSX path supports basic text operations in standalone Solid projects.
-// Do not use it to infer a Solid writer in a mixed or unidentified JSX runtime.
+// A file directive can disambiguate a mixed project, but cannot install a runtime.
 export function adapterWriteRefusal(
   selection: AdapterSelection,
   project: ProjectAdapters,
 ): string | undefined {
+  // A root tsconfig may describe just one workspace in a mixed app.
   if (
     selection.adapter === 'solid' &&
-    (!project.frameworks.includes('solid') || project.frameworks.includes('react'))
-  ) {
+    selection.reason === 'config' &&
+    project.frameworks.includes('react')
+  )
+    return 'Ambiguous JSX runtime. Set @jsxImportSource in this file.';
+  if (selection.adapter === 'solid' && !project.frameworks.includes('solid')) {
     return 'Solid JSX editing requires an unambiguous Solid project.';
   }
   if (selection.adapter !== null) return;

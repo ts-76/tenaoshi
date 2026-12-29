@@ -6,6 +6,7 @@ import * as t from '@babel/types';
 import { parse as recastParse } from 'recast';
 import { printTsx, tsxParser } from './tsx-parser.js';
 import { mutateStructure, structuralKinds, type StructuralChange } from './structure.js';
+import { solidDynamicContext, solidStaticClass } from './solid.js';
 import { mutateProp } from './props.js';
 import { layoutStyles } from './layout.js';
 import {
@@ -1180,8 +1181,12 @@ export function tailwindClassProperties(
   return result;
 }
 
-function repeatedJsxElement(path: NodePath<t.JSXOpeningElement> | NodePath<t.JSXElement>) {
+function repeatedJsxElement(
+  path: NodePath<t.JSXOpeningElement> | NodePath<t.JSXElement>,
+  attribute: ClassAttribute,
+) {
   return !!path.findParent(({ node }) => {
+    if (attribute === 'class' && solidDynamicContext(node)) return true;
     if (t.isLoop(node)) return true;
     if (t.isJSXElement(node)) return t.isJSXIdentifier(node.openingElement.name, { name: 'For' });
     if (!t.isCallExpression(node) && !t.isOptionalCallExpression(node)) return false;
@@ -1254,10 +1259,10 @@ export function inspectJsxClasses(
       if (start?.line !== line || start.column + 1 !== column) return;
       const element = path.parentPath;
       if (t.isJSXElement(element.node)) {
-        repeated = repeatedJsxElement(path);
+        repeated = repeatedJsxElement(path, attribute);
         try {
           classLiteral(getStaticAttribute(path.node, attribute, path.scope));
-          classEditable = true;
+          classEditable = attribute !== 'class' || solidStaticClass(path.node);
         } catch {
           // A property-specific edit may still target a static part of an expression.
         }
@@ -1892,8 +1897,11 @@ export function transformJSXBatch(
     noScope: !needsScope,
     JSXElement(path: NodePath<t.JSXElement>) {
       const selected = targetSet.has(path.node);
+      if (selected && attribute === 'class' && solidDynamicContext(path.node))
+        throw new Error('UNSUPPORTED_OPERATION: Choose an intrinsic Solid JSX element.');
       if (selected && needsScope) scopes.set(path.node, path.scope);
-      if ((selected || structural.length) && repeatedJsxElement(path)) repeated.add(path.node);
+      if ((selected || structural.length) && repeatedJsxElement(path, attribute))
+        repeated.add(path.node);
     },
   });
   const stylexEdits = new Map<t.ObjectProperty, Set<string>>();
@@ -1905,6 +1913,15 @@ export function transformJSXBatch(
       pseudoState: op.pseudoState ?? op.change.pseudoState,
       authoringRepresentation: op.authoringRepresentation ?? op.change.authoringRepresentation,
     };
+    if (
+      attribute === 'class' &&
+      change.type !== 'text' &&
+      change.type !== 'insert' &&
+      !solidStaticClass(targets[index].openingElement)
+    )
+      throw new Error(
+        'UNSUPPORTED_OPERATION: Solid JSX requires a static class without classList or spreads.',
+      );
     const variants = mutationVariants(change, [...theme.breakpoints.keys()]);
     if (variants.length && !['class', 'multi-class', 'style', 'layout'].includes(change.type)) {
       throw new Error('UNSUPPORTED_OPERATION: This style scope needs an authored stylesheet.');
@@ -2079,7 +2096,10 @@ export function transformJSXBatch(
       case 'text':
         if (typeof change.value !== 'string')
           throw new Error('INVALID_OPERATION: Text must be a string.');
-        if (change.wholeLiteral && !hasWholeLiteralText(targets[index])) {
+        if (
+          (attribute === 'class' || change.wholeLiteral) &&
+          !hasWholeLiteralText(targets[index])
+        ) {
           throw new Error(
             'UNSUPPORTED_OPERATION: Only text authored as one literal can be edited here.',
           );

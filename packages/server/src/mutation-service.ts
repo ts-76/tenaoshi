@@ -117,11 +117,16 @@ export interface MutationOperation extends Pick<
   change: JSXMutation['change'];
 }
 
-// Keep the standalone Solid text path without rewriting existing attributes
-// using React conventions. Positioned insertion can also restyle the parent.
-function supportsSolidTextEdit(change: MutationOperation['change']) {
-  if (change.cvaTarget) return false;
-  if (change.type === 'text') return true;
+// Allow literal classes and plain stylesheet insertion. Positioned layers
+// can restyle the parent, and module or variant edits use React bindings.
+function supportsSolidEdit(op: MutationOperation) {
+  const { change } = op;
+  const representation = op.authoringRepresentation ?? change.authoringRepresentation;
+  if (change.cvaTarget || change.variant || representation === 'inline') return false;
+  if (change.type === 'text' || change.type === 'append-class' || change.type === 'multi-class')
+    return true;
+  if (change.type === 'class') return !!change.property;
+  if (change.type === 'style') return representation === 'tailwind';
   return (
     change.type === 'insert' &&
     change.elementType === 'text' &&
@@ -984,7 +989,17 @@ export class MutationService {
       (code, digest, canonical) => {
         if (digest !== target?.expectedDigest)
           throw new SourceError('STALE_DIGEST', 'Reload the source and select the layer again.');
-        return sourceWriterFor(canonical).inspectInlineStyles(code, target.line, target.column);
+        const selection = selectSourceAdapter(
+          canonical,
+          code,
+          detectProjectAdapters(this.projectRoot),
+          this.options.jsxFramework,
+        );
+        return sourceWriterFor(canonical, selection.adapter === 'solid').inspectInlineStyles(
+          code,
+          target.line,
+          target.column,
+        );
       },
     );
   }
@@ -1141,11 +1156,14 @@ export class MutationService {
             return minWidth !== null && Number.isFinite(minWidth) ? [{ name, minWidth }] : [];
           })
           .sort((a, b) => a.minWidth - b.minWidth);
-        const writer = sourceWriterFor(canonical);
-        const jsx = writer.syntax === 'jsx';
+        const project = detectProjectAdapters(this.projectRoot);
+        const selection = selectSourceAdapter(canonical, code, project, this.options.jsxFramework);
+        const writer = sourceWriterFor(canonical, selection.adapter === 'solid');
+        const jsx = writer.syntax === 'jsx' && selection.adapter !== 'solid';
         const info = writer.inspectClasses(code, line, column);
         const { staticClasses, usedClasses: used, tag } = info;
-        const stylesheets = jsx ? this.stylesheetCandidates(canonical, info.imports, used) : [];
+        const stylesheets =
+          writer.syntax === 'jsx' ? this.stylesheetCandidates(canonical, info.imports, used) : [];
         const modules = jsx ? cssModuleSources(code, line, column) : [];
         const moduleKeys = modules
           .filter((ref) => ref.editable && !ref.conditional)
@@ -1153,8 +1171,6 @@ export class MutationService {
             name: ref.local,
             file: path.resolve(path.dirname(canonical), ref.importPath),
           }));
-        const project = detectProjectAdapters(this.projectRoot);
-        const selection = selectSourceAdapter(canonical, code, project, this.options.jsxFramework);
         const refusal = adapterWriteRefusal(selection, project);
         const sources: Omit<StyleSources, 'digest'> = {
           capabilities: refusal
@@ -1524,6 +1540,7 @@ export class MutationService {
     const cvaEdits = restorationContents
       ? new Map()
       : this.prepareCvaEdits(operations, targets, buffers, originals);
+    const solidFiles = new Set<string>();
     // Stamps and previews can outlive a config change. Recheck the whole batch,
     // including any external cva definition, before persisting any file.
     // Undo/redo restores exact snapshots and never selects a JSX writer.
@@ -1540,15 +1557,14 @@ export class MutationService {
         );
         const refusal = adapterWriteRefusal(selection, project);
         if (refusal) throw new Error('UNSUPPORTED_OPERATION: ' + refusal);
+        if (selection.adapter === 'solid') solidFiles.add(buffer.file);
         if (
           selection.adapter === 'solid' &&
           (cvaEdits.has(buffer.file) ||
-            operations.some(
-              ({ change }, index) => targets[index] === buffer && !supportsSolidTextEdit(change),
-            ))
+            operations.some((op, index) => targets[index] === buffer && !supportsSolidEdit(op)))
         ) {
           throw new Error(
-            'UNSUPPORTED_OPERATION: Solid JSX only supports text edits and in-flow text insertion.',
+            'UNSUPPORTED_OPERATION: Solid JSX supports static text, class edits and in-flow text insertion.',
           );
         }
       }
@@ -1665,7 +1681,7 @@ export class MutationService {
         }
       }
       const theme = this.options.theme?.() ?? loadTailwindTheme(this.projectRoot);
-      const writer = sourceWriterFor(buffer.file);
+      const writer = sourceWriterFor(buffer.file, solidFiles.has(buffer.file));
       const structureStyles: SourceWriterOptions['structureStyles'] = (
         op,
         tag,
