@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { expect } from 'playwright/test';
@@ -67,6 +68,15 @@ export async function verifyTemplateStyles({
     [css]: original[css].replace('@media', '.' + className + ' {\n  width: 240px;\n}\n@media'),
   };
   assert.deepEqual(readSources(), added);
+  if (key.endsWith('.astro')) {
+    // The staged preview can show the new width before Astro reloads the page.
+    await expect(h1).toHaveAttribute(
+      'data-source-revision',
+      createHash('sha256').update(added[key]).digest('hex'),
+      { timeout: 15000 },
+    );
+    await expect(h1).toHaveAttribute('data-tenaoshi-selected');
+  }
   await h1.click();
   await destination.click();
   await page
