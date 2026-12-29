@@ -7,6 +7,7 @@ assert.match(DIGEST, /^[a-f0-9]{128}$/);
 const registry = 'https://registry.npmjs.org';
 const invocation = `https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/`;
 const deadline = Date.now() + 600000;
+let lastLatest = 'not observed';
 
 async function read(path, format = 'json') {
   const url = new URL(path, registry);
@@ -22,13 +23,14 @@ async function read(path, format = 'json') {
 
 async function verify() {
   const metadata = await read('/' + PACKAGE);
+  if (metadata) lastLatest = metadata['dist-tags']?.latest ?? 'missing';
   const record = metadata?.versions?.[VERSION];
   if (!record) return false;
   assert.equal(record.name, PACKAGE);
   assert.equal(record.version, VERSION);
   const { integrity, tarball, attestations } = record.dist;
   assert.equal(integrity, 'sha512-' + Buffer.from(DIGEST, 'hex').toString('base64'));
-  if (metadata['dist-tags'].latest !== VERSION || !attestations?.url) return false;
+  if (lastLatest !== VERSION || !attestations?.url) return false;
   const proof = await read(attestations.url);
   const provenance = proof?.attestations.find(
     (a) => a.predicateType === 'https://slsa.dev/provenance/v1',
@@ -64,7 +66,9 @@ for (let wait = 5000; ; wait = Math.min(30000, wait * 2)) {
   }
   const remaining = deadline - Date.now();
   if (remaining <= 0)
-    throw new Error('Registry not ready. Re-run only the failed verification job.');
+    throw new Error(
+      `Registry verification timed out for ${PACKAGE}. Expected latest: ${VERSION}. Last observed latest: ${lastLatest}. Check the tag before retrying only the failed verification job.`,
+    );
   console.log('Waiting for registry metadata, attestations or archive');
   await delay(Math.min(wait, remaining));
 }
