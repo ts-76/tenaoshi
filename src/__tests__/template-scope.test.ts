@@ -1,3 +1,4 @@
+import { message } from '../../packages/overlay/src/react-editor/language.js';
 import { afterEach, expect, test } from 'vite-plus/test';
 import { mkdtempSync, realpathSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -299,4 +300,95 @@ test('a dynamic Astro expression refuses the whole batch including a valid JSX e
   expect(result.error).toContain('UNSUPPORTED_OPERATION');
   expect([f.read(), f.read('Page.astro')]).toEqual([jsx, astro]);
   expect(f.history.getState().stack).toEqual([]);
+});
+
+test.each([
+  [
+    'Rows.vue',
+    '<template><main><section v-for="item in items"><span>Row</span></section></main></template>',
+  ],
+  ['Rows.svelte', '<main>{#each items as item}<span>Row</span>{/each}</main>'],
+  ['Rows.astro', '<main>{items.map(item => <span>Row</span>)}</main>'],
+  [
+    'Rows.jsx',
+    'const App = () => <main>{[1].map(item => <section><span>Row</span></section>)}</main>',
+  ],
+  ['Rows.tsx', 'const App = () => <main><For each={items}>{item => <span>Row</span>}</For></main>'],
+])('%s protects a shared literal even with only one visible row', async (file, source) => {
+  const f = project(file, source);
+  const edit = f.op(file, '<span', { type: 'text', value: 'Changed' });
+  const caps = f.service.inspectStyleSources(file, edit).capabilities!;
+  expect(caps.scope).toBe('shared');
+  expect(Object.keys(caps.blocked).sort()).toEqual([
+    'class',
+    'delete',
+    'insert',
+    'move',
+    'style',
+    'text',
+  ]);
+  for (const reason of Object.values(caps.blocked)) {
+    expect(message('ja', reason)).toMatch(/共有/);
+    expect(message('en', reason)).toMatch(/multiple rows/);
+  }
+  for (const operation of [
+    edit,
+    f.op(file, '<span', { type: 'class', property: 'padding', value: 16 }),
+  ]) {
+    const result = await f.service.execute('save', [operation]);
+    expect(result.error).toContain('UNSUPPORTED_OPERATION');
+    expect(f.read()).toBe(source);
+    expect(f.history.getState().stack).toEqual([]);
+  }
+});
+
+test('a previously single target cannot be saved after it becomes shared', async () => {
+  const file = 'Card.jsx';
+  const f = project(file, 'const App = () => <main><span>Title</span></main>');
+  const edit = f.op(file, '<span', { type: 'text', value: 'New' });
+  expect(f.service.inspectStyleSources(file, edit).capabilities).toEqual({
+    scope: 'single',
+    blocked: {},
+  });
+  const updated = 'const App = () => rows.map(row => <span>Title</span>)';
+  f.add(file, updated);
+  expect((await f.service.execute('save', [edit])).error).toContain('STALE_DIGEST');
+  expect(
+    f.service.inspectStyleSources(file, f.op(file, '<span', edit.change)).capabilities?.scope,
+  ).toBe('shared');
+  expect(f.read()).toBe(updated);
+  expect(f.history.getState().stack).toEqual([]);
+});
+
+test('expressions cannot be replaced by whole literals', async () => {
+  const file = 'Card.jsx';
+  const source = 'const App = () => <main><span className={name}>{name}</span></main>';
+  const f = project(file, source);
+  const edit = f.op(file, '<span', { type: 'text', value: 'New', wholeLiteral: true });
+  const blocked = f.service.inspectStyleSources(file, edit).capabilities!.blocked;
+  expect(blocked.text).toBeTruthy();
+  expect(blocked.class).toBeTruthy();
+  expect(blocked.delete).toBeUndefined();
+  expect((await f.service.execute('save', [edit])).success).toBe(false);
+  expect(f.read()).toBe(source);
+  expect(f.history.getState().stack).toEqual([]);
+});
+
+test('complex HTML keeps literal edits independent of structural restrictions', async () => {
+  const file = 'Page.html';
+  const source =
+    '<main><header><h1>Title</h1></header><table><tbody></tbody></table><script>const items = []</script></main>';
+  const f = project(file, source);
+  const edit = f.op(file, '<h1', { type: 'text', value: 'Updated' });
+  const caps = f.service.inspectStyleSources(file, edit).capabilities!;
+  expect(caps.scope).toBe('single');
+  expect(caps.blocked.text).toBeUndefined();
+  expect(caps.blocked.delete).toBeTruthy();
+  expect(message('ja', caps.blocked.delete!)).toContain('終了タグ');
+  const del = f.op(file, '<header', { type: 'delete' });
+  expect(f.service.inspectStyleSources(file, del).capabilities!.blocked.insert).toBeTruthy();
+  expect((await f.service.execute('delete', [del])).success).toBe(false);
+  expect(f.history.getState().stack).toEqual([]);
+  expect((await f.service.execute('save', [edit])).success).toBe(true);
+  expect(f.read()).toBe(source.replace('Title', 'Updated'));
 });

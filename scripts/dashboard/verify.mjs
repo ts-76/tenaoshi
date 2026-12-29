@@ -53,7 +53,7 @@ export async function verifyDashboard(project, page, url, editor) {
   });
   page.setDefaultTimeout(15000);
   await filterProjects(page, url);
-  console.log(name, 'PASS: filtering and search; individual repeated-row edits not tested');
+  console.log(name, 'PASS: filtering and search');
 
   const frame = page.frameLocator('iframe[title="App preview"]');
   const header = frame.locator('header#overview');
@@ -76,6 +76,23 @@ export async function verifyDashboard(project, page, url, editor) {
     }
   }
   await openEditor();
+  if (['react', 'vue', 'svelte', 'solid'].includes(name)) {
+    await button('Preview').click();
+    await frame.getByRole('textbox', { name: 'プロジェクト名で検索' }).fill('ウェブ');
+    const row = frame.locator('tbody tr:visible b');
+    await expect(row).toHaveText([projects[0].name]);
+    await button('Select').click();
+    await row.click();
+    await expect(row).toHaveAttribute('data-tenaoshi-selected');
+    await expect(page.locator('.selection-summary')).toContainText(
+      'This source can render multiple rows.',
+    );
+    await page.keyboard.press('Delete');
+    await expect(row).toHaveText(projects[0].name);
+    await expect(undo).toBeDisabled();
+    assert.deepEqual(sources(project), original);
+    console.log(name, 'PASS: repeated-row warning and Delete protection');
+  }
   const stamp = await h1.getAttribute('data-source');
   const match = stamp?.match(/^(.+?):(\d+):(\d+)(?::[a-f0-9]{8})?$/);
   assert.ok(match, 'Missing heading source position: ' + stamp);
