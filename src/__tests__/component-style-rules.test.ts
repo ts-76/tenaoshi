@@ -128,3 +128,56 @@ test('checks the element, block, file and declaration again at save time', async
   expect(readFileSync(other, 'utf8')).toBe(code);
   expect(history.getState().stack).toHaveLength(0);
 });
+
+test.each(['vue', 'svelte', 'astro'])(
+  '%s checks all component edits against the original before persistence',
+  async (ext) => {
+    const { file, code, op, service, ref, read, history } = fixture(
+      ext,
+      (ext === 'vue' ? block : block.replace(' scoped', '')).replace(
+        '</style>',
+        ' h1 { width: 140px; }</style>',
+      ),
+    );
+    const text = {
+      ...op,
+      operationId: 'title',
+      column: ref.column,
+      change: { type: 'text', value: 'Longer title' },
+    };
+    const other = {
+      ...op,
+      operationId: 'other',
+      change: { type: 'css-rule', value: { ...op.change.value, selector: 'h1', value: '81px' } },
+    };
+    for (const bad of [
+      { ...op, operationId: 'duplicate' },
+      { ...other, change: { type: 'css-rule', value: { ...other.change.value, selector: 'h3' } } },
+      { ...text, operationId: 'other-text' },
+    ]) {
+      expect((await service.execute('reject-' + bad.operationId, [text, op, bad])).success).toBe(
+        false,
+      );
+      expect(read()).toBe(code);
+      expect(history.getState().stack).toHaveLength(0);
+    }
+    const ops = [text, op, other];
+    const draft = service.beginStaged();
+    service.captureStaged(draft, ops);
+    const { reviewed } = service.reviewStaged(draft, ops);
+    expect(reviewed).toBeDefined();
+    writeFileSync(file, code + ' ');
+    expect((await service.execute('conflict', ops, reviewed)).success).toBe(false);
+    expect(read()).toBe(code + ' ');
+    expect(history.getState().stack).toHaveLength(0);
+    writeFileSync(file, code);
+    const saved = await service.execute('save', ops, reviewed);
+    expect(saved.success, saved.error).toBe(true);
+    expect(read()).toBe(
+      code.replace('🍎見出し', 'Longer title').replace('120px', '241px').replace('140px', '81px'),
+    );
+    expect(history.getState().stack).toHaveLength(1);
+    expect((await service.restoreHistory('undo', history, 'undo')).success).toBe(true);
+    expect(read()).toBe(code);
+  },
+);
