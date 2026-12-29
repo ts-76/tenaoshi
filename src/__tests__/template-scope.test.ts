@@ -887,3 +887,57 @@ test.each([
   expect((await f.service.execute('blocked', [op])).success).toBe(false);
   expect(f.read()).toBe(source);
 });
+
+test.each(['astro', 'jsx'])(
+  '%s verifies displayed edges before editing one adjacent literal',
+  async (ext) => {
+    const file = 'List.' + ext;
+    const astro = ext === 'astro';
+    const prefix = astro
+      ? '---\nconst count=7;\n---\n'
+      : "import {createSignal} from 'solid-js';const [count]=createSignal(7);export default ()=>";
+    const expression = astro ? '{count}' : '{count()}';
+    const comment = astro ? '<!--keep-->' : '{/*keep*/}';
+    for (const suffix of [false, true]) {
+      const body = suffix ? expression + comment + ' Score' : 'Score ' + comment + expression;
+      const code = prefix + '<h1>' + body + '</h1>';
+      const f = project(file, code);
+      const op = f.op(file, '<h1', {
+        type: 'text',
+        value: 'Total',
+        wholeLiteral: true,
+        renderedText: suffix ? '7 Score' : 'Score 7',
+      });
+      expect(f.service.inspectStyleSources(file, op).capabilities).toMatchObject({
+        literalText: 'Score',
+        mixedText: true,
+        literalEdge: suffix ? 'end' : 'start',
+      });
+      for (const renderedText of [undefined, 'Other 7', 'Score Score']) {
+        expect(
+          (await f.service.preview([{ ...op, change: { ...op.change, renderedText } }])).success,
+        ).toBe(false);
+        expect(f.read()).toBe(code);
+      }
+      const draft = f.service.beginStaged();
+      f.service.captureStaged(draft, [op]);
+      const { reviewed } = f.service.reviewStaged(draft, [op]);
+      expect(reviewed).toBeDefined();
+      f.add(file, code + '\n');
+      expect((await f.service.execute('stale', [op], reviewed)).success).toBe(false);
+      expect(f.history.getState().stack).toHaveLength(0);
+      f.add(file, code);
+      expect((await f.service.execute('save', [op], reviewed)).success).toBe(true);
+      expect(f.read()).toBe(code.replace('Score', 'Total'));
+      expect((await f.service.restoreHistory('undo', f.history, 'undo')).success).toBe(true);
+      expect(f.read()).toBe(code);
+    }
+    for (const body of ['Score ' + expression + ' points', 'Score ' + expression + expression]) {
+      const f = project(file, prefix + '<p>' + body + '</p>');
+      expect(
+        f.service.inspectStyleSources(file, f.op(file, '<p>', { type: 'text' })).capabilities
+          ?.blocked.text,
+      ).toBeTruthy();
+    }
+  },
+);
