@@ -29,28 +29,38 @@ scans production HTML, CSS and JS for editor markers before starting the develop
 `vp run test:consumer` separately installs a packed tarball and exercises the public plugin
 on all six source formats. Its transform checks do not run the six framework dev servers.
 
-| Setup                                                 | Stamp and select         | Text       | Class and style                | Structure            | Preview update                        | Undo            |
-| ----------------------------------------------------- | ------------------------ | ---------- | ------------------------------ | -------------------- | ------------------------------------- | --------------- |
-| `react` 19.3.1                                        | Heading                  | Save       | Generated `className` + CSS    | Insert span          | Yes                                   | Both edits      |
-| `vue` 3.5.48, plugin 5.2.4                            | Heading and shared row   | Static     | Transaction tests              | Static insertion     | Selection restored in mixed SFC       | Both edits      |
-| `svelte` 5.57.2, plugin 5.1.1                         | Heading and shared row   | Static     | Transaction tests              | Static insertion     | Selection restored in mixed component | Both edits      |
-| `astro` 7.5.1                                         | Heading                  | Static     | Transaction tests              | Static insertion     | Yes                                   | Both edits      |
-| `astro-react` 7.5.1, integration 7.1.11, React 19.3.1 | Host and hydrated button | Both files | Host transaction tests         | Host only            | Host and Island                       | All three edits |
-| `solid` 1.9.21, plugin 2.11.17                        | Heading and shared row   | Static     | Generated `class` + width edit | In-flow text only    | JSX and TSX                           | All three edits |
-| `solidstart` 2.2.6, Solid 1.9.21, Vite 8.4.6          | Board and details route  | Static     | Generated `class` + width edit | In-flow text only    | SSR and client navigation             | All edits       |
-| `html`                                                | Heading                  | Static     | Transaction tests              | Refused on this page | Text                                  | Text            |
-| `next` 16.5.1 App Router, React 19.3.1                | Client and Server        | Both       | Generated `className` + width  | Insert span          | webpack and Turbopack                 | All edits       |
-| `nuxt` 4.7.1, Vue 3.5.48, Vite 8.4.6, Nitro 2.14.0    | Three roots              | Static     | Browser unverified             | Static insertion     | SSR, hydration and routing            | Both edits      |
-| `sveltekit` 2.70.4, Svelte 5.57.2, Vite 7.3.8         | Layout and two pages     | Static     | Plain CSS width                | Static insertion     | SSR, hydration and routing            | All edits       |
+| Setup                                                 | Stamp and select         | Text       | Class and style                | Structure            | Preview update                        | Undo       |
+| ----------------------------------------------------- | ------------------------ | ---------- | ------------------------------ | -------------------- | ------------------------------------- | ---------- |
+| `react` 19.3.1                                        | Heading                  | Save       | Generated `className` + CSS    | Insert span          | Yes                                   | Both edits |
+| `vue` 3.5.48, plugin 5.2.4                            | Heading and shared row   | Static     | New class + CSS width          | Static insertion     | Selection restored in mixed SFC       | All edits  |
+| `svelte` 5.57.2, plugin 5.1.1                         | Heading and shared row   | Static     | New class + CSS width          | Static insertion     | Selection restored in mixed component | All edits  |
+| `astro` 7.5.1                                         | Heading                  | Static     | New class + CSS width          | Static insertion     | Yes                                   | All edits  |
+| `astro-react` 7.5.1, integration 7.1.11, React 19.3.1 | Host and hydrated button | Both files | Host class + CSS width         | Host only            | Host and Island                       | All edits  |
+| `solid` 1.9.21, plugin 2.11.17                        | Heading and shared row   | Static     | Generated `class` + width edit | Static in-flow edits | JSX and TSX                           | All edits  |
+| `solidstart` 2.2.6, Solid 1.9.21, Vite 8.4.6          | Board and details route  | Static     | Generated `class` + width edit | Static in-flow edits | SSR and client navigation             | All edits  |
+| `html`                                                | Heading                  | Static     | New class + CSS width          | Refused on this page | Text and styles                       | All edits  |
+| `next` 16.5.1 App Router, React 19.3.1                | Client and Server        | Both       | Generated `className` + width  | Insert span          | webpack and Turbopack                 | All edits  |
+| `nuxt` 4.7.1, Vue 3.5.48, Vite 8.4.6, Nitro 2.14.0    | Three roots              | Static     | Browser unverified             | Static insertion     | SSR, hydration and routing            | Both edits |
+| `sveltekit` 2.70.4, Svelte 5.57.2, Vite 7.3.8         | Layout and two pages     | Static     | Plain CSS width                | Static insertion     | SSR, hydration and routing            | All edits  |
 
-“Transaction tests” exercise source writes and restoration separately from the browser.
-The dashboard has no browser style-save assertion for those cells. See [template tests](TEMPLATE-EDITING.md).
+Run `vp run test:dashboard vue svelte astro astro-react html` to check static heading styles.
+In Staged mode, choose **New class in style.css** and set Width to 240px. Review both
+the template and stylesheet before applying. Select the new rule, change Width to
+315px and check that only the stylesheet changes. The [test](../scripts/dashboard/template-styles.mjs)
+checks selection, computed width, the authored class and the exact files after both
+saves and both Undo steps. Generated scoping classes stay out of the source.
+These checks cover ordinary CSS. Edits inside scoped style blocks and Island styles
+are unverified. See [template limits](TEMPLATE-EDITING.md).
 Preview checks wait for the live DOM to reflect saved source, including hosts that reload the page.
 A `configured` diagnosis alone says nothing about editability.
 
 - Run `vp run test:dashboard solid react`. Both Solid variants insert `class="overview-span"`,
   apply the class in the DOM, resize the layer from 120px to 157px through the stylesheet and
-  undo the resize and insertion separately. React must emit `className`. Run
+  undo the resize and insertion separately. React must emit `className`.
+  In Solid and SolidStart the [structure check](../scripts/dashboard/solid-structure.mjs)
+  adds a frame and child, reorders siblings, drags the heading into the frame,
+  deletes it and undoes each step. Moves stay inside one static JSX subtree.
+  Positioned insertion and moving across dynamic or component boundaries are refused. Run
   `vp test src/__tests__/source-adapters.test.ts` for mixed runtimes and refused writes to
   signal-driven classes, `classList`, spreads and descendants of `For` or `Show`.
 - Run `vp run test:dashboard astro astro-react`. The mixed fixture inserts a `client:load`
@@ -97,7 +107,9 @@ needs no extra server integration. Two details matter for the editor.
 On `/`, the runner changes `プロジェクト概要` to `更新したプロジェクト概要`
 in `src/board/Overview.jsx`, inserts a span with `class="overview-span"` and
 resizes it from 120px to 157px in `src/board/style.css`. On `/details`,
-only `src/routes/details.jsx` changes from `Details` to `More details`.
+the text edit changes only `src/routes/details.jsx` from `Details` to `More details`.
+Both routes import the board stylesheet and exercise the same in-flow structure edits.
+On the details page the nested span is also resized from 120px to 157px.
 Each Undo must restore all files. The text checks also require an unchanged
 browser document and a matching source digest. Deleting a filtered repeated
 row must leave files and history unchanged. The production check scans
@@ -146,7 +158,9 @@ then copies the header into the main component in each temporary app.
 The same file contains the filters, repeated rows and a scoped style.
 The runner requires the heading and the inserted child to be selected
 after their respective hot updates. It also checks the scoped style and
-compares all fixture files after each save and Undo. Class, Tailwind style,
+compares all fixture files after each save and Undo. A stylesheet edit made outside
+the editor during review must block approval and leave the draft out of history.
+The runner repeats the list filters and search after discarding the draft. Tailwind styles,
 reordering, moving and deletion in these mixed components are covered by
 `src/__tests__/template-scope.test.ts` at the transaction level.
 

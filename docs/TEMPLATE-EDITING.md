@@ -13,12 +13,20 @@ source. The project-wide JSX inline scanner skips these template files.
 | Vue    | Native element inside the SFC template        | Component tags get no stamp. Refuse dynamic style bindings and structural changes in v-if and v-for. |
 | Svelte | Native element in markup                      | Leave namespaced tags alone. Refuse dynamic style bindings and structural changes in each blocks.    |
 | Astro  | Native element at the stamped source position | Refuse dynamic style bindings and structural changes inside a map expression.                        |
-| HTML   | Static page in a project without a framework  | A framework mount page gets no stamps. Browser repairs can change parentage.                         |
+| HTML   | Static page in a project without a framework  | A framework mount page gets no stamps. Reject ambiguous positions after HTML parser repairs.         |
 
 Run `vp test src/__tests__/template-scope.test.ts` and the four
 `src/__tests__/<format>-transactions.test.ts` suites for the fixture evidence.
 These are source transactions. They do not establish a one-to-one mapping
 between a live repeated row and a template node.
+
+The [dashboard](DASHBOARD.md#current-coverage) also checks staged class creation
+and external CSS width edits in Chromium. Svelte class directives retain control of
+their own tokens. For example, a static class can be added beside `class:active`,
+but adding `active` itself is refused. For HTML, the server checks the parsed
+source before editing a target. A copied formatting element or a child moved out
+of a table by the parser is unsafe. An implicit `tbody` alone does not block
+a cell edit. This check cannot detect arbitrary DOM changes made by page scripts.
 
 ## Checking a selection
 

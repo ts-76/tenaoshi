@@ -190,6 +190,10 @@ Run `pnpm exec tenaoshi doctor`. For `review`, check the active config for a sin
 
 Start the development server and open the URL printed after `[Tenaoshi] Editor:`. The usual Vite address is `http://127.0.0.1:5173/__tenaoshi/`. In the default local setup, the editor uses a loopback IP and the preview uses `localhost` so they have separate browser origins. The plugin runs during development. Add the generated `tenaoshi-components.json` index to `.gitignore` if you want to keep it local.
 
+In Vue, Svelte, Astro and static HTML, select a static heading and choose **New class in style.css** if the project loads that stylesheet. In Staged mode, review the class and CSS rule together. To resize the heading later, choose that rule and verify that only the CSS changes. The dashboard covers ordinary external CSS. It does not verify scoped style blocks or styles inside Astro Islands.
+
+In Solid and SolidStart, add frames and text in normal flow. Reorder siblings, move a child to a different parent or delete it within the same static JSX subtree. Positioned insertion and moves across components or dynamic expressions are outside this scope.
+
 ## Separate editor process
 
 With the dev server running, run `pnpm exec tenaoshi` from the app directory. This starts the editor on `http://127.0.0.1:7777` by default and proxies the app. It tries the configured app port and then common local ports. Use `pnpm exec tenaoshi 4321` to select an app port explicitly. Set `PORT` to change the editor port. Use `tenaoshiSourceStamping({ editor: false })` to keep source stamping and disable the editor on the Vite server.
