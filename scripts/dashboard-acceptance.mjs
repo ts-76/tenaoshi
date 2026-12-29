@@ -123,8 +123,11 @@ async function runChecks(projects) {
   // macOS Nightly can fail at startup if a user has never opened Firefox.
   const isolated = engine === 'firefox' && process.platform === 'darwin';
   const home = join(root, 'browser-home');
-  if (isolated)
-    mkdirSync(join(home, 'Library/Application Support/Firefox/Profiles'), { recursive: true });
+  // Create these first so macOS does not add deny-delete ACLs to the temporary home.
+  if (isolated) {
+    for (const path of ['Library/Application Support/Firefox/Profiles', 'Documents', 'Downloads'])
+      mkdirSync(join(home, path), { recursive: true });
+  }
   browser = await engines[engine].launch({
     handleSIGINT: false,
     handleSIGTERM: false,
