@@ -23,6 +23,78 @@
   },
   "releases": [
     {
+      "version": "0.3.0",
+      "date": "2026-12-30",
+      "notes": {
+        "security": [
+          {
+            "en": "Update Hono to 4.13.28 and domutils to 4.1.2 to address dependency advisories.",
+            "ja": "依存パッケージのセキュリティ修正を取り込むため、Hono を 4.13.28、domutils を 4.1.2 に更新しました。",
+            "prs": [350]
+          }
+        ],
+        "features": [
+          {
+            "en": "Set up a project with tenaoshi init and follow the first edit through Undo.",
+            "ja": "tenaoshi init でプロジェクトを設定し、初めての編集から取り消しまでをガイドに沿って試せます。",
+            "prs": [263, 276]
+          },
+          {
+            "en": "Check project health and export a local diagnostic report.",
+            "ja": "プロジェクトの状態を確認し、診断レポートを手元に書き出せます。",
+            "prs": [262, 275]
+          },
+          {
+            "en": "Save named workspace layouts per project and find editor commands from the command palette.",
+            "ja": "プロジェクトごとに名前付きのレイアウトを保存できます。コマンドパレットから編集操作を検索できます。",
+            "prs": [264, 273]
+          },
+          {
+            "en": "Browse dependencies in Watch AST and inspect the impact of a change before saving.",
+            "ja": "Watch AST で依存関係をたどり、保存前に変更の影響範囲を確認できます。",
+            "prs": [279, 285]
+          },
+          {
+            "en": "Keep the canvas open while testing the app in live preview.",
+            "ja": "キャンバスを開いたままライブプレビューでアプリを操作できます。",
+            "prs": [284]
+          },
+          {
+            "en": "Compare the running version with npm, review release notes and roll back a CLI update.",
+            "ja": "実行中の版と npm の公開版を比較し、変更履歴を確認できます。CLI で適用した更新を元に戻すこともできます。",
+            "prs": [269, 278, 281]
+          },
+          {
+            "en": "Inspect visual changes to the selection through MCP.",
+            "ja": "MCP から選択した要素の見た目の変化を確認できます。",
+            "prs": [298]
+          }
+        ],
+        "improvements": [
+          {
+            "en": "Review draft conflicts with external edits and see where changes will be written before applying them.",
+            "ja": "外部での編集と下書きの競合を比較し、変更の書き込み先を適用前に確認できます。",
+            "prs": [259, 260, 270]
+          },
+          {
+            "en": "Review changes to shared cva classes across files and use equal spacing guides when dragging layers.",
+            "ja": "複数ファイルで共有する cva クラスの編集内容を確認できます。レイヤーをドラッグすると等間隔の配置ガイドが表示されます。",
+            "prs": [302, 305]
+          },
+          {
+            "en": "Find the selected element at the top of Properties and use the new header and canvas menus.",
+            "ja": "プロパティの先頭に選択中の要素を表示し、ヘッダーとキャンバスの操作をメニューに整理しました。",
+            "prs": [352]
+          },
+          {
+            "en": "Update the parser to Babel 8 and the development toolchain to TypeScript 7.",
+            "ja": "パーサーを Babel 8、開発環境を TypeScript 7 に更新しました。",
+            "prs": [286, 287]
+          }
+        ]
+      }
+    },
+    {
       "version": "0.2.0",
       "date": "2026-12-24",
       "notes": {
