@@ -30,6 +30,7 @@ import {
 } from '@tenaoshi/adapter-astro';
 import {
   listSvelteElements,
+  svelteStructurePath,
   repeatedSvelteElement,
   readSvelteClassAt,
   readSvelteStyleAt,
@@ -74,6 +75,7 @@ export const templateWriters: Record<Exclude<SourceSyntax, 'jsx'>, TemplateWrite
   },
   svelte: {
     label: 'Svelte',
+    structurePath: svelteStructurePath,
     repeated: repeatedSvelteElement,
     list: listSvelteElements,
     readClass: readSvelteClassAt,

@@ -13,6 +13,32 @@ function parseTemplate(code: string) {
   return compiler.parse(code, { modern: true });
 }
 
+/** Only direct children of native markup can share a static edit region.
+ * Do not descend through blocks, snippets, components or directives. */
+export function svelteStructurePath(code: string, offset: number) {
+  const path: { start: number; end: number; tag: string }[] = [];
+  let { nodes } = parseTemplate(code).fragment;
+  while (true) {
+    const node = nodes.find((child) => child.start <= offset && offset < child.end);
+    if (
+      !node ||
+      node.type !== 'RegularElement' ||
+      node.attributes.some(
+        (attr) =>
+          attr.type !== 'Attribute' ||
+          attr.name === 'data-source' ||
+          attr.name === 'slot' ||
+          !Array.isArray(attr.value) ||
+          attr.value.some((part) => part.type !== 'Text'),
+      )
+    )
+      return [];
+    path.push({ start: node.start, end: node.end, tag: node.name });
+    if (node.start === offset) return path;
+    nodes = node.fragment.nodes;
+  }
+}
+
 function elements(code: string, repeatedStarts?: Set<number>): any[] {
   let root: any;
   try {
