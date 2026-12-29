@@ -12,23 +12,15 @@ export function injectPageBridge(page: string, bridgeScript: string, fragment: b
   return page.replace(head, (tag) => `${tag}<script>${bridgeScript}</script>`);
 }
 
-export function injectAstroBridge(stampedCode: string, relativePath: string, bridgeScript: string) {
-  // Astro renders its pages itself and never calls transformIndexHtml, so the bridge goes
-  // into the page or layout that has the <head>. It is added after stamping: the stamps
-  // hold positions in the file on disk. `is:inline` keeps Astro from processing the script.
-
-  const script = `<script is:inline>${bridgeScript}</script>`;
-  if (stampedCode.includes(script)) return stampedCode;
-  const head = /<head(\s[^>]*)?>/;
-  if (head.test(stampedCode)) {
-    stampedCode = stampedCode.replace(head, (tag) => tag + script);
-  } else if (
-    relativePath.startsWith('src/pages/') &&
-    /^\s*<[a-z][a-z0-9]*(?:\s|>)/.test(stampedCode)
-  ) {
-    // Astro supplies the document shell for a standalone native root.
-    // Never prepend markup to frontmatter or inject into reused components.
-    stampedCode = script + stampedCode;
-  }
-  return stampedCode;
+// Only Astro pages own standalone roots. A layout can own the document head.
+// Both anchors precede stamped content, so original coordinates remain valid.
+export function injectAstroBridge(
+  code: string,
+  relativePath: string,
+  bridgeScript: string,
+  { head, root }: { head?: number; root?: number },
+) {
+  const at = head ?? (relativePath.startsWith('src/pages/') ? root : undefined);
+  if (at === undefined || code.includes(bridgeScript)) return code;
+  return code.slice(0, at) + '<script is:inline>' + bridgeScript + '</script>' + code.slice(at);
 }

@@ -221,6 +221,7 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
         if (query && !/^(?:t=\d+|v=[\da-f]+)(?:&(?:t=\d+|v=[\da-f]+))*$/i.test(query)) return null;
         const grammar = sourceSyntax(cleanId);
         if (!grammar || (grammar === 'jsx' && !/\.[jt]sx$/i.test(cleanId))) return null;
+        if (grammar === 'astro' && code.includes(bridgeScript)) return { code, map: null };
         const result = stamp(code, cleanId, 'module');
         if (!result) return null;
         const { syntax, projectFile, map } = result;
@@ -229,7 +230,8 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
           if (output === code) return null;
           if (!options?.ssr) output += hmrInjection;
         }
-        if (syntax === 'astro') output = injectAstroBridge(output, projectFile, bridgeScript);
+        if (syntax === 'astro' && result.page)
+          output = injectAstroBridge(output, projectFile, bridgeScript, result.page);
         return { code: output, map };
       },
     },

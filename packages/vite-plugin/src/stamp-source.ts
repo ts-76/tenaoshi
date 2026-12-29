@@ -1,7 +1,10 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
+import { createHash } from 'node:crypto';
+import { analyzeAstro } from '@tenaoshi/adapter-astro';
 import { relative, resolve } from 'node:path';
 import {
   adapterWriteRefusal,
+  indexSourceLines,
   selectSourceAdapter,
   sourceSyntax,
   stampHTMLTemplate,
@@ -35,6 +38,40 @@ export function stampSource(
   const { sourceAttribute } = config;
   if (syntax === 'jsx') {
     return { syntax, projectFile, ...stampJSX(code, file, sourceAttribute) };
+  }
+  if (syntax === 'astro') {
+    let page: ReturnType<typeof analyzeAstro>;
+    try {
+      page = analyzeAstro(code);
+    } catch {
+      // Leave diagnostics and recovery to Astro when the original is incomplete.
+      return null;
+    }
+    const attributeFile = projectFile.replace(
+      /[&"<>\r\n]/g,
+      (char) => '&#' + char.charCodeAt(0) + ';',
+    );
+    const digest = createHash('sha256').update(code).digest('hex');
+    const { positionAt } = indexSourceLines(code);
+    const parts: string[] = [];
+    let cursor = 0;
+    for (const { start, name, stamp, attributes } of page.entries) {
+      if (
+        !stamp ||
+        attributes.includes(sourceAttribute) ||
+        attributes.includes(sourceAttribute + '-revision')
+      )
+        continue;
+      const { line, column } = positionAt(start);
+      const at = start + 1 + name.length;
+      parts.push(
+        code.slice(cursor, at),
+        ` ${sourceAttribute}="${attributeFile}:${line}:${column}" ${sourceAttribute}-revision="${digest}"`,
+      );
+      cursor = at;
+    }
+    parts.push(code.slice(cursor));
+    return { syntax, projectFile, code: parts.join(''), map: null, page };
   }
   const stamped = stampHTMLTemplate(code, projectFile, sourceAttribute, true);
   return {

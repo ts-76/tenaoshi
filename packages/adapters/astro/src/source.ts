@@ -5,7 +5,14 @@ import type { ParseResult } from '@astrojs/compiler';
 const require = createRequire(import.meta.url);
 type Child = ParseResult['ast']['children'][number];
 type Bound = { start: number; end: number; tag: string };
-type Entry = { start: number; name: string; shared: boolean; stamp: boolean; path?: Bound[] };
+type Entry = {
+  start: number;
+  name: string;
+  shared: boolean;
+  stamp: boolean;
+  attributes: string[];
+  path?: Bound[];
+};
 const metadata = new Set(['head', 'script', 'style', 'title', 'meta', 'base', 'link', 'template']);
 function unsupported(): never {
   throw new Error('UNSUPPORTED_OPERATION: Could not verify the Astro template position.');
@@ -81,6 +88,7 @@ export function analyzeAstro(code: string) {
       start,
       name,
       shared: shared || name === 'slot' || node.attributes.some((a) => a.name === 'slot'),
+      attributes: node.attributes.map((a) => a.name),
       stamp: native && !boundary,
       path,
     });
