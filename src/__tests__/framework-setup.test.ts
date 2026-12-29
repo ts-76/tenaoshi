@@ -1,0 +1,90 @@
+import {
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+  rmSync,
+  symlinkSync,
+  existsSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { afterEach, expect, test } from 'vite-plus/test';
+import { setup } from '../../packages/cli/src/setup.js';
+import { frameworkPlan } from '../../packages/cli/src/framework-setup.js';
+import { applyInitFiles } from '../../packages/cli/src/init-files.js';
+
+const roots: string[] = [];
+afterEach(() => roots.splice(0).forEach((root) => rmSync(root, { force: true, recursive: true })));
+function fixture(dep: string, files: Record<string, string>) {
+  const root = mkdtempSync(join(tmpdir(), 'tenaoshi-framework-'));
+  roots.push(root);
+  const write = (file: string, code: string) => {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), code);
+  };
+  write('package.json', JSON.stringify({ dependencies: { [dep]: '*' } }));
+  for (const [file, code] of Object.entries(files)) write(file, code);
+  return { root, write, read: (file: string) => readFileSync(join(root, file), 'utf8') };
+}
+
+async function exercise(dep: string, files: Record<string, string>) {
+  const f = fixture(dep, files);
+  const plan = frameworkPlan(f.root)!;
+  const before = () => {
+    for (const [file, src] of Object.entries(files)) expect(f.read(file)).toBe(src);
+  };
+  const preview = setup(f.root);
+  expect(preview.message).toContain(plan.hash);
+  before();
+  await expect(
+    applyInitFiles(
+      plan.changes,
+      () => {},
+      async () => {
+        throw Error('install failed');
+      },
+    ),
+  ).rejects.toThrow('install failed');
+  before();
+  for (const { before: file } of plan.changes)
+    if (!file.exists) expect(existsSync(file.path)).toBe(false);
+  const last = Object.keys(files).at(-1)!;
+  const approval = frameworkPlan(f.root)!.hash;
+  f.write(last, files[last] + ' ');
+  expect(setup(f.root, approval).ok).toBe(false);
+  expect(f.read(last)).toBe(files[last] + ' ');
+  f.write(last, files[last]);
+  before();
+  expect(setup(f.root, frameworkPlan(f.root)!.hash).ok).toBe(true);
+  expect(setup(f.root).message).toContain('already present');
+  for (const { before: file, bytes } of plan.changes)
+    expect(readFileSync(file.path)).toEqual(bytes);
+  return f;
+}
+const layout =
+  'export default function Layout({children}){return <html lang="en"><body>{children}</body></html>}';
+test.each(['app', 'src/app'])(
+  'Next keeps %s server layout and client signal separate',
+  async (root) => {
+    const f = await exercise('next', {
+      'next.config.js':
+        "module.exports = {reactStrictMode:true,turbopack:{rules:{'*.svg':{loaders:['svg']}}}}",
+      [root + '/layout.tsx']: layout,
+    });
+    expect(f.read('next.config.js')).toContain('reactStrictMode:true');
+    expect(f.read(root + '/layout.tsx')).toContain('{children}');
+    expect(f.read(root + '/tenaoshi-preview-ready.jsx')).toContain("'use client'");
+  },
+);
+test('refuses dynamic Next configuration and symlinked layout roots without evaluating code', () => {
+  const f = fixture('next', {
+    'next.config.js': "throw Error('never execute'); module.exports = makeConfig()",
+    'app/layout.jsx': layout,
+  });
+  expect(setup(f.root).ok).toBe(false);
+  f.write('next.config.js', 'module.exports = {}');
+  symlinkSync(join(f.root, 'app'), join(f.root, 'src'));
+  expect(setup(f.root).ok).toBe(false);
+  expect(f.read('app/layout.jsx')).toBe(layout);
+});
