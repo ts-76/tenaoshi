@@ -14,6 +14,7 @@ import {
 } from '@tenaoshi/core';
 import { TenaoshiServer } from '@tenaoshi/server';
 import { stampSource } from './stamp-source.js';
+import { isSolidStartPage } from './solid-start.js';
 import { injectPageBridge, injectAstroBridge } from './bridge-output.js';
 
 export { buildBridgeScript } from '@tenaoshi/core';
@@ -234,7 +235,17 @@ export function tenaoshiSourceStamping(
         // virtual scripts, styles, raw assets or compiled template fragments.
         const [cleanId, query, extra] = id.split('?', 3);
         if (extra !== undefined) return null;
-        if (query && !/^(?:t=\d+|v=[\da-f]+)(?:&(?:t=\d+|v=[\da-f]+))*$/i.test(query)) return null;
+        if (query && !/^(?:t=\d+|v=[\da-f]+)(?:&(?:t=\d+|v=[\da-f]+))*$/i.test(query)) {
+          // The route query is safe only before tree shaking and with the
+          // dev server's authoredSource check on the unmodified input.
+          if (
+            !serving ||
+            project.metaFramework !== 'solidstart' ||
+            !project.frameworks.includes('solid') ||
+            !isSolidStartPage(rootDir, cleanId, query)
+          )
+            return null;
+        }
         const grammar = sourceSyntax(cleanId);
         if (!grammar || (grammar === 'jsx' && !/\.[jt]sx$/i.test(cleanId))) return null;
         if (grammar === 'astro' && code.includes(bridgeScript)) return { code, map: null };
