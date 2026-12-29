@@ -36,6 +36,8 @@ import {
   setAstroTextAt,
 } from '@tenaoshi/adapter-astro';
 import {
+  svelteRow,
+  editSvelteRow,
   listSvelteElements,
   svelteStructurePath,
   repeatedSvelteElement,
@@ -91,6 +93,7 @@ export const templateWriters: Record<Exclude<SourceSyntax, 'jsx'>, TemplateWrite
   },
   svelte: {
     label: 'Svelte',
+    row: { read: svelteRow, edit: editSvelteRow },
     structurePath: svelteStructurePath,
     repeated: repeatedSvelteElement,
     list: listSvelteElements,
@@ -235,7 +238,7 @@ export function transformTemplateBatch(
       throw new Error('UNSUPPORTED_OPERATION: ' + htmlRepairReason);
     if (change.row !== undefined) {
       if (!writer.row || change.type !== 'text' || !change.row || edits.length !== 1)
-        throw new Error('UNSUPPORTED_OPERATION: Review one keyed Vue row at a time.');
+        throw new Error('UNSUPPORTED_OPERATION: Review one keyed row at a time.');
       code = writer.row.edit(code, line, column, change.row.key, change.row.text, change.value);
       continue;
     }

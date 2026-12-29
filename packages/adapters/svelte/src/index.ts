@@ -4,6 +4,8 @@
  */
 
 export {
+  svelteRow,
+  editSvelteRow,
   repeatedSvelteElement,
   svelteStructurePath,
   listSvelteElements,

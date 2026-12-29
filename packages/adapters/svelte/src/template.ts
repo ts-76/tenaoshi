@@ -4,7 +4,13 @@
  * of their opening tag in the parsed template, never by a text search.
  */
 import { createRequire } from 'node:module';
-import { formattingWhitespace, indexSourceLines, mergeInlineStyle } from '@tenaoshi/core';
+import {
+  createRowWriter,
+  inlineJsonRow,
+  formattingWhitespace,
+  indexSourceLines,
+  mergeInlineStyle,
+} from '@tenaoshi/core';
 
 const require = createRequire(import.meta.url);
 
@@ -97,6 +103,87 @@ function replace(code: string, start: number, end: number, text: string): string
   }
   return result;
 }
+
+function rowMember(
+  expression: import('svelte/compiler').AST.ExpressionTag['expression'],
+  name: string,
+) {
+  return (
+    expression.type === 'MemberExpression' &&
+    !expression.computed &&
+    !expression.optional &&
+    expression.object.type === 'Identifier' &&
+    expression.object.name === 'row' &&
+    expression.property.type === 'Identifier' &&
+    expression.property.name === name
+  );
+}
+
+// Only a single keyed leaf under static native ancestors has an unambiguous
+// correspondence with this inline array. Never follow variables or run expressions.
+export function svelteRow(code: string, line: number, column: number, key: string) {
+  const offset = indexSourceLines(code).offsetAt(line, column);
+  let { nodes } = parseTemplate(code).fragment;
+  while (true) {
+    const node = nodes.find((child) => child.start <= offset && offset < child.end);
+    if (node?.type === 'RegularElement') {
+      if (
+        node.attributes.some(
+          (attr) =>
+            attr.type !== 'Attribute' ||
+            attr.name === 'slot' ||
+            attr.name === 'data-source' ||
+            !Array.isArray(attr.value) ||
+            attr.value.some((part) => part.type !== 'Text'),
+        )
+      )
+        return;
+      nodes = node.fragment.nodes;
+      continue;
+    }
+    if (
+      node?.type !== 'EachBlock' ||
+      node.expression.type !== 'ArrayExpression' ||
+      node.context?.type !== 'Identifier' ||
+      node.context.name !== 'row' ||
+      !node.key ||
+      !rowMember(node.key, 'id') ||
+      node.index ||
+      node.fallback
+    )
+      return;
+    const items = node.body.nodes.filter((item) => item.type !== 'Text' || item.data.trim());
+    const item = items[0];
+    if (
+      items.length !== 1 ||
+      item?.type !== 'RegularElement' ||
+      item.start !== offset ||
+      !['li', 'span', 'p'].includes(item.name) ||
+      item.attributes.length !== 1 ||
+      item.fragment.nodes.length !== 1
+    )
+      return;
+    const attr = item.attributes[0];
+    const text = item.fragment.nodes[0];
+    if (
+      attr.type !== 'Attribute' ||
+      attr.name !== 'data-row-key' ||
+      attr.value === true ||
+      Array.isArray(attr.value) ||
+      !rowMember(attr.value.expression, 'id') ||
+      text.type !== 'ExpressionTag' ||
+      !rowMember(text.expression, 'text')
+    )
+      return;
+    // Svelte supplies offsets on ESTree expressions, which the base types omit.
+    if (!('start' in node.expression) || !('end' in node.expression)) return;
+    const { start, end } = node.expression;
+    if (typeof start !== 'number' || typeof end !== 'number') return;
+    return inlineJsonRow(code.slice(start, end), start, key);
+  }
+}
+
+export const editSvelteRow = createRowWriter(svelteRow, replace);
 
 /** The literal value of a static attribute; throws when the attribute is dynamic or ambiguous. */
 function staticAttribute(node: any, name: string): { attribute: any; value: string } | null {
