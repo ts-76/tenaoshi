@@ -18,7 +18,7 @@ Each run creates a temporary pnpm workspace with its own [frozen lockfile](../sc
 Only selected apps are installed. The runner copies the [shared sources](../scripts/dashboard/shared)
 into each app and resolves Tenaoshi's public plugin and loader exports from the checkout's build.
 Rebuild after changing Tenaoshi. The runner starts one app at a time on loopback, uses a fresh
-Chromium context for each, stops its servers, and removes the workspace on exit. A failing
+browser context for each (Chromium by default), stops its servers, and removes the workspace on exit. A failing
 configuration reports its name and makes the command fail even if later configurations pass.
 
 ## Current coverage
@@ -66,7 +66,7 @@ A `configured` diagnosis alone says nothing about editability.
 - Run `vp run test:dashboard astro astro-react`. The mixed fixture inserts a `client:load`
   button alongside a static header and a mapped list. The test clicks the hydrated button,
   checks a single bridge and compares changes to `src/pages/index.astro` and `src/Favorite.jsx`
-  separately. Other Island runtimes and hydration directives are unverified.
+  separately. For the other integrations see [Islands](#islands).
 - Run `vp run test:dashboard vue svelte astro astro-react html` for the
   [Layers checks](../scripts/dashboard/template-structure.mjs). Move the heading up
   with Alt+ArrowUp, insert a frame, drag the heading inside it and delete the heading.
@@ -146,10 +146,9 @@ row must leave files and history unchanged. The production check scans
 both the client and SSR bundles for editing code.
 
 The runner repeats the browser checks with `Overview.tsx` and `details.tsx`.
-The app entry points remain JSX. Coverage is limited to the default
-`src/routes/` tree and local SSR. SolidStart 1, other
-router versions, custom roots, deployment adapters and server functions
-are unverified.
+The app entry points remain JSX. TSX coverage is limited to the default
+`src/routes/` tree and local SSR. SolidStart 1, other router versions,
+deployment adapters and server functions are unverified.
 
 ## Original baseline
 
@@ -197,5 +196,111 @@ reordering, moving and deletion in these mixed components are covered by
 ## Limits
 
 - The baseline uses separate Vue, Svelte and Astro headers. HTML keeps its table and script in the same document, outside the [static structure subset](TEMPLATE-EDITING.md#static-structure-editing).
-- The SSR fixtures use local development servers with the default URL base. Custom router bases, alternative server engines, custom private directories and deployment adapters are unverified. Nuxt and SvelteKit production builds are outside these checks.
-- Individual repeated-row edits are refused for detected loops. Custom render helpers, other source roots and browsers other than Chromium are unverified by this comparison.
+- The results below are for the development checkout on macOS 27.2.1, 2026-12-29. They cover the named configurations only. Other server engines, deployment targets, custom render helpers and arbitrary source roots remain unverified.
+
+## Dynamic bindings
+
+Run `vp run test:dashboard --dynamic`. In [these fixtures](../scripts/dashboard/dynamic.mjs) the editor changes Board to Plan, toggles state in Preview, then undoes the edit. The saved file must differ only at the literal. Astro toggles a DOM class in a client script. Its frontmatter expression is server-rendered.
+
+| Selected element                        | Text                                    | Class and CSS                                                                                                                        |
+| --------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Vue `:class` and `:style`               | One fixed segment next to `{{ … }}`     | Keep the bound class and style in source                                                                                             |
+| Svelte `class:active` and `style:width` | One fixed segment next to an expression | No style write with the dynamic style present. With only a class directive, a distinct literal token is allowed in transaction tests |
+| Astro `class:list` and style expression | Whole literal only                      | Bound attributes protected                                                                                                           |
+| Solid `classList` and signal            | Whole literal only                      | Computed class and style edits protected                                                                                             |
+
+The plain CSS cases in the main table still require an unambiguous destination. No attempt is made to prove disjoint CSS properties within dynamic style objects. Spreads, several candidate text segments and changed revisions can block a write. The [transaction tests](../src/__tests__/template-scope.test.ts) check rejection without history changes.
+
+### One row
+
+In the Vue fixture, reverse the displayed order, hide Alpha and select Beta. Use **Staged** mode and review the change to Bravo. Only the string in the inline data changes. Restore the display order and filter, then undo. The accepted example is deliberately narrow.
+
+```text
+<ul><li v-for='row in [{"id":"a","text":"Alpha"},{"id":"b","text":"Beta"}]' :key="row.id" :data-row-key="row.id">{{ row.text }}</li></ul>
+```
+
+Use native static ancestors and exactly these three directives. The single-quoted array is compact canonical JSON with fields `id`, then `text`. IDs must be unique and match `[A-Za-z0-9_-]{1,64}`. Use nonempty trimmed text without `<`, `>`, `&` or single quotes. The visible key and text must match the source. A single reviewed edit cannot be rebased onto changed data. Vue variables, duplicate keys, computed values, Svelte `each`, Astro and React `map`, and Solid `For` have no individual data writer. Filtering a shared row down to one result never authorizes deletion.
+
+## Public starters
+
+`vp run test:dashboard --upstream` installs a packed checkout in a disposable consumer and runs [pinned sources](../scripts/dashboard/upstream.mjs) with the dashboard's locked framework dependencies and plugin order. Network access, curl and tar are required. Sources are fetched into a temporary directory. These are MIT-licensed public examples, with the following adaptations.
+
+| Source                                                                                                           | Original target           | Text, new class, 240px CSS, refresh and Undo | Delete        |
+| ---------------------------------------------------------------------------------------------------------------- | ------------------------- | -------------------------------------------- | ------------- |
+| create-vite 9.4.2 template-vue                                                                                   | components/HelloWorld.vue | Pass                                         | Refused       |
+| create-vite 9.4.2 template-svelte                                                                                | App.svelte                | Pass                                         | Refused       |
+| create-vite 9.4.2 template-solid                                                                                 | App.jsx                   | Pass                                         | Pass and Undo |
+| [Astro basics](https://github.com/withastro/astro/tree/cba07cc288d7621a9d8f49050481e48208170f58/examples/basics) | components/Welcome.astro  | Pass                                         | Refused       |
+
+The runner checks the SHA-512 of the create-vite archive, uses `solid-js/web` for Solid 1.9 and imports an external board.css for Astro. On protected template boundaries the heading and file must remain unchanged with Undo disabled. These checks do not cover third-party production deployments, all upstream dependencies or an arbitrary plugin order.
+
+## Islands
+
+Run `vp run test:dashboard astro-react astro-vue astro-svelte astro-solid`. Astro 7.5.1 and React 19.3.1 use @astrojs/react 7.1.11 with `client:load`. Vue 3.5.48, Svelte 5.57.2 and Solid 1.9.21 use @astrojs/vue 7.1.7, @astrojs/svelte 9.1.7 and @astrojs/solid-js 7.1.6 respectively.
+
+For each of the latter three, the page and two children share a label. Only the page and `client:load` child appear initially. Scrolling to the `client:visible` child lets it hydrate. Each file, line and column, text save, re-selection and Undo is checked separately. Cross-boundary drag is refused. React with delayed hydration, other directives and Island styling remain unverified.
+
+## Routes and production
+
+Run `vp run test:dashboard --base` and `vp run test:dashboard --layout` separately. Append one app name to isolate it. Start the CLI in the project directory. Append the query below to its local editor URL. This is a startup route on the isolated preview origin. Only simple paths with letters, numbers, hyphens and underscores are accepted. No filesystem root is inferred from that route.
+
+| App             | URL case                                                      | Independent layout case                                                            |
+| --------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Next.js webpack | `basePath: '/board'`, `?previewPath=/board`                   | src/app                                                                            |
+| Nuxt            | `app.baseURL: '/board/'`, `?previewPath=/board/`              | srcDir src/ plus all three baseline layouts                                        |
+| SvelteKit       | `kit.paths.base: '/board'`, `?previewPath=/board`             | kit.files.routes set to src/screens                                                |
+| SolidStart      | Vite base /board/, Router base /board, `?previewPath=/board/` | Set both solidStart appRoot and tenaoshiSourceStamping solidStartAppRoot to client |
+
+Keep app links consistent with the configured base. SolidStart needs the trailing slash on the initial request. Use the [fixture settings](../scripts/dashboard/roots.mjs) to reproduce. Chromium checked direct SSR, proxied assets, both headings, saved files, live updates, Undo and client navigation back to the original selection target. A same-name copy must stay unchanged. Combined custom bases and layouts, remote previews and Next Turbopack under a base path are unverified.
+
+`vp run test:dashboard nuxt sveltekit` includes local production builds with the development integrations still configured. Nitro 2.14.0 uses node-server with the default Nuxt app directory. SvelteKit uses @sveltejs/adapter-node 5.5.8. The [scanner](../scripts/dashboard/production.mjs) requires nonempty JS in both client and server trees, checks HTML, CSS and JS outside node_modules, the server entry, both served pages and the navigated DOM for editor markers. Filtering and navigation run against the local production server. Run `vp exec node --test scripts/dashboard/production.test.mjs` for contaminated and empty outputs. Other adapters, presets, CDNs and hosted deployments are unverified.
+
+## Browser checks
+
+Use Playwright 1.65.1 and a fresh context at 1560 × 960. The [compatibility workflow](../.github/workflows/dashboard-compat.yml) runs weekly or on demand. The regular Chromium jobs remain separate.
+
+```sh
+vp exec playwright install firefox webkit
+TENAOSHI_DASHBOARD_BROWSER=firefox vp run test:dashboard react vue svelte astro solid sveltekit
+TENAOSHI_DASHBOARD_BROWSER=webkit vp run test:dashboard react vue svelte astro solid sveltekit
+```
+
+On 2026-12-29 Firefox 159.0 and Playwright WebKit 27.2 each passed all nine configurations on macOS 27.2.1 with Node.js 24.24.0. The nine cases are React, two Vue and two Svelte layouts, Astro, Solid JSX and TSX, and SvelteKit. Neither engine was tested here against the additional Island fixtures, Next.js, Nuxt or SolidStart.
+
+The browser suite covers selection, typing, style changes, saves and Undo. Vue, Svelte, Astro and Solid additionally exercise layer dragging. SvelteKit checks the isolated CLI preview, layout and page navigation. React covers insertion and generated CSS. Additional SSR frameworks are outside this browser comparison.
+
+### Manual Safari check
+
+On macOS 27.2.1 (26B131), Safari 27.2 (22625.2.8.11.9) refused the WebDriver session because remote automation was disabled. No Safari editing result is available. A Playwright WebKit result does not establish one.
+
+1. After building, run `vp run test:dashboard --manual vue`. Open the printed editor URL in Safari. The command also prints the temporary application directory. Keep the terminal open.
+2. Select プロジェクト概要 in Layers. Check the source filename, change the text and apply. Check the file and preview, then undo. In Staged mode add a class in style.css, set Width to 240px and review both files. Apply, check the rendered width, then undo.
+3. Insert a frame inside the header. Drag the heading into the frame using the layer grip. Check the parent and source after the move and both Undo steps. Press Enter in the terminal to stop the servers and discard the copy.
+4. Repeat with `svelte`, `astro` and `solid`. For `react`, check the inserted span and CSS. For `sveltekit`, follow Details in Preview, edit the page heading separately from the layout, undo and go back. Record OS, Safari version, app, action, visible result and actual file changes.
+
+## Version checks
+
+The package declares Node.js >=24.11.0. The dashboard lockfile pins exact application dependencies. The checkout uses @babel/parser 8.1.9, @vue/compiler-sfc 3.5.46, Svelte 5.57.2 and @astrojs/compiler 4.0.0 for source operations. The example applications use their own compilers. The regular suite uses Node.js 24.24.0, pnpm 12.25.1 and Chromium 159.0.8154.6.
+
+```sh
+vp env exec --node 24.11.0 node scripts/dashboard-acceptance.mjs --compat
+vp env exec --node 26.15.1 node scripts/dashboard-acceptance.mjs --compat-vite8
+```
+
+Append one name, such as `vue` or `next`, to repeat that application. The install step uses the frozen [workspace resolution](../scripts/dashboard/pnpm-lock.yaml). Checks report setup, server startup and browser errors separately. Each combination checks startup, source position, selection, heading save, live update, Undo and restored files. These smoke checks use the built editor and omit production builds. See the regular suite for style and structure coverage.
+
+| Application                     | Baseline                                            | Newer runtime                        |
+| ------------------------------- | --------------------------------------------------- | ------------------------------------ |
+| React 19.3.1                    | Vite 6.4.6, built-in JSX                            | Vite 8.4.6, built-in JSX             |
+| Vue 3.5.48, compiler-sfc 3.5.48 | Vite 6.4.6, plugin-vue 5.2.4                        | Vite 8.4.6, plugin-vue 6.1.2         |
+| Svelte 5.57.2                   | Vite 6.4.6, vite-plugin-svelte 5.1.1                | Vite 8.4.6, vite-plugin-svelte 7.4.0 |
+| Solid 1.9.21                    | Vite 6.4.6, vite-plugin-solid 2.11.17               | Vite 8.4.6, same plugin              |
+| Astro 7.5.1                     | Vite 8.4.6, compiler-rs 0.6.0                       | Same                                 |
+| Next.js 16.5.1, React 19.3.1    | Bundled SWC, webpack and Turbopack separately       | Same                                 |
+| Nuxt 4.7.1, Vue 3.5.48          | Vite 8.4.6, plugin-vue 6.1.2, Nitro 2.14.0          | Same                                 |
+| SvelteKit 2.70.4, Svelte 5.57.2 | Vite 7.3.8, vite-plugin-svelte 6.2.4                | Same                                 |
+| SolidStart 2.2.6, Solid 1.9.21  | Vite 8.4.6, vite-plugin-solid 2.11.17, router 1.0.3 | Same                                 |
+
+On 2026-12-29 both Node.js 24.11.0 with the baseline column and 26.15.1 with the newer column passed all ten checks locally in Chromium. Next.js counts twice. For the local 24.11.0 run the direct runtime download failed, so the runner used the same Node version from node-bin-darwin-arm64. No CI result is implied.
+
+The runtime changes apply to the dashboard runner, CLI and development server. CI builds the editor with the repository's Node 24 setup. These checks do not establish support for every release in a major version or for all cross-products of plugins and runtimes.

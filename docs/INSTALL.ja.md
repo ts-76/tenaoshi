@@ -85,7 +85,7 @@ Turbopack では `pnpm exec next dev --turbopack`（サンプルでは `pnpm run
 アプリのルートで `pnpm add -D tenaoshi` を実行し、既存の設定を残してプラグインを一度だけ追加します。`pnpm exec tenaoshi doctor` の案内に従って設定を確認し、`pnpm run dev` で起動します。別のターミナルで同じルートから `pnpm exec tenaoshi <app-port>` を実行し、表示された編集用 URL を開きます。`<app-port>` は実際のアプリのポートです。ローカルでエディターとプレビューのオリジンを分け、アプリ本来のパスで開く構成を確認しています。
 
 - **Nuxt** では [nuxt.config.mjs](../scripts/dashboard/apps/nuxt/nuxt.config.mjs) の例に沿って、`vite.plugins` の先頭に `tenaoshiSourceStamping({ editor: false, projectRoot: fileURLToPath(new URL('.', import.meta.url)) })` を追加します。`fileURLToPath` は `node:url`、`tenaoshiSourceStamping` は `tenaoshi/vite-plugin` から読み込みます。`projectRoot` は Vite のルートを含む CLI 起点の絶対パスです。`srcDir` はそのまま使えます。開発時だけ `app.head.htmlAttrs` に `data-tenaoshi-defer` を追加し、`<srcDir>/plugins/` に [マウント完了を通知するプラグイン](../scripts/dashboard/apps/nuxt/app/plugins/tenaoshi.client.js) を配置します。Nitro の設定変更は不要です。
-- **SvelteKit** では [Vite 設定](../scripts/dashboard/apps/sveltekit/vite.config.mjs) の `sveltekit()` より前に `tenaoshiSourceStamping({ editor: false })` を追加します。[app.html](../scripts/dashboard/apps/sveltekit/src/app.html) の `data-tenaoshi-defer` 属性と、[ルートレイアウト](../scripts/dashboard/apps/sveltekit/src/routes/+layout.svelte) の import と開発用フックを組み合わせます。初回は Hydration 後に編集を開始し、画面遷移時は前の選択を解除してレイヤーを更新します。デプロイ用アダプターは変更しません。生成物、`+server`、`*.server.*`、`lib/server/` は編集対象外です。
+- **SvelteKit** では [Vite 設定](../scripts/dashboard/apps/sveltekit/vite.config.mjs) の `sveltekit()` より前に `tenaoshiSourceStamping({ editor: false })` を追加します。[hooks.server.js](../scripts/dashboard/apps/sveltekit/src/hooks.server.js) で開発時だけ付ける `data-tenaoshi-defer` 属性と、[ルートレイアウト](../scripts/dashboard/apps/sveltekit/src/routes/+layout.svelte) の import と開発用フックを組み合わせます。初回は Hydration 後に編集を開始し、画面遷移時は前の選択を解除してレイヤーを更新します。デプロイ用アダプターは変更しません。生成物、`+server`、`*.server.*`、`lib/server/` は編集対象外です。
 
 静的な見出しを編集して Undo した後、プレビューでリンクを開き、選択モードに戻して保存先を確認してください。Vue・Svelte と同じ[静的テンプレートの制約](TEMPLATE-EDITING.md)があります。
 
@@ -95,7 +95,7 @@ Solid 1.9.21、`@solidjs/router` 1.0.3、Vite 8.4.6 のローカル SSR 構成�
 
 `pnpm exec tenaoshi doctor` の案内を確認し、アプリのルートから別々のターミナルで `pnpm exec vite` と `pnpm exec tenaoshi <app-port>` を起動します。実際のポートを指定し、CLI が表示する編集用 URL を開きます。
 
-[共通サンプル](DASHBOARD.md#solidstart-226) は `vp run test:dashboard solidstart` で再現できます。標準の `src/routes/` を使い、初回画面の見出しと遷移先のページを JSX と TSX の両方で確認しました。アプリの起点は JSX のままです。SolidStart 1、独自ルート、サーバー関数、デプロイ先別の設定は未検証です。
+[共通サンプル](DASHBOARD.md#solidstart-226) は `vp run test:dashboard solidstart` で再現できます。標準の `src/routes/` を使い、初回画面の見出しと遷移先のページを JSX と TSX の両方で確認しました。アプリの起点は JSX のままです。SolidStart 1、サーバー関数、デプロイ先別の設定は未検証です。
 
 ## 既存のアプリに導入する
 
@@ -146,7 +146,7 @@ export default defineConfig({
 | ------------------------------------------------ | ------------------------- | -------- | ------------------------------------ | -------------------------------------- | ---------- |
 | React                                            | ○                         | ○        | ○ 挿入時の `className` と CSS        | ○ テキスト挿入                         | ○          |
 | Vue・Svelte                                      | ○                         | △        | △ クラス追加と CSS の幅変更          | △ 挿入・並べ替え・親変更・削除         | ○          |
-| Astro                                            | ○ ページと React Island   | △        | △ ページのクラス追加と CSS の幅変更  | △ ページの挿入・並べ替え・親変更・削除 | ○          |
+| Astro                                            | ○ ページと各 Island       | △        | △ ページのクラス追加と CSS の幅変更  | △ ページの挿入・並べ替え・親変更・削除 | ○          |
 | Solid                                            | ○ JSX・TSX                | △        | ○ `class` 生成と CSS の幅変更        | △ 挿入・並べ替え・親変更・削除         | ○          |
 | SolidStart 2.2.6・Solid 1.9.21・Vite 8.4.6       | ○ 初回・遷移後の JSX・TSX | △        | ○ 両画面の `class` 生成と CSS 幅変更 | △ 挿入・並べ替え・親変更・削除         | ○          |
 | 静的 HTML                                        | ○                         | △        | △ クラス追加と CSS の幅変更          | △ 挿入・並べ替え・親変更・削除         | ○          |
@@ -160,7 +160,16 @@ Vue・Svelte・Astro・HTML では、静的な見出しにクラスを追加し�
 
 Solid・SolidStart の構造変更は、同じファイルにある静的な要素のまとまりの中で、通常フローのまま行います。絶対配置での挿入やコンポーネント境界をまたぐ移動は対象外です。
 
-Vue・Svelte・React・Solid・SolidStart の一覧を 1 件に絞っても、繰り返しから生成された行の個別削除は拒否します。Solid の `classList` や関数で決まるクラスも直接変更できません。Astro の Island は `@astrojs/react` と `client:load` の組み合わせで確認しました。Nuxt・SvelteKit・Next.js・SolidStart はエディターを別プロセスで起動し、クライアント遷移後も確認しています。
+Vue・Svelte・React・Solid・SolidStart の一覧を 1 件に絞っても、繰り返しから生成された行の個別削除は拒否します。Solid の `classList` や関数で決まるクラスも直接変更できません。Astro の Island は React の `client:load` と、Vue・Svelte・Solid の `client:load` および `client:visible` で、ページと子の文言を別々に保存できました。遅延読み込みの子は表示されてから選択します。Island をまたぐ移動は拒否します。Nuxt・SvelteKit・Next.js・SolidStart はエディターを別プロセスで起動し、クライアント遷移後も確認しています。
+
+### 開発版の追加検証
+
+- **動的な表示**。Vue・Svelte は補間に隣接する固定文言が1か所なら、その文言だけを編集できます。Astro・Solid は文言全体が固定のときに限ります。動的なクラスやスタイルの式は保護し、上書きの可能性がある CSS は保存しません。
+- **一覧の1件**。[Vue の例](DASHBOARD.md#one-row) のように同じファイル内の JSON 配列と一意のキー、表示中の文字列が一致した場合に限り、Staged モードで1件の文言を変更できます。レビュー画面で対象のデータを確認してください。重複キー、外部データ、計算値、ほかの繰り返し構文は拒否します。
+- **公開サンプル**。Vue・Svelte・Solid・Astro の[固定した公開例](DASHBOARD.md#public-starters) に配布用パッケージを導入し、文言・クラス・CSS の保存と Undo を確認しました。見出しの削除ができたのは Solid の例です。他の3例では静的な編集範囲を越えるため拒否しました。
+- **サブパス配信**。アプリ側の設定に合わせ、ローカル CLI の編集用 URL に Next.js・SvelteKit は `?previewPath=/board`、Nuxt・SolidStart は `?previewPath=/board/` を付けます。SolidStart で `appRoot: 'client'` を指定する場合はプラグインにも `solidStartAppRoot: 'client'` を渡します。[独自配置と配信パス](DASHBOARD.md#routes-and-production) は別々に確認しました。
+- **本番出力**。Nuxt は Nitro の node-server、SvelteKit は adapter-node をローカルで起動し、初回と詳細ページの HTML、クライアントとサーバーの出力を検査しました。他のアダプターやデプロイ先は未検証です。
+- **確認環境**。2026年12月29日、Firefox 159.0 と Playwright WebKit 27.2 でそれぞれ[9構成](DASHBOARD.md#browser-checks)が通りました。実機の Safari は未検証です。Chromium では Node.js 24.11.0 と 26.15.1 で、それぞれ[10構成](DASHBOARD.md#version-checks)の文言保存・更新・Undo を確認しました。Vite のバージョンは構成ごとに異なります。
 
 ## エージェント用スキル
 
