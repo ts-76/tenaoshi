@@ -48,6 +48,12 @@ jobs:
       - name: Check dynamic bindings and keyed lists
         if: matrix.browser == 'chromium'
         run: vp run test:dashboard --dynamic
+      - name: Check component CSS and independent class and width edits
+        if: matrix.browser == 'chromium'
+        run: |
+          vp run test:dashboard --scoped
+          vp run test:dashboard --dynamic-classes
+          vp run test:dashboard --dynamic-styles
       - name: Check router bases and layouts
         if: matrix.browser == 'chromium'
         run: |
