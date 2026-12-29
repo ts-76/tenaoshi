@@ -1,7 +1,13 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import { editTemplateStructure } from './template-structure.js';
 import { layoutStyles, updateClassString, type JSXMutation } from '@tenaoshi/ast-writer';
-import { camelToKebab, kebabToCamel, type TailwindTheme } from '@tenaoshi/core';
+import {
+  camelToKebab,
+  kebabToCamel,
+  sourceSyntax,
+  type SourceSyntax,
+  type TailwindTheme,
+} from '@tenaoshi/core';
 import {
   listVueElements,
   readVueClass,
@@ -29,16 +35,8 @@ import {
 import postcss from 'postcss';
 
 type Edit = Pick<JSXMutation, 'line' | 'column' | 'change'>;
-type Remap = {
-  oldLine: number;
-  oldColumn: number;
-  oldHash: string;
-  newHash: string;
-  newCoordinates: { line: number; column: number };
-};
-
 /** How one template language finds an element by the position of its opening tag and rewrites it. */
-interface TemplateWriter {
+export interface TemplateWriter {
   label: string;
   list(code: string): { line: number; column: number }[];
   readClass(code: string, line: number, column: number): string | null;
@@ -54,8 +52,8 @@ interface TemplateWriter {
 }
 
 const vueId = (line: number, column: number) => `vue:${line}:${column}`;
-const writers: Record<string, TemplateWriter> = {
-  '.vue': {
+export const templateWriters: Record<Exclude<SourceSyntax, 'jsx'>, TemplateWriter> = {
+  vue: {
     label: 'Vue',
     list: listVueElements,
     readClass: (code, line, column) => readVueClass(code, vueId(line, column)),
@@ -65,7 +63,7 @@ const writers: Record<string, TemplateWriter> = {
     editStyle: (code, line, column, edit) => editVueStyle(code, vueId(line, column), edit),
     setText: (code, line, column, text) => updateVueSFCText(code, vueId(line, column), text),
   },
-  '.svelte': {
+  svelte: {
     label: 'Svelte',
     list: listSvelteElements,
     readClass: readSvelteClassAt,
@@ -74,7 +72,7 @@ const writers: Record<string, TemplateWriter> = {
     editStyle: editSvelteStyleAt,
     setText: setSvelteTextAt,
   },
-  '.astro': {
+  astro: {
     label: 'Astro',
     list: listAstroElements,
     readClass: readAstroClassAt,
@@ -84,7 +82,7 @@ const writers: Record<string, TemplateWriter> = {
     setText: setAstroTextAt,
   },
   // Plain HTML uses the same tag scanner; it has no expressions, so braces in text are literal.
-  '.html': {
+  html: {
     label: 'HTML',
     list: listAstroElements,
     readClass: readAstroClassAt,
@@ -94,16 +92,6 @@ const writers: Record<string, TemplateWriter> = {
     setText: (code, line, column, text) => setAstroTextAt(code, line, column, text, true),
   },
 };
-
-function writerFor(file: string): TemplateWriter | undefined {
-  const extension = Object.keys(writers).find((item) => file.toLowerCase().endsWith(item));
-  return extension ? writers[extension] : undefined;
-}
-
-/** Whether edits to this file go through a template writer instead of the JSX writer. */
-export function isTemplateFile(file: string): boolean {
-  return !!writerFor(file);
-}
 
 function parseInlineDeclarations(style: string) {
   const unsupported = () =>
@@ -131,12 +119,11 @@ function parseInlineDeclarations(style: string) {
 }
 
 export function inspectTemplateInlineStyles(
-  file: string,
+  writer: TemplateWriter,
   code: string,
   line: number,
   column: number,
 ) {
-  const writer = writerFor(file)!;
   const style = writer.readStyle(code, line, column);
   if (style === null)
     throw new Error(`NODE_NOT_FOUND: No template element exists at ${line}:${column}.`);
@@ -185,18 +172,18 @@ function removeTemplateStyles(style: string, keys: unknown, removeEmptyAttribute
   return printed.slice(printed.indexOf('{') + 1, -1);
 }
 
-/** Apply class, style, layout and text edits to a Vue, Svelte, Astro or HTML template. Structural edits stay JSX-only. */
 export function transformTemplateBatch(
   file: string,
   source: string,
   edits: Edit[],
   theme: TailwindTheme,
-): { code: string; removed: { line: number; column: number }[]; remaps: Remap[] } {
-  const writer = writerFor(file);
-  if (!writer)
+) {
+  const syntax = sourceSyntax(file);
+  if (!syntax || syntax === 'jsx')
     throw new Error(
       'UNSUPPORTED_OPERATION: Tenaoshi cannot save edits to this file type yet. Edit it in source.',
     );
+  const writer = templateWriters[syntax];
   if (
     edits.some(({ change }) =>
       ['insert', 'delete', 'reorder-sibling', 'reparent'].includes(change.type),
