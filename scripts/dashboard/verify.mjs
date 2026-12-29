@@ -94,6 +94,9 @@ export async function verifyDashboard(project, page, url, editor, { compat = fal
     assert.match(html, /<html[^>]*data-tenaoshi-defer/);
   }
   await filterProjects(page, url);
+  // SolidStart's dev toolbar lazily imports the error viewer after hydration.
+  // Leaving the standalone page mid-import raises a pageerror in Firefox.
+  if (solidStart) await page.waitForLoadState('networkidle');
   console.log(name, 'PASS: filtering and search');
 
   const frame = page.frameLocator('iframe[title="App preview"]');
