@@ -30,6 +30,7 @@ import { withServers } from './dashboard/servers.mjs';
 import { verifyDashboard } from './dashboard/verify.mjs';
 
 import { checkComponentStyles, componentStylesFixture } from './dashboard/component-styles.mjs';
+import { dynamicClassesFixture, checkDynamicClasses } from './dashboard/dynamic-classes.mjs';
 import { dynamicFixture, checkDynamic } from './dashboard/dynamic.mjs';
 import { installPacked, upstreamFixture, checkUpstream } from './dashboard/upstream.mjs';
 import { islandFixture, checkIslands } from './dashboard/islands.mjs';
@@ -43,7 +44,10 @@ const manual = mode === '--manual';
 const upstream = mode === '--upstream';
 const routes = mode === '--base' || mode === '--layout';
 const scoped = mode === '--scoped';
-const dynamic = mode === '--dynamic';
+const dynamic = new Map([
+  ['--dynamic', { fixture: dynamicFixture, check: checkDynamic }],
+  ['--dynamic-classes', { fixture: dynamicClassesFixture, check: checkDynamicClasses }],
+]).get(mode);
 const modern = mode === '--compat-vite8';
 const compat = modern || mode === '--compat';
 if (mode && !manual && !upstream && !routes && !scoped && !dynamic && !compat)
@@ -89,7 +93,7 @@ function dashboardCheck(project) {
   if (project.island) return checkIslands;
   if (upstream) return checkUpstream;
   if (scoped) return checkComponentStyles;
-  if (dynamic) return checkDynamic;
+  if (dynamic) return dynamic.check;
   return verifyDashboard;
 }
 
@@ -190,7 +194,7 @@ async function runChecks(projects) {
       if (routes) configureRoutes(project, mode);
       else if (upstream) upstreamFixture(project, root);
       else if (scoped) componentStylesFixture(project);
-      else if (dynamic) dynamicFixture(project);
+      else if (dynamic) dynamic.fixture(project);
       else if (!project.cli) verifySetup(project);
       if (!mode && (!project.cli || project.name === 'solidstart')) verifyProduction(project);
       phase = 'server startup';
