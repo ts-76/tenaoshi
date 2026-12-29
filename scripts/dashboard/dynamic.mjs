@@ -7,15 +7,18 @@ const fixtures = {
 import {ref} from 'vue';
 const on = ref(false);
 const filtered = ref(false);
+const reversed = ref(false);
 </script>
 <template>
 <header><button @click="on = !on">Toggle</button>
 <h1 :class="{active:on}" :style="{width:on?'210px':'180px'}">Board {{ on ? 2 : 1 }}</h1></header>
+<button id="reverse" @click="reversed=!reversed">Reverse</button>
 <button id="filter" @click="filtered=!filtered">Filter</button>
 <ul><li v-for='row in [{"id":"a","text":"Alpha"},{"id":"b","text":"Beta"}]' :key="row.id" :data-row-key="row.id">{{ row.text }}</li></ul>
 <span v-if="filtered" id="filtered"></span>
+<span v-if="reversed" id="reversed"></span>
 </template>
-<style>ul:has(+ #filtered) [data-row-key="a"]{display:none}</style>`,
+<style>ul:has(~ #reversed){display:flex;flex-direction:column-reverse}ul:has(+ #filtered) [data-row-key="a"]{display:none}</style>`,
   svelte: `<script>let on = $state(false);</script>
 <header><button onclick={()=>on=!on}>Toggle</button>
 <h1 class:active={on} style:width={on?'210px':'180px'}>Board {on ? 2 : 1}</h1></header>`,
@@ -75,6 +78,13 @@ export async function checkDynamic(project, page, url, editor) {
     const row = frame.locator('[data-row-key="b"]');
     const first = frame.locator('[data-row-key="a"]');
     await button('Preview').click();
+    const reversed = () =>
+      row.evaluate(
+        (el) =>
+          el.getBoundingClientRect().top < el.previousElementSibling.getBoundingClientRect().top,
+      );
+    await frame.locator('#reverse').click();
+    await expect.poll(reversed).toBe(true);
     await frame.locator('#filter').click();
     await expect(first).toBeHidden();
     await button('Select').click();
@@ -92,7 +102,10 @@ export async function checkDynamic(project, page, url, editor) {
     await button('Preview').click();
     if (await first.isHidden()) await frame.locator('#filter').click();
     await expect(first).toBeVisible();
+    if (await reversed()) await frame.locator('#reverse').click();
+    await expect.poll(reversed).toBe(false);
     await expect(first).toHaveText('Alpha');
+    await expect(row).toHaveText('Bravo');
     await button('Select').click();
     assert.equal(read(), original.replace('Beta', 'Bravo'));
     await button('Undo').click();
