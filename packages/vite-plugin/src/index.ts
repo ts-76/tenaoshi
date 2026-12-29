@@ -3,7 +3,11 @@ import { Plugin } from 'vite';
 import * as path from 'path';
 import {
   loadConfigFromDisk,
-  detectProjectMeta,
+  detectProjectAdapters,
+  selectSourceAdapter,
+  adapterWriteRefusal,
+  sourceSyntax,
+  type ProjectAdapters,
   DEFAULT_CONFIG,
   buildBridgeScript,
   stampHTMLTemplate as stampTemplate,
@@ -25,9 +29,9 @@ export { buildBridgeScript } from '@tenaoshi/core';
  */
 export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plugin {
   let isDev = false;
-  let configReady: Promise<unknown> = Promise.resolve();
+  let configReady: Promise<void> = Promise.resolve();
   let rootDir = process.cwd();
-  let stampPages = false;
+  let project: ProjectAdapters;
   /** Stops the attached editor once; set while one is running. */
   let stopEditor: (() => Promise<void>) | null = null;
   let tenaoshiConfig: TenaoshiConfig = DEFAULT_CONFIG;
@@ -83,15 +87,8 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
     configResolved(config) {
       isDev = config.command === 'serve';
       rootDir = config.root || process.cwd();
-      // In a project with no UI framework the HTML pages are the source, so their elements get stamps.
-      // With a framework, index.html is only a mount point and stays unmapped.
-      try {
-        stampPages = detectProjectMeta(rootDir).framework === 'unknown';
-      } catch {
-        stampPages = false;
-      }
-      // Load tenaoshi.config.ts from the user's project root synchronously.
-      // jiti is used under the hood by loadConfigFromDisk — no await needed at plugin init time.
+      project = detectProjectAdapters(rootDir);
+      // Vite must await explicit JSX settings before the first transform.
       try {
         configReady = loadConfigFromDisk(rootDir)
           .then((cfg) => {
@@ -109,6 +106,7 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
       } catch {
         /* use defaults */
       }
+      return configReady;
     },
 
     configureServer(server) {
@@ -231,12 +229,14 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
         if (!isDev) return html;
         // Stamp before the bridge goes in: the bridge script would move every later line.
         const page =
-          stampPages && ctx?.filename
+          !project.frameworks.length &&
+          ctx?.filename &&
+          selectSourceAdapter(ctx.filename, html, project).adapter === 'html'
             ? stampPage(html, normalizePath(ctx.filename, rootDir))
             : html;
         // A replacer function inserts the script literally; a replacement string would expand `$'` and `$&`.
         const head = /<head(\s[^>]*)?>/i;
-        if (stampPages && !head.test(page)) {
+        if (!project.frameworks.length && !head.test(page)) {
           // A fragment can omit head. Keep the doctype before any injected script.
           return page.replace(
             /^\s*(?:<!doctype\s+html>\s*)?(?:<html(?:\s[^>]*)?>)?/i,
@@ -266,17 +266,13 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
           return null;
         }
 
-        const isJSX = /\.[jt]sx$/.test(cleanId);
-        const isHTML = cleanId.endsWith('.html');
-        const isVue = cleanId.endsWith('.vue');
-        const isSvelte = cleanId.endsWith('.svelte');
-        const isAstro = cleanId.endsWith('.astro');
+        const syntax = sourceSyntax(cleanId);
+        if (!syntax || (syntax === 'jsx' && !/\.[jt]sx$/.test(cleanId))) return null;
+        if (syntax === 'html' && project.frameworks.length) return null;
+        const selection = selectSourceAdapter(cleanId, code, project, tenaoshiConfig.jsxFramework);
+        if (adapterWriteRefusal(selection)) return null;
 
-        if (!isJSX && !isHTML && !isVue && !isSvelte && !isAstro) {
-          return null;
-        }
-
-        if (isJSX) {
+        if (syntax === 'jsx') {
           const result = stampJSX(code, cleanId, tenaoshiConfig.sourceAttribute);
 
           // Only return the stamped code — bridge is injected via transformIndexHtml
@@ -312,32 +308,29 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
         }
 
         // For HTML, Vue, Svelte, and Astro templates, stamp them using stampHTMLTemplate
-        if (isHTML || isVue || isSvelte || isAstro) {
-          const relativePath = normalizePath(cleanId, rootDir);
-          let stampedCode = stampHTMLTemplate(code, relativePath);
-          // Astro renders its pages itself and never calls transformIndexHtml, so the bridge goes
-          // into the page or layout that has the <head>. It is added after stamping: the stamps
-          // hold positions in the file on disk. `is:inline` keeps Astro from processing the script.
-          if (isAstro) {
-            const script = `<script is:inline>${bridgeScript}</script>`;
-            const head = /<head(\s[^>]*)?>/;
-            if (head.test(stampedCode)) {
-              stampedCode = stampedCode.replace(head, (tag) => tag + script);
-            } else if (
-              relativePath.startsWith('src/pages/') &&
-              /^\s*<[a-z][a-z0-9]*(?:\s|>)/.test(code)
-            ) {
-              // Astro supplies the document shell for a standalone native root.
-              // Never prepend markup to frontmatter or inject into reused components.
-              stampedCode = script + stampedCode;
-            }
+        const relativePath = normalizePath(cleanId, rootDir);
+        let stampedCode = stampHTMLTemplate(code, relativePath);
+        // Astro renders its pages itself and never calls transformIndexHtml, so the bridge goes
+        // into the page or layout that has the <head>. It is added after stamping: the stamps
+        // hold positions in the file on disk. `is:inline` keeps Astro from processing the script.
+        if (syntax === 'astro') {
+          const script = `<script is:inline>${bridgeScript}</script>`;
+          const head = /<head(\s[^>]*)?>/;
+          if (head.test(stampedCode)) {
+            stampedCode = stampedCode.replace(head, (tag) => tag + script);
+          } else if (
+            relativePath.startsWith('src/pages/') &&
+            /^\s*<[a-z][a-z0-9]*(?:\s|>)/.test(code)
+          ) {
+            // Astro supplies the document shell for a standalone native root.
+            // Never prepend markup to frontmatter or inject into reused components.
+            stampedCode = script + stampedCode;
           }
-          return {
-            code: stampedCode,
-            map: null,
-          };
         }
-        return null;
+        return {
+          code: stampedCode,
+          map: null,
+        };
       },
     },
   };

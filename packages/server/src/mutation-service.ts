@@ -28,6 +28,10 @@ import {
   type JSXMutation,
 } from '@tenaoshi/ast-writer';
 import {
+  adapterWriteRefusal,
+  detectProjectAdapters,
+  selectSourceAdapter,
+  type JsxFramework,
   motionUtility,
   generatedStylesheetReason,
   isGeneratedStylesheet,
@@ -270,6 +274,7 @@ export class MutationService {
   constructor(
     projectRoot: string,
     private readonly options: {
+      jsxFramework?: JsxFramework;
       rename?: typeof fs.renameSync;
       onPersist?: (
         diffs: { file: string; before: string; after: string }[],
@@ -1538,6 +1543,24 @@ export class MutationService {
     const cvaEdits = restorationContents
       ? new Map()
       : this.prepareCvaEdits(operations, targets, buffers, originals);
+    // Stamps and previews can outlive a config change. Recheck the whole batch,
+    // including any external cva definition, before persisting any file.
+    // Undo/redo restores exact snapshots and never selects a JSX writer.
+    if (!restorationContents || operations.some((op) => op.change.type === 'replace-source')) {
+      let project: ReturnType<typeof detectProjectAdapters> | undefined;
+      for (const buffer of buffers.values()) {
+        if (editableStylesheet.test(buffer.file)) continue;
+        project ??= detectProjectAdapters(this.projectRoot);
+        const selection = selectSourceAdapter(
+          buffer.file,
+          buffer.before,
+          project,
+          this.options.jsxFramework,
+        );
+        const refusal = adapterWriteRefusal(selection);
+        if (refusal) throw new Error('UNSUPPORTED_OPERATION: ' + refusal);
+      }
+    }
     const selectionRemaps: MutationResult['selectionRemaps'] = [];
     const deletedSourceIds: string[] = [];
     for (const file of cvaEdits.keys()) {

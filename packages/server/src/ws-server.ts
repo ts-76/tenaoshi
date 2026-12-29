@@ -413,6 +413,7 @@ export class TenaoshiServer {
     this.projectPaths = new ProjectPaths(projectRoot);
     this.dependencies = new DependencyIndex(this.projectPaths);
     this.mutations = new MutationService(this.projectPaths.root, {
+      jsxFramework: config.jsxFramework,
       onPersist: (diffs, operations, annotationIds, guided) => {
         if (!diffs.length) return;
         const receipt = this.history.push(
