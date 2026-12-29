@@ -24,6 +24,8 @@ function project(file: string, source: string) {
   });
   const read = (name = file) => readFileSync(join(root, name), 'utf8');
   const add = (name: string, code: string) => writeFileSync(join(root, name), code);
+  if (file === 'List.jsx')
+    add('package.json', JSON.stringify({ dependencies: { 'solid-js': '1.9.21' } }));
   add(file, source);
   function op(
     name: string,
@@ -657,7 +659,20 @@ const keyed = (data: string) =>
 const rowChange = { type: 'text', row: { key: 'b', text: 'Second' }, value: 'Edited' } as const;
 const each = (data: string) =>
   `<ul>{#each ${data} as row (row.id)}<li data-row-key={row.id}>{row.text}</li>{/each}</ul>`;
+const mapped = [
+  [
+    'List.tsx',
+    `export default function List() {return <ul>{${rows}.map(row => <li key={row.id} data-row-key={row.id}>{row.text}</li>)}</ul>}`,
+  ],
+  [
+    'List.jsx',
+    `/** @jsxImportSource solid-js */
+import {For} from 'solid-js';export default function List() {return <ul><For each={${rows}}>{row => <li data-row-key={row.id}>{row.text}</li>}</For></ul>}`,
+  ],
+  ['List.astro', `<ul>{${rows}.map(row => <li data-row-key={row.id}>{row.text}</li>)}</ul>`],
+];
 test.each([
+  ...mapped,
   ['List.vue', keyed(rows)],
   ['List.svelte', each(rows)],
   ['List.svelte', each(rows).replace('First', '🍀').replace('<li', '\n  <li')],
@@ -719,5 +734,41 @@ test.each([
   const op = f.op('List.svelte', '<li', rowChange);
   expect((await f.service.preview([op])).success).toBe(false);
   expect(f.read()).toBe(source);
+  expect(f.history.getState().stack).toHaveLength(0);
+});
+
+test.each(mapped)('%s refuses ambiguous data, unmatched keys and deletion', async (file, code) => {
+  for (const source of [
+    code.replace('"a"', '"b"'),
+    code.replace('"a"', '""'),
+    code.replace(rows, 'external'),
+    code.replace('"Second"', 'getText()'),
+    code.replace('row.text}', 'row.text + suffix}'),
+    code.replace('data-row-key={row.id}', 'data-row-key={index}'),
+    ...(file.endsWith('jsx')
+      ? [code.replace("from 'solid-js'", "from './other'"), code.replace('List()', 'List(For)')]
+      : []),
+    ...(file.endsWith('tsx') ? [code.replace('key={row.id}', 'key={index}')] : []),
+  ]) {
+    const f = project(file, source);
+    const op = f.op(file, '<li', rowChange);
+    expect(
+      f.service.inspectStyleSources(file, op, undefined, 'b').capabilities?.row,
+    ).toBeUndefined();
+    expect((await f.service.preview([op])).success).toBe(false);
+    expect(f.read()).toBe(source);
+    expect(f.history.getState().stack).toHaveLength(0);
+  }
+  const f = project(file, code);
+  for (const change of [
+    { type: 'delete' },
+    { type: 'delete', row: rowChange.row },
+    { ...rowChange, row: { key: 'a', text: 'Second' } },
+  ] as const) {
+    const op = f.op(file, '<li', change);
+    expect((await f.service.preview([op])).success).toBe(false);
+    expect((await f.service.execute('reject', [op])).success).toBe(false);
+  }
+  expect(f.read()).toBe(code);
   expect(f.history.getState().stack).toHaveLength(0);
 });
