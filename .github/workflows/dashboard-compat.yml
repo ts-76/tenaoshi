@@ -80,6 +80,44 @@ jobs:
       - run: vp run test:dashboard --island-styles
       - run: vp run test:dashboard --setup
 
+  framework-editing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [editing, islands, setup]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: voidzero-dev/setup-vp@v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: true
+          run-install: '{ args: ["--frozen-lockfile"] }'
+      - run: vp run build
+      - run: vp exec playwright install --with-deps chromium
+      - name: Check source ownership and style destinations
+        if: matrix.suite == 'editing'
+        run: |
+          vp run test:dashboard --caller
+          vp run test:dashboard --const-rows
+          vp run test:dashboard --mixed-text
+          vp run test:dashboard --dimensions
+          vp run test:dashboard --component-batch
+          vp run test:dashboard --shared-classes
+          vp run test:dashboard --project-structure
+      - name: Check delayed and client-only Islands
+        if: matrix.suite == 'islands'
+        run: |
+          vp run test:dashboard --island-idle
+          vp run test:dashboard --island-media
+          vp run test:dashboard --island-only
+      - name: Check generated integrations and React bundlers
+        if: matrix.suite == 'setup'
+        run: |
+          vp run test:dashboard --framework-setup
+          vp run test:bundlers
+
   runtimes:
     name: Node ${{ matrix.node }} (${{ matrix.mode }})
     runs-on: ubuntu-latest
