@@ -1,7 +1,7 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import { Plugin } from 'vite';
-import { readFileSync } from 'node:fs';
-import { isAbsolute, relative } from 'node:path';
+import { isAbsolute } from 'node:path';
+import { authoredSource, projectSource } from './authored-source.js';
 import {
   loadConfigFromDisk,
   sourceSyntax,
@@ -38,25 +38,7 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
   );
 
   const stamp = (code: string, file: string, target: 'page' | 'module') => {
-    const local = relative(rootDir, file);
-    if (
-      isAbsolute(local) ||
-      local
-        .split(/[\\/]/)
-        .some((part) =>
-          ['..', 'node_modules', '.next', '.nuxt', '.svelte-kit', '.astro', 'dist'].includes(part),
-        )
-    )
-      return null;
-    // A pre-hook can still receive another plugin's generated code. Only the
-    // dev server can vouch for its backing file, including in middleware mode.
-    if (serving) {
-      try {
-        if (readFileSync(file, 'utf8') !== code) return null;
-      } catch {
-        return null;
-      }
-    }
+    if (serving ? !authoredSource(rootDir, file, code) : !projectSource(rootDir, file)) return null;
     return stampSource(code, file, { rootDir, project, config: tenaoshiConfig }, target);
   };
 
