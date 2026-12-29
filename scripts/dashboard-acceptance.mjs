@@ -1,3 +1,4 @@
+import { structureFixture, checkStructure } from './dashboard/project-structure.mjs';
 import { execFileSync } from 'node:child_process';
 import {
   accessSync,
@@ -79,6 +80,7 @@ const dynamic = lifecycle
       ['--shared-classes', { fixture: classFixture, check: checkClasses }],
       ['--component-batch', { fixture: batchFixture, check: checkBatch }],
       ['--mixed-text', { fixture: mixedFixture, check: checkMixed }],
+      ['--project-structure', { fixture: structureFixture, check: checkStructure }],
       ['--caller', { fixture: callerFixture, check: checkCaller }],
       ['--project-routes', { fixture: projectRoutesFixture, check: checkProjectRoutes }],
       ['--island-styles', { fixture: islandStylesFixture, check: checkIslandStyles }],
