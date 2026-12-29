@@ -39,9 +39,9 @@ on all six source formats. Its transform checks do not run the six framework dev
 | `solid` 1.9.21, plugin 2.11.17                        | Heading and shared row   | Static     | Generated `class` + width edit | Static in-flow edits | JSX and TSX                           | All edits  |
 | `solidstart` 2.2.6, Solid 1.9.21, Vite 8.4.6          | Board and details route  | Static     | Generated `class` + width edit | Static in-flow edits | SSR and client navigation             | All edits  |
 | `html`                                                | Heading                  | Static     | New class + CSS width          | Static header        | Yes                                   | All edits  |
-| `next` 16.5.1 App Router, React 19.3.1                | Client and Server        | Both       | Generated `className` + width  | Insert span          | webpack and Turbopack                 | All edits  |
-| `nuxt` 4.7.1, Vue 3.5.48, Vite 8.4.6, Nitro 2.14.0    | Three roots              | Static     | New class + CSS on both routes | Static insertion     | SSR, hydration and routing            | All edits  |
-| `sveltekit` 2.70.4, Svelte 5.57.2, Vite 7.3.8         | Layout and two pages     | Static     | Plain CSS width                | Static insertion     | SSR, hydration and routing            | All edits  |
+| `next` 16.5.1 App Router, React 19.3.1                | Client and Server        | Both       | Generated `className` + width  | Static subtree edits | webpack and Turbopack                 | All edits  |
+| `nuxt` 4.7.1, Vue 3.5.48, Vite 8.4.6, Nitro 2.14.0    | Three roots              | Static     | New class + CSS on both routes | Static subtree edits | SSR, hydration and routing            | All edits  |
+| `sveltekit` 2.70.4, Svelte 5.57.2, Vite 7.3.8         | Layout and two pages     | Static     | Plain CSS width                | Static subtree edits | SSR, hydration and routing            | All edits  |
 
 Run `vp run test:dashboard vue svelte astro astro-react html` to check static heading styles.
 In Staged mode, choose **New class in style.css** and set Width to 240px. Review both
@@ -83,6 +83,14 @@ Run `vp run test:dashboard next nuxt sveltekit solidstart`. The CLI runs at the 
 - **Next.js** runs the same dashboard with `--webpack` and `--turbopack`. The runner checks both bundler banners, the Client Component and the Server Component reached through `Link`, original coordinates and digests, CSS, Undo and an external change during review. It builds both routes with Turbopack and checks their production HTML. A separate webpack pass checks a stylesheet imported only by the page.
 - **Nuxt** uses the Vite builder and Nitro. The [route checks](#nuxt-471) cover three source directories.
 - **SvelteKit** uses `@sveltejs/vite-plugin-svelte` 6.2.4. A layout and two pages render identical headings. The runner checks which file changes, verifies one bridge, edits each page's text, CSS width and static children, and checks selection clearing on navigation. Server-only paths and generated directories are also covered in `src/__tests__/host-roots.test.ts`.
+
+On both the initial page and the details route, the Chromium checks for Next.js,
+Nuxt and SvelteKit reorder siblings, drag a heading into a different parent
+and delete it. They compare DOM order, selected source and file contents,
+then undo each edit separately. These checks use static siblings in one file.
+They do not cover moving elements across routes or layout boundaries.
+See the [route checks](../scripts/dashboard/route-structure.mjs) and
+[Nuxt overview checks](../scripts/dashboard/template-structure.mjs).
 
 ### Nuxt 4.7.1
 

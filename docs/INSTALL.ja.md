@@ -150,9 +150,9 @@ export default defineConfig({
 | Solid                                            | ○ JSX・TSX                | △        | ○ `class` 生成と CSS の幅変更        | △ 挿入・並べ替え・親変更・削除         | ○          |
 | SolidStart 2.2.6・Solid 1.9.21・Vite 8.4.6       | ○ 初回・遷移後の JSX・TSX | △        | ○ 両画面の `class` 生成と CSS 幅変更 | △ 挿入・並べ替え・親変更・削除         | ○          |
 | 静的 HTML                                        | ○                         | △        | △ クラス追加と CSS の幅変更          | △ 挿入・並べ替え・親変更・削除         | ○          |
-| Next.js 16.5.1 App Router（webpack・Turbopack）  | ○ Client・Server          | ○        | ○ クラス生成と CSS 幅変更            | ○ テキスト挿入                         | ○          |
-| Nuxt 4.7.1・Vue 3.5.48・Vite 8.4.6・Nitro 2.14.0 | ○ `app/`・`src/`・直下    | △        | △ 両画面のクラス追加と CSS 幅変更    | △ 静的な範囲への挿入                   | ○          |
-| SvelteKit 2.70.4・Svelte 5.57.2・Vite 7.3.8      | ○ 共有レイアウトと2ページ | △        | △ 通常の CSS の幅変更                | △ 静的な範囲への挿入                   | ○          |
+| Next.js 16.5.1 App Router（webpack・Turbopack）  | ○ Client・Server          | ○        | ○ クラス生成と CSS 幅変更            | △ 挿入・並べ替え・親変更・削除         | ○          |
+| Nuxt 4.7.1・Vue 3.5.48・Vite 8.4.6・Nitro 2.14.0 | ○ `app/`・`src/`・直下    | △        | △ 両画面のクラス追加と CSS 幅変更    | △ 挿入・並べ替え・親変更・削除         | ○          |
+| SvelteKit 2.70.4・Svelte 5.57.2・Vite 7.3.8      | ○ 共有レイアウトと2ページ | △        | △ 通常の CSS の幅変更                | △ 挿入・並べ替え・親変更・削除         | ○          |
 
 Vue・Svelte・Astro・HTML の構造変更は、同じ静的な範囲内に限ります。表やスクリプトの隣にある HTML のヘッダーでも、原本と DOM の親子関係が一意なら編集できます。範囲のルートの削除や、範囲をまたぐ移動はできません。
 
@@ -161,6 +161,8 @@ Vue・Svelte・Astro・HTML では、静的な見出しにクラスを追加し�
 Solid・SolidStart の構造変更は、同じファイルにある静的な要素のまとまりの中で、通常フローのまま行います。絶対配置での挿入やコンポーネント境界をまたぐ移動は対象外です。
 
 Vue・Svelte・React・Solid・SolidStart の一覧を 1 件に絞っても、繰り返しから生成された行の個別削除は拒否します。Solid の `classList` や関数で決まるクラスも直接変更できません。Astro の Island は React の `client:load` と、Vue・Svelte・Solid の `client:load` および `client:visible` で、ページと子の文言を別々に保存できました。遅延読み込みの子は表示されてから選択します。Island をまたぐ移動は拒否します。Nuxt・SvelteKit・Next.js・SolidStart はエディターを別プロセスで起動し、クライアント遷移後も確認しています。
+
+[Next.js・Nuxt・SvelteKit のダッシュボード](DASHBOARD.md#separate-editor-and-ssr)では、初期画面と詳細画面の両方で、同じファイル内の静的な要素の並べ替え、見出しの親変更、削除、操作ごとの Undo を Chromium で確認しました。画面やレイアウトをまたぐ移動は対象外です。
 
 ### 開発版の追加検証
 

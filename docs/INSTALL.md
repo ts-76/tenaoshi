@@ -194,6 +194,10 @@ In Vue, Nuxt, Svelte, Astro and static HTML, select a static heading and choose 
 
 In Solid and SolidStart, add frames and text in normal flow. Reorder siblings, move a child to a different parent or delete it within the same static JSX subtree. Positioned insertion and moves across components or dynamic expressions are outside this scope.
 
+In the [Next.js, Nuxt and SvelteKit dashboards](DASHBOARD.md#separate-editor-and-ssr),
+Chromium also checks reordering, moving a heading to another parent, deletion
+and Undo on both pages. Keep the edits within one static subtree in one file.
+
 ### Additional checks on the development branch
 
 - **Bindings and repeated rows**. Vue and Svelte can edit one literal beside an interpolation. Astro and Solid require a whole literal. Keep dynamic class and style expressions in source. Only the [keyed inline Vue example](DASHBOARD.md#one-row) supports a single data edit, in Staged mode. Other shared rows stay protected.
