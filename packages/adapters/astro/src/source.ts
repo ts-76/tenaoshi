@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { indexSourceLines } from '@tenaoshi/core';
+import { indexSourceLines, inlineJsonRow, createRowWriter, type RowReader } from '@tenaoshi/core';
 import type { ParseResult } from '@astrojs/compiler';
 
 const require = createRequire(import.meta.url);
@@ -152,3 +152,27 @@ export function astroStyleBlocks(code: string) {
   for (const node of ast.children) visit(node, true);
   return blocks;
 }
+
+// Use compiler positions for both elements. Expression end offsets may extend past
+// the actual closing brace, so only read the verified native list's source range.
+export const astroRow: RowReader = (code, line, column, key) => {
+  const offset = indexSourceLines(code).offsetAt(line, column);
+  const { entries } = analyzeAstro(code);
+  if (!entries.some((entry) => entry.start === offset && entry.name === 'li' && entry.shared))
+    return;
+  for (const entry of entries) {
+    const list = entry.path?.at(-1);
+    if (list?.tag !== 'ul' || list.start >= offset || list.end <= offset) continue;
+    const source = code.slice(list.start, list.end);
+    const match =
+      /^<ul>\s*\{(\[.*\])\.map\(row\s*=>\s*(<li data-row-key=\{row\.id\}>\{row\.text\}<\/li>)\)\}\s*<\/ul>$/.exec(
+        source,
+      );
+    if (match && list.start + source.indexOf(match[2]) === offset)
+      return inlineJsonRow(match[1], list.start + source.indexOf('['), key);
+  }
+};
+export const editAstroRow = createRowWriter(
+  astroRow,
+  (code, start, end, text) => code.slice(0, start) + text + code.slice(end),
+);

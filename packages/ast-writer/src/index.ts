@@ -17,6 +17,7 @@ export {
   inspectJsxClasses,
   transformJSXBatch,
 } from './writer.js';
+export { jsxRowReader } from './keyed-row.js';
 export { listWorkspaceObjects } from './workspace.js';
 export { layoutStyles } from './layout.js';
 export type { WorkspaceObject, WorkspacePreview } from './workspace.js';

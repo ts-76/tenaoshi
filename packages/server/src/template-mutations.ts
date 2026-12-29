@@ -25,6 +25,8 @@ import {
   updateVueSFCText,
 } from '@tenaoshi/adapter-vue';
 import {
+  astroRow,
+  editAstroRow,
   listAstroElements,
   inAstroExpression,
   astroStructurePath,
@@ -105,6 +107,7 @@ export const templateWriters: Record<Exclude<SourceSyntax, 'jsx'>, TemplateWrite
   },
   astro: {
     label: 'Astro',
+    row: { read: astroRow, edit: editAstroRow },
     repeated: inAstroExpression,
     structurePath: astroStructurePath,
     list: astroPositions,
@@ -219,6 +222,8 @@ export function transformTemplateBatch(
       'UNSUPPORTED_OPERATION: Tenaoshi cannot save edits to this file type yet. Edit it in source.',
     );
   const writer = templateWriters[syntax];
+  if (edits.some(({ change }) => change.row !== undefined && change.type !== 'text'))
+    throw new Error('UNSUPPORTED_OPERATION: Review only the text of a keyed row.');
   if (
     edits.some(({ change }) =>
       ['insert', 'delete', 'reorder-sibling', 'reparent'].includes(change.type),

@@ -1,6 +1,7 @@
 import {
   inspectInlineStyles,
   inspectJsxClasses,
+  jsxRowReader,
   tailwindClassProperties,
   transformJSXBatch,
   type JSXMutation,
@@ -58,6 +59,7 @@ export interface SourceWriter {
 function jsxWriter(attribute: 'className' | 'class'): SourceWriter {
   return {
     syntax: 'jsx',
+    readRow: jsxRowReader(attribute === 'class'),
     inspectInlineStyles: (code, line, column) => inspectInlineStyles(code, line, column, attribute),
     inspectClasses(code, line, column) {
       const info = inspectJsxClasses(code, line, column, attribute);

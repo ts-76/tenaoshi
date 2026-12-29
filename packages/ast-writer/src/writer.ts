@@ -29,6 +29,7 @@ import {
   staticCvaArguments,
   type LoadCvaSource,
 } from './cva-resolver.js';
+import { editJsxRow } from './keyed-row.js';
 import { spliceChanges } from './splice.js';
 import { mutateStylex, printStylexEdits, stylexSources } from './stylex.js';
 import {
@@ -1933,8 +1934,28 @@ export function transformJSXBatch(
         repeated.add(path.node);
     },
   });
+  let rowCode: string | undefined;
   const stylexEdits = new Map<t.ObjectProperty, Set<string>>();
   operations.forEach((op, index) => {
+    const row = op.change.row;
+    if (row !== undefined) {
+      if (
+        !row ||
+        operations.length !== 1 ||
+        op.change.type !== 'text' ||
+        !repeated.has(targets[index])
+      )
+        throw new Error('UNSUPPORTED_OPERATION: Review one keyed row at a time.');
+      rowCode = editJsxRow(attribute === 'class')(
+        source,
+        op.line,
+        op.column,
+        row.key,
+        row.text,
+        op.change.value,
+      );
+      return;
+    }
     const scope = scopes.get(targets[index]);
     const change = {
       ...op.change,
@@ -2195,11 +2216,13 @@ export function transformJSXBatch(
       throw new Error('UNSUPPORTED_OPERATION: Preserve the dynamic Solid classList in source.');
   });
   // Preserve specific placement errors, but never print a mutation of a shared row.
-  if (referencesRepeated || targets.some((node) => repeated.has(node)))
+  if (referencesRepeated || (rowCode === undefined && targets.some((node) => repeated.has(node))))
     throw new Error('UNSUPPORTED_OPERATION: ' + sharedSourceReason);
-  const code = stylexEdits.size
-    ? printStylexEdits(source, ast, stylexEdits, printEdited)
-    : printEdited(source, ast);
+  const code =
+    rowCode ??
+    (stylexEdits.size
+      ? printStylexEdits(source, ast, stylexEdits, printEdited)
+      : printEdited(source, ast));
   const survivingNodes = jsxNodes(ast);
   const checked = babelParse(code, { sourceType: 'module', plugins: ['jsx', 'typescript'] });
   const locations = jsxNodes(checked).map((node) => ({

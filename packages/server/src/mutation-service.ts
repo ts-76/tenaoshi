@@ -1934,7 +1934,9 @@ export class MutationService {
       checkCheckout();
       if (
         operations.some((op) => op.change.row !== undefined) &&
-        (!reviewed || operations.length !== 1 || !/\.(?:vue|svelte)$/i.test(operations[0].filePath))
+        (!reviewed ||
+          operations.length !== 1 ||
+          !/\.(?:vue|svelte|astro|[jt]sx)$/i.test(operations[0].filePath))
       )
         throw new Error('UNSUPPORTED_OPERATION: Review and approve one keyed row at a time.');
       if (!reviewed && operations.some((op) => op.change.cvaTarget))
