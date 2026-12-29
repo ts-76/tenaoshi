@@ -214,3 +214,45 @@ test('inspects and moves a static style into one authored class and restores the
   expect(f.read()).toBe(original);
   expect(fs.readFileSync(sheet, 'utf8')).toBe(css);
 });
+
+test.each([
+  ['<table><h1>Moved</h1></table>', '<h1>'],
+  ['<p><b>First<i>Nested</b>Second</i></p>', '<i>'],
+  ['<p>Before<div>Moved</div></p>', '<div>'],
+])('rejects ambiguous HTML positions after browser recovery: %s', async (markup, tag) => {
+  const f = fixture();
+  const html = source.replace('<main class="p-2">', '<main class="p-2">見出し' + markup);
+  fs.writeFileSync(path.join(f.root, 'index.html'), html);
+  const edit = {
+    ...f.operation('ambiguous', '<main', { type: 'append-class', value: 'selected' }),
+    expectedDigest: contentDigest(html),
+    column: html.split('\n')[line - 1].indexOf(tag) + 1,
+  };
+  const blocked = f.service.inspectStyleSources('index.html', edit).capabilities!.blocked;
+  expect(blocked.class).toContain('Check the nesting');
+  expect(blocked.style).toBe(blocked.class);
+  const result = await f.service.execute('ambiguous', [edit]);
+  expect(result.success).toBe(false);
+  expect(result.error).toContain(blocked.class!);
+  expect(f.read()).toBe(html);
+  expect(f.store.getState().stack).toEqual([]);
+});
+
+test('HTML repairs elsewhere and an implicit tbody do not block unambiguous edits', async () => {
+  const f = fixture();
+  const markup = '<p>Intro<h1>Title</h1><table><tr><td>Cell</td></tr></table><p>A<div>B</div></p>';
+  const html = source.replace('<main class="p-2">', '<main class="p-2">' + markup);
+  fs.writeFileSync(path.join(f.root, 'index.html'), html);
+  const edits = ['<h1>', '<td>'].map((tag) => ({
+    ...f.operation(tag, '<main', { type: 'append-class', value: 'selected' }),
+    expectedDigest: contentDigest(html),
+    column: html.split('\n')[line - 1].indexOf(tag) + 1,
+  }));
+  const result = await f.service.execute('valid', edits);
+  expect(result.success, result.error).toBe(true);
+  expect(f.read()).toBe(
+    html.replace('<h1>', '<h1 class="selected">').replace('<td>', '<td class="selected">'),
+  );
+  expect((await f.service.restoreHistory('undo', f.store, 'undo')).success).toBe(true);
+  expect(f.read()).toBe(html);
+});
