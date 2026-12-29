@@ -220,6 +220,8 @@ export function isGeneratedStylesheet(file: string): boolean {
   const parts = file.split(/[\\/]/);
   const name = parts.pop()?.split(/[?#]/, 1)[0] ?? '';
   const directories = parts.map((part) => part.toLowerCase());
+  if (directories.some((part, index) => part === '_next' && directories[index + 1] === 'static'))
+    return true;
   if (directories.some((part) => generatedStyleDirectories.has(part) || part.startsWith('.cache')))
     return true;
   if (!directories.some((part) => ['assets', 'static', 'chunks'].includes(part))) return false;
