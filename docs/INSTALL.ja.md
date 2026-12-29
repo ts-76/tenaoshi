@@ -171,7 +171,7 @@ Vue・Svelte・React・Solid・SolidStart の一覧を 1 件に絞っても、�
 - **公開サンプル**。Vue・Svelte・Solid・Astro の[固定した公開例](DASHBOARD.md#public-starters) に配布用パッケージを導入し、文言・クラス・CSS の保存と Undo を確認しました。見出しの削除ができたのは Solid の例です。他の3例では静的な編集範囲を越えるため拒否しました。
 - **サブパス配信**。アプリ側の設定に合わせ、ローカル CLI の編集用 URL に Next.js・SvelteKit は `?previewPath=/board`、Nuxt・SolidStart は `?previewPath=/board/` を付けます。SolidStart で `appRoot: 'client'` を指定する場合はプラグインにも `solidStartAppRoot: 'client'` を渡します。[独自配置と配信パス](DASHBOARD.md#routes-and-production) は別々に確認しました。
 - **本番出力**。Nuxt は Nitro の node-server、SvelteKit は adapter-node をローカルで起動し、初回と詳細ページの HTML、クライアントとサーバーの出力を検査しました。他のアダプターやデプロイ先は未検証です。
-- **確認環境**。2026年12月29日、Firefox 159.0 と Playwright WebKit 27.2 でそれぞれ[9構成](DASHBOARD.md#browser-checks)が通りました。実機の Safari は未検証です。Chromium では Node.js 24.11.0 と 26.15.1 で、それぞれ[10構成](DASHBOARD.md#version-checks)の文言保存・更新・Undo を確認しました。Vite のバージョンは構成ごとに異なります。
+- **確認環境**。2026年12月29日、Firefox 159.0 と Playwright WebKit 27.2 でそれぞれ[基本9構成と、SSR・Astro Islands の追加12構成](DASHBOARD.md#browser-checks)が通りました。実機の Safari は未検証です。Chromium では Node.js 24.11.0 と 26.15.1 で、それぞれ[10構成](DASHBOARD.md#version-checks)の文言保存・更新・Undo を確認しました。Vite のバージョンは構成ごとに異なります。
 
 ## エージェント用スキル
 

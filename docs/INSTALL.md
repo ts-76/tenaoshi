@@ -204,7 +204,7 @@ and Undo on both pages. Keep the edits within one static subtree in one file.
 - **Existing apps**. The [public starter checks](DASHBOARD.md#public-starters) used packed Tenaoshi with Vue, Svelte, Solid and Astro. Text, class, CSS and Undo passed. Heading deletion was allowed only in the Solid example.
 - **Astro**. Register the appropriate Astro integration and the Vite plugin once. For Vue, Svelte and Solid, select the child after `client:load` or scroll it into view for `client:visible`. Check the filename before applying. React was tested with `client:load`. Moving across an Island is refused.
 - **Routing**. Append `?previewPath=/board` to the isolated CLI editor URL for Next.js and SvelteKit or `?previewPath=/board/` for Nuxt and SolidStart. Match the [app base and source layout](DASHBOARD.md#routes-and-production). For SolidStart with `appRoot: 'client'`, also set `solidStartAppRoot: 'client'` on the stamping plugin. The local production checks cover Nitro node-server and SvelteKit adapter-node only.
-- **Environment**. On 2026-12-29 Firefox 159.0 and Playwright WebKit 27.2 each passed nine [dashboard cases](DASHBOARD.md#browser-checks). Safari remains unverified. Chromium passed ten [smoke checks](DASHBOARD.md#version-checks) on each of Node.js 24.11.0 and 26.15.1, with different Vite versions.
+- **Environment**. On 2026-12-29 Firefox 159.0 and Playwright WebKit 27.2 each passed [nine baseline and twelve additional dashboard cases](DASHBOARD.md#browser-checks) including SSR routes and Astro Islands. Safari remains unverified. Chromium passed ten [smoke checks](DASHBOARD.md#version-checks) on each of Node.js 24.11.0 and 26.15.1, with different Vite versions.
 
 ## Separate editor process
 

@@ -84,7 +84,7 @@ Run `vp run test:dashboard next nuxt sveltekit solidstart`. The CLI runs at the 
 - **Nuxt** uses the Vite builder and Nitro. The [route checks](#nuxt-471) cover three source directories.
 - **SvelteKit** uses `@sveltejs/vite-plugin-svelte` 6.2.4. A layout and two pages render identical headings. The runner checks which file changes, verifies one bridge, edits each page's text, CSS width and static children, and checks selection clearing on navigation. Server-only paths and generated directories are also covered in `src/__tests__/host-roots.test.ts`.
 
-On both the initial page and the details route, the Chromium checks for Next.js,
+On both the initial page and the details route, the dashboard checks for Next.js,
 Nuxt and SvelteKit reorder siblings, drag a heading into a different parent
 and delete it. They compare DOM order, selected source and file contents,
 then undo each edit separately. These checks use static siblings in one file.
@@ -281,9 +281,25 @@ TENAOSHI_DASHBOARD_BROWSER=firefox vp run test:dashboard react vue svelte astro 
 TENAOSHI_DASHBOARD_BROWSER=webkit vp run test:dashboard react vue svelte astro solid sveltekit
 ```
 
-On 2026-12-29 Firefox 159.0 and Playwright WebKit 27.2 each passed all nine configurations on macOS 27.2.1 with Node.js 24.24.0. The nine cases are React, two Vue and two Svelte layouts, Astro, Solid JSX and TSX, and SvelteKit. Neither engine was tested here against the additional Island fixtures, Next.js, Nuxt or SolidStart.
+The separate SSR and Islands job uses the same runner. To isolate a failure, keep a single app name after `test:dashboard`. The runner identifies the variant and whether setup, server startup, browser checks or production verification failed.
 
-The browser suite covers selection, typing, style changes, saves and Undo. Vue, Svelte, Astro and Solid additionally exercise layer dragging. SvelteKit checks the isolated CLI preview, layout and page navigation. React covers insertion and generated CSS. Additional SSR frameworks are outside this browser comparison.
+```sh
+TENAOSHI_DASHBOARD_BROWSER=firefox vp run test:dashboard next nuxt solidstart astro-react astro-vue astro-svelte astro-solid
+TENAOSHI_DASHBOARD_BROWSER=webkit vp run test:dashboard next nuxt solidstart astro-react astro-vue astro-svelte astro-solid
+```
+
+On 2026-12-29 Firefox 159.0 and Playwright WebKit 27.2 each passed all nine configurations on macOS 27.2.1 with Node.js 24.24.0. The nine cases are React, two Vue and two Svelte layouts, Astro, Solid JSX and TSX, and SvelteKit. Both engines also passed the twelve additional configurations below, run in smaller groups on the same machine. The results combine per-app runs and reruns after fixes. They do not establish a GitHub Actions or Safari result.
+
+The browser suite covers selection, typing, style changes, saves and Undo. Vue, Svelte, Astro and Solid additionally exercise layer dragging. SvelteKit checks the isolated CLI preview, layout and page navigation. React covers insertion and generated CSS.
+
+| App           | Additional cases                                                | Checks                                                                                                                                                      |
+| ------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Next.js       | webpack and Turbopack, plus a page-only CSS import with webpack | Client and Server Components, Link navigation, edits and Undo. The separate CSS case precompiles the details route and checks insertion after a round trip. |
+| Nuxt          | `app/`, `src/`, project root                                    | Overview and details, separate stylesheets, Undo, and conflicts on Back                                                                                     |
+| SolidStart    | JSX and TSX                                                     | Hydration, client navigation, layer operations, CSS and Undo                                                                                                |
+| Astro Islands | React, Vue, Svelte and Solid                                    | Child selection, text save and Undo after `client:load`. Vue, Svelte and Solid also check `client:visible`.                                                 |
+
+The route checks [compare document identity](../scripts/dashboard/document.mjs) so a full reload fails the client navigation check. The additional job excludes custom bases, alternate route layouts, Island styling and other hydration directives.
 
 ### Manual Safari check
 
