@@ -24,7 +24,10 @@ export async function verifyTemplateStructure({
 
   await root.click();
   await expectLayerSelection(page, header);
-  await expect(page.locator('.selection-summary details')).toContainText('Delete');
+  const restrictions = page.locator('.inspector-scroll details').filter({
+    has: page.getByText('Unavailable edits', { exact: true }),
+  });
+  await expect(restrictions).toContainText('Delete');
   await page.keyboard.press('Delete');
   await expect(header).toHaveCount(1);
   await expect(undo).toBeDisabled();
