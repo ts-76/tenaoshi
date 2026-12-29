@@ -281,7 +281,8 @@ async function runChecks(projects) {
         }
       });
       phase = 'production';
-      if (project.turbo && !compat) verifyNextProduction(project);
+      if (project.name === 'next' && (frameworkSetup || (project.turbo && !compat)))
+        verifyNextProduction(project);
       if ((!mode || frameworkSetup) && (project.srcDir === 'app' || project.name === 'sveltekit'))
         await verifySsrProduction(project, browser, controller.signal);
     } catch (error) {
