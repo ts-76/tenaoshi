@@ -625,6 +625,7 @@ test.each([
   'build/style.scss',
   'out/style.css',
   '.next/style.css',
+  '_next/static/css/app/page.css',
   '.nuxt/style.css',
   '.output/style.css',
   '.svelte-kit/style.css',
