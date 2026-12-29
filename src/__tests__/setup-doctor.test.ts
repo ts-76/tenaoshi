@@ -377,7 +377,7 @@ test.each([
 );
 
 test('does not offer the React automatic setup in mixed JSX or host configs', () => {
-  for (const dep of ['solid-js', 'vue', 'svelte', '@sveltejs/kit', 'nuxt']) {
+  for (const dep of ['solid-js', 'vue', 'svelte', '@sveltejs/kit', 'nuxt', '@solidjs/start']) {
     const read = reactProject('export default {}');
     write(
       'package.json',
@@ -392,6 +392,7 @@ test('does not offer the React automatic setup in mixed JSX or host configs', ()
 test.each([
   ['nuxt', 'projectRoot'],
   ['@sveltejs/kit', '+layout.svelte'],
+  ['@solidjs/start', 'before solidStart()'],
 ])('requests manual verification of %s host setup', (name, requirement) => {
   write('package.json', JSON.stringify({ devDependencies: { [name]: '*' } }));
   const result = diagnose(root);
