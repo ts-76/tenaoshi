@@ -1,6 +1,11 @@
 name: Prepare release PR
 on:
   workflow_dispatch:
+    inputs:
+      candidate:
+        description: 'Leave blank to prepare a PR. Enter its number after adding bilingual notes to verify the updated head.'
+        type: string
+        required: false
 permissions:
   contents: read
 concurrency:
@@ -19,6 +24,7 @@ jobs:
       sha: ${{ steps.candidate.outputs.sha }}
     steps:
       - id: release
+        if: inputs.candidate == ''
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         with:
           target-branch: main
@@ -26,13 +32,17 @@ jobs:
           manifest-file: .release-please-manifest.json
           skip-github-release: true
 
+      - name: Manual release checklist
+        run: |
+          echo 'Before merging, add the dated bilingual entry, run node scripts/release-notes.mjs --write and dispatch again with the PR number. Require successful verification of its latest SHA.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'After merging, confirm the matching GitHub Release and tag point to the reviewed commit. Replace autorelease: pending with autorelease: tagged on the merged PR before preparing another release.' >> "$GITHUB_STEP_SUMMARY"
       - id: candidate
-        if: steps.release.outputs.prs_created == 'true'
+        if: inputs.candidate != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_PRS: ${{ steps.release.outputs.prs }}
+          PR_NUMBER: ${{ inputs.candidate }}
         run: |
-          number=$(jq -er 'select(length == 1) | .[0].number' <<< "$RELEASE_PRS")
+          number="$PR_NUMBER"
           [[ "$number" =~ ^[1-9][0-9]*$ ]] || exit 1
           sha=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" | jq -er --arg repo "$GITHUB_REPOSITORY" '
             select(.state == "open" and .base.ref == "main" and .head.repo.full_name == $repo
@@ -64,4 +74,4 @@ jobs:
       - run: vp exec playwright install --with-deps chromium
       - run: vp run verify:release
       - run: vp run release:plan
-      - run: vp run release:dry-run
+      - run: node .github/pack-release.mjs

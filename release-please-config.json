@@ -4,6 +4,7 @@
   "packages": {
     ".": {
       "release-type": "node",
+      "skip-changelog": true,
       "package-name": "tenaoshi",
       "include-component-in-tag": false,
       "include-v-in-tag": true

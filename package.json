@@ -82,7 +82,7 @@
     "prepublishOnly": "node scripts/release-notes.mjs --check",
     "verify": "vp fmt --check && vp lint && vp run build && vp run typecheck && vp test run && vp run test:artifact",
     "release:plan": "node .github/release-registry.mjs plan",
-    "release:dry-run": "vp run verify && npm pack --dry-run --ignore-scripts --json .",
+    "release:dry-run": "vp run verify && node .github/pack-release.mjs",
     "release:verify": "node .github/release-registry.mjs verify"
   },
   "dependencies": {
