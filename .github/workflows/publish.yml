@@ -17,6 +17,7 @@ jobs:
   verify-release:
     name: Verify release tarball
     outputs:
+      artifact: ${{ steps.pack.outputs.artifact }}
       digest: ${{ steps.pack.outputs.digest }}
       version: ${{ steps.pack.outputs.version }}
     runs-on: ubuntu-latest
@@ -36,12 +37,13 @@ jobs:
           if [[ ! -f "$RUNNER_TEMP/package.tgz" ]]; then exit 0; fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           digest=$(sha512sum "$RUNNER_TEMP/package.tgz" | cut -d' ' -f1)
+          echo "artifact=candidate-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "tenaoshi@$version $GITHUB_SHA SHA512 $digest" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: steps.pack.outputs.digest != ''
         with:
-          name: candidate-${{ github.run_attempt }}
+          name: ${{ steps.pack.outputs.artifact }}
           path: ${{ runner.temp }}/package.tgz
           if-no-files-found: error
 
@@ -77,7 +79,7 @@ jobs:
           package-manager-cache: false
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
-          name: candidate-${{ github.run_attempt }}
+          name: ${{ needs.verify-release.outputs.artifact }}
           path: ${{ runner.temp }}
       - name: Publish the reviewed archive and check registry integrity
         env:
