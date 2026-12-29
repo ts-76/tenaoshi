@@ -41,6 +41,7 @@ import {
   checkIslandStyles,
 } from './dashboard/islands.mjs';
 import { configureRoutes, checkRoutes } from './dashboard/roots.mjs';
+import { projectRoutesFixture, checkProjectRoutes } from './dashboard/project-routes.mjs';
 const engines = { chromium, firefox, webkit };
 const engine = process.env.TENAOSHI_DASHBOARD_BROWSER ?? 'chromium';
 if (!Object.hasOwn(engines, engine)) throw new Error('Unsupported dashboard browser: ' + engine);
@@ -51,7 +52,9 @@ const upstream = mode === '--upstream';
 const routes = mode === '--base' || mode === '--layout';
 const scoped = mode === '--scoped';
 const setup = mode === '--setup';
+const projectRoutes = mode === '--project-routes';
 const dynamic = new Map([
+  ['--project-routes', { fixture: projectRoutesFixture, check: checkProjectRoutes }],
   ['--island-styles', { fixture: islandStylesFixture, check: checkIslandStyles }],
   ['--rows', { fixture: rowsFixture, check: checkRows }],
   ['--dynamic', { fixture: dynamicFixture, check: checkDynamic }],
@@ -67,6 +70,7 @@ if (manual && requested.length !== 1) throw new Error('Pass --manual followed by
 function supportedApps() {
   const routed = ['next', 'nuxt', 'sveltekit', 'solidstart'];
   const templates = ['vue', 'svelte', 'solid', 'astro'];
+  if (projectRoutes) return ['vue', 'solid', 'astro'];
   if (routes) return routed;
   if (scoped) return ['vue', 'svelte', 'astro'];
   if (mode === '--island-styles')
@@ -84,6 +88,11 @@ if (names.some((name) => !supported.includes(name)))
 function variants(app) {
   if (compat && app.name === 'next') return [app, { ...app, turbo: true }];
   if (compat && app.name === 'nuxt') return [{ ...app, srcDir: 'app' }];
+  if (projectRoutes && app.name === 'solid')
+    return [
+      { ...app, split: false },
+      { ...app, split: true },
+    ];
   if (mode) return [app];
   switch (app.name) {
     case 'next':
@@ -124,7 +133,7 @@ function interrupt() {
 process.on('SIGINT', interrupt);
 process.on('SIGTERM', interrupt);
 try {
-  const projects = prepare(root, names, modern);
+  const projects = prepare(root, names, mode);
   console.log('Installing frozen dashboard dependencies on', process.version, names);
   execFileSync('vp', ['install', '--frozen-lockfile'], {
     cwd: root,
@@ -181,15 +190,18 @@ async function runChecks(projects) {
   console.log('Dashboard runtime:', process.version, engine, browser.version());
   for (const project of projects.flatMap(variants)) {
     controller.signal.throwIfAborted();
-    const label = project.srcDir
-      ? 'nuxt (' + project.srcDir + ')'
-      : project.turbo
-        ? 'next (Turbopack)'
-        : project.pageStylesheet
-          ? 'next (page CSS only)'
-          : project.tsx
-            ? project.name + ' (TSX)'
-            : project.name + (project.mixed ? ' (same component)' : '');
+    const label =
+      project.split !== undefined
+        ? 'solid (autoCodeSplitting=' + project.split + ')'
+        : project.srcDir
+          ? 'nuxt (' + project.srcDir + ')'
+          : project.turbo
+            ? 'next (Turbopack)'
+            : project.pageStylesheet
+              ? 'next (page CSS only)'
+              : project.tsx
+                ? project.name + ' (TSX)'
+                : project.name + (project.mixed ? ' (same component)' : '');
     console.log('Checking dashboard:', label);
     let phase = 'setup';
     try {
@@ -210,7 +222,7 @@ async function runChecks(projects) {
       else if (scoped) componentStylesFixture(project);
       else if (dynamic) dynamic.fixture(project);
       else if (!project.cli) verifySetup(project, setup);
-      if ((!mode || setup) && (!project.cli || project.name === 'solidstart'))
+      if ((!mode || setup || projectRoutes) && (!project.cli || project.name === 'solidstart'))
         verifyProduction(project);
       phase = 'server startup';
       await withServers(project, controller.signal, async (url, editor) => {

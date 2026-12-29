@@ -23,14 +23,18 @@ export const setups = {
   sveltekit: { ui: 'svelte', extension: 'svelte', cli: true },
 };
 
-export function prepare(root, names, vite8 = false) {
+export function prepare(root, names, profile) {
   for (const file of ['package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml']) {
     cpSync(join(fixtures, file), join(root, file));
   }
   return names.map((name) => {
     const { ui, extension, cli } = setups[name];
     const folder =
-      vite8 && ['react', 'vue', 'svelte', 'solid'].includes(name) ? name + '-vite8' : name;
+      profile === '--project-routes' && ['solid', 'vue'].includes(name)
+        ? name + '-router'
+        : profile === '--compat-vite8' && ['react', 'vue', 'svelte', 'solid'].includes(name)
+          ? name + '-vite8'
+          : name;
     const app = join(root, 'apps', folder);
     const src = join(app, name === 'next' ? 'app' : 'src');
     const shared = join(fixtures, 'shared');
@@ -41,6 +45,10 @@ export function prepare(root, names, vite8 = false) {
     });
     if (folder !== name)
       cpSync(join(fixtures, 'apps', folder, 'package.json'), join(app, 'package.json'));
+    if (profile === '--project-routes') {
+      rmSync(src, { recursive: true, force: true });
+      return { name, app, src };
+    }
     if (setups[name].island) return { name, app, src, island: setups[name].island };
     if (name === 'nuxt') return { name, app, cli };
     // Keep the shared App.jsx distinct from SolidStart's app.jsx on macOS.

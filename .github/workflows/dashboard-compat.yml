@@ -75,6 +75,7 @@ jobs:
           run-install: '{ args: ["--frozen-lockfile"] }'
       - run: vp run build
       - run: vp exec playwright install --with-deps chromium
+      - run: vp run test:dashboard --project-routes
       - run: vp run test:dashboard --rows
       - run: vp run test:dashboard --island-styles
       - run: vp run test:dashboard --setup
