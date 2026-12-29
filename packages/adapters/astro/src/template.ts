@@ -79,19 +79,6 @@ function closeBrace(code: string, open: number): number {
   return invalid();
 }
 
-// A native tag inside a template expression can be rendered zero or many times.
-// Do not use the number of rows currently visible as proof of a single instance.
-export function inAstroExpression(code: string, line: number, column: number) {
-  const start = indexSourceLines(code).offsetAt(line, column);
-  const clean = mask(code);
-  for (let i = clean.indexOf('{'); i !== -1 && i < start;) {
-    const end = closeBrace(clean, i);
-    if (end > start) return true;
-    i = clean.indexOf('{', end);
-  }
-  return false;
-}
-
 function readTag(code: string, start: number): Tag {
   const name = /^<([a-zA-Z][a-zA-Z0-9.-]*)/.exec(code.slice(start, start + 80))?.[1] ?? invalid();
   if (!/^[a-z][a-z0-9-]*$/.test(name))

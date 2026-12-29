@@ -22,6 +22,8 @@ import {
 import {
   listAstroElements,
   inAstroExpression,
+  astroStructurePath,
+  astroPositions,
   readAstroClassAt,
   readAstroStyleAt,
   setAstroClassAt,
@@ -87,7 +89,8 @@ export const templateWriters: Record<Exclude<SourceSyntax, 'jsx'>, TemplateWrite
   astro: {
     label: 'Astro',
     repeated: inAstroExpression,
-    list: listAstroElements,
+    structurePath: astroStructurePath,
+    list: astroPositions,
     readClass: readAstroClassAt,
     setClass: setAstroClassAt,
     readStyle: readAstroStyleAt,

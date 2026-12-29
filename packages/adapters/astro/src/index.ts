@@ -4,7 +4,6 @@
  */
 
 export {
-  inAstroExpression,
   listAstroElements,
   readAstroClassAt,
   setAstroClassAt,
@@ -13,3 +12,5 @@ export {
   editAstroStyleAt,
   setAstroTextAt,
 } from './template.js';
+
+export { analyzeAstro, astroStructurePath, astroPositions, inAstroExpression } from './source.js';

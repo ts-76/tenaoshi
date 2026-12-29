@@ -83,6 +83,7 @@
     "prepublishOnly": "node scripts/release-notes.mjs --check"
   },
   "dependencies": {
+    "@astrojs/compiler": "4.0.0",
     "@babel/generator": "^8.1.9",
     "@babel/parser": "^8.1.9",
     "@babel/traverse": "^8.1.8",
