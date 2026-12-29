@@ -178,3 +178,38 @@ test('a changed stylesheet invalidates approval even if the class and width stil
   expect(read(file)).toBe(code);
   expect(history.getState().stack).toHaveLength(0);
 });
+
+test.each(fixtures)(
+  '%s checks inactive class dimensions including changes during review',
+  async (file, code) => {
+    const binding = file.endsWith('vue')
+      ? ':class="{lit:on}"'
+      : file.endsWith('svelte')
+        ? 'class:lit={on}'
+        : file.endsWith('astro')
+          ? 'class:list={{lit:on}}'
+          : 'classList={{lit:on}}';
+    const source = code.replace('class="card"', 'id="title" class="label card" ' + binding);
+    const sheet = '.card { width: 120px; height: 60px; } .lit { width: 90px; }';
+    const { service, op, ref, read, write, history } = project(file, source, sheet);
+    const caps = service.inspectStyleSources(file, ref).capabilities;
+    expect(caps?.dynamicColor).toBe(true);
+    expect(caps?.conflictingDimensions).toEqual(['width']);
+    expect((await service.preview([op])).success).toBe(false);
+    op.change.value.property = 'height';
+    const draft = service.beginStaged();
+    service.captureStaged(draft, [op]);
+    const { reviewed } = service.reviewStaged(draft, [op]);
+    expect(reviewed).toBeDefined();
+    write('other.css', '.lit { block-size: 4px; }');
+    expect((await service.execute('changed', [op], reviewed)).success).toBe(false);
+    expect(history.getState().stack).toHaveLength(0);
+    expect(read('style.css')).toBe(sheet);
+    write('other.css', '.lit { color: red; }');
+    expect((await service.execute('save', [op], reviewed)).success).toBe(true);
+    expect(read('style.css')).toBe(sheet.replace('60px', '235px'));
+    expect(read(file)).toBe(source);
+    expect((await service.restoreHistory('undo', history, 'undo')).success).toBe(true);
+    expect(read('style.css')).toBe(sheet);
+  },
+);
