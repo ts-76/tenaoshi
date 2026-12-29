@@ -94,6 +94,12 @@ export async function verifyDashboard(project, page, url, editor, { compat = fal
     }
     assert.match(html, /<html[^>]*data-tenaoshi-defer/);
   }
+  if (project.pageStylesheet) {
+    // Compile both webpack entries before the CSS-only check. Otherwise Fast
+    // Refresh can reload the home page during the first trip to /details.
+    const details = await page.request.get(url + '/details');
+    assert.equal(details.status(), 200);
+  }
   await filterProjects(page, url);
   // SolidStart's dev toolbar lazily imports the error viewer after hydration.
   // Leaving the standalone page mid-import raises a pageerror in Firefox.
