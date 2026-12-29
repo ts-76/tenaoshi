@@ -159,16 +159,30 @@ export function editVueStyle(
 ): string {
   return attribute(code, id, 'style', edit);
 }
-export function updateVueSFCText(code: string, id: string, text: string): string {
+export function updateVueSFCText(
+  code: string,
+  id: string,
+  text: string,
+  literal?: (value: string) => void,
+): string {
   const node = target(code, id);
   if (node === null) return code;
-  if (node.props.some((p: any) => p.type === 7 && ['text', 'html', 'pre'].includes(p.name)))
+  if (
+    node.props.some(
+      (p: any) =>
+        p.type === 7 &&
+        (['text', 'html', 'pre'].includes(p.name) ||
+          (p.name === 'bind' &&
+            (!p.arg?.isStatic || ['innerHTML', 'textContent'].includes(p.arg.content)))),
+    )
+  )
     throw new Error('UNSUPPORTED_OPERATION: Text is controlled by a directive.');
   const literals = node.children.filter((child: any) => child.type === 2 && child.content.trim());
   if (literals.length !== 1)
     throw new Error('UNSUPPORTED_OPERATION: Select one literal text segment.');
   const child = literals[0],
     raw = child.loc.source;
+  literal?.(child.content.trim());
   const index = node.children.indexOf(child);
   const [lead, trail] = formattingWhitespace(raw, {
     before: index > 0,

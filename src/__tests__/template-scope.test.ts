@@ -589,3 +589,38 @@ test('a separate static class leaves a Svelte class directive intact', async () 
   expect((await f.service.restoreHistory('restore', f.history, 'undo')).success).toBe(true);
   expect(f.read()).toBe(source);
 });
+
+test.each([
+  [
+    'Heading.vue',
+    '<template><h1 :class="state" :style="theme">Board {{ count }}</h1></template>',
+    'Board',
+  ],
+  ['Heading.svelte', '<h1 class:open={open} style:width={size}>{count} Board</h1>', 'Board'],
+  ['Heading.astro', '<h1 class:list={classes} style={theme}>Board</h1>', undefined],
+])(
+  '%s keeps text separate from bindings and rechecks the reviewed revision',
+  async (file, source, literal) => {
+    const f = project(file, source);
+    const text = f.op(file, '<h1', { type: 'text', value: 'Plan' });
+    const caps = f.service.inspectStyleSources(file, text).capabilities!;
+    expect(caps.literalText).toBe(literal);
+    expect(caps.blocked.text).toBeUndefined();
+    expect(caps.blocked.style).toBeTruthy();
+    const denied = await f.service.execute('style', [
+      { ...text, change: { type: 'append-class', value: 'heading' } },
+    ]);
+    expect(denied.error).toBe('UNSUPPORTED_OPERATION: ' + caps.blocked.style);
+    expect(f.history.getState().stack).toHaveLength(0);
+    expect((await f.service.execute('text', [text])).success).toBe(true);
+    expect(f.read()).toBe(source.replace('Board', 'Plan'));
+    expect((await f.service.restoreHistory('undo', f.history, 'undo')).success).toBe(true);
+    expect(f.read()).toBe(source);
+    const history = f.history.getState();
+    expect((await f.service.preview([text])).success).toBe(true);
+    f.add(file, source + '\n');
+    expect((await f.service.execute('stale', [text])).success).toBe(false);
+    expect(f.read()).toBe(source + '\n');
+    expect(f.history.getState()).toEqual(history);
+  },
+);

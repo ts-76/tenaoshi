@@ -59,7 +59,13 @@ export interface TemplateWriter {
     column: number,
     edit: (value: string) => string | null,
   ): string;
-  setText(code: string, line: number, column: number, text: string): string;
+  setText(
+    code: string,
+    line: number,
+    column: number,
+    text: string,
+    literal?: (value: string) => void,
+  ): string;
 }
 
 const vueId = (line: number, column: number) => `vue:${line}:${column}`;
@@ -74,7 +80,8 @@ export const templateWriters: Record<Exclude<SourceSyntax, 'jsx'>, TemplateWrite
       updateVueSFCClass(code, vueId(line, column), classes),
     readStyle: (code, line, column) => readVueStyle(code, vueId(line, column)),
     editStyle: (code, line, column, edit) => editVueStyle(code, vueId(line, column), edit),
-    setText: (code, line, column, text) => updateVueSFCText(code, vueId(line, column), text),
+    setText: (code, line, column, text, literal) =>
+      updateVueSFCText(code, vueId(line, column), text, literal),
   },
   svelte: {
     label: 'Svelte',
@@ -96,7 +103,7 @@ export const templateWriters: Record<Exclude<SourceSyntax, 'jsx'>, TemplateWrite
     setClass: setAstroClassAt,
     readStyle: readAstroStyleAt,
     editStyle: editAstroStyleAt,
-    setText: setAstroTextAt,
+    setText: (code, line, column, text) => setAstroTextAt(code, line, column, text),
   },
   // Plain HTML uses the same tag scanner; it has no expressions, so braces in text are literal.
   html: {
@@ -222,6 +229,8 @@ export function transformTemplateBatch(
       throw new Error('UNSUPPORTED_OPERATION: ' + htmlRepairReason);
     if (writer.repeated(source, line, column))
       throw new Error('UNSUPPORTED_OPERATION: ' + sharedSourceReason);
+    // A dynamic style can override the proposed utility or external rule.
+    if (change.type !== 'text') writer.readStyle(code, line, column);
     const readClass = () => writer.readClass(code, line, column) ?? '';
     const tailwind = (values: Record<string, unknown>) => {
       const current = readClass();

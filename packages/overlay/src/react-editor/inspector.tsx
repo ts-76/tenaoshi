@@ -358,7 +358,9 @@ function TextRow(context: FieldContext) {
   const { editor, selection, disabled } = context;
   const t = useMessages();
 
-  const [value, showPendingText] = useOptimistic(selection.text ?? '');
+  const [value, showPendingText] = useOptimistic(
+    editor.getSnapshot().sourceCapabilities?.literalText ?? selection.text ?? '',
+  );
   const [draft, setDraft] = usePropertyDraft(context, 'text');
   const [error, apply, pending] = useActionState(async (_: string | null, next: string) => {
     try {

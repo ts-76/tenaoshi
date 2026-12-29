@@ -6,7 +6,12 @@ import * as t from '@babel/types';
 import { parse as recastParse } from 'recast';
 import { printTsx, tsxParser } from './tsx-parser.js';
 import { mutateStructure, structuralKinds, type StructuralChange } from './structure.js';
-import { solidDynamicContext, solidStaticClass, solidStructureRoot } from './solid.js';
+import {
+  solidDynamicContext,
+  solidOwnText,
+  solidStaticClass,
+  solidStructureRoot,
+} from './solid.js';
 import { mutateProp } from './props.js';
 import { layoutStyles } from './layout.js';
 import {
@@ -1267,7 +1272,8 @@ export function inspectJsxClasses(
         } catch {
           // A property-specific edit may still target a static part of an expression.
         }
-        textEditable = hasWholeLiteralText(element.node);
+        textEditable =
+          hasWholeLiteralText(element.node) && (attribute !== 'class' || solidOwnText(path.node));
         if (attribute === 'class') {
           const root = solidStructureRoot(element);
           solidStaticStructure = !!root;
@@ -2116,7 +2122,8 @@ export function transformJSXBatch(
           throw new Error('INVALID_OPERATION: Text must be a string.');
         if (
           (attribute === 'class' || change.wholeLiteral) &&
-          !hasWholeLiteralText(targets[index])
+          (!hasWholeLiteralText(targets[index]) ||
+            (attribute === 'class' && !solidOwnText(targets[index].openingElement)))
         ) {
           throw new Error(
             'UNSUPPORTED_OPERATION: Only text authored as one literal can be edited here.',

@@ -36,6 +36,8 @@ export interface SourceWriter {
   ): ReturnType<typeof inspectJsxClasses> & {
     insertable: boolean;
     htmlRepaired?: boolean;
+    literalText?: string;
+    styleRestriction?: string;
     classProperties(theme: TailwindTheme): ReturnType<typeof tailwindClassProperties>;
   };
   transform(
@@ -79,6 +81,15 @@ export function sourceWriterFor(file: string, solid = false): SourceWriter {
       let literal = '';
       let classEditable = false;
       let textEditable = false;
+      let literalText: string | undefined;
+      let styleRestriction: string | undefined;
+      try {
+        writer.readStyle(code, line, column);
+      } catch (error) {
+        if (!(error instanceof Error && error.message.startsWith('UNSUPPORTED_OPERATION: ')))
+          throw error;
+        styleRestriction = error.message.slice('UNSUPPORTED_OPERATION: '.length);
+      }
       try {
         const value = writer.readClass(code, line, column);
         literal = value ?? '';
@@ -90,7 +101,9 @@ export function sourceWriterFor(file: string, solid = false): SourceWriter {
         // A bound class is not evidence of a static utility.
       }
       try {
-        writer.setText(code, line, column, 'Text');
+        writer.setText(code, line, column, 'Text', (value) => {
+          literalText = value;
+        });
         textEditable = true;
       } catch {
         // Dynamic text can still have an editable class.
@@ -113,6 +126,8 @@ export function sourceWriterFor(file: string, solid = false): SourceWriter {
         htmlRepaired: html && !html.valid(line, column),
         classEditable,
         textEditable,
+        literalText,
+        styleRestriction,
         staticClasses: [...usedClasses],
         usedClasses,
         tag,
@@ -159,6 +174,7 @@ export function sourceCapabilities(
   const blocked: SourceCapabilities['blocked'] = {};
   if (!info.textEditable) blocked.text = 'Select one literal text segment.';
   if (!info.classEditable) blocked.class = 'The class is controlled by an expression.';
+  if (info.styleRestriction) blocked.style = blocked.class = info.styleRestriction;
   const jsx = writer.syntax === 'jsx';
   if (!info.insertable)
     blocked.insert = jsx ? 'Choose a container that accepts children.' : staticStructureReason;
@@ -170,5 +186,9 @@ export function sourceCapabilities(
     if (!info.solidStaticStructure) blocked.insert = reason;
     if (!info.directChild) blocked.delete = blocked.move = reason;
   }
-  return { scope: 'single', blocked };
+  return {
+    scope: 'single',
+    blocked,
+    ...(info.textEditable && info.literalText !== undefined && { literalText: info.literalText }),
+  };
 }

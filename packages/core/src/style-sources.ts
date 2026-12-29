@@ -136,6 +136,8 @@ export type SourceAction = 'text' | 'class' | 'style' | 'insert' | 'delete' | 'm
 /** Per-element restrictions. Destination, placement and revision checks still apply to each edit. */
 export interface SourceCapabilities {
   scope: 'single' | 'shared';
+  /** The single authored segment, without adjacent interpolations. */
+  literalText?: string;
   blocked: Partial<Record<SourceAction, string>>;
 }
 

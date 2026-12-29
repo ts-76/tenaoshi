@@ -10,6 +10,12 @@ export const japanese: Readonly<Record<string, string>> = {
   'Choose explicitly closed static elements in one template. Edit components, bindings and control flow in source.':
     '同じテンプレート内で終了タグがある静的な要素を選択してください。コンポーネント、バインド、制御構文はソースで編集してください。',
   'Select one literal text segment.': '固定テキストをひとつ選択してください。',
+  'Preserve the dynamic Vue binding in source.':
+    'Vue の動的バインディングは原本で編集してください。',
+  'Preserve the dynamic Svelte style directive in source.':
+    'Svelte の動的なスタイル指定は原本で編集してください。',
+  'Preserve the dynamic Astro style in source.':
+    'Astro の動的なスタイル指定は原本で編集してください。',
   'The class is controlled by an expression.': 'クラスは式で指定されています。',
   'Choose a container that accepts children.': '子要素を配置できるコンテナを選択してください。',
   'Select a direct JSX child.': '親要素の直下にある JSX 要素を選択してください。',

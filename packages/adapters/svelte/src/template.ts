@@ -213,14 +213,23 @@ export function setSvelteStyleAt(
   return setAttribute(code, line, column, 'style', (current) => mergeInlineStyle(current, styles));
 }
 
-export function setSvelteTextAt(code: string, line: number, column: number, text: string): string {
+export function setSvelteTextAt(
+  code: string,
+  line: number,
+  column: number,
+  text: string,
+  literal?: (value: string) => void,
+): string {
   const node = target(code, line, column);
   if (!node) throw new Error(`NODE_NOT_FOUND: No template element exists at ${line}:${column}.`);
+  if (node.attributes.some((item: any) => item.type === 'SpreadAttribute'))
+    throw new Error('UNSUPPORTED_OPERATION: Text may come from a spread attribute.');
   const literals = node.fragment.nodes.filter(
     (child: any) => child.type === 'Text' && child.data.trim(),
   );
   if (literals.length !== 1)
     throw new Error('UNSUPPORTED_OPERATION: Select one literal text segment.');
+  literal?.(literals[0].data.trim());
   const raw = code.slice(literals[0].start, literals[0].end);
   const nodes = node.fragment.nodes,
     index = nodes.indexOf(literals[0]);

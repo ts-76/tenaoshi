@@ -1363,7 +1363,9 @@ export function useInspectorSource(
     sourceControl,
     sourcePending: !scope.ready,
     sourceKey,
-    textEditable: inlineSource?.textEditable === true && !scope.sources?.capabilities?.blocked.text,
+    textEditable:
+      (inlineSource?.textEditable === true || scope.sources?.capabilities?.scope === 'single') &&
+      !scope.sources?.capabilities?.blocked.text,
   };
 }
 

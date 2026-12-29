@@ -1900,6 +1900,15 @@ export function createEditorSession(
       if (target.sharedInstances !== 1)
         throw new Error('Select a layer with its own source to stage edits.');
       const edit = { ...selectedEdit(target), change };
+      // Replacing textContent would discard the live interpolation during review.
+      if (
+        change.type === 'text' &&
+        snapshot.sourceCapabilities?.literalText !== undefined &&
+        snapshot.sourceCapabilities.literalText !== target.text
+      ) {
+        staged.stageMany([{ edit }]);
+        return;
+      }
       await staged.stage(edit, {
         source: target.previewSource,
         instanceId: target.instanceId,
@@ -3593,7 +3602,10 @@ export function createEditorSession(
     const restrictions = snapshot.sourceCapabilities;
     if (restrictions?.blocked.text && (wholeLiteral || restrictions.scope === 'shared'))
       throw new Error(translate(restrictions.blocked.text));
-    const mirror = !snapshot.stagedMode && canEditCanvasSelection(snapshot, target);
+    const mirror =
+      !snapshot.stagedMode &&
+      canEditCanvasSelection(snapshot, target) &&
+      (restrictions?.literalText === undefined || restrictions.literalText === target.text);
     if (mirror)
       sendToComparisonBoards({
         type: 'tenaoshi:optimistic-text',
