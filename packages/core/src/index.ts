@@ -86,7 +86,7 @@ export {
   type CanvasPlacement,
 } from './canvas-placement.js';
 
-export { inspectorRules, type InspectorRule } from './inspector-rules.js';
+export { componentSelector, inspectorRules, type InspectorRule } from './inspector-rules.js';
 
 export type {
   Annotation,

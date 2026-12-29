@@ -4,6 +4,7 @@ import {
   styleStatePattern,
   baseStyleSelector as baseSelector,
   type CvaEditTarget,
+  componentSelector,
   type InspectorRule,
   type StyleSources,
   type StylesheetCandidate,
@@ -799,22 +800,9 @@ function componentRule(rule: InspectorRule, sources?: StyleSources): InspectorRu
     !rule.componentId.startsWith(rule.file + '?')
   )
     return;
-  const query = rule.componentId.slice(rule.file.length + 1);
-  const vue = /^vue&type=style&index=(\d+)&scoped=([a-f0-9]+)&lang\.css$/.exec(query);
-  const astro = /^astro&type=style&index=(\d+)&lang\.css$/.exec(query);
-  let selector;
-  let index = 0;
-  if (rule.file.endsWith('.vue') && vue) {
-    const scope = '[data-v-' + vue[2] + ']';
-    if (!rule.selector.endsWith(scope)) return;
-    selector = rule.selector.slice(0, -scope.length);
-    index = Number(vue[1]);
-  } else if (rule.file.endsWith('.svelte') && query === 'svelte&type=style&lang.css') {
-    selector = rule.selector.match(/^(.+)\.s-[\w-]+$/)?.[1];
-  } else if (rule.file.endsWith('.astro') && astro) {
-    selector = rule.selector.match(/^(.+)\[data-astro-cid-[\w-]+\]$/)?.[1];
-    index = Number(astro[1]);
-  }
+  const scope = componentSelector(rule.file, rule.componentId, rule.selector);
+  if (!scope) return;
+  const { selector, index } = scope;
   if (
     !selector ||
     !/^(?:[a-z][\w-]*|\.[A-Za-z_][\w-]*)$/.test(selector) ||

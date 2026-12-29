@@ -5211,13 +5211,18 @@ export function createEditorSession(
       const { paths } = await readInspector('preview', { type: 'tenaoshi:impact-pages' }, signal);
       return Array.isArray(paths) ? paths.slice(0, 30) : [];
     },
-    async classImpact(name: string, media: string | null, signal: AbortSignal) {
+    async classImpact(
+      name: string,
+      media: string | null,
+      signal: AbortSignal,
+      component?: { file: string; index: number },
+    ) {
       type Scan = { sites: { file: string; line: number }[]; skipped: number; limited: boolean };
       const [live, scan] = await Promise.all([
-        readInspector('preview', { type: 'tenaoshi:class-impact', name, media }, signal)
+        readInspector('preview', { type: 'tenaoshi:class-impact', name, media, component }, signal)
           .then((data) => data.impact)
           .catch(() => undefined),
-        config.annotationsUrl
+        !component && config.annotationsUrl
           ? fetch(config.annotationsUrl, {
               method: 'POST',
               signal,

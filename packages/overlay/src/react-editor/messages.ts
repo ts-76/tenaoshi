@@ -545,6 +545,10 @@ export const japanese: Readonly<Record<string, string>> = {
   '{0} class match': 'クラスの一致{0}件',
   '{0} class matches': 'クラスの一致{0}件',
   '{0} literal JSX use': 'JSXでの直接指定{0}件',
+  'Current component scope only. Other pages are unverified.':
+    '現在のコンポーネントのスコープ内のみ。他のページは未確認です。',
+  'Unverified · Could not match the component stylesheet.':
+    '未確認 · コンポーネントのスタイルシートを特定できませんでした。',
   '{0} literal JSX uses': 'JSXでの直接指定{0}件',
   'Media inactive': 'メディア条件外',
   'Partial scan \u00b7 {0} skipped': '一部のみ確認・{0}件をスキップ',

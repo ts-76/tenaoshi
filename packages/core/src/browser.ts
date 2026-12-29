@@ -20,3 +20,4 @@ export * from './style-sources.js';
 export * from './svg-geometry.js';
 export { clipboardMarkup } from './clipboard-markup.js';
 export { motionUtility } from './motion-utility.js';
+export { componentSelector } from './inspector-rules.js';

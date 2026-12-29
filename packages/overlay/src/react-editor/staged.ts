@@ -685,13 +685,18 @@ export function createStagedChanges(options: {
     stage,
     stageMany,
     cssTargets() {
-      const targets = new Map<string, { file: string; selector: string; media: string | null }>();
+      const targets = new Map<string, InspectorRule>();
       for (const {
         edit: { file, change },
       } of drafts.values()) {
         if (change.type !== 'css-rule') continue;
         const { selector, media } = change.value;
-        targets.set(JSON.stringify([file, selector, media]), { file, selector, media });
+        targets.set(JSON.stringify([file, selector, media]), {
+          file,
+          selector,
+          media,
+          ...(change.value.componentStyle && { componentStyle: change.value.componentStyle }),
+        });
       }
       return [...targets.values()];
     },
