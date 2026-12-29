@@ -7,7 +7,7 @@ interface LoaderContext {
   callback(error: null, code: string, map: object): void;
 }
 
-/** Development-only webpack pre-loader. Never label generated JSX with original coordinates. */
+/** Development-only webpack and Turbopack loader. Never label generated JSX with original coordinates. */
 export default function nextLoader(this: LoaderContext, source: string) {
   if (this.mode !== 'development') return source;
   const result = stampNextSource(this.rootContext, this.resourcePath, source);

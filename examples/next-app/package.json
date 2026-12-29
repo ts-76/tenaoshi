@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev --webpack",
+    "dev:turbo": "next dev --turbopack",
     "editor": "tenaoshi 3000 --no-skills"
   },
   "dependencies": {

@@ -1,4 +1,12 @@
 module.exports = {
+  turbopack: {
+    rules: {
+      '*.{js,jsx,tsx}': {
+        condition: { all: ['development', { not: 'foreign' }] },
+        loaders: [require.resolve('tenaoshi/next-loader')],
+      },
+    },
+  },
   webpack(config, { dev }) {
     if (dev)
       config.module.rules.push({
