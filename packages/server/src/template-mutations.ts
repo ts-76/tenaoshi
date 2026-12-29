@@ -1,5 +1,5 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
-import { htmlRepairReason, htmlTargetCheck } from './html-source.js';
+import { htmlRepairReason, htmlSource } from './html-source.js';
 import { editTemplateStructure, type StructurePath } from './template-structure.js';
 import { layoutStyles, updateClassString, type JSXMutation } from '@tenaoshi/ast-writer';
 import {
@@ -47,7 +47,7 @@ type Edit = Pick<JSXMutation, 'line' | 'column' | 'change'>;
 /** How one template language finds an element by the position of its opening tag and rewrites it. */
 export interface TemplateWriter {
   label: string;
-  structurePath?: StructurePath;
+  structurePath: StructurePath;
   repeated(code: string, line: number, column: number): boolean;
   list(code: string): { line: number; column: number }[];
   readClass(code: string, line: number, column: number): string | null;
@@ -101,6 +101,7 @@ export const templateWriters: Record<Exclude<SourceSyntax, 'jsx'>, TemplateWrite
   // Plain HTML uses the same tag scanner; it has no expressions, so braces in text are literal.
   html: {
     label: 'HTML',
+    structurePath: (code, offset) => htmlSource(code).structurePath(code, offset),
     repeated: () => false,
     list: listAstroElements,
     readClass: readAstroClassAt,
@@ -207,8 +208,8 @@ export function transformTemplateBatch(
       ['insert', 'delete', 'reorder-sibling', 'reparent'].includes(change.type),
     )
   )
-    return editTemplateStructure(source, edits, writer.label, writer.list, writer.structurePath);
-  const checkHTML = syntax === 'html' ? htmlTargetCheck(source) : undefined;
+    return editTemplateStructure(source, edits, writer.list, writer.structurePath);
+  const checkHTML = syntax === 'html' ? htmlSource(source).valid : undefined;
   const before = writer.list(source);
   let code = source;
   // Later positions first: an edit never moves a target that is still to come.

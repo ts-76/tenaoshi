@@ -5,7 +5,7 @@ import {
   transformJSXBatch,
   type JSXMutation,
 } from '@tenaoshi/ast-writer';
-import { htmlRepairReason, htmlTargetCheck } from './html-source.js';
+import { htmlRepairReason, htmlSource } from './html-source.js';
 import { templateStructureAt } from './template-structure.js';
 import {
   blockedSource,
@@ -75,6 +75,7 @@ export function sourceWriterFor(file: string, solid = false): SourceWriter {
     inspectInlineStyles: (code, line, column) =>
       inspectTemplateInlineStyles(writer, code, line, column),
     inspectClasses(code, line, column) {
+      const html = syntax === 'html' ? htmlSource(code) : undefined;
       let literal = '';
       let classEditable = false;
       let textEditable = false;
@@ -101,9 +102,15 @@ export function sourceWriterFor(file: string, solid = false): SourceWriter {
           [line - 1]?.slice(column - 1)
           .match(/^<([\w:.-]+)/)?.[1] ?? 'layer';
       return {
-        ...templateStructureAt(code, writer.label, writer.list, line, column, writer.structurePath),
+        ...templateStructureAt(
+          code,
+          writer.list,
+          line,
+          column,
+          html?.structurePath ?? writer.structurePath,
+        ),
         repeated: writer.repeated(code, line, column),
-        htmlRepaired: syntax === 'html' && !htmlTargetCheck(code)(line, column),
+        htmlRepaired: html && !html.valid(line, column),
         classEditable,
         textEditable,
         staticClasses: [...usedClasses],
