@@ -9,12 +9,13 @@ const hosts = [
   ['nuxt', 'nuxt'],
   ['astro', 'astro'],
   ['@sveltejs/kit', 'sveltekit'],
+  ['@solidjs/start', 'solidstart'],
 ] as const;
 const buildTools = ['vite', 'webpack', 'turbopack'] as const;
 
 export interface ProjectAdapters {
   frameworks: SourceAdapterId[];
-  metaFramework: MetaFrameworkId | 'sveltekit';
+  metaFramework: MetaFrameworkId | 'sveltekit' | 'solidstart';
   buildTools: (typeof buildTools)[number][];
   jsxImportSources: string[];
   invalidConfig: boolean;

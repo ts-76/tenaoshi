@@ -679,7 +679,7 @@ export class TenaoshiServer {
                 // preview can serve the real app root without hiding the editor.
                 previewAtRoot:
                   !!previewOrigin &&
-                  ['nuxt', 'sveltekit'].includes(
+                  ['nuxt', 'sveltekit', 'solidstart'].includes(
                     detectProjectAdapters(this.projectPaths.root).metaFramework,
                   ),
                 annotationsUrl: annotationListener ? '/__tenaoshi/api/annotations' : undefined,
