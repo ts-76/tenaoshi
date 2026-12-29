@@ -19,6 +19,11 @@ jobs:
       fail-fast: false
       matrix:
         browser: [chromium, firefox, webkit]
+        suite: [baseline, ssr-islands]
+        exclude:
+          # Chromium already covers these apps in the per-app CI jobs.
+          - browser: chromium
+            suite: ssr-islands
     steps:
       - uses: actions/checkout@v7
       - uses: voidzero-dev/setup-vp@v1.22.0
@@ -29,8 +34,14 @@ jobs:
       - run: vp run build
       - run: vp exec playwright install --with-deps ${{ matrix.browser }}
       - name: Check alternative browsers
-        if: matrix.browser != 'chromium'
+        if: matrix.browser != 'chromium' && matrix.suite == 'baseline'
         run: vp run test:dashboard react vue svelte astro solid sveltekit
+        env:
+          TENAOSHI_DASHBOARD_BROWSER: ${{ matrix.browser }}
+
+      - name: Check SSR routes and hydrated Astro Islands
+        if: matrix.suite == 'ssr-islands'
+        run: vp run test:dashboard next nuxt solidstart astro-react astro-vue astro-svelte astro-solid
         env:
           TENAOSHI_DASHBOARD_BROWSER: ${{ matrix.browser }}
 
