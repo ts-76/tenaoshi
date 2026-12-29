@@ -42,6 +42,7 @@ import {
 } from './dashboard/islands.mjs';
 import { configureRoutes, checkRoutes } from './dashboard/roots.mjs';
 import { projectRoutesFixture, checkProjectRoutes } from './dashboard/project-routes.mjs';
+import { callerFixture, checkCaller } from './dashboard/caller.mjs';
 const engines = { chromium, firefox, webkit };
 const engine = process.env.TENAOSHI_DASHBOARD_BROWSER ?? 'chromium';
 if (!Object.hasOwn(engines, engine)) throw new Error('Unsupported dashboard browser: ' + engine);
@@ -54,6 +55,7 @@ const scoped = mode === '--scoped';
 const setup = mode === '--setup';
 const projectRoutes = mode === '--project-routes';
 const dynamic = new Map([
+  ['--caller', { fixture: callerFixture, check: checkCaller }],
   ['--project-routes', { fixture: projectRoutesFixture, check: checkProjectRoutes }],
   ['--island-styles', { fixture: islandStylesFixture, check: checkIslandStyles }],
   ['--rows', { fixture: rowsFixture, check: checkRows }],
@@ -70,6 +72,7 @@ if (manual && requested.length !== 1) throw new Error('Pass --manual followed by
 function supportedApps() {
   const routed = ['next', 'nuxt', 'sveltekit', 'solidstart'];
   const templates = ['vue', 'svelte', 'solid', 'astro'];
+  if (mode === '--caller') return ['vue', 'svelte'];
   if (projectRoutes) return ['vue', 'solid', 'astro'];
   if (routes) return routed;
   if (scoped) return ['vue', 'svelte', 'astro'];
