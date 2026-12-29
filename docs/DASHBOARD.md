@@ -49,9 +49,20 @@ switches back to Select and checks the shared-source warning and Delete
 protection. It requires unchanged files and a disabled Undo button before
 selecting the static heading.
 
+## Same-component checks
+
+`vp run test:dashboard vue svelte` runs the separate-header baseline and
+then copies the header into the main component in each temporary app.
+The same file contains the filters, repeated rows and a scoped style.
+The runner requires the heading and the inserted child to be selected
+after their respective hot updates. It also checks the scoped style and
+compares all fixture files after each save and Undo. Class, Tailwind style,
+reordering, moving and deletion in these mixed components are covered by
+`src/__tests__/template-scope.test.ts` at the transaction level.
+
 ## Limits
 
-- Vue, Svelte and Astro use a separate static header. HTML keeps its table and script in the same document, outside the [static structure subset](TEMPLATE-EDITING.md#static-structure-editing).
+- The baseline uses separate Vue, Svelte and Astro headers. HTML keeps its table and script in the same document, outside the [static structure subset](TEMPLATE-EDITING.md#static-structure-editing).
 - Solid currently emits `className` for the inserted element. The check verifies the resulting DOM class and CSS and logs the emitted attribute. It does not exercise `classList` or signals as edit targets.
 - Next.js uses the [webpack example](../examples/next-app) and directly imports the stylesheet from the header component in the baseline. The runner now repeats the checks with only the page importing CSS, navigating to a second route and back before each edit. Nuxt aligns the Vite and CLI roots with `srcDir: '.'`. Next.js, Nuxt and SvelteKit use the separate editor CLI.
 - Editing an individual repeated row, changing bindings, other source roots, Turbopack, production output and browsers other than Chromium are unverified by this comparison.

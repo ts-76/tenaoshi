@@ -48,8 +48,8 @@ container in the same file. Undo restores the original source, including whitesp
 
 | Format | Accepted input for structure changes                                                                         |
 | ------ | ------------------------------------------------------------------------------------------------------------ |
-| Vue    | One plain `<template>` block around one static root                                                          |
-| Svelte | One static root without script, style or control blocks                                                      |
+| Vue    | A static subtree in an HTML template, including SFCs with script setup, scoped CSS and dynamic siblings      |
+| Svelte | A static subtree in Svelte 5 markup, including components with script, style and sibling control blocks      |
 | Astro  | One static root without frontmatter or expressions                                                           |
 | HTML   | One root in a fragment or a simple document body. The optional head can contain a UTF-8 charset and a title. |
 
@@ -65,7 +65,14 @@ such as `p`, `button`, headings or `span`. For example:
 </main>
 ```
 
-The whole template must fit this subset. Unknown tags, comments, directives,
+Vue and Svelte use the largest static subtree around the selected target.
+The path to that tree must follow native elements with static attributes.
+Moves must stay inside the same tree. The root of a static subtree can
+receive new children but cannot itself be removed or moved. A dynamic
+sibling outside this tree is preserved. Astro and HTML require the entire
+editable template to fit the subset.
+
+Inside the tree, unknown tags, comments, directives,
 expressions, self-closing tags, mixed content and components block structural
 saves. Keep the root in place. Canvas drawing, grouping and moving between
 files are outside this scope. A refused edit leaves all files and history untouched.
