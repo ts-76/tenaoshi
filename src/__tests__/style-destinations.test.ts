@@ -556,6 +556,59 @@ function connect(
 
 afterEach(() => vi.unstubAllGlobals());
 
+test('rechecks a dropped style read only after confirming the same preview document', async () => {
+  const f = connect();
+  try {
+    const read = f.editor.styleRules('a');
+    const first = f.posted.at(-1)!;
+    f.editor.verifyPreview();
+    const probe = f.posted.at(-1)!;
+    const stale = {
+      type: 'tenaoshi:inspector-rules-result',
+      requestId: first.requestId,
+      rules: [],
+    };
+    f.preview(stale);
+    f.preview({ type: 'tenaoshi:preview-probed', challenge: 'wrong' });
+    expect(f.posted.at(-1)).toBe(probe);
+    f.preview({ type: 'tenaoshi:preview-probed', challenge: probe.challenge });
+    const next = f.posted.at(-1)!;
+    expect(next).toMatchObject({ type: 'tenaoshi:inspector-rules', instanceId: 'a' });
+    expect(next.requestId).not.toBe(first.requestId);
+    f.preview(stale);
+    f.preview({ ...stale, requestId: next.requestId, rules: [css.rule] });
+    expect((await read).rules).toEqual([css.rule]);
+  } finally {
+    f.stop();
+  }
+});
+
+test.each(['aborted', 'replaced'])('never retries a style read when %s', async (reason) => {
+  const f = connect();
+  try {
+    const controller = new AbortController();
+    const read = f.editor.styleRules('a', controller.signal);
+    const first = f.posted.at(-1)!;
+    f.editor.verifyPreview();
+    const probe = f.posted.at(-1)!;
+    f.preview({
+      type: 'tenaoshi:inspector-rules-result',
+      requestId: first.requestId,
+      rules: [css.rule],
+    });
+    if (reason === 'aborted') controller.abort();
+    f.preview({
+      type: 'tenaoshi:preview-probed',
+      challenge: probe.challenge,
+      ...(reason === 'replaced' && { documentId: 'new-document' }),
+    });
+    await expect(read).rejects.toThrow(reason === 'aborted' ? /canceled/ : /could not read/);
+    expect(f.posted.filter((m) => m.type === 'tenaoshi:inspector-rules')).toEqual([first]);
+  } finally {
+    f.stop();
+  }
+});
+
 test('reads stamped style sources, then sends per-property edits and keeps coupled edits on the first property', async () => {
   const f = connect();
   try {
