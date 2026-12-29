@@ -176,3 +176,56 @@ test('changing classList before review prevents rebasing an old Solid edit', () 
   expect(f.read()).toBe(edited);
   expect(f.history.getState().stack).toHaveLength(0);
 });
+
+test('new global classes avoid other routes and recheck the reviewed name on apply', async () => {
+  const f = fixture('jsx', 'class="text-xl"');
+  const root = roots.at(-1)!;
+  const login = join(root, 'Login.jsx');
+  const css = join(root, 'style.css');
+  writeFileSync(css, '');
+  writeFileSync(login, 'const Login=()=> <h1 class="text-xl board-h1"/>');
+  const op = f.append('board-h1-2');
+  const info = f.service.inspectStyleSources(f.file, op);
+  const context = destination(info);
+  const [fresh, shared] = newRuleOptions(context);
+  expect(resolveNewRule({ ...context, preferred: fresh.value })).toMatchObject({
+    className: 'board-h1-2',
+    selector: '.board-h1-2',
+  });
+  expect(resolveNewRule({ ...context, preferred: shared.value })).toEqual({
+    kind: 'new-rule',
+    file: 'style.css',
+    selector: '.text-xl',
+  });
+  expect(resolveNewRule(context)?.className).toBe('board-h1-2');
+  const edits = [
+    op,
+    {
+      ...op,
+      filePath: css,
+      operationId: 'rule',
+      expectedDigest: contentDigest(''),
+      line: 1,
+      column: 1,
+      change: {
+        type: 'css-rule',
+        value: {
+          selector: '.board-h1-2',
+          media: null,
+          property: 'width',
+          value: '123px',
+          createBase: true,
+        },
+      },
+    },
+  ];
+  const draft = f.service.beginStaged();
+  f.service.captureStaged(draft, edits);
+  const { reviewed } = f.service.reviewStaged(draft, edits);
+  expect(reviewed).toBeDefined();
+  writeFileSync(login, 'const Login=()=> <h1 class="text-xl board-h1-2"/>');
+  expect((await f.service.execute('stale', edits, reviewed)).success).toBe(false);
+  expect(f.read()).toBe(f.source);
+  expect(readFileSync(css, 'utf8')).toBe('');
+  expect(f.history.getState().stack).toHaveLength(0);
+});
