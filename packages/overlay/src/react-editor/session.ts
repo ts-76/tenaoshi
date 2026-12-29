@@ -1,6 +1,7 @@
 import type { SavedStaged } from './staged.js';
 import type { DraftProperty, DraftSelection, DraftStorage } from './draft-storage.js';
 import { mixedStyleRoutes } from './mixed-styles.js';
+import { externalColorWidth } from './dynamic-color.js';
 import { translate } from './language.js';
 import { confirmAction } from './confirm-dialog.js';
 import { createPreviewSharing } from './preview-sharing.js';
@@ -2515,6 +2516,14 @@ export function createEditorSession(
               routes.delete(property);
           }
           context.mixedRoutes = routes;
+          for (const check of group) {
+            if (
+              check.dynamicColor &&
+              (check.dynamicColor !== expectedDigest ||
+                !externalColorWidth(context, check.property))
+            )
+              throw changedDuringReview();
+          }
           const selection = {
             source,
             owners: componentOwners,
@@ -2533,6 +2542,7 @@ export function createEditorSession(
     const current = await readDestinations();
     const changed = current.filter(({ check, current }) => check.key !== destinationKey(current));
     if (!changed.length) return true;
+    if (changed.some(({ check }) => check.dynamicColor)) throw changedDuringReview();
     if (
       !(await confirmAction({
         question: translate(
@@ -2629,6 +2639,7 @@ export function createEditorSession(
     property: string,
     value: string | null,
     options?: {
+      dynamicColor?: ElementEditRef;
       createBase?: boolean;
       createScoped?: boolean;
       moveToEnd?: boolean;
@@ -2889,6 +2900,7 @@ export function createEditorSession(
           const name = propertyNames?.get(property) ?? camelToKebab(property);
           edits.push(
             cssEdit(targetSource, selector, media, name, value, {
+              ...(context.sources?.capabilities?.dynamicColor && { dynamicColor: ref }),
               ...(create &&
                 index === 0 &&
                 (media !== null
@@ -3075,9 +3087,14 @@ export function createEditorSession(
       );
     if (visibleScopeStillCurrent) context = await readCurrentDestination();
     const restriction = context.sources?.capabilities?.blocked.style;
-    if (restriction) throw new Error(translate(restriction));
+    const dynamicColor = context.sources?.capabilities?.dynamicColor;
+    if (
+      restriction &&
+      !(dynamicColor && properties.length === 1 && externalColorWidth(context, properties[0]))
+    )
+      throw new Error(translate(restriction));
     const inline =
-      target.inlineStyle !== undefined || properties.some(context.inlineHas)
+      !dynamicColor && (target.inlineStyle !== undefined || properties.some(context.inlineHas))
         ? await inspectInline(ref, target.inlineStyle)
         : [];
     if (context.preferred === 'auto' && context.matchedRules) {
@@ -3108,11 +3125,23 @@ export function createEditorSession(
           throw new Error(mixedStyleReason);
       }
     }
+    if (
+      dynamicColor &&
+      (!externalColorWidth(context, properties[0]) ||
+        Array.from(inlineDeclarations(target.inlineStyle) ?? []).some((name) => name !== 'color'))
+    )
+      throw new Error(translate(restriction!));
     if (visibleScopeStillCurrent) {
       const changed = properties.flatMap((property) => {
         const previous = summarizeDestination(target, shown, property);
         const next = summarizeDestination(target, context, property);
         if (destinationKey(previous) === destinationKey(next)) return [];
+        if (dynamicColor || shown.sources?.capabilities?.dynamicColor)
+          throw new Error(
+            translate(
+              'The writeback destination changed during review. Review it again before saving.',
+            ),
+          );
         if (!next)
           throw new Error(
             translate(
@@ -3230,6 +3259,7 @@ export function createEditorSession(
           tailwindScope: context.tailwindScope,
           property,
           inline: context.inlineHas(property),
+          ...(dynamicColor && { dynamicColor: ref.expectedDigest }),
           liveRoute: liveRoutes?.get(property),
           key: destinationKey(summary),
           description,

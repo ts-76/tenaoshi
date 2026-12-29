@@ -5,6 +5,7 @@ import {
   motionPresets,
   writeTailwindMotion,
 } from './tailwind-motion.js';
+import { verifyDynamicColorRule } from './dynamic-color.js';
 import {
   componentFile,
   inspectComponentRule,
@@ -1685,6 +1686,20 @@ export class MutationService {
         }
         if (edits.some((edit) => edit.change?.type !== 'css-rule')) {
           throw new Error('UNSUPPORTED_OPERATION: A stylesheet requires a rule edit.');
+        }
+        for (const edit of edits) {
+          const change = edit.change.value;
+          if (change?.dynamicColor === undefined) continue;
+          if (operations.length !== 1)
+            throw new Error(
+              'UNSUPPORTED_OPERATION: Review the dynamic color and width separately.',
+            );
+          const verify = () =>
+            verifyDynamicColorRule(change, buffer.before, buffer.file, (file, target) =>
+              this.inspectStyleSources(file, target),
+            );
+          verify();
+          verifyStyleTargets.push(verify);
         }
         buffer.after = transformCssRules(
           buffer.before,

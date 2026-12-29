@@ -5,6 +5,10 @@ import {
   transformJSXBatch,
   type JSXMutation,
 } from '@tenaoshi/ast-writer';
+import { vueStyleBinding } from '@tenaoshi/adapter-vue';
+import { svelteStyleBinding } from '@tenaoshi/adapter-svelte';
+import { astroStyleBinding } from '@tenaoshi/adapter-astro';
+import { onlyDynamicColor } from './dynamic-color.js';
 import { htmlRepairReason, htmlSource } from './html-source.js';
 import { templateStructureAt } from './template-structure.js';
 import {
@@ -41,6 +45,7 @@ export interface SourceWriter {
     literalText?: string;
     mixedText?: boolean;
     styleRestriction?: string;
+    dynamicColor?: boolean;
     classProperties(theme: TailwindTheme): ReturnType<typeof tailwindClassProperties>;
   };
   transform(
@@ -58,6 +63,7 @@ function jsxWriter(attribute: 'className' | 'class'): SourceWriter {
       const info = inspectJsxClasses(code, line, column, attribute);
       return {
         ...info,
+        dynamicColor: onlyDynamicColor(info.solidStyle),
         insertable:
           /^[a-z]/.test(info.tag) &&
           !/^(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/.test(
@@ -137,6 +143,17 @@ export function sourceWriterFor(file: string, solid = false): SourceWriter {
         literalText,
         mixedText,
         styleRestriction,
+        dynamicColor:
+          !!styleRestriction &&
+          classEditable &&
+          syntax !== 'html' &&
+          onlyDynamicColor(
+            { vue: vueStyleBinding, svelte: svelteStyleBinding, astro: astroStyleBinding }[syntax](
+              code,
+              line,
+              column,
+            ),
+          ),
         staticClasses: [...staticClasses],
         usedClasses,
         tag,
@@ -195,10 +212,14 @@ export function sourceCapabilities(
     if (!info.solidStaticStructure) blocked.insert = reason;
     if (!info.directChild) blocked.delete = blocked.move = reason;
   }
+  const dynamicColor = info.dynamicColor && info.staticClasses.length === 1 && !!blocked.style;
+  if (dynamicColor)
+    blocked.style = 'With a dynamic color, only an existing external CSS width is editable.';
   return {
     scope: 'single',
     blocked,
     ...(blocked.class && jsx && !solid && { canAppendToExpression: true as const }),
+    ...(dynamicColor && { dynamicColor: true as const }),
     ...(info.mixedText && { mixedText: true }),
     ...(info.textEditable && info.literalText !== undefined && { literalText: info.literalText }),
   };

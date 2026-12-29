@@ -170,6 +170,28 @@ export function updateVueSFCStyle(
 ): string {
   return attribute(code, id, 'style', (current) => mergeInlineStyle(current, styles));
 }
+export function vueStyleBinding(code: string, line: number, column: number): string | undefined {
+  const node = target(code, `vue:${line}:${column}`);
+  if (!node || node.tagType !== 0) return;
+  let binding: string | undefined;
+  for (const prop of node.props) {
+    if (prop.type === 6 && prop.name === 'class') continue;
+    if (
+      binding !== undefined ||
+      prop.type !== 7 ||
+      prop.name !== 'bind' ||
+      !prop.arg?.isStatic ||
+      prop.arg.content !== 'style' ||
+      prop.modifiers.length ||
+      prop.exp?.type !== 4 ||
+      prop.exp.loc.source !== prop.exp.content
+    )
+      return;
+    binding = prop.exp.content;
+  }
+  return binding;
+}
+
 export function readVueStyle(code: string, id: string): string | null {
   const node = target(code, id);
   return node ? (staticAttribute(node, 'style')?.value?.content ?? '') : null;

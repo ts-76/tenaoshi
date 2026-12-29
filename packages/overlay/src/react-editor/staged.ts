@@ -40,6 +40,7 @@ export interface StagedEdit {
         type: 'css-rule';
         value: {
           componentStyle?: InspectorRule['componentStyle'];
+          dynamicColor?: { file: string; line: number; column: number; expectedDigest: string };
           selector: string;
           media: string | null;
           property: string;
@@ -74,6 +75,7 @@ export interface StagedDestinationCheck {
   tailwindScope?: string;
   property: string;
   inline: boolean;
+  dynamicColor?: string;
   liveRoute?: MixedStyleRoute;
   key: string;
   description: DestinationDescription;

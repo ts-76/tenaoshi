@@ -8,6 +8,7 @@ export {
   readAstroClassAt,
   setAstroClassAt,
   setAstroStyleAt,
+  astroStyleBinding,
   readAstroStyleAt,
   editAstroStyleAt,
   setAstroTextAt,

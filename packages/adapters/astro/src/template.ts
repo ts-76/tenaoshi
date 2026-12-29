@@ -236,6 +236,20 @@ export function setAstroClassAt(
   return setAttribute(code, line, column, 'class', () => classes, !html);
 }
 
+export function astroStyleBinding(code: string, line: number, column: number): string | undefined {
+  const tag = target(code, line, column);
+  if (!tag || tag.spread) return;
+  let binding: string | undefined;
+  for (const attr of tag.attributes) {
+    if (attr.name === 'class' && !attr.dynamic) continue;
+    if (binding !== undefined || attr.name !== 'style' || !attr.dynamic) return;
+    const raw = code.slice(attr.start, attr.end);
+    if (!raw.startsWith('style={') || !raw.endsWith('}')) return;
+    binding = raw.slice(7, -1);
+  }
+  return binding;
+}
+
 export function readAstroStyleAt(code: string, line: number, column: number): string | null {
   const node = target(code, line, column);
   return node ? (staticAttribute(node, 'style')?.value ?? '') : null;

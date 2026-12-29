@@ -9,6 +9,7 @@ import { mutateStructure, structuralKinds, type StructuralChange } from './struc
 import {
   solidDynamicContext,
   solidOwnText,
+  solidStyleBinding,
   solidStaticClass,
   solidStructureRoot,
 } from './solid.js';
@@ -1226,6 +1227,7 @@ export function inspectJsxClasses(
   let classEditable = false;
   let directChild = false;
   let solidStaticStructure = false;
+  let solidStyle: string | undefined;
   let textEditable = false;
   const imports = ast.program.body.flatMap((node) => {
     if (!t.isImportDeclaration(node) || node.importKind === 'type') return [];
@@ -1275,6 +1277,7 @@ export function inspectJsxClasses(
         textEditable =
           hasWholeLiteralText(element.node) && (attribute !== 'class' || solidOwnText(path.node));
         if (attribute === 'class') {
+          solidStyle = solidStyleBinding(code, path.node);
           const root = solidStructureRoot(element);
           solidStaticStructure = !!root;
           directChild = !!root && root !== element.node;
@@ -1310,6 +1313,7 @@ export function inspectJsxClasses(
     classEditable,
     directChild,
     ...(attribute === 'class' && { solidStaticStructure }),
+    ...(solidStyle && { solidStyle }),
     textEditable,
   };
 }

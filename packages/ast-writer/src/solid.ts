@@ -20,6 +20,23 @@ export function solidOwnText(opening: t.JSXOpeningElement) {
   );
 }
 
+export function solidStyleBinding(code: string, opening: t.JSXOpeningElement) {
+  if (opening.attributes.length !== 2) return;
+  let binding: string | undefined;
+  for (const attr of opening.attributes) {
+    if (!t.isJSXAttribute(attr) || !t.isJSXIdentifier(attr.name)) return;
+    if (attr.name.name === 'class' && t.isStringLiteral(attr.value)) continue;
+    if (
+      attr.name.name !== 'style' ||
+      binding !== undefined ||
+      !t.isJSXExpressionContainer(attr.value)
+    )
+      return;
+    binding = code.slice(attr.value.expression.start!, attr.value.expression.end!);
+  }
+  return binding;
+}
+
 export function solidStaticClass(
   opening: t.JSXOpeningElement,
   allowClassList = false,

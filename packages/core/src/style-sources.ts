@@ -141,6 +141,8 @@ export interface SourceCapabilities {
   mixedText?: boolean;
   /** React may append a token without replacing the class expression. */
   canAppendToExpression?: true;
+  /** Only an existing external width can bypass the dynamic inline color restriction. */
+  dynamicColor?: true;
   row?: { key: string; text: string };
   blocked: Partial<Record<SourceAction, string>>;
 }

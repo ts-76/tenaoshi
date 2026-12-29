@@ -12,6 +12,7 @@ export {
   readSvelteClassAt,
   setSvelteClassAt,
   setSvelteStyleAt,
+  svelteStyleBinding,
   readSvelteStyleAt,
   editSvelteStyleAt,
   setSvelteTextAt,

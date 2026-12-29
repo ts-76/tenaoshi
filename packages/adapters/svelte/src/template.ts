@@ -290,6 +290,25 @@ export function setSvelteClassAt(
   return setAttribute(code, line, column, 'class', () => classes);
 }
 
+export function svelteStyleBinding(code: string, line: number, column: number): string | undefined {
+  const node = target(code, line, column);
+  if (!node) return;
+  let binding: string | undefined;
+  for (const attr of node.attributes) {
+    if (attr.type === 'Attribute' && attr.name === 'class') continue;
+    if (
+      binding !== undefined ||
+      attr.type !== 'StyleDirective' ||
+      attr.name !== 'color' ||
+      attr.modifiers.length ||
+      attr.value.type !== 'ExpressionTag'
+    )
+      return;
+    binding = '{color:' + code.slice(attr.value.start, attr.value.end).slice(1, -1) + '}';
+  }
+  return binding;
+}
+
 export function readSvelteStyleAt(code: string, line: number, column: number): string | null {
   const node = target(code, line, column);
   return node ? (staticAttribute(node, 'style')?.value ?? '') : null;
