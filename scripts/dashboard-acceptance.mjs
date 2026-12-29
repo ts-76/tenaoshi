@@ -15,8 +15,15 @@ import { verifyNextProduction, verifyProduction, verifySetup } from './dashboard
 import { withServers } from './dashboard/servers.mjs';
 import { verifyDashboard } from './dashboard/verify.mjs';
 
+import { dynamicFixture, checkDynamic } from './dashboard/dynamic.mjs';
 const requested = process.argv.slice(2);
-const names = requested.length ? [...new Set(requested)] : Object.keys(setups);
+const dynamic = requested[0] === '--dynamic';
+if (dynamic) requested.shift();
+const names = requested.length
+  ? [...new Set(requested)]
+  : dynamic
+    ? ['vue', 'svelte', 'solid', 'astro']
+    : Object.keys(setups);
 if (names.some((name) => !Object.hasOwn(setups, name))) {
   throw new Error('Expected one or more of ' + Object.keys(setups).join(', '));
 }
@@ -43,15 +50,17 @@ try {
   symlinkSync(repo, join(root, 'node_modules/tenaoshi'), 'junction');
   browser = await chromium.launch({ handleSIGINT: false, handleSIGTERM: false });
   for (const project of projects.flatMap((app) =>
-    app.name === 'next'
-      ? [app, { ...app, turbo: true }, { ...app, pageStylesheet: true }]
-      : app.name === 'nuxt'
-        ? ['app', 'src/', '.'].map((srcDir) => ({ ...app, srcDir }))
-        : ['solid', 'solidstart'].includes(app.name)
-          ? [app, { ...app, tsx: true }]
-          : ['vue', 'svelte'].includes(app.name)
-            ? [app, { ...app, mixed: true }]
-            : [app],
+    dynamic
+      ? [app]
+      : app.name === 'next'
+        ? [app, { ...app, turbo: true }, { ...app, pageStylesheet: true }]
+        : app.name === 'nuxt'
+          ? ['app', 'src/', '.'].map((srcDir) => ({ ...app, srcDir }))
+          : ['solid', 'solidstart'].includes(app.name)
+            ? [app, { ...app, tsx: true }]
+            : ['vue', 'svelte'].includes(app.name)
+              ? [app, { ...app, mixed: true }]
+              : [app],
   )) {
     controller.signal.throwIfAborted();
     const label = project.srcDir
@@ -76,15 +85,16 @@ try {
       }
       if (project.pageStylesheet) usePageStylesheet(project);
       if (project.mixed) project.target = useMixedComponent(project);
-      if (!project.cli) verifySetup(project);
-      if (!project.cli || project.name === 'solidstart') verifyProduction(project);
+      if (dynamic) dynamicFixture(project);
+      else if (!project.cli) verifySetup(project);
+      if (!dynamic && (!project.cli || project.name === 'solidstart')) verifyProduction(project);
       await withServers(project, controller.signal, async (url, editor) => {
         const page = await browser.newPage({
           locale: 'en-US',
           viewport: { width: 1560, height: 960 },
         });
         try {
-          await verifyDashboard(project, page, url, editor);
+          await (dynamic ? checkDynamic : verifyDashboard)(project, page, url, editor);
         } finally {
           await page.close();
         }
