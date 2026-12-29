@@ -706,6 +706,7 @@ export function tenaoshiBridge(
       var src = selected.getAttribute('__TENAOSHI_SOURCE_ATTR__');
       var replacement = null;
       var ambiguousInstanceId;
+      var remountedTemplate;
       if (src && selectedSlot && selectedSlot.uniqueSource === src) {
         // Unrelated stamps can change during a reorder. Match the selected source first.
         var matches = 0;
@@ -725,6 +726,13 @@ export function tenaoshiBridge(
         if (newSlot && matches === 0) replacement = slot;
         else if (!slot || (newSlot && replacement && replacement !== slot)) {
           if (!replacement || !sameFileStamps(src, all)) {
+            // A component reload can reset a filter and change the row count.
+            // Let the editor verify a new, unique node against the exact saved revision.
+            if (replacement && replacement.tagName === selected.tagName) {
+              var digest = replacement.getAttribute('__TENAOSHI_SOURCE_ATTR__-revision');
+              if (digest)
+                remountedTemplate = { instanceId: elementInstances.identify(replacement), digest };
+            }
             ambiguousInstanceId = selectedSlot.id;
             replacement = null;
           }
@@ -767,7 +775,11 @@ export function tenaoshiBridge(
       } else {
         selected = replacement;
         if (selected) selected.setAttribute('__TENAOSHI_SELECTED_ATTR__', '');
-        else postToEditor({ type: 'tenaoshi:clear-selection', ambiguousInstanceId }, '*');
+        else
+          postToEditor(
+            { type: 'tenaoshi:clear-selection', ambiguousInstanceId, remountedTemplate },
+            '*',
+          );
       }
     }
     if (hovered && hovered.isConnected === false) {

@@ -863,21 +863,32 @@ export function createEditorSession(
   function savedReplacement(
     previous: Selection,
     event: 'refresh' | 'ambiguous',
+    remount?: { instanceId: string; digest: string },
   ): Layer | undefined {
     const before = sourceRef(previous.previewSource);
     const after = sourceRef(previous.source);
-    if (
-      !before ||
-      !after?.hash ||
-      before.file !== after.file ||
-      // Only a normal refresh can confirm a save at the original position.
-      (before.line === after.line &&
-        before.column === after.column &&
-        (event === 'ambiguous' || before.hash === after.hash))
-    )
-      return;
+    if (!before || !after?.hash || before.file !== after.file) return;
     const matches = findLayers(snapshot.layers, previous.source);
     if (matches.length !== 1) return;
+    if (before.line === after.line && before.column === after.column) {
+      if (event === 'ambiguous') {
+        // Template remaps use a placeholder hash. A coordinate alone cannot
+        // prove that an element at the same position belongs to this save.
+        if (
+          !remount ||
+          remount.instanceId !== matches[0].instanceId ||
+          !/\.(svelte|vue|astro|html)$/i.test(after.file) ||
+          after.hash !== '00000000' ||
+          !previous.previewDigest ||
+          previous.previewDigest === remount.digest ||
+          !/^[a-f0-9]{64}$/.test(remount.digest) ||
+          selectionRevision?.instanceId !== previous.instanceId ||
+          selectionRevision.digest !== remount.digest ||
+          digests.get(after.file) !== remount.digest
+        )
+          return;
+      } else if (before.hash === after.hash) return;
+    }
     const candidate = sourceRef(matches[0].id);
     if (candidate && (!candidate.hash || candidate.hash === after.hash)) return matches[0];
   }
@@ -1709,7 +1720,7 @@ export function createEditorSession(
           layerPath(snapshot.layers, previous.instanceId)
         )
           return;
-        restore = savedReplacement(previous, 'ambiguous');
+        restore = savedReplacement(previous, 'ambiguous', data.remountedTemplate);
       }
       menuAfterSelect = undefined;
       update({
