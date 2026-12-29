@@ -8,7 +8,11 @@ import './check-mcp-cli-artifact.mjs';
 const compilerImports = new Set();
 const compilerHook = registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier === '@vue/compiler-sfc' || specifier === 'svelte/compiler') {
+    if (
+      specifier === '@vue/compiler-sfc' ||
+      specifier === 'svelte/compiler' ||
+      specifier === '@astrojs/compiler/sync'
+    ) {
       compilerImports.add(specifier);
     }
     return nextResolve(specifier, context);
@@ -34,6 +38,11 @@ try {
   assert.deepEqual([...compilerImports], ['@vue/compiler-sfc']);
   assert.equal(api.setSvelteTextAt('<p>Hi</p>', 1, 1, 'Bye'), '<p>Bye</p>');
   assert.deepEqual([...compilerImports], ['@vue/compiler-sfc', 'svelte/compiler']);
+  assert.match(plugin.transform.handler('<p>Hi</p>', root + '/Card.astro').code, /data-source=/);
+  assert.deepEqual(
+    [...compilerImports],
+    ['@vue/compiler-sfc', 'svelte/compiler', '@astrojs/compiler/sync'],
+  );
 } finally {
   compilerHook.deregister();
 }

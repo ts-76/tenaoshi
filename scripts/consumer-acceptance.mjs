@@ -143,6 +143,31 @@ function h(tag, attrs, ...children) {
   const { tenaoshiSourceStamping } = await import(
     pathToFileURL(requireConsumer.resolve('tenaoshi/vite-plugin'))
   );
+  // Exercise the tarball entry without installing app compilers next to it.
+  for (const [name, runtime, filename, code] of [
+    ['react', 'react', 'Card.jsx', 'export const Card = () => <p>Hi</p>'],
+    ['solid', 'solid-js', 'Card.tsx', 'export const Card = () => <p class="card">Hi</p>'],
+    ['vue', 'vue', 'Card.vue', '<template><p>Hi</p></template>'],
+    ['svelte', 'svelte', 'Card.svelte', '<p>Hi</p>'],
+    ['astro', 'astro', 'Card.astro', '---\nconst title = "Hi";\n---\n<p>{title}</p>'],
+    ['html', 'vite', 'index.html', '<p>Hi</p>'],
+  ]) {
+    const dir = path.join(temp, name);
+    fs.mkdirSync(dir);
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ dependencies: { [runtime]: '*' } }),
+    );
+    const stamp = tenaoshiSourceStamping({ editor: false });
+    await stamp.configResolved({ command: 'serve', root: dir });
+    const id = path.join(dir, filename);
+    const output =
+      name === 'html'
+        ? stamp.transformIndexHtml.handler(code, { filename: id })
+        : stamp.transform.handler(code, id)?.code;
+    assert.match(output, /<p[^>]* data-source="/, name);
+    console.log('PASS: packaged Vite plugin stamps', filename);
+  }
   // Serve one page without Vite's HTML transform to exercise Tenaoshi's standalone bridge.
   const standalonePage = {
     name: 'standalone-selection-fixture',
