@@ -5,6 +5,7 @@ import {
   transformJSXBatch,
   type JSXMutation,
 } from '@tenaoshi/ast-writer';
+import { htmlRepairReason, htmlTargetCheck } from './html-source.js';
 import { templateStructureAt } from './template-structure.js';
 import {
   blockedSource,
@@ -34,6 +35,7 @@ export interface SourceWriter {
     column: number,
   ): ReturnType<typeof inspectJsxClasses> & {
     insertable: boolean;
+    htmlRepaired?: boolean;
     classProperties(theme: TailwindTheme): ReturnType<typeof tailwindClassProperties>;
   };
   transform(
@@ -101,6 +103,7 @@ export function sourceWriterFor(file: string, solid = false): SourceWriter {
       return {
         ...templateStructureAt(code, writer.label, writer.list, line, column, writer.structurePath),
         repeated: writer.repeated(code, line, column),
+        htmlRepaired: syntax === 'html' && !htmlTargetCheck(code)(line, column),
         classEditable,
         textEditable,
         staticClasses: [...usedClasses],
@@ -144,6 +147,7 @@ export function sourceCapabilities(
   info: ReturnType<SourceWriter['inspectClasses']>,
   solid: boolean,
 ): SourceCapabilities {
+  if (info.htmlRepaired) return blockedSource(htmlRepairReason);
   if (info.repeated) return blockedSource(sharedSourceReason, 'shared');
   const blocked: SourceCapabilities['blocked'] = {};
   if (!info.textEditable) blocked.text = 'Select one literal text segment.';

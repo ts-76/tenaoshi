@@ -22,6 +22,8 @@ export const japanese: Readonly<Record<string, string>> = {
   'Cannot determine the JSX runtime. Check the project configuration.':
     'JSX ランタイムを判定できません。プロジェクトの設定を確認してください。',
   'Unsupported JSX runtime or directive.': '未対応の JSX ランタイムまたはディレクティブです。',
+  'The browser cannot map this HTML element to one source position. Check the nesting in source.':
+    'この HTML 要素の位置を特定できません。ソースでタグの入れ子を確認してください。',
   'This HTML page mounts an application. Edit its component instead.':
     'この HTML はアプリの起動用です。コンポーネントを編集してください。',
   'Unsupported source file type.': '未対応のソースファイル形式です。',

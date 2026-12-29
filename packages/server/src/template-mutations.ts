@@ -1,4 +1,5 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
+import { htmlRepairReason, htmlTargetCheck } from './html-source.js';
 import { editTemplateStructure, type StructurePath } from './template-structure.js';
 import { layoutStyles, updateClassString, type JSXMutation } from '@tenaoshi/ast-writer';
 import {
@@ -207,6 +208,7 @@ export function transformTemplateBatch(
     )
   )
     return editTemplateStructure(source, edits, writer.label, writer.list, writer.structurePath);
+  const checkHTML = syntax === 'html' ? htmlTargetCheck(source) : undefined;
   const before = writer.list(source);
   let code = source;
   // Later positions first: an edit never moves a target that is still to come.
@@ -215,6 +217,8 @@ export function transformTemplateBatch(
     if (!before.some((node) => node.line === line && node.column === column)) {
       throw new Error(`NODE_NOT_FOUND: No template element exists at ${line}:${column}.`);
     }
+    if (checkHTML && !checkHTML(line, column))
+      throw new Error('UNSUPPORTED_OPERATION: ' + htmlRepairReason);
     if (writer.repeated(source, line, column))
       throw new Error('UNSUPPORTED_OPERATION: ' + sharedSourceReason);
     const readClass = () => writer.readClass(code, line, column) ?? '';

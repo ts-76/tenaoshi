@@ -95,6 +95,7 @@
     "hono": "4.13.28",
     "html-dom-parser": "^8.0.0",
     "magic-string": "^1.4.5",
+    "parse5": "8.1.1",
     "picocolors": "^1.0.0",
     "postcss": "^8.5.34",
     "recast": "^0.24.3",

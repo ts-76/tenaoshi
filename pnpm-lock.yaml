@@ -221,6 +221,9 @@ importers:
       magic-string:
         specifier: ^1.4.5
         version: 1.4.5
+      parse5:
+        specifier: 8.1.1
+        version: 8.1.1
       picocolors:
         specifier: ^1.0.0
         version: 1.1.1
@@ -529,6 +532,9 @@ importers:
       hono:
         specifier: 4.13.28
         version: 4.13.28
+      parse5:
+        specifier: 8.1.1
+        version: 8.1.1
       postcss:
         specifier: ^8.5.34
         version: 8.5.34
@@ -2365,6 +2371,9 @@ packages:
       vite-plus:
         optional: true
 
+  parse5@8.1.1:
+    resolution: {integrity: sha512-EcR/6WDcU7b2N3vQSxKALCk9lXGtUMQxXio008OEMBE0kavu/7JLfBEeFPzi43nMqVDSbEn3QCK+BMCc9zO//w==}
+
   path-key@3.1.1:
     resolution: {integrity: sha512-ojmeN0qd+y0jszEtoY48r0Peq5dwMEkIlCOu6Q5f41lfkswXuKtYrhgoTpLnyIcHm24Uhqx+5Tqm2InSwLhE6Q==}
     engines: {node: '>=8'}
@@ -4069,6 +4078,10 @@ snapshots:
       '@oxlint/binding-win32-ia32-msvc': 1.96.0
       '@oxlint/binding-win32-x64-msvc': 1.96.0
       vite-plus: 1.9.0(@opentelemetry/api@1.9.1)(@types/node@24.19.4)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.65.1)(svelte@5.57.2)(typescript@7.1.2)(yaml@2.9.1)
+
+  parse5@8.1.1:
+    dependencies:
+      entities: 9.0.0
 
   path-key@3.1.1: {}
 
