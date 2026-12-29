@@ -118,6 +118,7 @@ export interface StylesheetCandidate {
 
 /** A class Tenaoshi may add when no authored rule can take a value. */
 export interface SuggestedClass {
+  unverified?: true;
   /** Global class name, e.g. `app-section`, unused by the element's file and the candidate stylesheets. */
   className: string;
   /** CSS Module key, e.g. `section`, unused in each module candidate. */

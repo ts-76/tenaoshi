@@ -1157,12 +1157,8 @@ export class MutationService {
     };
   }
 
-  // Disabled class tokens do not appear in the live cascade. Check local
-  // author styles too. An incomplete scan cannot grant the exception.
-  private inactiveConflicts(names: string[]) {
-    const both = ['width', 'height'];
+  private visitAuthorFiles(pattern: RegExp, visit: (source: string, file: string) => void) {
     const pending = [this.projectRoot];
-    const blocked = new Set<string>();
     let budget = 16 * 1024 * 1024;
     try {
       while (pending.length) {
@@ -1175,39 +1171,62 @@ export class MutationService {
             isGeneratedStylesheet(path.relative(this.projectRoot, file) + '/source.css')
           )
             continue;
-          if (entry.isSymbolicLink()) return both;
+          if (entry.isSymbolicLink()) return false;
           if (entry.isDirectory()) {
             pending.push(file);
             continue;
           }
-          if (!entry.isFile() || !/\.(?:css|scss|less|sass|vue|svelte|astro)$/i.test(file))
-            continue;
+          if (!entry.isFile() || !pattern.test(file)) continue;
           budget -= fs.statSync(file).size;
-          if (budget < 0) return both;
-          const source = fs.readFileSync(file, 'utf8');
-          if (!names.some((n) => source.includes('.' + n)) && !source.includes('\\')) continue;
-          if (!file.endsWith('.css')) {
-            if (/<style\b/i.test(source) || !componentFile.test(file)) return both;
-            continue;
-          }
-          parseStylesheet(source, file).walkRules((rule) => {
-            if (
-              !rule.selector.includes('\\') &&
-              !names.some((n) => rule.selector.includes('.' + n))
-            )
-              return;
-            rule.walkDecls(({ prop }) => {
-              if (/^(?:all|(?:min-|max-)?(?:inline|block)-size)$/i.test(prop))
-                both.forEach((k) => blocked.add(k));
-              for (const k of both) if (prop.toLowerCase().endsWith(k)) blocked.add(k);
-            });
-          });
+          if (budget < 0) return false;
+          visit(fs.readFileSync(file, 'utf8'), file);
         }
       }
+      return true;
     } catch {
-      return both;
+      return false;
     }
-    return [...blocked];
+  }
+
+  private occupiedClasses(stem: string) {
+    const names = new Set<string>();
+    const complete = this.visitAuthorFiles(
+      /\.(?:[cm]?[jt]sx?|vue|svelte|astro|html|mdx?|css|scss|less|sass|json)$/i,
+      (source) => {
+        if (!source.includes(stem)) return;
+        for (const [token] of source.matchAll(/(?<![</\w-])[\w-]+/g))
+          if (token.startsWith(stem)) names.add(token);
+      },
+    );
+    return complete ? names : undefined;
+  }
+
+  // Disabled class tokens do not appear in the live cascade. Check local
+  // author styles too. An incomplete scan cannot grant the exception.
+  private inactiveConflicts(names: string[]) {
+    const both = ['width', 'height'];
+    const blocked = new Set<string>();
+    const complete = this.visitAuthorFiles(
+      /\.(?:css|scss|less|sass|vue|svelte|astro)$/i,
+      (source, file) => {
+        if (!names.some((n) => source.includes('.' + n)) && !source.includes('\\')) return;
+        if (!file.endsWith('.css')) {
+          if (/<style\b/i.test(source) || !componentFile.test(file))
+            both.forEach((k) => blocked.add(k));
+          return;
+        }
+        parseStylesheet(source, file).walkRules((rule) => {
+          if (!rule.selector.includes('\\') && !names.some((n) => rule.selector.includes('.' + n)))
+            return;
+          rule.walkDecls(({ prop }) => {
+            if (/^(?:all|(?:min-|max-)?(?:inline|block)-size)$/i.test(prop))
+              both.forEach((k) => blocked.add(k));
+            for (const k of both) if (prop.toLowerCase().endsWith(k)) blocked.add(k);
+          });
+        });
+      },
+    );
+    return complete ? [...blocked] : both;
   }
 
   private astroSlot(file: string, code: string, line: number, column: number) {
@@ -1338,6 +1357,17 @@ export class MutationService {
           const row = writer.readRow(code, line, column, rowKey);
           if (row) capabilities.row = { key: rowKey, text: row.text };
         }
+        const count = Math.floor(MAX_STAGED_OPERATIONS / 2);
+        const suggestedClass = suggestClass(tag, info.component, used, count);
+        const occupied = this.occupiedClasses(
+          suggestClass(tag, info.component, new Set()).className,
+        );
+        const global = suggestClass(
+          tag,
+          info.component,
+          new Set([...used, ...(occupied ?? [])]),
+          count,
+        );
         const sources: Omit<StyleSources, 'digest'> = {
           capabilities,
           ...(componentFile.test(canonical) &&
@@ -1353,12 +1383,12 @@ export class MutationService {
           staticClasses,
           dedicatedClasses: this.dedicatedClassNames(staticClasses, moduleKeys),
           stylesheets,
-          suggestedClass: suggestClass(
-            tag,
-            info.component,
-            used,
-            Math.floor(MAX_STAGED_OPERATIONS / 2),
-          ),
+          suggestedClass: {
+            ...suggestedClass,
+            className: global.className,
+            classAlternatives: global.classAlternatives,
+            ...(!occupied && { unverified: true }),
+          },
           editScopes:
             jsx && available
               ? this.inspectEditScopes(code, canonical, line, column, owners)
@@ -1764,6 +1794,26 @@ export class MutationService {
       }
     }
     const verifyStyleTargets: (() => void)[] = [];
+    if (!restorationContents) {
+      for (const { change } of operations) {
+        if (
+          change.type !== 'append-class' ||
+          typeof change.value !== 'string' ||
+          !operations.some(
+            ({ change: rule }) =>
+              rule.type === 'css-rule' &&
+              rule.value?.createBase &&
+              (rule.value.selector === '.' + change.value ||
+                rule.value.selector?.startsWith('.' + change.value + ':')),
+          )
+        )
+          continue;
+        // prepare runs again on apply, before either half of the pair is written.
+        const names = this.occupiedClasses(change.value);
+        if (!names || names.has(change.value))
+          throw Error('STALE_DIGEST: Cannot verify a unique class. Choose another destination.');
+      }
+    }
     const structuralRules = new Map<
       string,
       (CssRuleTarget & { property: string; value: string; createBase: boolean })[]

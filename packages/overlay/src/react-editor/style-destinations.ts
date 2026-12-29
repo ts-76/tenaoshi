@@ -382,13 +382,34 @@ export function stylesheetLabel(file: string, files: readonly string[] = []) {
   return parts.join('/');
 }
 
+function sharedOptions(context: DestinationContext, file: string) {
+  const { sources } = context;
+  if (!sources?.dedicatedClasses || isModule(file)) return [];
+  const rules = context.matchedRules ?? context.rules.map(({ rule }) => rule);
+  return sources.staticClasses
+    .filter(
+      (name) =>
+        /^[a-z_][\w-]*$/i.test(name) &&
+        !sources.dedicatedClasses?.includes(name) &&
+        !rules.some((rule) => baseSelector(rule.selector) === '.' + name),
+    )
+    .map((name) => ({ name, value: JSON.stringify(['shared-rule', file, name]) }));
+}
+
 export function newRuleOptions(context: DestinationContext) {
   if (!context.sources?.suggestedClass) return [];
   const files = newRuleFiles(context).candidates.map(({ file }) => file);
-  return files.map((file) => ({
-    value: newRuleKey(file),
-    label: 'New class in ' + stylesheetLabel(file, files),
-  }));
+  return files.flatMap((file) => {
+    const label = stylesheetLabel(file, files);
+    if (context.sources?.suggestedClass.unverified && !isModule(file)) return [];
+    return [
+      { value: newRuleKey(file), label: 'New class in ' + label },
+      ...sharedOptions(context, file).map(({ name, value }) => ({
+        value,
+        label: 'Shared .' + name + ' in ' + label,
+      })),
+    ];
+  });
 }
 
 export const mixedStyleReason =
@@ -397,6 +418,8 @@ export const mixedStyleReason =
 export function unresolvedDestination(context: DestinationContext, property?: string) {
   if (context.preferred === 'auto' && property && context.mixedRoutes?.has(property))
     return mixedStyleReason;
+  if (context.sources?.suggestedClass?.unverified)
+    return 'Cannot verify a unique class. Choose another destination.';
   if (context.preferred !== 'auto') return 'Choose an available editing source.';
   const reason = classAppendRestriction(context);
   if (reason) return reason;
@@ -412,11 +435,14 @@ export function resolveNewRule(
   if (!sources?.suggestedClass) return;
   const { candidates, global } = newRuleFiles(context);
   const rules = context.matchedRules ?? context.rules.map(({ rule }) => rule);
-  const existingClass = sources.staticClasses.find(
-    (name) =>
-      /^[a-z_][\w-]*$/i.test(name) &&
-      !rules.some((rule) => baseSelector(rule.selector) === '.' + name),
-  );
+  const existingClass =
+    preferred === 'auto' &&
+    sources.staticClasses.find(
+      (name) =>
+        /^[a-z_][\w-]*$/i.test(name) &&
+        (!sources.dedicatedClasses || sources.dedicatedClasses.includes(name)) &&
+        !rules.some((rule) => baseSelector(rule.selector) === '.' + name),
+    );
   const knownFiles = [...rules.map((rule) => rule.file), ...(context.stylesheets ?? [])];
   const candidate =
     preferred === 'auto'
@@ -424,6 +450,7 @@ export function resolveNewRule(
         candidates.find((candidate) => global && sameFile(candidate.file, global)))
       : candidates.find(
           (candidate) =>
+            sharedOptions(context, candidate.file).some((option) => option.value === preferred) ||
             newRuleKey(candidate.file) === preferred ||
             knownFiles.some(
               (file) => sameFile(file, candidate.file) && newRuleKey(file) === preferred,
@@ -443,12 +470,16 @@ export function resolveNewRule(
       }),
     };
   }
-  const className = existingClass ?? sources.suggestedClass.className;
+  if (sources.suggestedClass.unverified) return;
+  const reuse =
+    existingClass ||
+    sharedOptions(context, candidate.file).find((option) => option.value === preferred)?.name;
+  const className = reuse ?? sources.suggestedClass.className;
   return {
     kind: 'new-rule',
     file: candidate.file,
     selector: '.' + className + suffix,
-    ...(!existingClass && {
+    ...(!reuse && {
       className,
       ...(sources.suggestedClass.classAlternatives && {
         alternatives: sources.suggestedClass.classAlternatives,
