@@ -30,9 +30,9 @@ pnpm dlx tenaoshi playground
 
 ## 対話形式で導入する
 
-アプリまたはワークスペースで `pnpm dlx tenaoshi init` を実行します。対応するアプリが複数ある場合は対象を選びます。追加する依存関係と、対応する Vite・Astro 構成の設定差分を確認してから適用できます。
+アプリまたはワークスペースで `pnpm dlx tenaoshi init` を実行します。対応するアプリが複数ある場合は対象を選びます。追加する依存関係と、対応する静的な構成の設定差分を確認してから適用できます。
 
-依存関係の自動導入は pnpm と npm に対応しています。Yarn、Bun、Next.js の連携設定、動的な設定では、表示された手動手順に従ってください。スキルと MCP の設定は任意です。適用に失敗した場合は、今回の変更後に編集されていないマニフェスト、ロックファイル、設定を元に戻します。処理中に別の編集が入ったファイルは、現在の内容を保持してパスを表示します。
+依存関係の自動導入は pnpm と npm に対応しています。Yarn、Bun、動的な設定では、表示された手動手順に従ってください。スキルと MCP の設定は任意です。適用に失敗した場合は、今回の変更後に編集されていないマニフェスト、ロックファイル、設定を元に戻します。処理中に別の編集が入ったファイルは、現在の内容を保持してパスを表示します。
 
 ## 起動前に設定を確認する
 
@@ -64,6 +64,17 @@ pnpm exec tenaoshi setup
 - Astro では astro.config の `vite.plugins` に追加します。`vite` や `plugins` がなければ作成します。インテグレーションがある場合は手動で設定してください。
 
 Vue・Svelte・Solid・Astro では、独自の root を使わず、ほかの設定値も直接記述します。追加のプラグインは `@tailwindcss/vite` と `vite-tsconfig-paths` の default import を引数なしで呼ぶ場合に対応します。動的な設定、重複、複数のフレームワークや設定候補がある場合は、実際に使うファイルを手動で確認し、`doctor` で再診断してください。リポジトリでは `vp run test:dashboard --setup` でキャンセル、差分確認、適用、再実行、ビルド、編集を検証できます。
+
+## フレームワークの設定差分を確認する
+
+開発版では、以下の構成でもアプリのディレクトリで `pnpm exec tenaoshi setup` を実行できます。すべてのファイルの差分を確認し、表示された `setup --apply <hash>` コマンドで適用します。`init` なら依存関係の追加も一緒に確認できます。設定ファイルを実行せずに解析し、確認後に入力が変わった場合は適用を中止します。
+
+- **Next.js App Router** では、`app` または `src/app` の一方に html と body を直接書いたサーバーレイアウトが必要です。next.config.js・mjs・ts でオブジェクトを直接エクスポートします。独自の webpack 関数や競合する Turbopack ルールは手動で設定してください。
+- **Nuxt 4** では、標準の app または `srcDir` に直接指定した app・src・プロジェクト直下の app.vue か pages/index.vue を確認し、開発用のクライアントプラグインを登録します。
+- **SvelteKit** では標準の src 配下で、`sveltekit()`、app.html、`{@render children()}` と単一の script があるルートレイアウトを確認します。対応する単一のアロー関数の handle は開発用フックと組み合わせます。
+- **SolidStart 2** では標準の src または直接指定した appRoot で、Layout 関数を使う Router と entry-server の StartServer を確認します。
+
+適用後も `doctor` が `review` を返す場合があります。連携を重複して追加せず、開発サーバーと `pnpm exec tenaoshi <アプリのポート>` を別々に起動して動作を確認してください。[検証した構成](DASHBOARD.md#framework-setup)に合わない場合は以下の手動手順を使います。
 
 ## Next.js App Router
 
@@ -166,7 +177,7 @@ Vue・Svelte・Astro・HTML では、静的な見出しにクラスを追加し�
 
 Solid・SolidStart の構造変更は、同じファイルにある静的な要素のまとまりの中で、通常フローのまま行います。絶対配置での挿入やコンポーネント境界をまたぐ移動は対象外です。
 
-Vue・Svelte・React・Solid・SolidStart の一覧を 1 件に絞っても、繰り返しから生成された行の個別削除は拒否します。Solid の `classList` や関数で決まるクラスも直接変更できません。Astro の Island は React の `client:load` と、Vue・Svelte・Solid の `client:load` および `client:visible` で、ページと子の文言を別々に保存できました。遅延読み込みの子は表示されてから選択します。Island をまたぐ移動は拒否します。Nuxt・SvelteKit・Next.js・SolidStart はエディターを別プロセスで起動し、クライアント遷移後も確認しています。
+Vue・Svelte・React・Solid・SolidStart の一覧を 1 件に絞っても、繰り返しから生成された行の個別削除は拒否します。Solid の `classList` や関数で決まるクラスも直接変更できません。Astro の Island は React・Vue・Svelte・Solid の `client:load`、`client:visible`、`client:idle`、`client:media`、`client:only` で、ページと子の文言を別々に保存できました。遅延読み込みの子は表示されてから選択します。Island をまたぐ移動は拒否します。Nuxt・SvelteKit・Next.js・SolidStart はエディターを別プロセスで起動し、クライアント遷移後も確認しています。
 
 [Next.js・Nuxt・SvelteKit のダッシュボード](DASHBOARD.md#separate-editor-and-ssr)では、初期画面と詳細画面の両方で、同じファイル内の静的な要素の並べ替え、見出しの親変更、削除、操作ごとの Undo を Chromium で確認しました。画面やレイアウトをまたぐ移動は対象外です。
 
@@ -180,9 +191,9 @@ Vue・Svelte・React・Solid・SolidStart の一覧を 1 件に絞っても、�
 | Solid 1.9.21・TanStack Router 1.171.1・router plugin 1.170.3・Vite 8.4.6 | 自動分割の有無にかかわらず文言と CSS の幅を変更                    | `src/routes` の TSX で確認しました。独自のルートディレクトリと分割設定は未検証です。                                       |
 | Astro 7.5.1                                                              | 1つの静的なデフォルトスロットに渡す固定文言と、外部 CSS の幅を変更 | 専用クラスの既存の幅を明示選択します。複数回描画するスロットや動的なスロットの編集、スロットをまたぐ構造変更は拒否します。 |
 
-- **動的な表示**。Vue・Svelte は補間に隣接する固定文言が1か所なら、その文言だけを編集できます。Astro・Solid は文言全体が固定のときに限ります。動的なクラスやスタイルの式は保護し、上書きの可能性がある CSS は保存しません。
-- **クラスと幅**。Vue・Svelte・Astro・Solid では、[動的なクラス名が特定できる場合](DASHBOARD.md#dynamic-bindings)に、重複しない固定クラスを追加・変更できます。固定クラスが1つで、ほかの属性が色を切り替える条件式だけなら、外部 CSS の既存の `width` を変更できます。幅も動的な場合や保存先が曖昧な場合は保存できません。
-- **一覧の1件**。[Vue・Svelte・React・Astro・Solid の例](DASHBOARD.md#one-row) のように同じファイル内の JSON 配列と一意のキー、表示中の文字列が一致した場合に限り、Staged モードで1件の文言を変更できます。レビュー画面で対象のデータを確認してください。重複キー、外部データ、計算値、ほかの繰り返し構文は拒否します。
+- **動的な表示**。Vue・Svelte は補間に隣接する固定文言が1か所なら、その文言だけを編集できます。Vue・Svelte では単一の既定スロットや children に渡した固定文言も Staged で確認できます。Astro のフロントマター定数や Solid のシグナル取得式の前後どちらかに固定文言が1か所だけある場合も、その部分を編集できます。動的なクラスやスタイルの式は保護し、上書きの可能性がある CSS は保存しません。
+- **クラスと幅**。Vue・Svelte・Astro・Solid では、[動的なクラス名が特定できる場合](DASHBOARD.md#dynamic-bindings)に、重複しない固定クラスを追加・変更できます。色を切り替える条件式と独立した外部 CSS の既存の `width`・`height` を変更できます。動的な寸法や保存先が曖昧な場合は保護します。専用クラスは **New class**、共通クラスを使う場合は **Shared** を選びます。
+- **一覧の1件**。[Vue・Svelte・React・Astro・Solid の例](DASHBOARD.md#one-row) のように同じファイル内のインライン JSON 配列または参照先が1か所の const 配列と一意のキー、表示中の文字列が一致した場合に限り、Staged モードで1件の文言を変更できます。レビュー画面で対象のデータを確認してください。重複キー、外部データ、計算値、ほかの繰り返し構文は拒否します。
 - **公開サンプル**。Vue・Svelte・Solid・Astro の[固定した公開例](DASHBOARD.md#public-starters) に配布用パッケージを導入し、文言・クラス・CSS の保存と Undo を確認しました。見出しの削除ができたのは Solid の例です。他の3例では静的な編集範囲を越えるため拒否しました。
 - **サブパス配信**。アプリ側の設定に合わせ、ローカル CLI の編集用 URL に Next.js・SvelteKit は `?previewPath=/board`、Nuxt・SolidStart は `?previewPath=/board/` を付けます。SolidStart で `appRoot: 'client'` を指定する場合はプラグインにも `solidStartAppRoot: 'client'` を渡します。[独自配置と配信パス](DASHBOARD.md#routes-and-production) は別々に確認しました。
 - **本番出力**。Nuxt は Nitro の node-server、SvelteKit は adapter-node をローカルで起動し、初回と詳細ページの HTML、クライアントとサーバーの出力を検査しました。他のアダプターやデプロイ先は未検証です。

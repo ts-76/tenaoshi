@@ -219,6 +219,12 @@ block index. It accepts existing plain CSS declarations on a simple class
 or tag selector. It refuses ambiguous rules, media queries and preprocessors.
 Generated scope identifiers never belong in the saved selector.
 
+The scoped check counts the two matching elements in the selected component in both property details and Staged review. A third element with the same class in another component is excluded. These are current-preview matches. Other pages and selectors without a verified source remain unknown.
+
+Run `vp run test:dashboard --component-batch` for Vue, Svelte and Astro. Review a literal text change and a width together, then try widths in two rules. Both cases use one component revision, one file diff and one Undo. Conflicts must leave the external change intact.
+
+Run `vp run test:dashboard --shared-classes` for the two Solid pages. **New class** keeps the original class and generates a distinct selector, including when another page already uses the proposed name. Choose **Shared** explicitly to reuse the common class. The known JSX count cannot establish coverage of runtime classes or unvisited pages.
+
 ## Dynamic bindings
 
 Run `vp run test:dashboard --dynamic`. In [these fixtures](../scripts/dashboard/dynamic.mjs) the editor changes Board to Plan, toggles state in Preview, then undoes the edit. The saved file must differ only at the literal. Astro toggles a DOM class in a client script. Its frontmatter expression is server-rendered.
@@ -227,13 +233,19 @@ Run `vp run test:dashboard --dynamic`. In [these fixtures](../scripts/dashboard/
 | --------------------------------------- | --------------------------------------- | ---------------------------------------- |
 | Vue `:class` and `:style`               | One fixed segment next to `{{ … }}`     | Keep the bound class and style in source |
 | Svelte `class:active` and `style:width` | One fixed segment next to an expression | No style write with a bound width        |
-| Astro `class:list` and style expression | Whole literal only                      | Bound attributes protected               |
-| Solid `classList` and signal            | Whole literal only                      | Computed class and style edits protected |
+| Astro `class:list` and style expression | See mixed text below                    | Bound attributes protected               |
+| Solid `classList` and signal            | See mixed text below                    | Computed class and style edits protected |
 
-Two additional Chromium checks use separate fixtures for Vue, Svelte, Astro and Solid. In Preview, toggle the state before saving, after applying the staged diff and after Undo. Astro toggles the DOM with a client script. Its frontmatter runs on the server.
+Run `vp run test:dashboard --caller` with Vue or Svelte. Two instances of one child render identical labels. Select the second label and review its caller in Staged mode. Only the native element in that caller changes. Use a direct default import of a sibling component, a plain default slot (Vue) or a single render of the children prop (Svelte 5). Slot parameters, fallback content, repeated outlets and ambiguous imports remain protected.
+
+For mixed text, run `vp run test:dashboard --mixed-text`. Select a single literal prefix or suffix beside an Astro frontmatter constant or a Solid signal getter. The fixture checks comments, re-rendering, updated signal values and Undo. Arbitrary expressions and multiple literal segments remain outside this check.
+
+The following Chromium checks use separate fixtures for Vue, Svelte, Astro and Solid. In Preview, toggle the state before saving, after applying the staged diff and after Undo. Astro toggles the DOM with a client script. Its frontmatter runs on the server.
 
 - Run [`vp run test:dashboard --dynamic-classes`](../scripts/dashboard/dynamic-classes.mjs). Choose **New class in style.css**. The editor adds a fixed class beside Vue `:class`, Svelte `class:active`, Astro `class:list` or Solid `classList`. Use literal object keys such as `{ active: on }` for class maps. In Solid, place `class` first. Dynamic names stay reserved even when inactive. Overlapping tokens, computed keys and spreads block the edit.
-- Run [`vp run test:dashboard --dynamic-styles`](../scripts/dashboard/dynamic-styles.mjs). Choose the existing `.dynamic-title` rule in `style.css`. Change Width from 180px to 240px. Only an existing base `width` in ordinary external CSS is eligible. The element has one fixed class and a conditional color, with no other attributes. Use `{ color: on ? 'red' : 'blue' }` or Svelte `style:color={on ? 'red' : 'blue'}`. The color stays in source. Dynamic widths, computed keys, spreads, competing width declarations and changes to the destination block the edit.
+- Run [`vp run test:dashboard --dynamic-styles`](../scripts/dashboard/dynamic-styles.mjs). Choose the existing `.dynamic-title` rule in `style.css`. Change Width from 180px to 240px. In this fixture the element has one fixed class and a conditional color, with no other attributes. Use `{ color: on ? 'red' : 'blue' }` or Svelte `style:color={on ? 'red' : 'blue'}`. The color stays in source. Dynamic widths, computed keys, spreads, competing width declarations and changes to the destination block the edit.
+
+- Run `vp run test:dashboard --dimensions` to check existing external base `width` and `height` separately beside a conditional color. Static attributes and known class candidates can coexist. Competing declarations, including logical dimensions and rules on inactive candidates, must be ruled out before writing.
 
 The [class](../src/__tests__/dynamic-classes.test.ts) and [style](../src/__tests__/dynamic-color.test.ts) transaction tests cover rejected edits and revision conflicts.
 
@@ -263,7 +275,9 @@ Run `vp run test:dashboard --dynamic vue svelte` for these examples and `vp run 
 <ul><For each={[{"id":"a","text":"Alpha"},{"id":"b","text":"Beta"}]}>{row => <li data-row-key={row.id}>{row.text}</li>}</For></ul>
 ```
 
-All five examples require compact canonical JSON with fields `id`, then `text`. IDs must be unique and match `[A-Za-z0-9_-]{1,64}`. Use nonempty trimmed text without `<`, `>`, `&` or single quotes. The visible key and text must match the source. A single reviewed edit cannot be rebased onto changed data. Arrays referenced by a variable, duplicate keys and computed values are refused. Filtering a shared row down to one result never authorizes deletion.
+All five examples require compact canonical JSON with fields `id`, then `text`. IDs must be unique and match `[A-Za-z0-9_-]{1,64}`. Use nonempty trimmed text without `<`, `>`, `&` or single quotes. The visible key and text must match the source. A single reviewed edit cannot be rebased onto changed data. Duplicate keys and computed values are refused. Filtering a shared row down to one result never authorizes deletion.
+
+Run `vp run test:dashboard --const-rows` for the same five syntaxes using a local `const` instead of inline JSON. Use an unexported array with string `id` and `text` fields and one direct reference from the loop. The template fixtures use a single declaration in Vue script setup, Svelte instance script or Astro frontmatter. JSX resolves the local binding. Aliasing, mutation and external data are outside this subset. Staged changes only the reviewed string token, preserving comments and spacing.
 
 ## Public starters
 
@@ -287,9 +301,15 @@ The runner checks the SHA-512 of the create-vite archive, uses `solid-js/web` fo
 
 Run `vp run test:dashboard astro-react astro-vue astro-svelte astro-solid`. Astro 7.5.1 and React 19.3.1 use @astrojs/react 7.1.11 with `client:load`. Vue 3.5.48, Svelte 5.57.2 and Solid 1.9.21 use @astrojs/vue 7.1.7, @astrojs/svelte 9.1.7 and @astrojs/solid-js 7.1.6 respectively.
 
-For each of the latter three, the page and two children share a label. Only the page and `client:load` child appear initially. Scrolling to the `client:visible` child lets it hydrate. Each file, line and column, text save, re-selection and Undo is checked separately. Cross-boundary drag is refused. The text suite does not cover delayed React hydration.
+For each of the latter three, the page and two children share a label. Only the page and `client:load` child appear initially. Scrolling to the `client:visible` child lets it hydrate. Each file, line and column, text save, re-selection and Undo is checked separately. Cross-boundary drag is refused. React delayed text is checked by the style suite below.
 
-Run `vp run test:dashboard --island-styles` in Chromium for both `client:load` and `client:visible` with all four integrations above. All eight child cases passed. The parent and children share a class with ambiguous declarations. After hydration, select one child, review its new class and 240px rule in islands.css, then reselect and edit only that rule to 315px. The check covers the other elements' computed widths, both Undo steps, unavailable ambiguous destinations, pre-hydration exclusion from Layers and refused cross-boundary moves. Other directives and scoped Island CSS remain unverified.
+Run `vp run test:dashboard --island-styles` in Chromium for both `client:load` and `client:visible` with all four integrations above. All eight child cases passed. The parent and children share a class with ambiguous declarations. After hydration, select one child, review its new class and 240px rule in islands.css, then reselect and edit only that rule to 315px. The check covers the other elements' computed widths, both Undo steps, unavailable ambiguous destinations, pre-hydration exclusion from Layers and refused cross-boundary moves. The React visible case also edits text.
+
+Run each of `vp run test:dashboard --island-idle`, `--island-media` and `--island-only`. With the versions above, all four integrations passed all three additional Chromium cases. The runner holds the child module for idle and only, or starts with a nonmatching color scheme for media. The pending child or fallback must be absent from selectable layers. After release, each child passes text, class, external width, re-selection and Undo. Moves across the Island are blocked. Timing on slow devices, other browsers for these checks and scoped Island CSS remain unverified.
+
+## Framework setup
+
+Run `vp run test:dashboard --framework-setup`, optionally followed by `next`, `nuxt`, `sveltekit` or `solidstart`. The runner starts from an unconfigured disposable app, cancels init, reviews setup, applies the approved files and runs setup again. It opens the CLI editor separately and checks source identity, text, Undo and navigation. See the [accepted layouts](INSTALL.md#framework-setup-preview).
 
 ## Routes and production
 
@@ -371,3 +391,14 @@ Append one name, such as `vue` or `next`, to repeat that application. The instal
 On 2026-12-29 both Node.js 24.11.0 with the baseline column and 26.15.1 with the newer column passed all ten checks locally in Chromium. Next.js counts twice. For the local 24.11.0 run the direct runtime download failed, so the runner used the same Node version from node-bin-darwin-arm64. No CI result is implied.
 
 The runtime changes apply to the dashboard runner, CLI and development server. CI builds the editor with the repository's Node 24 setup. These checks do not establish support for every release in a major version or for all cross-products of plugins and runtimes.
+
+## React with Rspack and Rsbuild
+
+After `vp run build` and `vp exec playwright install chromium`, run `vp run test:bundlers` or append `rspack` or `rsbuild` to select one. The [locked fixtures](../scripts/dashboard/bundlers/compiler.mjs) use React 19.3.1, a separate CLI editor and loopback development servers. They are manual configurations. Automatic setup, SSR and other syntaxes remain unverified.
+
+| Compiler       | Development integration                                                                        | Chromium result                                 |
+| -------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Rspack 2.3.7   | dev-server 2.2.5, plugin-react-refresh 2.0.4, react-refresh 0.19.0, built-in SWC and CSS rules | Text, new class, CSS width, Undo and HMR passed |
+| Rsbuild 2.3.10 | plugin-react 2.1.1 and tools.rspack                                                            | Text, new class, CSS width, Undo and HMR passed |
+
+Both register the existing `tenaoshi/next-loader` as a development pre-loader restricted to the app's src before JSX compilation. It verifies the on-disk source. Generated output under dist is excluded. The check looks up the original heading by line and column, verifies the file digest and original source in the development source map, then reviews the two-file change and checks Undo without a new document. It does not validate every mapping segment. Rspack needs an explicit loopback WebSocket endpoint and allowed host for this proxy setup. Without that host the server rejected the HMR connection. Both production builds omit the loader and pass the editor marker scan.
