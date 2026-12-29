@@ -102,7 +102,7 @@ function supportedApps() {
   if (mode === '--mixed-text') return ['astro', 'solid'];
   if (mode === '--caller') return ['vue', 'svelte'];
   if (projectRoutes) return ['vue', 'solid', 'astro'];
-  if (frameworkSetup) return ['next', 'nuxt', 'sveltekit'];
+  if (frameworkSetup) return routed;
   if (routes) return routed;
   if (scoped || mode === '--component-batch') return ['vue', 'svelte', 'astro'];
   if (lifecycle || mode === '--island-styles')
@@ -120,6 +120,7 @@ if (names.some((name) => !supported.includes(name)))
 
 function variants(app) {
   if ((compat || frameworkSetup) && app.name === 'next') return [app, { ...app, turbo: true }];
+  if (frameworkSetup && app.name === 'solidstart') return [app, { ...app, tsx: true }];
   if (frameworkSetup && app.name === 'nuxt')
     return ['app', 'src/', '.'].map((srcDir) => ({ ...app, srcDir }));
   if (compat && app.name === 'nuxt') return [{ ...app, srcDir: 'app' }];
@@ -258,7 +259,10 @@ async function runChecks(projects) {
       else if (scoped) componentStylesFixture(project);
       else if (dynamic) dynamic.fixture(project);
       else if (!project.cli) verifySetup(project, setup);
-      if ((!mode || setup || projectRoutes) && (!project.cli || project.name === 'solidstart'))
+      if (
+        (!mode || setup || projectRoutes || frameworkSetup) &&
+        (!project.cli || project.name === 'solidstart')
+      )
         verifyProduction(project);
       phase = 'server startup';
       await withServers(project, controller.signal, async (url, editor) => {

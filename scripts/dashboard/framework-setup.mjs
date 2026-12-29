@@ -65,6 +65,32 @@ export function setupFixture(project) {
     project.details = join(app, 'src/routes/details/+page.svelte');
     files = ['vite.config.mjs', layout, hook];
   }
+  if (name === 'solidstart') {
+    const root = project.tsx ? 'client' : 'src';
+    if (project.tsx) {
+      renameSync(join(app, 'src'), join(app, root));
+      renameSync(join(app, root, 'routes/index.jsx'), join(app, root, 'routes/index.tsx'));
+      project.target = join(app, root, 'board/Overview.tsx');
+      project.details = join(app, root, 'routes/details.tsx');
+    }
+    const original = (file) =>
+      readFileSync(join(repo, 'scripts/dashboard/apps/solidstart/src', file), 'utf8');
+    write(
+      'vite.config.mjs',
+      "import { solidStart } from '@solidjs/start/config';\nexport default { plugins: [solidStart(" +
+        (project.tsx ? "{appRoot:'client'}" : '') +
+        ')] };\n',
+    );
+    write(
+      root + '/app.jsx',
+      original('app.jsx').replace(/  if \(import\.meta\.env\.DEV\) \{[\s\S]*?\n  \}\n/, ''),
+    );
+    write(
+      root + '/entry-server.jsx',
+      original('entry-server.jsx').replace(/ \{\.\.\.\(import\.meta\.env\.DEV.*\)\}/, ''),
+    );
+    files = ['vite.config.mjs', root + '/app.jsx', root + '/entry-server.jsx'];
+  }
   const assets = join(app, name === 'sveltekit' ? 'static' : 'public');
   mkdirSync(assets, { recursive: true });
   writeFileSync(join(assets, 'probe.txt'), 'board-asset');
