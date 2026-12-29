@@ -4,6 +4,7 @@
  */
 
 export {
+  inAstroExpression,
   listAstroElements,
   readAstroClassAt,
   setAstroClassAt,

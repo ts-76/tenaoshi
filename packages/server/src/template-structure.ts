@@ -89,6 +89,24 @@ function ranges(code: string, format: string, list: (s: string) => Point[]) {
   return nodes;
 }
 
+export function templateStructureAt(
+  source: string,
+  format: string,
+  list: (s: string) => Point[],
+  line: number,
+  column: number,
+) {
+  try {
+    const node = ranges(source, format, list).find(
+      (item) => item.line === line && item.column === column,
+    );
+    return { directChild: !!node?.parent, insertable: !!node && containers.has(node.tag) };
+  } catch {
+    // Text and class edits can still be safe outside the structural subset.
+    return { directChild: false, insertable: false };
+  }
+}
+
 export function editTemplateStructure(
   source: string,
   edits: Edit[],

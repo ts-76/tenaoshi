@@ -1177,6 +1177,26 @@ export function tailwindClassProperties(
   return result;
 }
 
+function repeatedJsxElement(path: NodePath<t.JSXOpeningElement> | NodePath<t.JSXElement>) {
+  return !!path.findParent(({ node }) => {
+    if (t.isLoop(node)) return true;
+    if (t.isJSXElement(node)) return t.isJSXIdentifier(node.openingElement.name, { name: 'For' });
+    if (!t.isCallExpression(node) && !t.isOptionalCallExpression(node)) return false;
+    const callee = node.callee;
+    if (!t.isMemberExpression(callee) && !t.isOptionalMemberExpression(callee)) return false;
+    const method =
+      t.isIdentifier(callee.property) && !callee.computed
+        ? callee.property.name
+        : t.isStringLiteral(callee.property)
+          ? callee.property.value
+          : '';
+    return (
+      ['map', 'flatMap', 'forEach', 'reduce', 'reduceRight'].includes(method) ||
+      (method === 'from' && t.isIdentifier(callee.object, { name: 'Array' }))
+    );
+  });
+}
+
 /** The selected element and the file's authored names used for class suggestions. */
 export function inspectJsxClasses(code: string, line: number, column: number) {
   const ast = tsxParser.parse(code);
@@ -1184,6 +1204,10 @@ export function inspectJsxClasses(code: string, line: number, column: number) {
   let staticClasses: string[] = [];
   let tag = '';
   let component = '';
+  let repeated = false;
+  let classEditable = false;
+  let directChild = false;
+  let textEditable = false;
   const imports = ast.program.body.flatMap((node) => {
     if (!t.isImportDeclaration(node) || node.importKind === 'type') return [];
     const binding = node.specifiers.find(
@@ -1220,6 +1244,18 @@ export function inspectJsxClasses(code: string, line: number, column: number) {
       classes.forEach(({ name }) => usedClasses.add(name));
       const start = path.node.loc?.start;
       if (start?.line !== line || start.column + 1 !== column) return;
+      const element = path.parentPath;
+      if (t.isJSXElement(element.node)) {
+        repeated = repeatedJsxElement(path);
+        try {
+          classLiteral(getStaticAttribute(path.node, 'className', path.scope));
+          classEditable = true;
+        } catch {
+          // A property-specific edit may still target a static part of an expression.
+        }
+        textEditable = hasWholeLiteralText(element.node);
+        directChild = t.isJSXElement(element.parent) || t.isJSXFragment(element.parent);
+      }
       staticClasses = [...new Set(classes.filter((item) => item.always).map((item) => item.name))];
       const { name } = path.node;
       tag = code.slice(name.start!, name.end!);
@@ -1240,7 +1276,17 @@ export function inspectJsxClasses(code: string, line: number, column: number) {
     },
   });
   if (!tag) throw new Error(`NODE_NOT_FOUND: No JSX element exists at ${line}:${column}.`);
-  return { staticClasses, usedClasses, tag, component, imports };
+  return {
+    staticClasses,
+    usedClasses,
+    tag,
+    component,
+    imports,
+    repeated,
+    classEditable,
+    directChild,
+    textEditable,
+  };
 }
 
 /** Whether a spread is the rest of an object that already took `name` out, as in `({ className, ...props })`. */

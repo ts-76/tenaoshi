@@ -5,6 +5,7 @@ import {
   transformJSXBatch,
   type JSXMutation,
 } from '@tenaoshi/ast-writer';
+import { templateStructureAt } from './template-structure.js';
 import { sourceSyntax, type SourceSyntax, type TailwindTheme } from '@tenaoshi/core';
 import {
   inspectTemplateInlineStyles,
@@ -24,6 +25,7 @@ export interface SourceWriter {
     line: number,
     column: number,
   ): ReturnType<typeof inspectJsxClasses> & {
+    insertable: boolean;
     classProperties(theme: TailwindTheme): ReturnType<typeof tailwindClassProperties>;
   };
   transform(
@@ -37,8 +39,14 @@ const jsxWriter: SourceWriter = {
   syntax: 'jsx',
   inspectInlineStyles,
   inspectClasses(code, line, column) {
+    const info = inspectJsxClasses(code, line, column);
     return {
-      ...inspectJsxClasses(code, line, column),
+      ...info,
+      insertable:
+        /^[a-z]/.test(info.tag) &&
+        !/^(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/.test(
+          info.tag,
+        ),
       classProperties: (theme) => tailwindClassProperties(code, line, column, theme),
     };
   },
@@ -56,10 +64,23 @@ export function sourceWriterFor(file: string): SourceWriter {
       inspectTemplateInlineStyles(writer, code, line, column),
     inspectClasses(code, line, column) {
       let literal = '';
+      let classEditable = false;
+      let textEditable = false;
       try {
-        literal = writer.readClass(code, line, column) ?? '';
+        const value = writer.readClass(code, line, column);
+        literal = value ?? '';
+        if (value !== null) {
+          writer.setClass(code, line, column, literal);
+          classEditable = true;
+        }
       } catch {
         // A bound class is not evidence of a static utility.
+      }
+      try {
+        writer.setText(code, line, column, 'Text');
+        textEditable = true;
+      } catch {
+        // Dynamic text can still have an editable class.
       }
       const usedClasses = new Set(literal.split(/\s+/).filter(Boolean));
       const tag =
@@ -68,6 +89,10 @@ export function sourceWriterFor(file: string): SourceWriter {
           [line - 1]?.slice(column - 1)
           .match(/^<([\w:.-]+)/)?.[1] ?? 'layer';
       return {
+        ...templateStructureAt(code, writer.label, writer.list, line, column),
+        repeated: writer.repeated(code, line, column),
+        classEditable,
+        textEditable,
         staticClasses: [...usedClasses],
         usedClasses,
         tag,

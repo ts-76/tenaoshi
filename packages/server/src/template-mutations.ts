@@ -10,6 +10,7 @@ import {
 } from '@tenaoshi/core';
 import {
   listVueElements,
+  repeatedVueElement,
   readVueClass,
   readVueStyle,
   editVueStyle,
@@ -18,6 +19,7 @@ import {
 } from '@tenaoshi/adapter-vue';
 import {
   listAstroElements,
+  inAstroExpression,
   readAstroClassAt,
   readAstroStyleAt,
   setAstroClassAt,
@@ -26,6 +28,7 @@ import {
 } from '@tenaoshi/adapter-astro';
 import {
   listSvelteElements,
+  repeatedSvelteElement,
   readSvelteClassAt,
   readSvelteStyleAt,
   setSvelteClassAt,
@@ -38,6 +41,7 @@ type Edit = Pick<JSXMutation, 'line' | 'column' | 'change'>;
 /** How one template language finds an element by the position of its opening tag and rewrites it. */
 export interface TemplateWriter {
   label: string;
+  repeated(code: string, line: number, column: number): boolean;
   list(code: string): { line: number; column: number }[];
   readClass(code: string, line: number, column: number): string | null;
   setClass(code: string, line: number, column: number, classes: string): string;
@@ -55,6 +59,7 @@ const vueId = (line: number, column: number) => `vue:${line}:${column}`;
 export const templateWriters: Record<Exclude<SourceSyntax, 'jsx'>, TemplateWriter> = {
   vue: {
     label: 'Vue',
+    repeated: repeatedVueElement,
     list: listVueElements,
     readClass: (code, line, column) => readVueClass(code, vueId(line, column)),
     setClass: (code, line, column, classes) =>
@@ -65,6 +70,7 @@ export const templateWriters: Record<Exclude<SourceSyntax, 'jsx'>, TemplateWrite
   },
   svelte: {
     label: 'Svelte',
+    repeated: repeatedSvelteElement,
     list: listSvelteElements,
     readClass: readSvelteClassAt,
     setClass: setSvelteClassAt,
@@ -74,6 +80,7 @@ export const templateWriters: Record<Exclude<SourceSyntax, 'jsx'>, TemplateWrite
   },
   astro: {
     label: 'Astro',
+    repeated: inAstroExpression,
     list: listAstroElements,
     readClass: readAstroClassAt,
     setClass: setAstroClassAt,
@@ -84,6 +91,7 @@ export const templateWriters: Record<Exclude<SourceSyntax, 'jsx'>, TemplateWrite
   // Plain HTML uses the same tag scanner; it has no expressions, so braces in text are literal.
   html: {
     label: 'HTML',
+    repeated: () => false,
     list: listAstroElements,
     readClass: readAstroClassAt,
     setClass: setAstroClassAt,

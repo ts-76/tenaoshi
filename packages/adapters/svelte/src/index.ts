@@ -4,6 +4,7 @@
  */
 
 export {
+  repeatedSvelteElement,
   listSvelteElements,
   readSvelteClassAt,
   setSvelteClassAt,

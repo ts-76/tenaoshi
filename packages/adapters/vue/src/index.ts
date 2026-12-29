@@ -11,7 +11,7 @@ function parse(...args: Parameters<typeof parseSFC>): ReturnType<typeof parseSFC
 }
 
 // compiler-sfc 3.5 template AST locations refer to the complete authored SFC.
-function target(code: string, id: string): any {
+function target(code: string, id: string, onMatch?: (repeated: boolean) => void): any {
   const parsed = parse(code);
   if (parsed.errors.length || !parsed.descriptor.template?.ast)
     throw new Error('UNSUPPORTED_OPERATION: A valid HTML Vue template is required.');
@@ -19,8 +19,9 @@ function target(code: string, id: string): any {
     throw new Error('UNSUPPORTED_OPERATION: Template preprocessors are not supported.');
   const coordinates = id.match(/^.*?:(\d+):(\d+)(?::[a-fA-F0-9]+)?$/);
   const matches: any[] = [];
-  function walk(node: any) {
+  function walk(node: any, repeated = false) {
     if (node.type === 1) {
+      repeated ||= node.props.some((p: any) => p.type === 7 && p.name === 'for');
       const stamped = node.props.some(
         (p: any) => p.type === 6 && p.name === 'data-source' && p.value?.content === id,
       );
@@ -28,9 +29,12 @@ function target(code: string, id: string): any {
         coordinates &&
         node.loc.start.line === Number(coordinates[1]) &&
         node.loc.start.column === Number(coordinates[2]);
-      if (stamped || located) matches.push(node);
+      if (stamped || located) {
+        matches.push(node);
+        onMatch?.(repeated);
+      }
     }
-    for (const child of node.children || []) walk(child);
+    for (const child of node.children || []) walk(child, repeated);
   }
   walk(parsed.descriptor.template.ast);
   if (matches.length > 1)
@@ -38,6 +42,14 @@ function target(code: string, id: string): any {
   if (matches.length === 0) return null;
   return matches[0];
 }
+export function repeatedVueElement(code: string, line: number, column: number) {
+  let shared = false;
+  target(code, `vue:${line}:${column}`, (repeated) => {
+    shared = repeated;
+  });
+  return shared;
+}
+
 function escape(value: string) {
   return value
     .replace(/&/g, '&amp;')

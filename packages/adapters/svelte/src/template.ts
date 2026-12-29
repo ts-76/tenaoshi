@@ -13,7 +13,7 @@ function parseTemplate(code: string) {
   return compiler.parse(code, { modern: true });
 }
 
-function elements(code: string): any[] {
+function elements(code: string, repeatedStarts?: Set<number>): any[] {
   let root: any;
   try {
     root = parseTemplate(code);
@@ -21,20 +21,30 @@ function elements(code: string): any[] {
     throw new Error('UNSUPPORTED_OPERATION: A valid Svelte component is required.');
   }
   const found: any[] = [];
-  const walk = (node: any) => {
+  const walk = (node: any, repeated = false) => {
     if (!node || typeof node !== 'object') return;
     if (Array.isArray(node)) {
-      node.forEach(walk);
+      node.forEach((child) => walk(child, repeated));
       return;
     }
-    if (node.type === 'RegularElement') found.push(node);
+    if (node.type === 'RegularElement') {
+      found.push(node);
+      if (repeated) repeatedStarts?.add(node.start);
+    }
     for (const [key, child] of Object.entries(node)) {
       // Attributes and expressions hold no template elements.
-      if (!['attributes', 'expression', 'test', 'metadata'].includes(key)) walk(child);
+      if (!['attributes', 'expression', 'test', 'metadata'].includes(key))
+        walk(child, repeated || (node.type === 'EachBlock' && key === 'body'));
     }
   };
   walk(root.fragment);
   return found.sort((a, b) => a.start - b.start);
+}
+
+export function repeatedSvelteElement(code: string, line: number, column: number) {
+  const starts = new Set<number>();
+  elements(code, starts);
+  return starts.has(indexSourceLines(code).offsetAt(line, column));
 }
 
 function target(code: string, line: number, column: number): any | null {
