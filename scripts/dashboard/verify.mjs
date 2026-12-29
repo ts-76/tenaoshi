@@ -327,6 +327,15 @@ export async function verifyDashboard(project, page, url, editor, { compat = fal
   if (solid) await checkStructure(target);
   if (name === 'next' && !project.pageStylesheet) {
     await openEditor();
+    await verifyRouteStructure({
+      page,
+      parent: header,
+      undo,
+      original,
+      key,
+      readSources: () => sources(project),
+    });
+    await checkRevision(h1, target);
     await h1.click();
     await expect(field).toHaveValue(title);
     await page.getByRole('combobox', { name: 'Edit styles in', exact: true }).click();
@@ -366,6 +375,8 @@ export async function verifyDashboard(project, page, url, editor, { compat = fal
         readSources: () => sources(project),
       });
       await checkRevision(h1, target);
+    }
+    if (name === 'nuxt' || name === 'next') {
       await h1.click();
       await expect(field).toHaveValue(title);
     }
@@ -375,9 +386,12 @@ export async function verifyDashboard(project, page, url, editor, { compat = fal
     await expect(details).toHaveText('Details');
     assert.equal(await details.evaluate(() => performance.timeOrigin), documentStart);
     await button('Select').click();
-    if (name === 'nuxt') {
+    if (name === 'nuxt' || name === 'next') {
       await expect(frame.locator('[data-tenaoshi-selected]')).toHaveCount(0);
       await expect(field).toHaveCount(0);
+      await page.keyboard.press('Delete');
+      await expect(undo).toBeDisabled();
+      assert.deepEqual(sources(project), original);
     }
     const file = project.details ?? join(src, 'details/page.jsx');
     const source = read(file);
@@ -402,7 +416,7 @@ export async function verifyDashboard(project, page, url, editor, { compat = fal
     if (solidStart)
       assert.equal(await details.evaluate(() => performance.timeOrigin), documentStart);
     console.log(name, 'PASS: client navigation, revision and Undo');
-    if (name === 'nuxt') {
+    if (name === 'nuxt' || name === 'next') {
       await verifyRouteStructure({
         page,
         parent: frame.locator('main'),
@@ -412,6 +426,8 @@ export async function verifyDashboard(project, page, url, editor, { compat = fal
         readSources: () => sources(project),
       });
       await checkRevision(details, file);
+    }
+    if (name === 'nuxt') {
       await verifyTemplateStyles({
         page,
         button,
