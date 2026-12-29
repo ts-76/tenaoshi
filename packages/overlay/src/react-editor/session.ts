@@ -40,7 +40,7 @@ import {
 } from '@tenaoshi/core';
 import { arrangement, type Arrangement, type LayerBox } from './arrange.js';
 import { workspace } from './workspace.js';
-import { comparisonUrl, matchingWidths } from './responsive-boards.js';
+import { comparisonUrl, initialPreviewPath, matchingWidths } from './responsive-boards.js';
 import { createMutationTransport } from '../mutation-transport.js';
 import { createSourceMapping, type SelectionRemap } from '../source-mapping.js';
 import {
@@ -218,6 +218,12 @@ export function createEditorSession(
   const preview = new URL(config.previewUrl, location.origin);
   if (config.hosted && ['127.0.0.1', '[::1]'].includes(preview.hostname))
     preview.hostname = 'localhost';
+  // Keep the configured isolated proxy origin. Routers need the real pathname at hydration.
+  const initialPath =
+    !config.hosted && preview.origin !== location.origin && preview.hostname === 'localhost'
+      ? initialPreviewPath(location.search)
+      : undefined;
+  if (initialPath) preview.pathname = '/';
   const socketUrl = new URL(config.hosted ? '/__tenaoshi/ws' : '/', location.href);
   socketUrl.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const mapping = createSourceMapping();
@@ -316,7 +322,10 @@ export function createEditorSession(
     selectedStyles: {},
     hovered: null,
     previewReady: false,
-    previewPath: '/',
+    previewPath: initialPath ?? '/',
+    ...(initialPath && {
+      previewReload: { revision: 0, url: comparisonUrl(preview.href, initialPath) },
+    }),
     previewScroll: { x: 0, y: 0 },
     previewScrolling: false,
     styleRulesRevision: 0,
