@@ -5,6 +5,7 @@ import { join, relative, resolve } from 'node:path';
 import { expect } from 'playwright/test';
 import { verifyTemplateStyles } from './template-styles.mjs';
 import { verifyKitRoutes } from './kit-routes.mjs';
+import { verifyTemplateStructure } from './template-structure.mjs';
 import { verifySolidStructure } from './solid-structure.mjs';
 import { projects } from './shared/projects.js';
 
@@ -222,12 +223,15 @@ export async function verifyDashboard(project, page, url, editor) {
     if (project.mixed) await filterProjects(page, url);
     await openEditor();
   }
-  const headerLabel = project.mixed ? 'overview' : 'header';
+  const headerLabel = name === 'html' ? 'main' : project.mixed ? 'overview' : 'header';
+  const parent = name === 'html' ? frame.locator('main') : header;
   await page.locator('.layer-select[title="' + headerLabel + '"]').click();
-  await expect(header).toHaveAttribute('data-tenaoshi-selected');
+  await expect(parent).toHaveAttribute('data-tenaoshi-selected');
   await button('Text').click();
-  const child = header.locator(':scope > span');
-  await button('Insert <span> inside <header>').click();
+  const child = parent.locator(':scope > span');
+  await button(
+    name === 'html' ? 'Insert <span> inside <main>' : 'Insert <span> inside <header>',
+  ).click();
   if (name === 'html') {
     await page
       .locator('[role="status"]')
@@ -283,6 +287,18 @@ export async function verifyDashboard(project, page, url, editor) {
     await expect(h1).toHaveText(title);
     assert.deepEqual(sources(project), original);
     console.log(name, 'PASS: header insertion and Undo', markup);
+  }
+  if (['vue', 'svelte', 'astro', 'astro-react', 'html'].includes(name)) {
+    await openEditor();
+    await verifyTemplateStructure({
+      page,
+      header,
+      button,
+      project,
+      key,
+      original,
+      readSources: () => sources(project),
+    });
   }
   const checkStructure = (file) =>
     verifySolidStructure({
