@@ -1,6 +1,7 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import { Plugin } from 'vite';
-import { isAbsolute } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { isAbsolute, relative, sep } from 'node:path';
 import { authoredSource, projectSource } from './authored-source.js';
 import {
   loadConfigFromDisk,
@@ -21,7 +22,13 @@ export { buildBridgeScript } from '@tenaoshi/core';
  * `editor: false` skips serving the editor at /__tenaoshi/, for projects that run
  * the tenaoshi command instead.
  */
-export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plugin {
+export function tenaoshiSourceStamping(
+  options: {
+    editor?: boolean;
+    /** Absolute source root shared with the CLI when Nuxt serves a nested srcDir. */
+    projectRoot?: string;
+  } = {},
+): Plugin {
   let isDev = false;
   let serving = false;
   let configReady: Promise<void> = Promise.resolve();
@@ -65,6 +72,15 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
     configResolved(config) {
       isDev = config.command === 'serve';
       rootDir = config.root || process.cwd();
+      if (options.projectRoot !== undefined) {
+        if (!isAbsolute(options.projectRoot))
+          throw new Error('Tenaoshi projectRoot must be absolute.');
+        const root = realpathSync(options.projectRoot);
+        const local = relative(root, realpathSync(rootDir));
+        if (isAbsolute(local) || local.split(sep)[0] === '..')
+          throw new Error('Tenaoshi projectRoot must contain the Vite root.');
+        rootDir = root;
+      }
       project = detectProjectAdapters(rootDir);
       // Vite must await explicit JSX settings before the first transform.
       try {

@@ -1,4 +1,5 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
+import { generatedStylesheetReason } from '@tenaoshi/core';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -73,6 +74,21 @@ export class ProjectPaths {
 
   sourceFile(target: string): string {
     const canonical = this.resolve(target);
+    // Test both spellings so neither direction of a symlink can turn
+    // generated modules into apparently authored source.
+    for (const file of [path.resolve(this.root, target.replaceAll('\\', '/')), canonical]) {
+      const local = path.relative(this.root, file);
+      if (
+        local
+          .split(path.sep)
+          .some((part) =>
+            ['.nuxt', '.output', '.svelte-kit', '.next', '_next'].includes(part.toLowerCase()),
+          )
+      ) {
+        if (/\.s?css$/i.test(file)) throw new Error(generatedStylesheetReason);
+        throw new Error('INVALID_PATH: Generated application code cannot be edited.');
+      }
+    }
     const stat = fs.statSync(canonical);
     if (!stat.isFile() || !writable.has(path.extname(canonical).toLowerCase()) || stat.nlink > 1) {
       throw new Error('UNSUPPORTED_OPERATION: This file type or hard link is not writable.');

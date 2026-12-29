@@ -7,6 +7,7 @@ const excluded = new Set([
   '.next',
   '_next',
   '.nuxt',
+  '.output',
   '.svelte-kit',
   '.astro',
   'dist',
