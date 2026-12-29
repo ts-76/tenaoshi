@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { expect } from 'playwright/test';
+import { verifyTemplateStyles } from './template-styles.mjs';
 import { verifyKitRoutes } from './kit-routes.mjs';
 import { projects } from './shared/projects.js';
 
@@ -205,6 +206,21 @@ export async function verifyDashboard(project, page, url, editor) {
   console.log(name, 'PASS: heading source, save, preview and Undo');
 
   await openEditor();
+  if (['vue', 'svelte'].includes(name)) {
+    await verifyTemplateStyles({
+      page,
+      button,
+      h1,
+      header,
+      original,
+      key,
+      css,
+      project,
+      readSources: () => sources(project),
+    });
+    if (project.mixed) await filterProjects(page, url);
+    await openEditor();
+  }
   const headerLabel = project.mixed ? 'overview' : 'header';
   await page.locator('.layer-select[title="' + headerLabel + '"]').click();
   await expect(header).toHaveAttribute('data-tenaoshi-selected');
