@@ -5,6 +5,7 @@ import { join, relative, resolve } from 'node:path';
 import { expect } from 'playwright/test';
 import { verifyTemplateStyles } from './template-styles.mjs';
 import { verifyKitRoutes } from './kit-routes.mjs';
+import { trackDocument } from './document.mjs';
 import { verifyRouteStructure } from './route-structure.mjs';
 import { verifyTemplateStructure } from './template-structure.mjs';
 import { verifySolidStructure } from './solid-structure.mjs';
@@ -183,7 +184,7 @@ export async function verifyDashboard(project, page, url, editor, { compat = fal
     console.log(name, 'PASS: repeated-row warning and Delete protection');
   }
   if (project.mixed) await expect(header).toHaveCSS('isolation', 'isolate');
-  const initialDocument = solidStart && (await h1.evaluate(() => performance.timeOrigin));
+  const expectInitialDocument = solidStart && (await trackDocument(h1));
   const stamp = await h1.getAttribute('data-source');
   const match = stamp?.match(/^(.+?):(\d+):(\d+)(?::[a-f0-9]{8})?$/);
   assert.ok(match, 'Missing heading source position: ' + stamp);
@@ -215,7 +216,7 @@ export async function verifyDashboard(project, page, url, editor, { compat = fal
   assert.deepEqual(sources(project), original);
   if (solidStart) {
     await checkRevision(h1, target);
-    assert.equal(await h1.evaluate(() => performance.timeOrigin), initialDocument);
+    await expectInitialDocument(h1);
   }
   console.log(name, 'PASS: heading source, save, preview and Undo');
   if (compat) {
@@ -362,7 +363,7 @@ export async function verifyDashboard(project, page, url, editor, { compat = fal
   }
   if ((name === 'next' && !project.pageStylesheet) || project.details) {
     if (project.details) await openEditor();
-    const documentStart = await h1.evaluate(() => performance.timeOrigin);
+    const expectSameDocument = await trackDocument(h1);
     if (name === 'nuxt') {
       await checkRevision(h1, target);
       assert.equal(await h1.evaluate(() => window.__tenaoshiHydrated), true);
@@ -387,7 +388,7 @@ export async function verifyDashboard(project, page, url, editor, { compat = fal
     await frame.getByRole('link', { name: 'Details', exact: true }).click();
     const details = frame.locator('main h1');
     await expect(details).toHaveText('Details');
-    assert.equal(await details.evaluate(() => performance.timeOrigin), documentStart);
+    await expectSameDocument(details);
     await button('Select').click();
     if (name === 'nuxt' || name === 'next') {
       await expect(frame.locator('[data-tenaoshi-selected]')).toHaveCount(0);
@@ -416,8 +417,7 @@ export async function verifyDashboard(project, page, url, editor, { compat = fal
     await expect(details).toHaveText('Details', { timeout: 15000 });
     await checkRevision(details, file);
     assert.deepEqual(sources(project), original);
-    if (solidStart)
-      assert.equal(await details.evaluate(() => performance.timeOrigin), documentStart);
+    if (solidStart) await expectSameDocument(details);
     console.log(name, 'PASS: client navigation, revision and Undo');
     if (name === 'nuxt' || name === 'next') {
       await verifyRouteStructure({
@@ -446,7 +446,7 @@ export async function verifyDashboard(project, page, url, editor, { compat = fal
           await expect(frame.locator('[data-tenaoshi-selected]')).toHaveCount(0);
           await expect(field).toHaveCount(0);
           await checkRevision(h1, target);
-          assert.equal(await h1.evaluate(() => performance.timeOrigin), documentStart);
+          await expectSameDocument(h1);
         },
       });
       await expect(field).toHaveCount(0);
@@ -458,7 +458,7 @@ export async function verifyDashboard(project, page, url, editor, { compat = fal
     if (solidStart) {
       await checkStructure(file);
       await checkRevision(details, file);
-      assert.equal(await details.evaluate(() => performance.timeOrigin), documentStart);
+      await expectSameDocument(details);
     }
   }
   if (name === 'next' && !project.pageStylesheet) {

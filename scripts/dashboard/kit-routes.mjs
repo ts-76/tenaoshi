@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { expect } from 'playwright/test';
 import { expectLayerSelection } from './layer-actions.mjs';
+import { trackDocument } from './document.mjs';
 import { verifyRouteStructure } from './route-structure.mjs';
 
 export async function verifyKitRoutes({ page, frame, button, field, original, readSources }) {
   const undo = button('Undo');
   const heading = (id) => frame.locator('#' + id + ' h2');
-  const origin = await heading('home').evaluate(() => performance.timeOrigin);
+  const expectSameDocument = await trackDocument(heading('home'));
   const title = 'Same label';
   const shared = 'src/routes/+layout.svelte';
   const css = 'src/routes/route.css';
@@ -47,7 +48,7 @@ export async function verifyKitRoutes({ page, frame, button, field, original, re
   async function verifyPage(id, file) {
     const h2 = heading(id);
     await expect(h2).toHaveText(title);
-    assert.equal(await h2.evaluate(() => performance.timeOrigin), origin);
+    await expectSameDocument(h2);
     assert.equal(
       await frame
         .locator('script')
@@ -95,7 +96,7 @@ export async function verifyKitRoutes({ page, frame, button, field, original, re
     assert.deepEqual(readSources(), original);
     console.log('sveltekit PASS: structure and Undo on', id);
     await verifyRouteStructure({ page, parent: section, undo, original, key: file, readSources });
-    assert.equal(await h2.evaluate(() => performance.timeOrigin), origin);
+    await expectSameDocument(h2);
   }
 
   await verifyPage('home', 'src/routes/+page.svelte');
@@ -118,7 +119,7 @@ export async function verifyKitRoutes({ page, frame, button, field, original, re
   await expect(field).toHaveValue(title);
   await heading('shared').evaluate(() => history.back());
   await expect(heading('home')).toBeVisible();
-  assert.equal(await heading('home').evaluate(() => performance.timeOrigin), origin);
+  await expectSameDocument(heading('home'));
   await expect(frame.locator('[data-tenaoshi-selected]')).toHaveCount(0);
   await expect(field).toHaveCount(0);
   assert.deepEqual(readSources(), original);
