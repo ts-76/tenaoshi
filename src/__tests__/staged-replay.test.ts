@@ -105,3 +105,62 @@ test('recovered CSS edits follow the declaration across value changes and distin
   expect(key('height', '160px')).not.toBe(width);
   expect(key('width', '160px', '(max-width: 480px)')).not.toBe(width);
 });
+
+test('incompatible component edits leave the reviewed draft and preview untouched', async () => {
+  const file = '/src/Card.vue';
+  const base = { file, line: 1, column: 1, expectedDigest: 'base' };
+  const css = (selector = '.card', index = 0, line = 2, property = 'width'): StagedEdit => ({
+    ...base,
+    change: {
+      type: 'css-rule',
+      value: {
+        componentStyle: { ...base, index, line },
+        selector,
+        media: null,
+        property,
+        value: '42px',
+      },
+    },
+  });
+  const text: StagedEdit = { ...base, change: { type: 'text', value: 'Changed' } };
+  const targets: object[] = [];
+  const captured: string[] = [];
+  const draft = createStagedChanges({
+    postToPreview: (message) => targets.push(message),
+    capture: (id) => captured.push(id),
+    release() {},
+    async apply() {},
+    async requestPreview() {
+      return { success: true, files: [], reviewId: 'ready' };
+    },
+  });
+  draft.setMode('staged');
+  const target = { source: file + ':1:1', instanceId: 'card' };
+  for (const [first, second] of [
+    [text, css()],
+    [css(), text],
+    [css(), css('.other')],
+    [css(), css('.card', 1)],
+    [css(), css('.card', 0, 3)],
+  ]) {
+    draft.stageMany([{ edit: first, target }]);
+    await draft.review();
+    const before = draft.getSnapshot();
+    const counts = [targets.length, captured.length];
+    expect(() => draft.stageMany([{ edit: second, target }])).toThrow(/Review the current draft/);
+    expect(draft.getSnapshot()).toBe(before);
+    expect([targets.length, captured.length]).toEqual(counts);
+    draft.discard();
+  }
+  expect(() => draft.stageMany([{ edit: css() }, { edit: text }])).toThrow(
+    /Review the current draft/,
+  );
+  expect(draft.getSnapshot().count).toBe(0);
+  draft.stageMany([
+    { edit: css() },
+    { edit: css('.card', 0, 2, 'height') },
+    { edit: { ...text, file: 'Other.vue' } },
+  ]);
+  draft.stageMany([{ edit: css() }]);
+  expect(draft.getSnapshot().count).toBe(3);
+});
