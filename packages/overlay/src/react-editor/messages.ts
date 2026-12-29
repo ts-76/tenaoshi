@@ -1,6 +1,30 @@
 import { projectHealthJapanese } from './project-health-messages.js';
 
 export const japanese: Readonly<Record<string, string>> = {
+  Class: 'クラス',
+  Style: 'スタイル',
+  Move: '移動',
+  'Unavailable edits': '利用できない編集',
+  'This source can render multiple rows. Edit the data or the shared template in source.':
+    'この要素は複数の行で共有されます。データまたは共通テンプレートをソースで編集してください。',
+  'Choose explicitly closed static elements in one template. Edit components, bindings and control flow in source.':
+    '同じテンプレート内で終了タグがある静的な要素を選択してください。コンポーネント、バインド、制御構文はソースで編集してください。',
+  'Select one literal text segment.': '固定テキストをひとつ選択してください。',
+  'The class is controlled by an expression.': 'クラスは式で指定されています。',
+  'Choose a container that accepts children.': '子要素を配置できるコンテナを選択してください。',
+  'Select a direct JSX child.': '親要素の直下にある JSX 要素を選択してください。',
+  'Solid JSX only supports text edits and in-flow text insertion.':
+    'Solid JSX ではテキストの編集と通常フローへのテキスト挿入のみ可能です。',
+  'Solid JSX editing requires an unambiguous Solid project.':
+    'Solid JSX を編集するには Solid のプロジェクトと特定できる必要があります。',
+  'Ambiguous JSX runtime. Set @jsxImportSource in this file.':
+    'JSX ランタイムを特定できません。このファイルで @jsxImportSource を指定してください。',
+  'Cannot determine the JSX runtime. Check the project configuration.':
+    'JSX ランタイムを判定できません。プロジェクトの設定を確認してください。',
+  'Unsupported JSX runtime or directive.': '未対応の JSX ランタイムまたはディレクティブです。',
+  'This HTML page mounts an application. Edit its component instead.':
+    'この HTML はアプリの起動用です。コンポーネントを編集してください。',
+  'Unsupported source file type.': '未対応のソースファイル形式です。',
   'Skip the first edit guide before restoring Staged inputs. Your draft is still saved.':
     'Staged の入力を復元するには、先に初回編集ガイドをスキップしてください。下書きは退避したままです。',
   'Inputs for another page or writeback mode are still waiting to be restored.':

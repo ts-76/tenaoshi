@@ -736,9 +736,11 @@ function InsertPanel({ editor, snapshot }: Pick<InspectorProps, 'editor' | 'snap
           </div>
         )}
         <p className="panel-message">
-          {template
-            ? t('Use Frame or Text to append an unstyled child inside a static container.')
-            : t('Draw on the canvas or select a parent in Layers to append a child.')}
+          {snapshot.sourceCapabilities?.blocked.insert
+            ? t(snapshot.sourceCapabilities.blocked.insert)
+            : template
+              ? t('Use Frame or Text to append an unstyled child inside a static container.')
+              : t('Draw on the canvas or select a parent in Layers to append a child.')}
         </p>
         {snapshot.canvasParent !== undefined ? (
           <p className="panel-message" role="status">
@@ -897,6 +899,15 @@ function SelectionSummary({
 }) {
   const t = useMessages();
   const { selection } = context;
+  const blocked = snapshot.sourceCapabilities?.blocked;
+  const labels = {
+    text: 'Text',
+    class: 'Class',
+    style: 'Style',
+    insert: 'Insert',
+    delete: 'Delete',
+    move: 'Move',
+  };
   return (
     <section className="selection-summary" aria-label={t('Selected layer')}>
       <TagRow
@@ -905,10 +916,23 @@ function SelectionSummary({
           context.disabled ||
           snapshot.hasDraft ||
           Boolean(snapshot.insertTool) ||
-          selection.sharedInstances !== 1
+          selection.sharedInstances !== 1 ||
+          snapshot.sourceCapabilities?.scope === 'shared'
         }
       />
-      {selection.sharedInstances > 1 && (
+      {snapshot.sourceCapabilities?.scope === 'shared' && blocked?.text ? (
+        <p className="panel-message">{t(blocked.text)}</p>
+      ) : blocked && Object.keys(blocked).length > 0 ? (
+        <details className="panel-message">
+          <summary>{t('Unavailable edits')}</summary>
+          {Object.entries(blocked).map(([key, reason]) => (
+            <p key={key}>
+              <strong>{t(labels[key as keyof typeof labels])}</strong> · {t(reason)}
+            </p>
+          ))}
+        </details>
+      ) : null}
+      {selection.sharedInstances > 1 && snapshot.sourceCapabilities?.scope !== 'shared' && (
         <p className="panel-message">
           {selection.sharedInstances} layers share this source.{' '}
           {(styleScope.preferred === 'auto' || styleScope.preferred === 'tailwind') &&

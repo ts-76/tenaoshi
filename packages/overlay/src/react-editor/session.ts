@@ -346,7 +346,19 @@ export function createEditorSession(
       sharing.invalidate();
     const previousProtection = snapshot.protection;
     const wasMultiple = snapshot.selectedIds.length > 1;
+    const previous = snapshot;
     snapshot = { ...snapshot, ...change };
+    if (
+      previous.selection?.instanceId !== snapshot.selection?.instanceId ||
+      previous.selection?.source !== snapshot.selection?.source ||
+      previous.selection?.previewDigest !== snapshot.selection?.previewDigest ||
+      previous.previewPath !== snapshot.previewPath ||
+      previous.styleRulesRevision !== snapshot.styleRulesRevision ||
+      snapshot.selectedIds.length !== 1 ||
+      !snapshot.sourceReady ||
+      snapshot.connection !== 'ready'
+    )
+      snapshot.sourceCapabilities = undefined;
     if (
       snapshot.componentScopeChoice &&
       (snapshot.componentScopeChoice.instanceId !== snapshot.selection?.instanceId ||
@@ -2127,6 +2139,7 @@ export function createEditorSession(
   async function readStyleSources(target: Selection, signal?: AbortSignal) {
     const { file, line, column, expectedDigest, hash } = selectedSource(target);
     const revision = snapshot.styleRulesRevision;
+    const path = snapshot.previewPath;
     const sources = await inspectStyleSources(
       { file, line, column, expectedDigest, hash },
       target.owners,
@@ -2145,6 +2158,14 @@ export function createEditorSession(
       throw new Error('Tenaoshi could not read the current style sources.');
     }
     if (sources.editScopes) scopeRevisions.set(sources, revision);
+    if (
+      !signal?.aborted &&
+      path === snapshot.previewPath &&
+      revision === snapshot.styleRulesRevision &&
+      snapshot.selectedIds.length === 1 &&
+      JSON.stringify(snapshot.sourceCapabilities) !== JSON.stringify(sources.capabilities)
+    )
+      update({ sourceCapabilities: sources.capabilities });
     return sources;
   }
 
@@ -2955,6 +2976,8 @@ export function createEditorSession(
         traceCssProperties,
       );
     if (visibleScopeStillCurrent) context = await readCurrentDestination();
+    const restriction = context.sources?.capabilities?.blocked.style;
+    if (restriction) throw new Error(translate(restriction));
     const inline =
       target.inlineStyle !== undefined || properties.some(context.inlineHas)
         ? await inspectInline(ref, target.inlineStyle)
@@ -3546,6 +3569,9 @@ export function createEditorSession(
     originalText?: string,
     wholeLiteral = false,
   ) {
+    const restrictions = snapshot.sourceCapabilities;
+    if (restrictions?.blocked.text && (wholeLiteral || restrictions.scope === 'shared'))
+      throw new Error(translate(restrictions.blocked.text));
     const mirror = !snapshot.stagedMode && canEditCanvasSelection(snapshot, target);
     if (mirror)
       sendToComparisonBoards({
@@ -3890,6 +3916,8 @@ export function createEditorSession(
         throw new Error('These layers need distinct source elements in the same file.');
       }
       const selected = snapshot.selection;
+      if (selected?.instanceId === move.id && snapshot.sourceCapabilities?.blocked.move)
+        throw new Error(translate(snapshot.sourceCapabilities.blocked.move));
       const restoreFlowEdits = async (): Promise<StagedEdit[]> => {
         if (!selected || selected.instanceId !== move.id || (!flow?.position && !flow?.translate))
           return [];
@@ -4006,7 +4034,12 @@ export function createEditorSession(
   }
 
   function structureTargets(action: StructureAction) {
-    if (snapshot.selectionLocked) return;
+    if (
+      snapshot.selectionLocked ||
+      snapshot.sourceCapabilities?.scope === 'shared' ||
+      (action === 'delete' && snapshot.sourceCapabilities?.blocked.delete)
+    )
+      return;
     const { selection, selectedIds, layers, contextMenu } = snapshot;
     if (
       !canInsert(snapshot) ||
@@ -4297,6 +4330,12 @@ export function createEditorSession(
         throw new Error('Choose an authored container to insert a layer.');
       }
       const template = /\.(vue|svelte|astro|html)$/i.test(ref.file);
+      if (selected && snapshot.sourceCapabilities?.blocked.insert) {
+        const reason = translate(snapshot.sourceCapabilities.blocked.insert);
+        update({ historyNotice: 'UNSUPPORTED_OPERATION: ' + reason });
+        reportActionError(reason);
+        return;
+      }
       if (template && (!selected || (tool !== 'frame' && tool !== 'text')))
         throw new Error(
           'Select a static container in Layers and use Insert inside with Frame or Text.',
