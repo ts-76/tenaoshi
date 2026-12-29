@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Studio Board</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div class="layout">
+      <aside>
+        <div class="brand"><span>◆</span> Studio Board</div>
+        <a href="#projects">プロジェクト</a><a href="#overview">概要</a>
+      </aside>
+      <main>
+        <header id="overview">
+          <p class="workspace">Studio / ワークスペース</p>
+          <h1>プロジェクト概要</h1>
+        </header>
+        <section class="stats" aria-label="進捗の集計">
+          <article><span>全プロジェクト</span><strong>4</strong></article>
+          <article><span>進行中</span><strong>3</strong></article>
+          <article><span>完了</span><strong>1</strong></article>
+        </section>
+        <section class="panel" id="projects">
+          <div class="toolbar">
+            <h2>プロジェクト</h2>
+            <input aria-label="プロジェクト名で検索" placeholder="プロジェクト名で検索" />
+          </div>
+          <div class="filters">
+            <button aria-pressed="true">すべて</button><button aria-pressed="false">進行中</button
+            ><button aria-pressed="false">完了</button>
+          </div>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>プロジェクト名</th>
+                  <th>担当</th>
+                  <th>進捗</th>
+                  <th>期限</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><b>ウェブサイト改修</b><small>デザイン</small></td>
+                  <td><span class="avatar">MK</span></td>
+                  <td>
+                    <div class="progress">
+                      <progress max="100" value="78" aria-label="ウェブサイト改修の進捗" /><span
+                        >78%</span
+                      >
+                    </div>
+                  </td>
+                  <td>1月15日</td>
+                </tr>
+                <tr>
+                  <td><b>オンボーディング改善</b><small>プロダクト</small></td>
+                  <td><span class="avatar">ST</span></td>
+                  <td>
+                    <div class="progress">
+                      <progress max="100" value="45" aria-label="オンボーディング改善の進捗" /><span
+                        >45%</span
+                      >
+                    </div>
+                  </td>
+                  <td>1月22日</td>
+                </tr>
+                <tr>
+                  <td><b>ヘルプセンター公開</b><small>コンテンツ</small></td>
+                  <td><span class="avatar">AY</span></td>
+                  <td>
+                    <div class="progress">
+                      <progress max="100" value="100" aria-label="ヘルプセンター公開の進捗" /><span
+                        >100%</span
+                      >
+                    </div>
+                  </td>
+                  <td>1月10日</td>
+                </tr>
+                <tr>
+                  <td><b>春のキャンペーン</b><small>マーケティング</small></td>
+                  <td><span class="avatar">RN</span></td>
+                  <td>
+                    <div class="progress">
+                      <progress max="100" value="24" aria-label="春のキャンペーンの進捗" /><span
+                        >24%</span
+                      >
+                    </div>
+                  </td>
+                  <td>2月3日</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p hidden class="empty">一致するプロジェクトがありません。</p>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="/src/filter.js"></script>
+  </body>
+</html>

@@ -1,0 +1,143 @@
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+import { expect } from 'playwright/test';
+import { projects } from './shared/projects.js';
+
+const title = 'プロジェクト概要';
+const replacement = '更新したプロジェクト概要';
+const read = (path) => readFileSync(path, 'utf8');
+
+function sources({ app, src }) {
+  const files = readdirSync(src, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name));
+  for (const entry of readdirSync(app, { withFileTypes: true })) {
+    if (entry.isFile() && /\.(?:html|vue|css|[cm]?jsx?)$/.test(entry.name)) {
+      files.push(join(app, entry.name));
+    }
+  }
+  return Object.fromEntries(files.map((file) => [relative(app, file), read(file)]));
+}
+
+async function filterProjects(page, url) {
+  await page.goto(url);
+  const rows = page.locator('tbody tr:visible');
+  await expect(rows.locator('b')).toHaveText(projects.map((p) => p.name));
+  await expect(page.locator('.stats strong')).toHaveText(['4', '3', '1']);
+  await expect(page.locator('.layout')).toHaveCSS('display', 'grid');
+  // SSR can paint the filters before the app attaches listeners.
+  const completed = page.getByRole('button', { name: '完了', exact: true });
+  await expect(async () => {
+    await completed.click();
+    await expect(completed).toHaveAttribute('aria-pressed', 'true', { timeout: 500 });
+  }).toPass({ timeout: 10000 });
+  await expect(rows.locator('b')).toHaveText(['ヘルプセンター公開']);
+  await page.getByRole('textbox', { name: 'プロジェクト名で検索' }).fill('ウェブ');
+  await expect(rows).toHaveCount(0);
+  await expect(page.locator('.empty')).toBeVisible();
+  await page.getByRole('button', { name: 'すべて' }).click();
+  await expect(rows.locator('b')).toHaveText(['ウェブサイト改修']);
+}
+
+export async function verifyDashboard(project, page, url, editor) {
+  const { name, app, target, src } = project;
+  const original = sources(project);
+  const key = relative(app, target);
+  const css = relative(app, join(src, 'style.css'));
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (['warning', 'error'].includes(message.type()) && /hydrat/i.test(message.text()))
+      errors.push(message.text());
+  });
+  page.setDefaultTimeout(15000);
+  await filterProjects(page, url);
+  console.log(name, 'PASS: filtering and search; individual repeated-row edits not tested');
+
+  const frame = page.frameLocator('iframe[title="App preview"]');
+  const header = frame.locator('header#overview');
+  const h1 = header.locator('h1');
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const undo = button('Undo');
+  async function openEditor() {
+    await page.goto(editor);
+    await page.locator('.connection-label[data-state="ready"]').waitFor();
+    await frame.locator('html[data-tenaoshi-design-mode]').waitFor({ state: 'attached' });
+    await expect(h1).toHaveText(title);
+  }
+  await openEditor();
+  const stamp = await h1.getAttribute('data-source');
+  const match = stamp?.match(/^(.+?):(\d+):(\d+)(?::[a-f0-9]{8})?$/);
+  assert.ok(match, 'Missing heading source position: ' + stamp);
+  assert.equal(resolve(app, match[1]), target);
+  const line = original[key].split('\n')[Number(match[2]) - 1];
+  assert.ok(line.slice(Number(match[3]) - 1).startsWith('<h1>'), stamp);
+  await page.locator('.layer-select').filter({ hasText: title }).click();
+  await expect(h1).toHaveAttribute('data-tenaoshi-selected');
+  const field = page.getByRole('textbox', { name: 'Text content', exact: true });
+  await expect(field).toHaveValue(title);
+  await expect(field).toBeEditable();
+  await field.click();
+  await field.fill(replacement);
+  await expect(field).toHaveValue(replacement);
+  await button('Apply text').click();
+  await expect(h1).toHaveText(replacement, { timeout: 15000 });
+  assert.deepEqual(sources(project), {
+    ...original,
+    [key]: original[key].replace(title, replacement),
+  });
+  await undo.click();
+  await expect(h1).toHaveText(title, { timeout: 15000 });
+  assert.deepEqual(sources(project), original);
+  console.log(name, 'PASS: heading source, save, preview and Undo');
+
+  await openEditor();
+  await page.locator('.layer-select[title="header"]').click();
+  await expect(header).toHaveAttribute('data-tenaoshi-selected');
+  await button('Text').click();
+  const child = header.locator(':scope > span');
+  await button('Insert <span> inside <header>').click();
+  if (name === 'html') {
+    await page
+      .locator('[role="status"]')
+      .filter({ hasText: 'UNSUPPORTED_OPERATION: Choose explicitly closed static elements' })
+      .first()
+      .waitFor({ state: 'attached' });
+    await expect(child).toHaveCount(0);
+    assert.deepEqual(sources(project), original);
+    await expect(undo).toBeDisabled();
+    console.log(name, 'PASS: complex HTML insertion refused without a write');
+  } else {
+    await expect(child).toHaveText('New text', { timeout: 15000 });
+    const after = sources(project);
+    const jsx = target.endsWith('.jsx');
+    // Solid currently shares the JSX writer. Report which spelling it emitted.
+    const attribute =
+      name === 'solid' && after[key].includes('<span class="overview-span">')
+        ? 'class'
+        : 'className';
+    const markup = jsx
+      ? '<span ' + attribute + '="overview-span">New text</span>'
+      : '<span>New text</span>';
+    const expected = {
+      ...original,
+      [key]: original[key].replace('</header>', (jsx ? '  ' : '') + markup + '</header>'),
+    };
+    if (jsx) {
+      await expect(child).toHaveClass('overview-span');
+      await expect(child).toHaveCSS('display', 'inline-block');
+      expected[css] = original[css].replace(
+        '@media',
+        '.overview-span {\n  width: 120px;\n  height: 32px;\n  display: inline-block;\n}\n@media',
+      );
+    }
+    assert.deepEqual(after, expected);
+    await undo.click();
+    await expect(child).toHaveCount(0, { timeout: 15000 });
+    await expect(h1).toHaveText(title);
+    assert.deepEqual(sources(project), original);
+    console.log(name, 'PASS: header insertion and Undo', markup);
+  }
+  assert.deepEqual(errors, []);
+}

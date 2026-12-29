@@ -1,0 +1,64 @@
+import { execFileSync } from 'node:child_process';
+import { accessSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { prepare, repo, setups } from './dashboard/fixtures.mjs';
+import { withServers } from './dashboard/servers.mjs';
+import { verifyDashboard } from './dashboard/verify.mjs';
+
+const requested = process.argv.slice(2);
+const names = requested.length ? [...new Set(requested)] : Object.keys(setups);
+if (names.some((name) => !Object.hasOwn(setups, name))) {
+  throw new Error('Expected one or more of ' + Object.keys(setups).join(', '));
+}
+for (const file of ['cli.js', 'vite-plugin.js', 'next-loader.cjs'])
+  accessSync(join(repo, 'dist', file));
+
+const root = realpathSync(mkdtempSync(join(tmpdir(), 'tenaoshi-dashboard-')));
+const controller = new AbortController();
+let browser;
+function interrupt() {
+  controller.abort();
+  void browser?.close();
+}
+process.on('SIGINT', interrupt);
+process.on('SIGTERM', interrupt);
+try {
+  const projects = prepare(root, names);
+  execFileSync('vp', ['install', '--frozen-lockfile'], {
+    cwd: root,
+    stdio: 'inherit',
+    timeout: 180000,
+  });
+  // Resolve the public plugin and loader exports from this checkout's build.
+  symlinkSync(repo, join(root, 'node_modules/tenaoshi'), 'junction');
+  browser = await chromium.launch({ handleSIGINT: false, handleSIGTERM: false });
+  for (const project of projects) {
+    controller.signal.throwIfAborted();
+    console.log('Checking dashboard:', project.name);
+    try {
+      await withServers(project, controller.signal, async (url, editor) => {
+        const page = await browser.newPage({
+          locale: 'en-US',
+          viewport: { width: 1560, height: 960 },
+        });
+        try {
+          await verifyDashboard(project, page, url, editor);
+        } finally {
+          await page.close();
+        }
+      });
+    } catch (error) {
+      console.error('FAIL:', project.name, error);
+      process.exitCode = 1;
+    }
+  }
+  controller.signal.throwIfAborted();
+} finally {
+  try {
+    await browser?.close();
+  } finally {
+    rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+}

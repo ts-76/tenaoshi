@@ -1,0 +1,54 @@
+import { cpSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const fixtures = fileURLToPath(new URL('.', import.meta.url));
+export const repo = fileURLToPath(new URL('../../', import.meta.url));
+
+// Copy each shared component into the app so that stamps and all writes stay local.
+export const setups = {
+  react: { ui: 'react', extension: 'jsx' },
+  vue: { ui: 'vue', extension: 'vue' },
+  svelte: { ui: 'svelte', extension: 'svelte' },
+  astro: { extension: 'astro' },
+  solid: { ui: 'solid', extension: 'jsx' },
+  html: {},
+  next: { ui: 'react', extension: 'jsx', cli: true },
+  nuxt: { ui: 'vue', extension: 'vue', cli: true },
+  sveltekit: { ui: 'svelte', extension: 'svelte', cli: true },
+};
+
+export function prepare(root, names) {
+  for (const file of ['package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml']) {
+    cpSync(join(fixtures, file), join(root, file));
+  }
+  return names.map((name) => {
+    const { ui, extension, cli } = setups[name];
+    const app = join(root, 'apps', name);
+    const src = join(app, name === 'next' ? 'app' : 'src');
+    const shared = join(fixtures, 'shared');
+    cpSync(join(fixtures, 'apps', name), app, {
+      recursive: true,
+      filter: (file) =>
+        !/(?:^|[\\/])(?:node_modules|\.[^\\/]+|tenaoshi-components\.json)$/.test(file),
+    });
+    if (ui) cpSync(join(shared, ui), src, { recursive: true });
+    cpSync(join(shared, 'style.css'), join(src, 'style.css'));
+    if (name !== 'html') cpSync(join(shared, 'projects.js'), join(src, 'projects.js'));
+    if (!ui) cpSync(join(shared, 'filter.js'), join(src, 'filter.js'));
+    if (ui && !cli) {
+      const html = readFileSync(join(shared, 'index.html'), 'utf8');
+      writeFileSync(
+        join(app, 'index.html'),
+        extension === 'jsx' ? html : html.replace('main.jsx', 'main.js'),
+      );
+    }
+    if (name === 'next') {
+      for (const file of ['next.config.js', 'app/layout.jsx', 'app/preview-ready.jsx']) {
+        cpSync(join(repo, 'examples/next-app', file), join(app, file));
+      }
+    }
+    const target = extension ? join(src, 'Overview.' + extension) : join(app, 'index.html');
+    return { name, app, src, target, cli };
+  });
+}
