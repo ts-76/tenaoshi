@@ -47,7 +47,7 @@ try {
       ? [app, { ...app, turbo: true }, { ...app, pageStylesheet: true }]
       : app.name === 'nuxt'
         ? ['app', 'src/', '.'].map((srcDir) => ({ ...app, srcDir }))
-        : app.name === 'solid'
+        : ['solid', 'solidstart'].includes(app.name)
           ? [app, { ...app, tsx: true }]
           : ['vue', 'svelte'].includes(app.name)
             ? [app, { ...app, mixed: true }]
@@ -61,15 +61,18 @@ try {
         : project.pageStylesheet
           ? 'next (page CSS only)'
           : project.tsx
-            ? 'solid (TSX)'
+            ? project.name + ' (TSX)'
             : project.name + (project.mixed ? ' (same component)' : '');
     console.log('Checking dashboard:', label);
     try {
       if (project.srcDir) useNuxtRoot(project);
       if (project.tsx) {
-        const target = join(project.src, 'Overview.tsx');
-        renameSync(project.target, target);
-        project.target = target;
+        for (const field of ['target', 'details']) {
+          if (!project[field]) continue;
+          const tsx = project[field].replace(/\.jsx$/, '.tsx');
+          renameSync(project[field], tsx);
+          project[field] = tsx;
+        }
       }
       if (project.pageStylesheet) usePageStylesheet(project);
       if (project.mixed) project.target = useMixedComponent(project);

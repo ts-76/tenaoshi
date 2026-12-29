@@ -75,7 +75,7 @@ export async function verifyDashboard(project, page, url, editor) {
         assert.ok(response.includes('<h1 data-source="' + file.replaceAll('\\', '/') + ':'));
         assert.ok(response.includes('data-source-revision="' + digest + '"'));
       }
-      const client = await page.request.get(url + '/src/board/Overview.jsx');
+      const client = await page.request.get(url + '/' + key.replaceAll('\\', '/'));
       assert.equal(client.status(), 200);
       assert.match(await client.text(), /__tenaoshiAfterUpdate/);
     }
