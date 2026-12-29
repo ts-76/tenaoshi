@@ -1,4 +1,5 @@
 import * as t from '@babel/types';
+import type { NodePath } from '@babel/traverse';
 
 // Component children (including aliased For and Show) and expressions may
 // evaluate in a different owner or more than once.
@@ -22,4 +23,40 @@ export function solidStaticClass(opening: t.JSXOpeningElement) {
     found = true;
   }
   return true;
+}
+
+function staticElement(node: t.Node, checkedChild?: t.JSXElement): boolean {
+  return (
+    t.isJSXElement(node) &&
+    !solidDynamicContext(node) &&
+    solidStaticClass(node.openingElement) &&
+    node.openingElement.attributes.every(
+      (attr) =>
+        t.isJSXAttribute(attr) &&
+        t.isJSXIdentifier(attr.name) &&
+        !['children', 'innerHTML', 'textContent', 'dangerouslySetInnerHTML'].includes(
+          attr.name.name,
+        ) &&
+        (!attr.value || t.isStringLiteral(attr.value)),
+    ) &&
+    node.children.every(
+      (child) => child === checkedChild || t.isJSXText(child) || staticElement(child),
+    )
+  );
+}
+
+// A static island can receive children. Its root cannot move out of a
+// dynamic parent, even into another island in the same lexical scope.
+export function solidStructureRoot(path: NodePath) {
+  if (!t.isJSXElement(path.node) || !staticElement(path.node)) return null;
+  let root = path.node;
+  for (
+    let parent = path.parentPath;
+    parent && t.isJSXElement(parent.node);
+    parent = parent.parentPath
+  ) {
+    if (!staticElement(parent.node, root)) break;
+    root = parent.node;
+  }
+  return root;
 }

@@ -13,8 +13,8 @@ export const japanese: Readonly<Record<string, string>> = {
   'The class is controlled by an expression.': 'クラスは式で指定されています。',
   'Choose a container that accepts children.': '子要素を配置できるコンテナを選択してください。',
   'Select a direct JSX child.': '親要素の直下にある JSX 要素を選択してください。',
-  'Solid JSX only supports in-flow text insertion for structure edits.':
-    'Solid JSX で構造を変更できるのは通常フローへのテキスト挿入のみです。',
+  'Keep Solid JSX edits inside one static subtree.':
+    'Solid JSX では同じ静的な範囲内で構造を編集してください。',
   'Solid JSX editing requires an unambiguous Solid project.':
     'Solid JSX を編集するには Solid のプロジェクトと特定できる必要があります。',
   'Ambiguous JSX runtime. Set @jsxImportSource in this file.':

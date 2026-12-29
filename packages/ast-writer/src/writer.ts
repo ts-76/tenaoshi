@@ -6,7 +6,7 @@ import * as t from '@babel/types';
 import { parse as recastParse } from 'recast';
 import { printTsx, tsxParser } from './tsx-parser.js';
 import { mutateStructure, structuralKinds, type StructuralChange } from './structure.js';
-import { solidDynamicContext, solidStaticClass } from './solid.js';
+import { solidDynamicContext, solidStaticClass, solidStructureRoot } from './solid.js';
 import { mutateProp } from './props.js';
 import { layoutStyles } from './layout.js';
 import {
@@ -1220,6 +1220,7 @@ export function inspectJsxClasses(
   let repeated = false;
   let classEditable = false;
   let directChild = false;
+  let solidStaticStructure = false;
   let textEditable = false;
   const imports = ast.program.body.flatMap((node) => {
     if (!t.isImportDeclaration(node) || node.importKind === 'type') return [];
@@ -1267,7 +1268,11 @@ export function inspectJsxClasses(
           // A property-specific edit may still target a static part of an expression.
         }
         textEditable = hasWholeLiteralText(element.node);
-        directChild = t.isJSXElement(element.parent) || t.isJSXFragment(element.parent);
+        if (attribute === 'class') {
+          const root = solidStructureRoot(element);
+          solidStaticStructure = !!root;
+          directChild = !!root && root !== element.node;
+        } else directChild = t.isJSXElement(element.parent) || t.isJSXFragment(element.parent);
       }
       staticClasses = [...new Set(classes.filter((item) => item.always).map((item) => item.name))];
       const { name } = path.node;
@@ -1298,6 +1303,7 @@ export function inspectJsxClasses(
     repeated,
     classEditable,
     directChild,
+    ...(attribute === 'class' && { solidStaticStructure }),
     textEditable,
   };
 }
@@ -1837,11 +1843,15 @@ export function transformJSXBatch(
           (op.change?.type === 'style' &&
             (op.authoringRepresentation ?? op.change.authoringRepresentation) === 'tailwind'),
       );
-  if (structural.length && operations.length !== 1 && !restyleBeforeMove) {
-    throw new Error('UNSUPPORTED_OPERATION: A structural action must have its own transaction.');
+  if (structural.length && operations.length !== 1) {
+    if (attribute === 'class')
+      throw new Error('UNSUPPORTED_OPERATION: Save Solid JSX structure changes separately.');
+    if (!restyleBeforeMove)
+      throw new Error('UNSUPPORTED_OPERATION: A structural action must have its own transaction.');
   }
   const repeated = new Set<t.JSXElement>();
   let referencesRepeated = false;
+  let solidRegion: Set<t.JSXElement> | undefined;
   const resolve = (id: string): t.JSXElement => {
     const local = typeof id === 'string' && id.match(/^line:(\d+):col:(\d+)(?::([a-fA-F0-9]+))?$/);
     const full = typeof id === 'string' && id.match(/^.*?:(\d+):(\d+)(?::([a-fA-F0-9]+))?$/);
@@ -1859,6 +1869,8 @@ export function transformJSXBatch(
         match[3]
     )
       throw new Error('STALE_NODE: The referenced node changed.');
+    if (solidRegion && !solidRegion.has(nodes[index]))
+      throw new Error('UNSUPPORTED_OPERATION: Keep Solid JSX edits inside one static subtree.');
     if (repeated.has(nodes[index])) referencesRepeated = true;
     return nodes[index];
   };
@@ -1899,6 +1911,12 @@ export function transformJSXBatch(
       const selected = targetSet.has(path.node);
       if (selected && attribute === 'class' && solidDynamicContext(path.node))
         throw new Error('UNSUPPORTED_OPERATION: Choose an intrinsic Solid JSX element.');
+      if (selected && attribute === 'class' && structural.length) {
+        const root = solidStructureRoot(path);
+        if (!root || (root === path.node && structural[0].change.type !== 'insert'))
+          throw new Error('UNSUPPORTED_OPERATION: Keep Solid JSX edits inside one static subtree.');
+        solidRegion = new Set(jsxNodes(root));
+      }
       if (selected && needsScope) scopes.set(path.node, path.scope);
       if ((selected || structural.length) && repeatedJsxElement(path, attribute))
         repeated.add(path.node);

@@ -127,14 +127,20 @@ function supportsSolidEdit(op: MutationOperation) {
     return true;
   if (change.type === 'class') return !!change.property;
   if (change.type === 'style') return representation === 'tailwind';
+  if (
+    change.detached ||
+    change.x !== undefined ||
+    change.y !== undefined ||
+    change.parentX !== undefined ||
+    change.parentY !== undefined ||
+    change.flow?.position ||
+    change.flow?.translate
+  )
+    return false;
+  if (['delete', 'reorder-sibling', 'reparent'].includes(change.type)) return true;
   return (
     change.type === 'insert' &&
-    change.elementType === 'text' &&
-    !change.detached &&
-    change.x === undefined &&
-    change.y === undefined &&
-    change.parentX === undefined &&
-    change.parentY === undefined &&
+    (change.elementType === 'text' || change.elementType === 'frame') &&
     change.styleTarget?.kind === 'stylesheet' &&
     !moduleStylesheet.test(change.styleTarget.file)
   );
@@ -1564,7 +1570,7 @@ export class MutationService {
             operations.some((op, index) => targets[index] === buffer && !supportsSolidEdit(op)))
         ) {
           throw new Error(
-            'UNSUPPORTED_OPERATION: Solid JSX supports static text, class edits and in-flow text insertion.',
+            'UNSUPPORTED_OPERATION: Solid JSX supports static text, class edits and single in-flow structure actions.',
           );
         }
       }

@@ -159,8 +159,9 @@ export function sourceCapabilities(
     blocked.delete = blocked.move = jsx ? 'Select a direct JSX child.' : staticStructureReason;
   if (solid) {
     if (!info.classEditable) blocked.style = blocked.class;
-    blocked.delete = blocked.move =
-      'Solid JSX only supports in-flow text insertion for structure edits.';
+    const reason = 'Keep Solid JSX edits inside one static subtree.';
+    if (!info.solidStaticStructure) blocked.insert = reason;
+    if (!info.directChild) blocked.delete = blocked.move = reason;
   }
   return { scope: 'single', blocked };
 }
