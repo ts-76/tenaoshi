@@ -41,6 +41,14 @@ Each row exercises all three checks below.
 2. Check the heading's stamped file, line and column. Select it in Layers, change its text, compare the preview and exact source diff, then undo and compare the original files.
 3. Reopen the editor and insert text inside the static header. Check the source and preview, including generated CSS for JSX, then undo and verify restoration. The HTML fixture instead requires the static-template refusal, unchanged markup and files, and a disabled Undo button.
 
+## Shared rows
+
+The current runner also selects a nested project name in Layers in React,
+Vue, Svelte and Solid. In Preview it filters the list to one project, then
+switches back to Select and checks the shared-source warning and Delete
+protection. It requires unchanged files and a disabled Undo button before
+selecting the static heading.
+
 ## Limits
 
 - Vue, Svelte and Astro use a separate static header. HTML keeps its table and script in the same document, outside the [static structure subset](TEMPLATE-EDITING.md#static-structure-editing).

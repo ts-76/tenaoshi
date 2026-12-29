@@ -20,6 +20,24 @@ Run `vp test src/__tests__/template-scope.test.ts` and the four
 These are source transactions. They do not establish a one-to-one mapping
 between a live repeated row and a template node.
 
+## Checking a selection
+
+Open **Unavailable edits** in the inspector for the selected element. The
+inspector reads restrictions for text, class, style, insertion, deletion and
+movement with the style sources. An available action can still require a
+specific destination, compatible parent, approval or a current file revision.
+For example, a static heading in a document containing a table and a script
+can have editable text even though structural changes are unavailable.
+
+The editor warns about shared rows even when a filter leaves one visible
+result. The writer checks Vue `v-for`, Svelte `each` bodies, common JSX
+iteration patterns (including `.map()` and `<For>`) and elements inside Astro
+expressions before saving. Change the data or shared template in source.
+Custom rendering helpers and reuse across component instances cannot always
+be inferred from one source file. A static class restriction concerns the
+whole attribute. Existing property-specific edits still require a proven
+destination and must preserve dynamic expressions.
+
 ## Static structure editing
 
 Select a container in Layers, choose Frame or Text, then use **Insert inside**.
