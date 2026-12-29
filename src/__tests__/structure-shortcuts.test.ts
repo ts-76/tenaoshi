@@ -800,6 +800,42 @@ test.each(['tailwind.config.js', 'tailwind.config.ts', 'App.tsx'])(
   },
 );
 
+test.each(['same stamps', 'different file', 'moved child'])(
+  'Undo checks all template stamps before re-enabling selection without a render: %s',
+  async (scenario) => {
+    const path = '/fixture/pages/details.vue';
+    const child = { ...layer('child', 7, 'h1'), id: path + ':2:7' };
+    const layers = [{ ...layer('main', 1, 'main', [child]), id: path + ':2:1' }];
+    const f = connect(layers);
+    try {
+      f.server({ type: 'HISTORY_UPDATE', currentIndex: 0, stack: [{}] });
+      const undo = f.editor.changeHistory('undo');
+      f.server({
+        type: 'status',
+        transactionId: f.sent.at(-1).transactionId,
+        success: true,
+        changedFiles: [{ path, newDigest: 'before' }],
+      });
+      await undo;
+      f.preview({ type: 'tenaoshi:dom-tree', tree: layers, rendered: false });
+      f.select(child);
+      expect(f.editor.getSnapshot().selection).toBeNull();
+      const gap = scenario === 'moved child' ? ' ' : '';
+      const tree = buildComponentTree(
+        `<template>\n<main>${gap}<h1>Details</h1></main>\n</template>`,
+        scenario === 'different file' ? '/fixture/other/details.vue' : path,
+      );
+      f.server({ type: 'tree', file: path, requestedFile: path, digest: 'before', tree });
+      f.select(child);
+      expect(f.editor.getSnapshot().selection?.source).toBe(
+        scenario === 'same stamps' ? child.id : undefined,
+      );
+    } finally {
+      f.stop();
+    }
+  },
+);
+
 test.each(['locked', 'repeated', 'different parents'])(
   'blocks unsafe batch operations on %s selections',
   async (scenario) => {

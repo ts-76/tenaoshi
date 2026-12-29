@@ -900,12 +900,19 @@ export function createEditorSession(
   function releaseRestoredFile(file: string, tree: unknown) {
     if (!restoredFiles.has(file) || !Array.isArray(tree)) return;
     const authored = new Set<string>();
-    // Tree ids are `line:L:col:C:hash` with a zero-based column; page stamps use one-based columns.
+    // Template trees use page stamps. JSX tree ids have a zero-based column.
+    const template = /\.(svelte|vue|astro|html)$/i.test(file);
     const collect = (nodes: { id?: unknown; children?: unknown }[]) =>
       nodes.forEach((node) => {
-        const position =
-          typeof node.id === 'string' ? /^line:(\d+):col:(\d+)(?::|$)/.exec(node.id) : null;
-        if (position) authored.add(`${position[1]}:${Number(position[2]) + 1}`);
+        if (typeof node.id === 'string') {
+          if (template) {
+            const ref = sourceRef(node.id);
+            if (ref?.file === file) authored.add(`${ref.line}:${ref.column}`);
+          } else {
+            const position = /^line:(\d+):col:(\d+)(?::|$)/.exec(node.id);
+            if (position) authored.add(`${position[1]}:${Number(position[2]) + 1}`);
+          }
+        }
         if (Array.isArray(node.children)) collect(node.children);
       });
     collect(tree);
