@@ -267,7 +267,10 @@ All five examples require compact canonical JSON with fields `id`, then `text`. 
 
 ## Public starters
 
-See [multi-page application checks](PROJECT-CHECKS.md) for larger examples, including a protected Astro slot and a Solid route without source information when automatic code splitting is enabled.
+Run `vp run test:dashboard --project-routes` for Vue Router, Solid with TanStack Router
+(both values of `autoCodeSplitting`) and Astro layouts. Append `vue`, `solid` or `astro` to
+run one app. These [focused checks](PROJECT-CHECKS.md#route-regressions) isolate cases
+from the larger examples documented there.
 
 `vp run test:dashboard --upstream` installs a packed checkout in a disposable consumer and runs [pinned sources](../scripts/dashboard/upstream.mjs) with the dashboard's locked framework dependencies and plugin order. Network access, curl and tar are required. Sources are fetched into a temporary directory. These are MIT-licensed public examples, with the following adaptations.
 

@@ -206,6 +206,15 @@ and Undo on both pages. Keep the edits within one static subtree in one file.
 
 ### Additional checks on the development branch
 
+The [page navigation checks](PROJECT-CHECKS.md#route-regressions) use Chromium 159.
+On each page, review one change at a time in Staged mode and check the original file after Undo.
+
+| Tested app                                                               | Verified across two pages                                                                                        | Limits                                                                                                                 |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Vue 3.5.48, Vue Router 5.7.7, Vite 8.4.6                                 | Edit text in single-root and fragment pages                                                                      | Select the native element inside the page. Router components receive no injected source attributes.                    |
+| Solid 1.9.21, TanStack Router 1.171.1, router plugin 1.170.3, Vite 8.4.6 | Edit text and CSS width with automatic splitting on or off                                                       | Tested with TSX in `src/routes`. Custom directories and split groups are unverified.                                   |
+| Astro 7.5.1                                                              | Edit literal text passed to a single static default slot and resize via an explicitly selected external CSS rule | Use a dedicated class with an existing width. Repeated or dynamic slots and structural edits across slots are blocked. |
+
 - **Bindings and repeated rows**. Vue and Svelte can edit one literal beside an interpolation. Astro and Solid require a whole literal. Keep dynamic class and style expressions in source. The [keyed Vue, Svelte, React, Astro and Solid examples](DASHBOARD.md#one-row) support a single data edit in Staged mode. Other shared rows stay protected.
 - **Classes and styles**. The [dynamic examples](DASHBOARD.md#dynamic-bindings) cover Vue, Svelte, Astro and Solid. Add a fixed class when the dynamic names are known and distinct. With only one fixed class and a conditional color, edit an existing external CSS width. Dynamic widths and ambiguous rules stay protected.
 - **Existing apps**. The [public starter checks](DASHBOARD.md#public-starters) used packed Tenaoshi with Vue, Svelte, Solid and Astro. Text, class, CSS and Undo passed. Heading deletion was allowed only in the Solid example.

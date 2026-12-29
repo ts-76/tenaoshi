@@ -26,8 +26,41 @@ All four production builds passed the [output marker checks](../scripts/dashboar
 - **Astro** — frontmatter in `src/components/BaseHead.astro`. Astro 7.5.1, @astrojs/mdx 8.2.0, @astrojs/rss 4.0.20, @astrojs/sitemap 3.7.8, sharp 0.35.0. Keep MDX and sitemap enabled.
 - **Solid** — `src/main.tsx`. solid-js 1.9.21, vite 8.4.6, vite-plugin-solid 2.11.17, @tanstack/router-plugin 1.170.3, @tanstack/solid-router 1.171.1, @tanstack/solid-router-devtools 1.167.7, tailwindcss and @tailwindcss/vite 4.2.2, redaxios 0.5.1, zod 4.4.3. Keep the order Tailwind, TanStack Router, Solid after stamping. Compare both values of `autoCodeSplitting`.
 
-## Small cases to investigate
+## Original observations (2026-12-29)
 
 - **Vue**. Render `<router-view />` with a route whose template has two roots, e.g. `<template><p>One</p><p>Two</p></template>`. Watch for Vue's extraneous non-props warning about `data-source` and `data-source-revision`. Direct native text remained editable in the playground.
 - **Astro**. Render `<Layout><p>One</p></Layout>` with `<article><slot /></article>` in the layout. The paragraph in About was identified as shared, with no text field and a disabled width field. Do not assume one visible instance authorizes changing a slot.
 - **Solid**. In a generated file route use `export const Route = createFileRoute('/')({ component: Home })` and `function Home() { return <h1 class="text-xl">One</h1> }`. With `tanstackRouter({ target: 'solid', autoCodeSplitting: true })` both headings lacked source stamps. Disable splitting in the copy to repeat the edit checks. With the same class on another route, the reviewed CSS diff adds `.text-xl { width: 240px; }`. This can affect both pages. Check the selector before approval.
+
+## Route regressions
+
+Run `vp run build` and `vp run test:dashboard --project-routes` from the checkout.
+The [fixtures](../scripts/dashboard/project-routes.mjs) use small local apps with frozen
+dependencies. They cover the cases below independently of the larger examples above.
+They do not establish support for every route, layout or plugin in those examples.
+
+The Chromium check compares each selected element with its source file, line, column
+and revision on entry, after navigation and on Back. For both pages it reviews each
+text change in Staged mode, verifies that files stay unchanged until approval, checks
+the saved file and rendered text, then undoes the edit and selects the original again.
+It repeats this for the selected external CSS width in Solid and Astro. Each production
+build is scanned for editor markers.
+
+- **Vue 3.5.48, Vue Router 5.7.7, Vite 8.4.6**. A stamp on `<router-view>` replaced
+  the single page root's own location or fell through to a fragment and caused a Vue
+  warning. Vue Router view and link components no longer receive injected attributes.
+  The check preserves an authored link attribute and watches for the warning on both pages.
+- **Solid 1.9.21, TanStack Router 1.171.1, router plugin 1.170.3, Vite 8.4.6**.
+  Put the stamping plugin before [TanStack Router and Solid](../scripts/dashboard/solid-router.mjs).
+  With splitting enabled the router replaces the component with an import, then reads
+  the unstamped route again. In development the plugin accepts `?tsr-split=component`
+  only for a verified Solid JSX or TSX source in `src/routes/` with the splitter present.
+  Edits target the original route. The generated tree stays unchanged. Custom split groups
+  and route directories are outside this check.
+- **Astro 7.5.1**. Use one local layout import from `../layouts/*.astro` in a top-level
+  `src/pages/*.astro` file, optionally followed by one relative CSS import. Pass plain
+  paragraphs, headings or spans directly to the layout. The layout must contain one
+  unconditional unnamed `<slot />` inside static native markup. For width, give the
+  element a unique class and explicitly select its existing rule in the imported CSS.
+  Review text and width separately. A changed layout invalidates the review. Named,
+  repeated or dynamic slots and cross-slot structure edits remain protected.
