@@ -1,22 +1,7 @@
 import assert from 'node:assert/strict';
 import { expect } from 'playwright/test';
 
-async function moveInside(page, from, to) {
-  const grip = from.locator('.layer-grip');
-  await grip.scrollIntoViewIfNeeded();
-  await to.scrollIntoViewIfNeeded();
-  const start = await grip.boundingBox();
-  const end = await to.boundingBox();
-  assert.ok(start && end);
-  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
-  await page.mouse.down();
-  try {
-    await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 5 });
-    await expect(to).toHaveAttribute('data-drop', 'inside');
-  } finally {
-    await page.mouse.up();
-  }
-}
+import { expectLayerSelection, moveInside } from './layer-actions.mjs';
 
 export async function verifySolidStructure({
   page,
@@ -38,14 +23,7 @@ export async function verifySolidStructure({
   const layer = (name) => page.locator('.layer-select[title="' + name + '"]');
   const boxLayer = layer(component + '-div');
   const undo = button('Undo');
-  const selected = async (target) => {
-    await expect(target).toHaveAttribute('data-tenaoshi-selected');
-    const source = await target.getAttribute('data-source');
-    assert.ok(source);
-    await expect
-      .poll(() => page.locator('.selection-title .selection-source').getAttribute('title'))
-      .toContain(source);
-  };
+  const selected = (target) => expectLayerSelection(page, target);
   const h1 = '<h1>' + title + '</h1>';
   const div = '<div class="' + component + '-div">';
   const span = '<span class="' + component + '-span">New text</span>';
