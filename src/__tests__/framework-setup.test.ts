@@ -105,3 +105,20 @@ test.each(['app', 'src/', '.'])(
     expect(f.read(root + 'tenaoshi.client.js')).toContain('app:mounted');
   },
 );
+
+test('SvelteKit sequences an existing hook and preserves the Svelte 5 layout', async () => {
+  const f = await exercise('@sveltejs/kit', {
+    'svelte.config.js': 'export default {kit:{adapter:adapter()}}',
+    'src/app.html':
+      '<html lang="ja"><head>%sveltekit.head%</head><body>%sveltekit.body%</body></html>',
+    'vite.config.ts':
+      "import {sveltekit} from '@sveltejs/kit/vite';export default {plugins:[sveltekit()]}",
+    'src/routes/+layout.svelte':
+      '<script>let { children } = $props();</script><div>{@render children()}</div>',
+    'src/hooks.server.js': 'export const handle = async ({event,resolve}) => resolve(event);',
+  });
+  expect(f.read('src/hooks.server.js')).toContain(
+    'tenaoshiSequence(tenaoshiOriginal, tenaoshiHandle)',
+  );
+  expect(f.read('src/routes/+layout.svelte')).toContain('<div>{@render children()}</div>');
+});
