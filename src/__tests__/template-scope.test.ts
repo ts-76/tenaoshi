@@ -671,7 +671,41 @@ import {For} from 'solid-js';export default function List() {return <ul><For eac
   ],
   ['List.astro', `<ul>{${rows}.map(row => <li data-row-key={row.id}>{row.text}</li>)}</ul>`],
 ];
+const namedRows = 'const records = [{id:"a", text:"First"}, /* keep */ {id:"b", text:"Second"}];';
+const namedLists = [
+  ['List.vue', '<script setup>' + namedRows + '</script>' + keyed('records')],
+  ['List.svelte', '<script>' + namedRows + '</script>' + each('records')],
+  ...mapped.map(([file, source]) => [
+    file,
+    (file === 'List.astro' ? '---\n' + namedRows + '\n---\n' : namedRows + '\n') +
+      source.replace(rows, 'records'),
+  ]),
+];
+test.each(namedLists)(
+  '%s refuses unverified constants, aliases and stale values',
+  async (file, source) => {
+    for (const declaration of [
+      'import records from "./other";',
+      namedRows.replace('const', 'let'),
+      namedRows + 'records.reverse();',
+      namedRows + 'const alias=records;alias[0].id="b";',
+      namedRows.replace('"a"', '"b"'),
+      namedRows.replace('id:"a",', ''),
+      namedRows.replace('"First"', 'load()'),
+      namedRows.replace('"Second"', '"Other"'),
+      namedRows.replace('id:"a"', '["id"]:"a"'),
+      namedRows + 'export {records};',
+    ]) {
+      const original = source.replace(namedRows, declaration);
+      const f = project(file, original);
+      const op = f.op(file, '<li', rowChange);
+      expect((await f.service.preview([op])).success, declaration).toBe(false);
+      expect(f.read()).toBe(original);
+    }
+  },
+);
 test.each([
+  ...namedLists,
   ...mapped,
   ['List.vue', keyed(rows)],
   ['List.svelte', each(rows)],
