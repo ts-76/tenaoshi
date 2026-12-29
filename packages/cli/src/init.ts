@@ -26,6 +26,7 @@ function framework(project: Project) {
     )
   )
     return 'Next.js';
+  if (deps.nuxt) return 'Nuxt';
   if (deps.astro) return 'Astro';
   if (deps.vite || deps['vite-plus']) return 'Vite';
 }
@@ -213,7 +214,13 @@ export async function init(directory: string, version: string) {
     print(`[Tenaoshi] ${result.status}: ${result.message}`);
     if (app !== directory) print('Start from ' + app + '.');
     const exec = manager === 'npm' ? 'npx' : manager + ' exec';
-    if (label === 'Next.js')
+    if (label === 'Nuxt')
+      print(
+        'Start the app in development mode, then run ' +
+          exec +
+          ' tenaoshi <app-port> in another terminal.',
+      );
+    else if (label === 'Next.js')
       print(
         `Run ${exec} next dev --webpack, then ${exec} tenaoshi <app-port> in another terminal.`,
       );

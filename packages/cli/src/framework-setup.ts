@@ -4,6 +4,7 @@ import { lstatSync, realpathSync } from 'node:fs';
 import { stripVTControlCharacters } from 'node:util';
 import { readProjectManifest } from '@tenaoshi/core';
 import { readInitFile, type InitFile } from './init-files.js';
+import { nuxtSetup } from './setup-nuxt.js';
 import { nextSetup } from './setup-next.js';
 
 type Change = { before: InitFile; bytes: Buffer };
@@ -75,7 +76,9 @@ export function frameworkPlan(directory: string) {
   const files = projectFiles(root);
   files.read('package.json');
   const { dependencies: deps } = readProjectManifest(join(root, 'package.json'));
-  const targets = [['next', nextSetup] as const].filter(([name]) => deps[name]);
+  const targets = [['next', nextSetup] as const, ['nuxt', nuxtSetup] as const].filter(
+    ([name]) => deps[name],
+  );
   if (!targets.length) return;
   requireStatic(targets.length === 1);
   targets[0][1](files);
