@@ -45,5 +45,5 @@ Each row exercises all three checks below.
 
 - Vue, Svelte and Astro use a separate static header. HTML keeps its table and script in the same document, outside the [static structure subset](TEMPLATE-EDITING.md#static-structure-editing).
 - Solid currently emits `className` for the inserted element. The check verifies the resulting DOM class and CSS and logs the emitted attribute. It does not exercise `classList` or signals as edit targets.
-- Next.js uses the [webpack example](../examples/next-app) and directly imports the stylesheet from the header component. Nuxt aligns the Vite and CLI roots with `srcDir: '.'`. Next.js, Nuxt and SvelteKit use the separate editor CLI.
+- Next.js uses the [webpack example](../examples/next-app) and directly imports the stylesheet from the header component in the baseline. The runner now repeats the checks with only the page importing CSS, navigating to a second route and back before each edit. Nuxt aligns the Vite and CLI roots with `srcDir: '.'`. Next.js, Nuxt and SvelteKit use the separate editor CLI.
 - Editing an individual repeated row, changing bindings, other source roots, Turbopack, production output and browsers other than Chromium are unverified by this comparison.

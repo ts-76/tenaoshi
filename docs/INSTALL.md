@@ -123,6 +123,8 @@ If needed, run `pnpm add -D tenaoshi` in the app directory. Merge the [webpack r
 
 Start `pnpm exec next dev --webpack` and run `pnpm exec tenaoshi 3000` in another terminal, using the actual app port. No Vite plugin is needed. Turbopack and production builds are outside this integration. The loader stamps host elements with coordinates and a hash when JSX matches the original file. Component calls are skipped. If the source location or content cannot be verified, reload and reselect before editing.
 
+For layer insertion, import one stylesheet directly in the component. A static App Router page can also import the only global CSS file if Tenaoshi can trace relative imports and re-exports from that page to the selected component. Ambiguous page imports block insertion. Files under `_next/static` are generated output and cannot receive edits.
+
 ## Add to an existing app
 
 If needed, run `pnpm add -D tenaoshi` in the app directory. Add `tenaoshiSourceStamping()` before the existing framework plugins.
