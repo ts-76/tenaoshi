@@ -1,3 +1,4 @@
+import { detectProjectAdapters } from './detect.js';
 import { parse } from '@babel/parser';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -17,7 +18,12 @@ export type ViteTarget = {
 };
 
 // Only accept the documented static plugin list. Never load project code.
-export function inspectConfig(source: string, astro: boolean, target?: ViteTarget) {
+export function inspectConfig(
+  source: string,
+  astro: boolean,
+  target?: ViteTarget,
+  frameworkPlugin?: string,
+) {
   const { body } = parse(source, { sourceType: 'module', plugins: ['typescript'] }).program;
   const imports = body.filter((node) => node.type === 'ImportDeclaration');
   function imported(moduleName: string, name: string) {
@@ -198,16 +204,35 @@ export function inspectConfig(source: string, astro: boolean, target?: ViteTarge
       continue;
     }
     if (property.value.type !== 'ArrayExpression') return 'review';
-    for (const entry of property.value.elements) {
-      if (
-        entry?.type === 'CallExpression' &&
-        entry.callee.type === 'Identifier' &&
-        entry.callee.name === plugin
-      ) {
-        return entry.arguments.length === 0 ? 'configured' : 'review';
-      }
+    const calls = property.value.elements;
+    if (!calls.length) return 'missing';
+    // Ordering is only evident for direct calls. A spread or wrapper could
+    // hide another registration or run a source transform before stamping.
+    const names = calls.map((entry) =>
+      entry?.type === 'CallExpression' && entry.callee.type === 'Identifier'
+        ? entry.callee.name
+        : undefined,
+    );
+    const first = calls[0];
+    if (
+      !plugin ||
+      names[0] !== plugin ||
+      names.includes(undefined) ||
+      names.lastIndexOf(plugin) !== 0 ||
+      first?.type !== 'CallExpression' ||
+      first.arguments.length
+    )
+      return 'review';
+    if (frameworkPlugin) {
+      const binding =
+        frameworkPlugin === '@sveltejs/vite-plugin-svelte'
+          ? imported(frameworkPlugin, 'svelte')
+          : imports
+              .find((i) => i.source.value === frameworkPlugin && i.importKind !== 'type')
+              ?.specifiers.find((s) => s.type === 'ImportDefaultSpecifier')?.local.name;
+      if (!binding || !names.includes(binding)) return 'review';
     }
-    return property.value.elements.length ? 'review' : 'missing';
+    return 'configured';
   }
   return 'review';
 }
@@ -237,6 +262,11 @@ export function diagnose(directory: string, target?: ViteTarget) {
     return result('review', 'Check that package.json is readable and contains a JSON object.');
   }
   const astro = !!deps.astro;
+  if (deps.nuxt || deps['@sveltejs/kit'])
+    return result(
+      'review',
+      'Check the host integration manually. Verify the Vite plugin order, project root and separate editor process.',
+    );
   if (!deps.next && !astro && !deps.vite && !deps['vite-plus'])
     return result(
       'unsupported',
@@ -290,6 +320,17 @@ export function diagnose(directory: string, target?: ViteTarget) {
       'Next.js App Router: check tenaoshi/next-loader, the layout and PreviewReady against examples/next-app. Use next dev --webpack and pnpm exec tenaoshi <app-port>.',
     );
   }
+  const { frameworks } = detectProjectAdapters(root);
+  const mixed = frameworks.includes('react') && frameworks.includes('solid');
+  const frameworkPlugin = astro
+    ? undefined
+    : frameworks.includes('solid')
+      ? 'vite-plugin-solid'
+      : frameworks.includes('vue')
+        ? '@vitejs/plugin-vue'
+        : frameworks.includes('svelte')
+          ? '@sveltejs/vite-plugin-svelte'
+          : undefined;
   const base = astro ? 'astro.config.' : 'vite.config.';
   // Only certify commands known to use this directory. Quoting, shell
   // wrappers and positional roots can all change which file is loaded.
@@ -322,9 +363,9 @@ export function diagnose(directory: string, target?: ViteTarget) {
     .map((ext) => base + ext)
     .filter((file) => existsSync(join(root, file)));
   const hint =
-    'Import { tenaoshiSourceStamping } from "tenaoshi/vite-plugin" and add tenaoshiSourceStamping() to ' +
+    'Import { tenaoshiSourceStamping } from "tenaoshi/vite-plugin" and put tenaoshiSourceStamping() first in ' +
     (astro ? 'vite.plugins' : 'plugins') +
-    '.';
+    (frameworkPlugin ? ', before the call from ' + frameworkPlugin + '.' : '.');
   if (astro && !configs.length && ['cjs', 'cts'].some((ext) => existsSync(join(root, base + ext))))
     return result(
       'review',
@@ -338,12 +379,22 @@ export function diagnose(directory: string, target?: ViteTarget) {
   try {
     const source = readFileSync(join(root, file), 'utf8');
     const eligible =
-      target && !astro && deps.react && !legacy.some((ext) => file.endsWith('.' + ext));
+      target &&
+      !astro &&
+      deps.react &&
+      !frameworkPlugin &&
+      !legacy.some((ext) => file.endsWith('.' + ext));
     if (eligible) Object.assign(target, { file, source });
-    status = inspectConfig(source, astro, eligible ? target : undefined);
+    status = inspectConfig(source, astro, eligible ? target : undefined, frameworkPlugin);
   } catch {
     return result('review', 'Cannot parse ' + file + '. Check its syntax and permissions.');
   }
+  if (mixed)
+    return result(
+      'review',
+      'React and Solid detected. Check each file’s @jsxImportSource or the jsxFramework default in tenaoshi.config.json. ' +
+        hint,
+    );
   if (status === 'configured')
     return result(
       status,
@@ -354,6 +405,7 @@ export function diagnose(directory: string, target?: ViteTarget) {
   return result(
     'review',
     file +
-      ': check the active plugins for tenaoshiSourceStamping(), including aliases, wrappers and editor options. Only add it if absent.',
+      ': check aliases, wrappers, duplicates and editor options manually. Only add the plugin if absent. ' +
+      hint,
   );
 }
