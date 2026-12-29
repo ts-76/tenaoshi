@@ -65,6 +65,15 @@ export async function verifyDashboard(project, page, url, editor) {
     await page.locator('.connection-label[data-state="ready"]').waitFor();
     await frame.locator('html[data-tenaoshi-design-mode]').waitFor({ state: 'attached' });
     await expect(h1).toHaveText(title);
+    if (project.pageStylesheet) {
+      const home = await h1.evaluate(() => location.href);
+      await h1.evaluate(() => location.assign(new URL('details', location.href)));
+      const details = frame.getByRole('heading', { name: 'Details', exact: true });
+      await details.waitFor();
+      await details.evaluate((_, url) => location.assign(url), home);
+      await expect(h1).toHaveText(title);
+      await frame.locator('html[data-tenaoshi-design-mode]').waitFor({ state: 'attached' });
+    }
   }
   await openEditor();
   const stamp = await h1.getAttribute('data-source');

@@ -1,4 +1,4 @@
-import { cpSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -51,4 +51,24 @@ export function prepare(root, names) {
     const target = extension ? join(src, 'Overview.' + extension) : join(app, 'index.html');
     return { name, app, src, target, cli };
   });
+}
+
+// Run after the direct-import fixture has stopped. Only mutate the temporary copy.
+export function usePageStylesheet({ src }) {
+  const css = "import './style.css';\n";
+  for (const file of ['App.jsx', 'Overview.jsx']) {
+    const path = join(src, file);
+    const code = readFileSync(path, 'utf8');
+    if (!code.includes(css)) throw new Error('Missing component stylesheet import in ' + file);
+    writeFileSync(path, code.replace(css, ''));
+  }
+  mkdirSync(join(src, 'details'));
+  writeFileSync(
+    join(src, 'details/page.jsx'),
+    'export default function Details() { return <main><h1>Details</h1></main>; }',
+  );
+  const page = join(src, 'page.jsx');
+  const code = readFileSync(page, 'utf8');
+  if (!code.startsWith("'use client';\n")) throw new Error('Missing Next client boundary');
+  writeFileSync(page, code.replace("'use client';\n", "'use client';\n" + css));
 }

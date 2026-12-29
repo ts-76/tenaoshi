@@ -3,7 +3,7 @@ import { accessSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { prepare, repo, setups } from './dashboard/fixtures.mjs';
+import { prepare, repo, setups, usePageStylesheet } from './dashboard/fixtures.mjs';
 import { withServers } from './dashboard/servers.mjs';
 import { verifyDashboard } from './dashboard/verify.mjs';
 
@@ -34,10 +34,14 @@ try {
   // Resolve the public plugin and loader exports from this checkout's build.
   symlinkSync(repo, join(root, 'node_modules/tenaoshi'), 'junction');
   browser = await chromium.launch({ handleSIGINT: false, handleSIGTERM: false });
-  for (const project of projects) {
+  for (const project of projects.flatMap((app) =>
+    app.name === 'next' ? [app, { ...app, pageStylesheet: true }] : [app],
+  )) {
     controller.signal.throwIfAborted();
-    console.log('Checking dashboard:', project.name);
+    const label = project.pageStylesheet ? 'next (page CSS only)' : project.name;
+    console.log('Checking dashboard:', label);
     try {
+      if (project.pageStylesheet) usePageStylesheet(project);
       await withServers(project, controller.signal, async (url, editor) => {
         const page = await browser.newPage({
           locale: 'en-US',
@@ -50,7 +54,7 @@ try {
         }
       });
     } catch (error) {
-      console.error('FAIL:', project.name, error);
+      console.error('FAIL:', label, error);
       process.exitCode = 1;
     }
   }
