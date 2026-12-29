@@ -31,7 +31,7 @@ See [framework support](../README.md#edit-the-canvas) and [contributing](../CONT
 
 ## Interactive setup
 
-Run `pnpm dlx tenaoshi init` in the app or workspace. In a workspace with several supported apps, select the app to edit. The command shows the dependency addition and, for supported React + Vite configs, the configuration diff before asking you to apply them.
+Run `pnpm dlx tenaoshi init` in the app or workspace. In a workspace with several supported apps, select the app to edit. The command shows the dependency addition and, for supported Vite and Astro configs, the configuration diff before asking you to apply them.
 
 Automatic dependency installation supports pnpm and npm. For Yarn, Bun, Next.js integration and dynamic configuration, follow the manual steps the command prints. Init leaves skill installation and MCP setup optional. On failure it restores its own unchanged manifest, lockfile and configuration edits. If another process changed a file during installation, init reports the file and preserves its current contents.
 
@@ -92,7 +92,7 @@ If a file changed externally, compare it with the printed recovery copies before
 Use the printed frozen install command to repair the dependency directory after the manifest and
 lockfile agree. Recovery copies live in the current Git worktree's metadata directory.
 
-## Preview a React + Vite setup
+## Preview a Vite or Astro setup
 
 After installing Tenaoshi, check that `pnpm exec tenaoshi --help` lists `setup`. If your version lacks this command, use the manual steps below. From the app directory, run:
 
@@ -102,7 +102,13 @@ pnpm exec tenaoshi setup
 
 Review the import and plugin list in the diff. To accept it, copy the entire printed command (`pnpm exec tenaoshi setup --apply <hash>`). Then run `pnpm exec tenaoshi doctor`, start `pnpm run dev`, open the Editor URL and select an element in the preview.
 
-Only the apply command writes the config. It checks the reviewed file again and leaves dependencies alone. If the file changed, preview again. An existing registration needs no edit. Setup supports a single static Vite config with a literal plugin list (including direct React plugin calls) or no list. For dynamic configs, unrecognized plugins or multiple candidates, check the active file manually before adding anything.
+Only the apply command writes the config. It checks the reviewed file again and leaves dependencies alone. If the file changed, preview again. An existing registration needs no edit. Use one static ESM config with a literal default export or a direct `defineConfig` call.
+
+- React + Vite accepts a literal plugin list with direct React plugin calls or no list.
+- Vue, Svelte and Solid + Vite require the matching plugin dependency and exactly one direct call without arguments, such as `vue()`, `svelte()` or `solid()`.
+- Astro uses `vite.plugins` in astro.config and can create the list or the nested object. Keep configurations with integrations manual.
+
+For the latter four frameworks, use literal settings and no custom root. Only direct calls without arguments to the default imports from `@tailwindcss/vite` and `vite-tsconfig-paths` are recognized as extra plugins. For dynamic options, duplicates, mixed frameworks or multiple files, check the active config manually and rerun `doctor`. Maintainers can reproduce cancellation, review, application, a second run, build and editing with `vp run test:dashboard --setup`.
 
 ## Next.js App Router
 
@@ -163,7 +169,7 @@ export default defineConfig({
 });
 ```
 
-Keep your existing imports and options. Configure Vue, Svelte, Solid and static HTML manually.
+Keep your existing imports and options. Use these manual steps for static HTML or when the setup preview is unavailable.
 
 | App      | Example framework import                                | `plugins`                              |
 | -------- | ------------------------------------------------------- | -------------------------------------- |
