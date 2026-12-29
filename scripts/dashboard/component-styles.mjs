@@ -6,16 +6,19 @@ import { expect } from 'playwright/test';
 export function componentStylesFixture({ name, target, src }) {
   const read = (file) => readFileSync(file, 'utf8');
   const css = join(src, 'style.css');
-  writeFileSync(css, read(css) + '\n.sample { width: 110px; }\n');
+  writeFileSync(
+    css,
+    read(css) + '\n.sample { width: 110px; }\n#overview .other { width: 173px; }\n',
+  );
   const block = name === 'vue' ? '<style scoped>' : '<style>';
   const prior = name === 'svelte' ? '' : block + '.workspace { color: green; }</style>\n';
   writeFileSync(
     target,
-    read(target).replace('<h1>', '<h1 class="sample">') +
+    read(target).replace('<h1>', '<h2 class="other">External</h2><h1 class="sample">') +
       '\n' +
       prior +
       block +
-      '\n/* Keep this rule */\n.sample { width: 153px; }\n</style>\n',
+      '\n/* Keep this rule */\n.sample { width: 153px; }\n.other { width: 120px; }\n</style>\n',
   );
 }
 
@@ -34,6 +37,36 @@ export async function checkComponentStyles({ app, src, target, name }, page, url
   await page.getByLabel('Writeback mode').selectOption('staged');
   const dialog = page.getByRole('dialog', { name: 'Source changes' });
   const width = page.getByRole('textbox', { name: 'Width', exact: true });
+  const details = page.locator('.property-details > summary');
+  await expect(page.locator('.property-overview')).toContainText(
+    '.sample · Base · ' + basename(target),
+  );
+  await details.click();
+  await expect(page.locator('.declaration-trace [data-status="Applied"]')).toContainText(
+    'Editable',
+  );
+  await details.click();
+  const other = frame.locator('header h2.other');
+  await expect(other).toHaveCSS('width', '173px');
+  await other.click();
+  await expect(page.locator('.property-overview')).toContainText(
+    '#overview .other · Base · style.css',
+  );
+  await width.fill('211');
+  await width.press('Enter');
+  await button('Review changes').click();
+  await expect(dialog.locator('pre')).toHaveCount(1);
+  await expect(dialog.getByLabel('Diff for ' + relative(app, css), { exact: true })).toContainText(
+    'width: 211px;',
+  );
+  assert.deepEqual(read(), original);
+  await button('Apply changes').click();
+  await expect(other).toHaveCSS('width', '211px');
+  assert.deepEqual(read(), [original[0], original[1].replace('173px', '211px')]);
+  await button('Undo').click();
+  await expect(other).toHaveCSS('width', '173px');
+  assert.deepEqual(read(), original);
+  await h1.click();
   async function review(value) {
     const destination = page.getByRole('combobox', { name: 'Edit styles in', exact: true });
     await destination.click();
