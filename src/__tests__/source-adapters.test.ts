@@ -153,6 +153,54 @@ function edit(filePath: string, source: string): MutationOperation {
   };
 }
 
+test('retains standalone Solid text edits and undo without unlocking React attribute writes', async () => {
+  dependencies('solid-js', 'vite-plugin-solid');
+  const file = write('Card.jsx', jsx);
+  const vite = await plugin();
+  expect(vite.transform.handler(jsx, file).code).toContain('data-source=');
+  const history = new HistoryStore();
+  const service = new MutationService(root, {
+    onPersist: (diffs) => history.push({ description: 'Solid', diffs }),
+  });
+  const text = edit(file, jsx);
+  expect(await service.execute('text', [text])).toMatchObject({ success: true });
+  expect(fs.readFileSync(file, 'utf8')).toBe(jsx.replace('Hello', 'Edited'));
+  expect((await service.restoreHistory('undo', history, 'undo')).success).toBe(true);
+  expect(fs.readFileSync(file, 'utf8')).toBe(jsx);
+
+  const before = history.review();
+  const sheet = write('style.css', 'p { color: red; }');
+  const insert = {
+    type: 'insert',
+    elementType: 'text',
+    styleTarget: { kind: 'stylesheet', file: 'style.css' },
+  } as const;
+  for (const change of [
+    { type: 'class', value: 'active' },
+    { ...insert, elementType: 'frame' },
+    { ...insert, x: 10, y: 10 },
+    { ...insert, detached: true },
+  ]) {
+    expect(
+      await service.execute('unsafe', [text, { ...text, operationId: 'other', change }]),
+    ).toMatchObject({
+      success: false,
+      error: expect.stringContaining('Solid JSX'),
+    });
+    expect(fs.readFileSync(file, 'utf8')).toBe(jsx);
+    expect(fs.readFileSync(sheet, 'utf8')).toBe('p { color: red; }');
+    expect(history.review()).toEqual(before);
+  }
+  dependencies('solid-js', 'react');
+  expect((await plugin()).transform.handler(jsx, file)).toBeNull();
+  expect(await service.execute('mixed', [text])).toMatchObject({
+    success: false,
+    error: expect.stringContaining('Ambiguous JSX'),
+  });
+  expect(fs.readFileSync(file, 'utf8')).toBe(jsx);
+  expect(history.review()).toEqual(before);
+});
+
 test('rechecks a stale preview and refuses the whole mixed batch without writing history', async () => {
   dependencies('react');
   const file = write('Card.tsx', jsx);
