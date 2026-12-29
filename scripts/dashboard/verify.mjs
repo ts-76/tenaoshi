@@ -77,6 +77,23 @@ export async function verifyDashboard(project, page, url, editor) {
   }
   await openEditor();
   if (['react', 'vue', 'svelte', 'solid'].includes(name)) {
+    const layer = page.locator('.layer-select').filter({ hasText: projects[0].name }).first();
+    await layer.scrollIntoViewIfNeeded();
+    await expect
+      .poll(() =>
+        layer.evaluate((button) => {
+          const rect = button.getBoundingClientRect();
+          return button.contains(
+            document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2),
+          );
+        }),
+      )
+      .toBe(true);
+    await layer.hover();
+    await layer.click();
+    await expect(frame.locator('tbody tr').first().locator('b')).toHaveAttribute(
+      'data-tenaoshi-selected',
+    );
     await button('Preview').click();
     await frame.getByRole('textbox', { name: 'プロジェクト名で検索' }).fill('ウェブ');
     const row = frame.locator('tbody tr:visible b');
