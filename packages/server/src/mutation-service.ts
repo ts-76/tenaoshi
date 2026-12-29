@@ -89,6 +89,8 @@ import {
   type CssRuleTarget,
 } from './css-rule-mutations.js';
 
+const keyedRowFile = /\.(?:vue|svelte|astro|[jt]sx)$/i;
+
 export function contentDigest(content: string): string {
   return createHash('sha256').update(content).digest('hex');
 }
@@ -1194,7 +1196,12 @@ export class MutationService {
         const capabilities = refusal
           ? blockedSource(refusal)
           : sourceCapabilities(writer, info, selection.adapter === 'solid');
-        if (writer.readRow && capabilities.scope === 'shared' && rowKey) {
+        if (
+          writer.readRow &&
+          capabilities.scope === 'shared' &&
+          rowKey &&
+          keyedRowFile.test(canonical)
+        ) {
           const row = writer.readRow(code, line, column, rowKey);
           if (row) capabilities.row = { key: rowKey, text: row.text };
         }
@@ -1530,6 +1537,8 @@ export class MutationService {
           'The source at the start of editing is unavailable. Keep or discard the draft.',
         );
       const file = original?.file ?? this.resolveFile(op.filePath);
+      if (op.change.row !== undefined && (!keyedRowFile.test(file) || operations.length !== 1))
+        throw new Error('UNSUPPORTED_OPERATION: Review one keyed row in a supported file.');
       if (!original && editableStylesheet.test(file)) {
         this.assertAuthoredStylesheet(
           path.resolve(this.projectRoot, op.filePath.replaceAll('\\', '/')),
@@ -1934,9 +1943,7 @@ export class MutationService {
       checkCheckout();
       if (
         operations.some((op) => op.change.row !== undefined) &&
-        (!reviewed ||
-          operations.length !== 1 ||
-          !/\.(?:vue|svelte|astro|[jt]sx)$/i.test(operations[0].filePath))
+        (!reviewed || operations.length !== 1 || !keyedRowFile.test(operations[0].filePath))
       )
         throw new Error('UNSUPPORTED_OPERATION: Review and approve one keyed row at a time.');
       if (!reviewed && operations.some((op) => op.change.cvaTarget))
