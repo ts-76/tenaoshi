@@ -24,6 +24,7 @@ export function installPacked(root) {
     join(dir, 'package.json'),
     JSON.stringify({
       private: true,
+      packageManager: JSON.parse(read(join(root, 'package.json'))).packageManager,
       type: 'module',
       dependencies: { tenaoshi: 'file:../' + packed.filename.split(/[\\/]/).pop() },
     }),
