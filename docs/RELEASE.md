@@ -102,3 +102,11 @@ When setup changes, update the [README](../README.md), [日本語 README](../REA
 [Install](INSTALL.md), [日本語の導入手順](INSTALL.ja.md) and [setup skill](../skills/tenaoshi-setup/SKILL.md)
 in one PR. Keep local builds as a fallback. Changes to bundled documentation
 reach npm with the next approved release.
+
+## Checking an npm publication
+
+After publishing, the read-only `verify-published` job waits up to ten minutes for
+`latest`, the archive and provenance metadata. It compares the downloaded bytes
+with the approved SHA-512 and checks the source commit and workflow run.
+If only this check fails, inspect the registry and **re-run failed jobs**.
+Do not re-run the publish job or change the existing tag.
