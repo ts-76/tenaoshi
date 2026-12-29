@@ -19,10 +19,22 @@ const reversed = ref(false);
 <span v-if="reversed" id="reversed"></span>
 </template>
 <style>ul:has(~ #reversed){display:flex;flex-direction:column-reverse}ul:has(+ #filtered) [data-row-key="a"]{display:none}</style>`,
-  svelte: `<script>let on = $state(false);</script>
+  svelte: `<script>
+let on = $state(false);
+let filtered = $state(false);
+let reversed = $state(false);
+</script>
 <header><button onclick={()=>on=!on}>Toggle</button>
 <h1 class:active={on} style:width={on?'210px':'180px'}>Board {on ? 2 : 1}</h1></header>
-<h2>Commented<!-- note --></h2>`,
+<h2>Commented<!-- note --></h2>
+<button id="reverse" onclick={()=>reversed=!reversed}>Reverse</button>
+<button id="filter" onclick={()=>filtered=!filtered}>Filter</button>
+<ul>{#each [{"id":"a","text":"Alpha"},{"id":"b","text":"Beta"}] as row (row.id)}
+  <li data-row-key={row.id}>{row.text}</li>
+{/each}</ul>
+{#if filtered}<span id="filtered"></span>{/if}
+{#if reversed}<span id="reversed"></span>{/if}
+<style>ul:has(~ #reversed){display:flex;flex-direction:column-reverse}ul:has(+ #filtered) [data-row-key="a"]{display:none}</style>`,
   solid: `import {createSignal} from 'solid-js';
 export default function Overview(){
  const [on,setOn] = createSignal(false);
@@ -149,7 +161,7 @@ export async function checkDynamic(project, page, url, editor) {
     await expect.poll(read).toBe(original);
     await expect(commented).toHaveText('Commented');
   }
-  if (name === 'vue') {
+  if (mixed) {
     const row = frame.locator('[data-row-key="b"]');
     const first = frame.locator('[data-row-key="a"]');
     await button('Preview').click();
@@ -164,6 +176,14 @@ export async function checkDynamic(project, page, url, editor) {
     await expect(first).toBeHidden();
     await button('Select').click();
     await row.click();
+    await expect(page.locator('.selection-summary')).toContainText(
+      'Use Staged mode to review one keyed row.',
+    );
+    await expect(field).toHaveCount(0);
+    await page.keyboard.press('Delete');
+    await expect(row).toHaveText('Beta');
+    await expect(button('Undo')).toBeDisabled();
+    assert.equal(read(), original);
     await page.getByLabel('Writeback mode').selectOption('staged');
     await expect(field).toHaveValue('Beta');
     await field.fill('Bravo');
