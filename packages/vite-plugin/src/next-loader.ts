@@ -1,6 +1,4 @@
-import { readFileSync, realpathSync } from 'node:fs';
-import { relative, isAbsolute, sep } from 'node:path';
-import { stampJSX } from './stamp-jsx.js';
+import { stampNextSource } from './next-source.js';
 
 interface LoaderContext {
   mode: string;
@@ -11,15 +9,8 @@ interface LoaderContext {
 
 /** Development-only webpack pre-loader. Never label generated JSX with original coordinates. */
 export default function nextLoader(this: LoaderContext, source: string) {
-  if (this.mode !== 'development' || !/\.(?:jsx?|tsx)$/.test(this.resourcePath)) return source;
-  const file = realpathSync(this.resourcePath);
-  const local = relative(realpathSync(this.rootContext), file);
-  if (
-    isAbsolute(local) ||
-    local.split(sep).some((part) => part.startsWith('.') || part === 'node_modules') ||
-    readFileSync(file, 'utf8') !== source
-  )
-    return source;
-  const result = stampJSX(source, file, 'data-source', local.split(sep).join('/'));
+  if (this.mode !== 'development') return source;
+  const result = stampNextSource(this.rootContext, this.resourcePath, source);
+  if (!result) return source;
   this.callback(null, result.code, JSON.parse(result.map.toString()));
 }
