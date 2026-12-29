@@ -63,6 +63,22 @@ jobs:
         if: matrix.browser == 'chromium'
         run: vp run test:dashboard --upstream
 
+  adapter-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: voidzero-dev/setup-vp@v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: true
+          run-install: '{ args: ["--frozen-lockfile"] }'
+      - run: vp run build
+      - run: vp exec playwright install --with-deps chromium
+      - run: vp run test:dashboard --rows
+      - run: vp run test:dashboard --island-styles
+      - run: vp run test:dashboard --setup
+
   runtimes:
     name: Node ${{ matrix.node }} (${{ matrix.mode }})
     runs-on: ubuntu-latest
