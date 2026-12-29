@@ -6,11 +6,16 @@ const fixtures = {
   vue: `<script setup>
 import {ref} from 'vue';
 const on = ref(false);
+const filtered = ref(false);
 </script>
 <template>
 <header><button @click="on = !on">Toggle</button>
 <h1 :class="{active:on}" :style="{width:on?'210px':'180px'}">Board {{ on ? 2 : 1 }}</h1></header>
-</template>`,
+<button id="filter" @click="filtered=!filtered">Filter</button>
+<ul><li v-for='row in [{"id":"a","text":"Alpha"},{"id":"b","text":"Beta"}]' :key="row.id" :data-row-key="row.id">{{ row.text }}</li></ul>
+<span v-if="filtered" id="filtered"></span>
+</template>
+<style>ul:has(+ #filtered) [data-row-key="a"]{display:none}</style>`,
   svelte: `<script>let on = $state(false);</script>
 <header><button onclick={()=>on=!on}>Toggle</button>
 <h1 class:active={on} style:width={on?'210px':'180px'}>Board {on ? 2 : 1}</h1></header>`,
@@ -66,5 +71,34 @@ export async function checkDynamic(project, page, url, editor) {
     await expect(field).toHaveCount(0);
   }
   await expect(button('Undo')).toBeDisabled();
+  if (name === 'vue') {
+    const row = frame.locator('[data-row-key="b"]');
+    const first = frame.locator('[data-row-key="a"]');
+    await button('Preview').click();
+    await frame.locator('#filter').click();
+    await expect(first).toBeHidden();
+    await button('Select').click();
+    await row.click();
+    await page.getByLabel('Writeback mode').selectOption('staged');
+    await expect(field).toHaveValue('Beta');
+    await field.fill('Bravo');
+    await button('Apply text').click();
+    await button('Review changes').click();
+    const dialog = page.getByRole('dialog', { name: 'Source changes' });
+    await expect(dialog.locator('pre')).toContainText('"Bravo"');
+    assert.equal(read(), original);
+    await button('Apply changes').click();
+    await expect(row).toHaveText('Bravo');
+    await button('Preview').click();
+    if (await first.isHidden()) await frame.locator('#filter').click();
+    await expect(first).toBeVisible();
+    await expect(first).toHaveText('Alpha');
+    await button('Select').click();
+    assert.equal(read(), original.replace('Beta', 'Bravo'));
+    await button('Undo').click();
+    await expect(row).toHaveText('Beta');
+    assert.equal(read(), original);
+    console.log('PASS: keyed data only after review and Undo');
+  }
   console.log(name, 'PASS: dynamic bindings, authored text, state change and Undo');
 }
