@@ -24,7 +24,7 @@ Usage: tenaoshi [target-port]            Start the editor for the dev server on 
        tenaoshi init [app-directory]     Review dependencies and configure a supported app interactively.
        tenaoshi playground               Try editing in a temporary sample project.
        tenaoshi update [app-directory] [--check | --dry-run [--to <version>] | --to <version> | --rollback <id>]
-       tenaoshi setup [--apply <hash>]   Preview a React + Vite config change or apply the reviewed diff.
+       tenaoshi setup [--apply <hash>]   Preview a Vite or Astro config change or apply the reviewed diff.
        tenaoshi install-skills [options] Copy the Tenaoshi skills for AI coding agents into this project.
        tenaoshi mcp --help              Install, remove or diagnose an AI client's MCP connection.
 

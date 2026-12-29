@@ -1,4 +1,5 @@
 import { detectProjectAdapters } from './detect.js';
+import type { Node } from '@babel/types';
 import { parse } from '@babel/parser';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -12,10 +13,36 @@ function result(status: Status, message: string) {
 
 export type ViteTarget = {
   beforeInstall?: boolean;
+  astro?: boolean;
+  frameworkPlugin?: string;
   file?: string;
   source?: string;
   insertion?: { start: number; text: string; importAt?: number };
 };
+
+// Check settings outside the plugin list without evaluating any expressions.
+function staticSettings(node: Node, path?: string): boolean {
+  if (node.type === 'ArrayExpression') return node.elements.every((e) => !!e && staticSettings(e));
+  if (node.type !== 'ObjectExpression')
+    return ['StringLiteral', 'NumericLiteral', 'BooleanLiteral', 'NullLiteral'].includes(node.type);
+  const keys = new Set<string>();
+  return node.properties.every((p) => {
+    if (p.type !== 'ObjectProperty' || p.computed) return false;
+    const key =
+      p.key.type === 'Identifier'
+        ? p.key.name
+        : p.key.type === 'StringLiteral'
+          ? p.key.value
+          : undefined;
+    if (!key || keys.has(key) || key === '__proto__') return false;
+    keys.add(key);
+    if (key === path) return true;
+    if (path === 'vite' && key === 'integrations')
+      return p.value.type === 'ArrayExpression' && !p.value.elements.length;
+    if (path && (key === 'plugins' || key === 'root')) return false;
+    return staticSettings(p.value);
+  });
+}
 
 // Only accept the documented static plugin list. Never load project code.
 export function inspectConfig(
@@ -41,6 +68,12 @@ export function inspectConfig(
     }
   }
   const plugin = imported('tenaoshi/vite-plugin', 'tenaoshiSourceStamping');
+  const frameworkBinding =
+    frameworkPlugin === '@sveltejs/vite-plugin-svelte'
+      ? imported(frameworkPlugin, 'svelte')
+      : imports
+          .find((i) => i.source.value === frameworkPlugin && i.importKind !== 'type')
+          ?.specifiers.find((s) => s.type === 'ImportDefaultSpecifier')?.local.name;
   const definitions = (astro ? ['astro/config'] : ['vite', 'vite-plus']).map((name) =>
     imported(name, 'defineConfig'),
   );
@@ -106,10 +139,18 @@ export function inspectConfig(
     );
     if (matches.length > 1) return 'review';
     const property = matches[0];
+    if (target && (astro || frameworkPlugin) && !staticSettings(config, key))
+      safeConstraint = false;
     // Only propose edits for a single literal export and direct calls to known
     // factories. A wrapper or spread could already register the plugin.
     if (
       target &&
+      (key === 'plugins' || !property) &&
+      !(astro && plugin) &&
+      (!frameworkPlugin ||
+        (frameworkBinding &&
+          !plugin &&
+          imports.filter((i) => i.source.value === frameworkPlugin).length === 1)) &&
       safeConstraint &&
       exp &&
       imports.length + 1 === body.length &&
@@ -121,8 +162,9 @@ export function inspectConfig(
         imports.flatMap((i) =>
           i.importKind !== 'type' &&
           [
-            '@vitejs/plugin-react',
-            '@vitejs/plugin-react-swc',
+            ...(!frameworkPlugin && !astro
+              ? ['@vitejs/plugin-react', '@vitejs/plugin-react-swc']
+              : []),
             '@tailwindcss/vite',
             'vite-tsconfig-paths',
           ].includes(i.source.value)
@@ -132,18 +174,25 @@ export function inspectConfig(
             : [],
         ),
       );
+      if (frameworkBinding) factories.add(frameworkBinding);
       const list =
         property?.type === 'ObjectProperty' && property.value.type === 'ArrayExpression'
           ? property.value
           : undefined;
+      const names = list?.elements.map((e) =>
+        e?.type === 'CallExpression' && e.callee.type === 'Identifier' ? e.callee.name : undefined,
+      );
       if (
-        !property ||
-        list?.elements.every(
-          (e) =>
-            e?.type === 'CallExpression' &&
-            e.callee.type === 'Identifier' &&
-            factories.has(e.callee.name),
-        )
+        (!(astro || frameworkPlugin) || !names || new Set(names).size === names.length) &&
+        (!frameworkPlugin || names?.includes(frameworkBinding)) &&
+        (!property ||
+          list?.elements.every(
+            (e) =>
+              e?.type === 'CallExpression' &&
+              e.callee.type === 'Identifier' &&
+              factories.has(e.callee.name) &&
+              (!(astro || frameworkPlugin) || !e.arguments.length),
+          ))
       ) {
         const call = (plugin ?? 'tenaoshiSourceStamping') + '()';
         // Keep file directives (e.g. @ts-check) above all imports, but leave
@@ -188,7 +237,11 @@ export function inspectConfig(
           );
         target.insertion = {
           start: (list ?? config).start! + 1,
-          text: list ? call + (list.elements.length ? ', ' : '') : ' plugins: [' + call + '],',
+          text: list
+            ? call + (list.elements.length ? ', ' : '')
+            : key === 'vite'
+              ? ' vite: { plugins: [' + call + '] },'
+              : ' plugins: [' + call + '],',
           importAt: plugin ? undefined : (attached?.start ?? body[0].start!),
         };
       }
@@ -223,15 +276,11 @@ export function inspectConfig(
       first.arguments.length
     )
       return 'review';
-    if (frameworkPlugin) {
-      const binding =
-        frameworkPlugin === '@sveltejs/vite-plugin-svelte'
-          ? imported(frameworkPlugin, 'svelte')
-          : imports
-              .find((i) => i.source.value === frameworkPlugin && i.importKind !== 'type')
-              ?.specifiers.find((s) => s.type === 'ImportDefaultSpecifier')?.local.name;
-      if (!binding || !names.includes(binding)) return 'review';
-    }
+    if (
+      frameworkPlugin &&
+      (!frameworkBinding || names.filter((name) => name === frameworkBinding).length !== 1)
+    )
+      return 'review';
     return 'configured';
   }
   return 'review';
@@ -390,11 +439,10 @@ export function diagnose(directory: string, target?: ViteTarget) {
     const source = readFileSync(join(root, file), 'utf8');
     const eligible =
       target &&
-      !astro &&
-      deps.react &&
-      !frameworkPlugin &&
+      frameworks.length === 1 &&
+      (astro || deps.react || (frameworkPlugin && deps[frameworkPlugin])) &&
       !legacy.some((ext) => file.endsWith('.' + ext));
-    if (eligible) Object.assign(target, { file, source });
+    if (eligible) Object.assign(target, { file, source, astro, frameworkPlugin });
     status = inspectConfig(source, astro, eligible ? target : undefined, frameworkPlugin);
   } catch {
     return result('review', 'Cannot parse ' + file + '. Check its syntax and permissions.');
