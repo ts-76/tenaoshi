@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
+import { expect } from 'playwright/test';
+import { withServers } from './servers.mjs';
 import { repo } from './fixtures.mjs';
 
 // The runner links the checkout after installing the frozen app packages.
@@ -53,11 +55,8 @@ export function verifyProduction({ app, name }) {
   }
   for (const file of files) {
     const path = join(file.parentPath, file.name);
-    assert.doesNotMatch(
-      readFileSync(path, 'utf8'),
-      /data-source(?:-revision)?[="'\s:]|__tenaoshi|data-tenaoshi|tenaoshi:hydrated|tenaoshi:navigate|tenaoshi\/vite-plugin/i,
-      path,
-    );
+    const content = readFileSync(path, 'utf8');
+    if (content.trim() || path.endsWith('.html')) assertClean(content, path);
   }
   console.log(name, 'PASS: production assets contain no editor markers');
 }
@@ -80,4 +79,79 @@ export function verifyNextProduction({ app }) {
     assert.doesNotMatch(html, /data-source(?:-revision)?[=\\"]|data-tenaoshi[\w-]*=|__tenaoshi/);
   }
   console.log('next PASS: production routes without editor stamps');
+}
+
+export function assertClean(source, file) {
+  assert.ok(source.trim(), file);
+  assert.doesNotMatch(
+    source,
+    /data-source(?:-revision)?[="'\s:]|__tenaoshi|data-tenaoshi|tenaoshi:(?:hydrated|navigat|overlay|dom-tree)|tenaoshi\/vite-plugin|\/__tenaoshi\//i,
+    file,
+  );
+}
+export function checkBundle(dir) {
+  const files = readdirSync(dir, { recursive: true, withFileTypes: true }).filter(
+    (f) =>
+      f.isFile() &&
+      /\.(?:html|[cm]?js|css)$/.test(f.name) &&
+      !f.parentPath.split(sep).includes('node_modules'),
+  );
+  let foundScript = false;
+  for (const f of files) {
+    const path = join(f.parentPath, f.name);
+    const content = readFileSync(path, 'utf8');
+    if (!content.trim()) continue;
+    if (/\.[cm]?js$/.test(f.name)) foundScript = true;
+    assertClean(content, path);
+  }
+  assert.ok(foundScript, 'Missing JavaScript in ' + dir);
+}
+export async function verifySsrProduction(project, browser, signal) {
+  const { app, name } = project;
+  const nuxt = name === 'nuxt';
+  const entry = nuxt ? 'nuxt/bin/nuxt.mjs' : 'vite/bin/vite.js';
+  const out = join(app, nuxt ? '.output' : 'build');
+  execFileSync(process.execPath, [join(app, 'node_modules', entry), 'build'], {
+    cwd: app,
+    stdio: 'inherit',
+    timeout: 180000,
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      NUXT_TELEMETRY_DISABLED: '1',
+      NITRO_PRESET: 'node-server',
+    },
+  });
+  checkBundle(join(out, nuxt ? 'public' : 'client'));
+  checkBundle(join(out, 'server'));
+  const production = nuxt ? '.output/server/index.mjs' : 'build/index.js';
+  assertClean(readFileSync(join(app, production), 'utf8'), production);
+  await withServers({ ...project, production }, signal, async (url) => {
+    const page = await browser.newPage();
+    try {
+      for (const route of ['/', '/details']) {
+        const res = await page.request.get(url + route);
+        assert.equal(res.status(), 200);
+        const html = await res.text();
+        assertClean(html, route);
+        assert.ok(
+          html.includes(route === '/' ? 'プロジェクト概要' : nuxt ? 'Details' : 'Same label'),
+        );
+      }
+      await page.goto(url);
+      await expect(page.locator('#overview h1')).toHaveText('プロジェクト概要');
+      await page.getByRole('button', { name: '完了', exact: true }).click();
+      await expect(page.locator('tbody tr:visible')).toHaveCount(1);
+      const origin = await page.evaluate(() => performance.timeOrigin);
+      await page.getByRole('link', { name: 'Details', exact: true }).click();
+      await expect(page.locator(nuxt ? 'main h1' : '#details h2')).toHaveText(
+        nuxt ? 'Details' : 'Same label',
+      );
+      assert.equal(await page.evaluate(() => performance.timeOrigin), origin);
+      assertClean(await page.content(), '/details after navigation');
+      console.log(name, 'PASS: production server, client, SSR HTML and navigation');
+    } finally {
+      await page.close();
+    }
+  });
 }

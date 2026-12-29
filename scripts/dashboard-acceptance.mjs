@@ -11,7 +11,12 @@ import {
   useNuxtRoot,
   usePageStylesheet,
 } from './dashboard/fixtures.mjs';
-import { verifyNextProduction, verifyProduction, verifySetup } from './dashboard/production.mjs';
+import {
+  verifySsrProduction,
+  verifyNextProduction,
+  verifyProduction,
+  verifySetup,
+} from './dashboard/production.mjs';
 import { withServers } from './dashboard/servers.mjs';
 import { verifyDashboard } from './dashboard/verify.mjs';
 
@@ -117,6 +122,8 @@ try {
         }
       });
       if (project.turbo) verifyNextProduction(project);
+      if (project.srcDir === 'app' || project.name === 'sveltekit')
+        await verifySsrProduction(project, browser, controller.signal);
     } catch (error) {
       console.error('FAIL:', label, error);
       if (project.name === 'next') prepare(root, ['next']);

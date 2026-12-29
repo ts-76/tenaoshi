@@ -149,6 +149,10 @@ jobs:
       - name: Install Chromium
         run: vp exec playwright install --with-deps chromium
 
+      - name: Check output scanner against contaminated bundles
+        if: matrix.app == 'sveltekit'
+        run: vp exec node --test scripts/dashboard/production.test.mjs
+
       - name: Check setup, production assets, editing and Undo
         timeout-minutes: 10
         run: vp run test:dashboard ${{ matrix.app }}

@@ -44,7 +44,7 @@ async function stop(child) {
   }
 }
 
-export async function withServers({ app, name, cli, turbo }, signal, check) {
+export async function withServers({ app, name, cli, turbo, production }, signal, check) {
   const children = [];
   async function start(entry, args, port) {
     signal.throwIfAborted();
@@ -55,6 +55,12 @@ export async function withServers({ app, name, cli, turbo }, signal, check) {
       env: {
         ...process.env,
         PORT: String(port),
+        ...(production && {
+          NODE_ENV: 'production',
+          HOST: host,
+          NITRO_HOST: host,
+          NITRO_PORT: String(port),
+        }),
         ASTRO_DEV_BACKGROUND: '0',
         ASTRO_TELEMETRY_DISABLED: '1',
         NUXT_TELEMETRY_DISABLED: '1',
@@ -91,6 +97,10 @@ export async function withServers({ app, name, cli, turbo }, signal, check) {
   }
   try {
     const port = await availablePort();
+    if (production) {
+      await start(join(app, production), [], port);
+      return await check(origin(port));
+    }
     const entry = name.startsWith('astro')
       ? 'astro/bin/astro.mjs'
       : ({
