@@ -158,7 +158,7 @@ export function inspectConfig(
         (!imports.some((i) => i.source.value === 'tenaoshi/vite-plugin') &&
           !source.includes('tenaoshiSourceStamping')))
     ) {
-      const factories = new Set(
+      const factories = new Map(
         imports.flatMap((i) =>
           i.importKind !== 'type' &&
           [
@@ -170,11 +170,16 @@ export function inspectConfig(
           ].includes(i.source.value)
             ? i.specifiers
                 .filter((s) => s.type === 'ImportDefaultSpecifier')
-                .map((s) => s.local.name)
+                .map((s) => [s.local.name, i.source.value + '#default'] as const)
             : [],
         ),
       );
-      if (frameworkBinding) factories.add(frameworkBinding);
+      if (frameworkBinding && frameworkPlugin)
+        factories.set(
+          frameworkBinding,
+          frameworkPlugin +
+            (frameworkPlugin === '@sveltejs/vite-plugin-svelte' ? '#svelte' : '#default'),
+        );
       const list =
         property?.type === 'ObjectProperty' && property.value.type === 'ArrayExpression'
           ? property.value
@@ -183,7 +188,8 @@ export function inspectConfig(
         e?.type === 'CallExpression' && e.callee.type === 'Identifier' ? e.callee.name : undefined,
       );
       if (
-        (!(astro || frameworkPlugin) || !names || new Set(names).size === names.length) &&
+        (!names ||
+          new Set(names.map((name) => name && factories.get(name))).size === names.length) &&
         (!frameworkPlugin || names?.includes(frameworkBinding)) &&
         (!property ||
           list?.elements.every(
