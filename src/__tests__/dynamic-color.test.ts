@@ -1,0 +1,180 @@
+import { afterEach, expect, test } from 'vite-plus/test';
+import { mkdtempSync, realpathSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  MutationService,
+  contentDigest,
+  type MutationOperation,
+} from '../../packages/server/src/mutation-service.js';
+import { HistoryStore } from '../../packages/server/src/history-manager.js';
+import { externalColorWidth } from '../../packages/overlay/src/react-editor/dynamic-color.js';
+import type { DestinationContext } from '../../packages/overlay/src/react-editor/style-destinations.js';
+
+const roots: string[] = [];
+afterEach(() => roots.splice(0).forEach((root) => rmSync(root, { recursive: true, force: true })));
+const color = "on ? 'red' : '#00f'";
+const fixtures = [
+  ['Card.vue', `<template><h1 class="card" :style="{color: ${color}}">Hi</h1></template>`],
+  ['Card.svelte', `<h1 class="card" style:color={${color}}>Hi</h1>`],
+  ['Card.astro', `<h1 class="card" style={{color:${color}}}>Hi</h1>`],
+  [
+    'Card.jsx',
+    `export function Card(){ return <h1 class="card" style={{color:${color}}}>Hi</h1> }`,
+  ],
+];
+const css = '.card { width: 120px; }';
+function project(file: string, code: string, sheet = css) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'tenaoshi-dynamic-color-')));
+  roots.push(root);
+  const history = new HistoryStore();
+  const service = new MutationService(root, {
+    onPersist: (diffs) => history.push({ description: 'Width', diffs }),
+  });
+  const read = (path: string) => readFileSync(join(root, path), 'utf8');
+  const write = (path: string, value: string) => writeFileSync(join(root, path), value);
+  if (file.endsWith('jsx'))
+    write('package.json', JSON.stringify({ dependencies: { 'solid-js': '1.9.21' } }));
+  write(file, code);
+  write('style.css', sheet);
+  const ref = {
+    file,
+    line: 1,
+    column: code.indexOf('<h1') + 1,
+    expectedDigest: contentDigest(code),
+  };
+  const op: MutationOperation = {
+    filePath: 'style.css',
+    operationId: 'width',
+    line: 1,
+    column: 1,
+    expectedDigest: contentDigest(sheet),
+    change: {
+      type: 'css-rule',
+      value: {
+        dynamicColor: ref,
+        selector: '.card',
+        media: null,
+        property: 'width',
+        value: '235px',
+      },
+    },
+  };
+  return { service, history, op, ref, read, write };
+}
+
+test.each(fixtures)(
+  '%s reviews an existing external width without touching the binding',
+  async (file, code) => {
+    const { service, history, op, ref, read, write } = project(file, code);
+    const sources = service.inspectStyleSources(file, ref);
+    expect(sources.capabilities?.dynamicColor).toBe(true);
+    expect(sources.capabilities?.blocked.style).toBeTruthy();
+    const rule = { file: 'style.css', selector: '.card', media: null };
+    const destination = { rule, source: service.inspectCssRule('style.css', rule) };
+    const context: DestinationContext = {
+      preferred: 'auto',
+      width: 1200,
+      sources,
+      rules: [destination],
+      inlineHas: () => false,
+      cssHas: () => true,
+    };
+    expect(externalColorWidth(context, 'width')).toBe(true);
+    expect(externalColorWidth(context, 'color')).toBe(false);
+    expect(externalColorWidth({ ...context, cascadeIncomplete: true }, 'width')).toBe(false);
+    expect(
+      externalColorWidth({ ...context, rules: [destination, { ...destination }] }, 'width'),
+    ).toBe(false);
+    const staged = service.beginStaged();
+    service.captureStaged(staged, [op]);
+    const { reviewed } = service.reviewStaged(staged, [op]);
+    expect(reviewed).toBeDefined();
+    write(file, code.replace('color', 'width'));
+    expect((await service.execute('stale', [op], reviewed)).success).toBe(false);
+    expect(read('style.css')).toBe(css);
+    expect(history.getState().stack).toHaveLength(0);
+    write(file, code);
+    const applied = await service.execute('width', [op], reviewed);
+    expect(applied.success, applied.error).toBe(true);
+    expect(read(file)).toBe(code);
+    expect(read('style.css')).toBe('.card { width: 235px; }');
+    expect((await service.restoreHistory('undo', history, 'undo')).success).toBe(true);
+    expect(read('style.css')).toBe(css);
+    expect(read(file)).toBe(code);
+  },
+);
+test.each(
+  fixtures.flatMap(([file, code]) => [
+    [file, code.replace('color', 'width')],
+    [file, code.replace('color', 'all')],
+    [file, code.replace(color, "on ? 'red;width:10px' : 'blue'")],
+    [
+      file,
+      code.replace(
+        'class="card"',
+        file.endsWith('vue') ? 'v-bind="attrs" class="card"' : '{...attrs} class="card"',
+      ),
+    ],
+    ...(file.endsWith('svelte')
+      ? [[file, code.replace('>Hi', ' style:width={size}>Hi')]]
+      : [
+          [file, code.replace('color:', '[key]:')],
+          [file, code.replace('color:', '...styles,color:')],
+          [file, code.replace('color:', 'width:size,color:')],
+        ]),
+  ]),
+)('rejects unproven binding %s %s', async (file, code) => {
+  const { service, history, op, ref, read } = project(file, code);
+  expect(service.inspectStyleSources(file, ref).capabilities?.dynamicColor).toBeFalsy();
+  expect((await service.preview([op])).success).toBe(false);
+  expect((await service.execute('conflict', [op])).success).toBe(false);
+  expect(read(file)).toBe(code);
+  expect(read('style.css')).toBe(css);
+  expect(history.getState().stack).toHaveLength(0);
+});
+
+test.each([
+  '.card {color: red}',
+  '.card { width: 1px; all: unset; }',
+  css + css,
+  '.card { width: 1px; inline-size: 2px; }',
+])('rejects an ambiguous or missing width in %s', async (sheet) => {
+  const { service, history, op, read } = project(...(fixtures[0] as [string, string]), sheet);
+  expect((await service.execute('ambiguous', [op])).success).toBe(false);
+  expect(read('style.css')).toBe(sheet);
+  expect(history.getState().stack).toHaveLength(0);
+});
+
+test.each([
+  { property: 'color' },
+  { selector: '.other' },
+  { media: '(max-width: 900px)' },
+  { createBase: true },
+  { value: null },
+])('rejects an inconsistent dynamic width request %o', async (overrides) => {
+  const [file, code] = fixtures[0];
+  const sheet = '.card { width: 120px; color: red; } .other { width: 80px; }';
+  const { service, history, op, read } = project(file, code, sheet);
+  Object.assign(op.change.value, overrides);
+  expect((await service.preview([op])).success).toBe(false);
+  expect((await service.execute('changed', [op])).success).toBe(false);
+  expect(read(file)).toBe(code);
+  expect(read('style.css')).toBe(sheet);
+  expect(history.getState().stack).toHaveLength(0);
+});
+
+test('a changed stylesheet invalidates approval even if the class and width still exist', async () => {
+  const [file, code] = fixtures[0];
+  const { service, history, op, read, write } = project(file, code);
+  const staged = service.beginStaged();
+  service.captureStaged(staged, [op]);
+  const { reviewed } = service.reviewStaged(staged, [op]);
+  expect(reviewed).toBeDefined();
+  const changed = css.replace('120px', '125px');
+  write('style.css', changed);
+  expect((await service.execute('stale', [op], reviewed)).success).toBe(false);
+  expect(read('style.css')).toBe(changed);
+  expect(read(file)).toBe(code);
+  expect(history.getState().stack).toHaveLength(0);
+});
