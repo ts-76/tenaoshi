@@ -88,3 +88,20 @@ test('refuses dynamic Next configuration and symlinked layout roots without eval
   expect(setup(f.root).ok).toBe(false);
   expect(f.read('app/layout.jsx')).toBe(layout);
 });
+
+test.each(['app', 'src/', '.'])(
+  'Nuxt keeps the project root and %s plugin distinct',
+  async (dir) => {
+    const root = dir === '.' ? '' : dir.replace(/\/$/, '') + '/';
+    const f = await exercise('nuxt', {
+      'nuxt.config.ts':
+        'export default defineNuxtConfig({srcDir:' +
+        JSON.stringify(dir) +
+        ",nitro:{preset:'node-server'}, vite:{plugins:[custom()]}})",
+      [root + 'app.vue']: '<template><NuxtPage/></template>',
+    });
+    expect(f.read('nuxt.config.ts')).toContain("nitro:{preset:'node-server'}");
+    expect(f.read('nuxt.config.ts')).toContain('custom()');
+    expect(f.read(root + 'tenaoshi.client.js')).toContain('app:mounted');
+  },
+);
