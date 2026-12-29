@@ -44,6 +44,10 @@ export async function checkComponentStyles({ app, src, target, name }, page, url
     await width.press('Enter');
     await button('Review changes').click();
     await expect(dialog.locator('pre')).toHaveCount(1);
+    const impact = dialog.locator('.shared-impact');
+    await impact.locator('summary').click();
+    await expect(impact).toContainText('Unverified · Only simple global classes can be checked.');
+    await expect(impact).not.toContainText('Preview snapshot');
     await expect(dialog.getByLabel('Diff for ' + key, { exact: true })).toContainText(
       'width: ' + value + 'px;',
     );
