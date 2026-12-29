@@ -3,6 +3,7 @@ import { htmlRepairReason, htmlSource } from './html-source.js';
 import { editTemplateStructure, type StructurePath } from './template-structure.js';
 import { layoutStyles, updateClassString, type JSXMutation } from '@tenaoshi/ast-writer';
 import {
+  matchesLiteralEdge,
   camelToKebab,
   kebabToCamel,
   sourceSyntax,
@@ -78,7 +79,7 @@ export interface TemplateWriter {
     line: number,
     column: number,
     text: string,
-    literal?: (value: string, whole: boolean) => void,
+    literal?: (value: string, whole: boolean, edge?: 'start' | 'end') => void,
   ): string;
 }
 
@@ -122,7 +123,8 @@ export const templateWriters: Record<Exclude<SourceSyntax, 'jsx'>, TemplateWrite
     setClass: setAstroClassAt,
     readStyle: readAstroStyleAt,
     editStyle: editAstroStyleAt,
-    setText: (code, line, column, text) => setAstroTextAt(code, line, column, text),
+    setText: (code, line, column, text, literal) =>
+      setAstroTextAt(code, line, column, text, false, literal),
   },
   // Plain HTML uses the same tag scanner; it has no expressions, so braces in text are literal.
   html: {
@@ -340,7 +342,14 @@ export function transformTemplateBatch(
       case 'text':
         if (typeof change.value !== 'string')
           throw new Error('INVALID_OPERATION: Text must be a string.');
-        code = writer.setText(code, line, column, change.value, (_, whole) => {
+        code = writer.setText(code, line, column, change.value, (literal, whole, edge) => {
+          if (
+            edge &&
+            (!change.wholeLiteral ||
+              !matchesLiteralEdge(change.renderedText, edge, literal) ||
+              !change.value.trim())
+          )
+            throw new Error('UNSUPPORTED_OPERATION: The rendered text does not match the literal.');
           if (!whole && change.wholeLiteral === false)
             throw new Error('UNSUPPORTED_OPERATION: Edit the fixed text in Properties.');
         });

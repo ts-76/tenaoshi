@@ -98,6 +98,7 @@ export function sourceWriterFor(
       let classEditable = false;
       let textEditable = false;
       let literalText: string | undefined;
+      let literalEdge: SourceCapabilities['literalEdge'];
       let mixedText = false;
       let styleRestriction: string | undefined;
       try {
@@ -119,7 +120,8 @@ export function sourceWriterFor(
         // A bound class is not evidence of a static utility.
       }
       try {
-        writer.setText(code, line, column, 'Text', (value, whole) => {
+        writer.setText(code, line, column, 'Text', (value, whole, edge) => {
+          literalEdge = edge;
           literalText = value;
           mixedText = !whole;
         });
@@ -148,6 +150,7 @@ export function sourceWriterFor(
         textEditable,
         literalText,
         mixedText,
+        literalEdge,
         styleRestriction,
         dynamicColor:
           !!styleRestriction &&
@@ -227,6 +230,7 @@ export function sourceCapabilities(
     blocked,
     ...(blocked.class && jsx && !solid && { canAppendToExpression: true as const }),
     ...(dynamicColor && { dynamicColor: true as const }),
+    ...(info.literalEdge && { literalEdge: info.literalEdge }),
     ...(info.mixedText && { mixedText: true }),
     ...(info.textEditable && info.literalText !== undefined && { literalText: info.literalText }),
   };

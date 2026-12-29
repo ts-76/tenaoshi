@@ -1,3 +1,4 @@
+import { matchesLiteralEdge } from '@tenaoshi/core';
 import type { SavedStaged } from './staged.js';
 import type { DraftProperty, DraftSelection, DraftStorage } from './draft-storage.js';
 import { mixedStyleRoutes } from './mixed-styles.js';
@@ -758,6 +759,21 @@ export function createEditorSession(
     onDraft: drafts?.setStaged,
     confirmApply: confirmStagedDestinations,
     async apply(edits, reviewId, guided) {
+      for (const edit of edits) {
+        if (edit.change.type !== 'text' || edit.change.renderedText === undefined) continue;
+        const target = snapshot.selection;
+        const ref = target && sourceRef(target.source);
+        if (
+          !target ||
+          target.sharedInstances !== 1 ||
+          target.text !== edit.change.renderedText ||
+          !ref ||
+          ref.file !== edit.file ||
+          ref.line !== edit.line ||
+          ref.column !== edit.column
+        )
+          throw changedDuringReview();
+      }
       if (draftNeedsReview && staged.previewTargets().some((target) => !draftInstance(target)))
         throw new Error(
           'A staged preview target could not be matched. Check Project Health and review the draft.',
@@ -3718,6 +3734,13 @@ export function createEditorSession(
     if (!wholeLiteral && restrictions?.mixedText)
       throw new Error(translate('Edit the fixed text in Properties.'));
     const astroLayoutDigest = restrictions?.astroSlot?.layoutDigest;
+    const edge = restrictions?.literalEdge;
+    if (
+      edge &&
+      (target.sharedInstances !== 1 ||
+        !matchesLiteralEdge(target.text, edge, restrictions.literalText ?? ''))
+    )
+      throw new Error(translate('The rendered text changed. Select the layer again.'));
     const childDigest = restrictions?.childDigest;
     if (childDigest && (!snapshot.stagedMode || target.text !== restrictions?.literalText))
       throw new Error(translate('Use Staged mode and reselect the slot text.'));
@@ -3759,6 +3782,7 @@ export function createEditorSession(
           type: 'text',
           value,
           wholeLiteral,
+          ...(edge && { renderedText: target.text }),
           ...(childDigest && { childDigest }),
           ...(astroLayoutDigest && { astroLayoutDigest }),
         },

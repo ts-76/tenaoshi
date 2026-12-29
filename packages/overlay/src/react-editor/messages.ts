@@ -8,6 +8,8 @@ export const japanese: Readonly<Record<string, string>> = {
     'ここでは呼び出し元の固定文言だけを編集できます。',
   'Use Staged mode and reselect the slot text.':
     'ステージモードでスロットの文言を選択し直してください。',
+  'The rendered text changed. Select the layer again.':
+    '表示文言が変わりました。要素を選択し直してください。',
   Class: 'クラス',
   Style: 'スタイル',
   Move: '移動',

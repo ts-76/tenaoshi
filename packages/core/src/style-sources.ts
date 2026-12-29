@@ -133,12 +133,27 @@ export const staticStructureReason =
   'Choose explicitly closed static elements in one template. Edit components, bindings and control flow in source.';
 export type SourceAction = 'text' | 'class' | 'style' | 'insert' | 'delete' | 'move';
 
+export function matchesLiteralEdge(
+  value: string | undefined,
+  edge: 'start' | 'end',
+  literal: string,
+) {
+  if (typeof value !== 'string' || !literal) return false;
+  const text = value.trim();
+  return (
+    text.length > literal.length &&
+    (edge === 'start' ? text.startsWith(literal) : text.endsWith(literal)) &&
+    text.indexOf(literal) === text.lastIndexOf(literal)
+  );
+}
+
 /** Per-element restrictions. Destination, placement and revision checks still apply to each edit. */
 export interface SourceCapabilities {
   scope: 'single' | 'shared';
   /** The single authored segment, without adjacent interpolations. */
   literalText?: string;
   mixedText?: boolean;
+  literalEdge?: 'start' | 'end';
   /** React may append a token without replacing the class expression. */
   canAppendToExpression?: true;
   /** Only an existing external width can bypass the dynamic inline color restriction. */

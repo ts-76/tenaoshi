@@ -422,6 +422,7 @@ export class MutationService {
         else if (
           strict ||
           op.change.row ||
+          op.change.renderedText !== undefined ||
           op.change.childDigest ||
           op.change.astroLayoutDigest ||
           op.change.value?.astroSlot

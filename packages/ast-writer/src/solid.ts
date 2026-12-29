@@ -20,6 +20,51 @@ export function solidOwnText(opening: t.JSXOpeningElement) {
   );
 }
 
+export function solidLiteral(node: t.JSXElement, scope: NodePath['scope']) {
+  if (!solidOwnText(node.openingElement)) return;
+  const parts = node.children.filter(
+    (c) =>
+      !(t.isJSXText(c) && !c.value.trim()) &&
+      !(t.isJSXExpressionContainer(c) && t.isJSXEmptyExpression(c.expression)),
+  );
+  if (parts.length !== 2) return;
+  const index = parts.findIndex((c) => t.isJSXText(c));
+  const text = parts[index],
+    other = parts[1 - index];
+  if (
+    !t.isJSXText(text) ||
+    !t.isJSXExpressionContainer(other) ||
+    !t.isCallExpression(other.expression) ||
+    other.expression.arguments.length ||
+    !t.isIdentifier(other.expression.callee)
+  )
+    return;
+  const binding = scope.getBinding(other.expression.callee.name);
+  if (!binding?.constant || !binding.path.isVariableDeclarator()) return;
+  const { id, init } = binding.path.node;
+  if (
+    !t.isArrayPattern(id) ||
+    !t.isIdentifier(id.elements[0], { name: other.expression.callee.name }) ||
+    !t.isCallExpression(init) ||
+    !t.isIdentifier(init.callee) ||
+    (!t.isNumericLiteral(init.arguments[0]) && !t.isStringLiteral(init.arguments[0]))
+  )
+    return;
+  const signal = binding.path.scope.getBinding(init.callee.name)?.path;
+  if (
+    !signal?.isImportSpecifier() ||
+    !t.isIdentifier(signal.node.imported, { name: 'createSignal' }) ||
+    !signal.parentPath.isImportDeclaration() ||
+    signal.parentPath.node.source.value !== 'solid-js'
+  )
+    return;
+  return {
+    literalText: text.value.trim(),
+    literalEdge: index === 0 ? ('start' as const) : ('end' as const),
+    mixedText: true,
+  };
+}
+
 export function solidStyleBinding(code: string, opening: t.JSXOpeningElement) {
   if (opening.attributes.length !== 2) return;
   let binding: string | undefined;

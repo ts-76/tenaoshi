@@ -7,6 +7,7 @@ import { parse as recastParse } from 'recast';
 import { printTsx, tsxParser } from './tsx-parser.js';
 import { mutateStructure, structuralKinds, type StructuralChange } from './structure.js';
 import {
+  solidLiteral,
   solidDynamicContext,
   solidOwnText,
   solidStyleBinding,
@@ -33,6 +34,7 @@ import { editJsxRow } from './keyed-row.js';
 import { spliceChanges } from './splice.js';
 import { mutateStylex, printStylexEdits, stylexSources } from './stylex.js';
 import {
+  matchesLiteralEdge,
   sharedSourceReason,
   mutationVariants,
   splitClassVariants,
@@ -1229,6 +1231,7 @@ export function inspectJsxClasses(
   let directChild = false;
   let solidStaticStructure = false;
   let solidStyle: string | undefined;
+  let mixed: ReturnType<typeof solidLiteral>;
   let textEditable = false;
   const imports = ast.program.body.flatMap((node) => {
     if (!t.isImportDeclaration(node) || node.importKind === 'type') return [];
@@ -1275,8 +1278,10 @@ export function inspectJsxClasses(
         } catch {
           // A property-specific edit may still target a static part of an expression.
         }
+        if (attribute === 'class') mixed = solidLiteral(element.node, path.scope);
         textEditable =
-          hasWholeLiteralText(element.node) && (attribute !== 'class' || solidOwnText(path.node));
+          !!mixed ||
+          (hasWholeLiteralText(element.node) && (attribute !== 'class' || solidOwnText(path.node)));
         if (attribute === 'class') {
           solidStyle = solidStyleBinding(code, path.node);
           const root = solidStructureRoot(element);
@@ -1316,6 +1321,7 @@ export function inspectJsxClasses(
     ...(attribute === 'class' && { solidStaticStructure }),
     ...(solidStyle && { solidStyle }),
     textEditable,
+    ...mixed,
   };
 }
 
@@ -1799,6 +1805,7 @@ export interface JSXMutation extends MutationScope {
       scope?: string;
       layoutPosition?: string;
       wholeLiteral?: boolean;
+      renderedText?: string;
       row?: { key: string; text: string };
       removeEmptyAttribute?: boolean;
       /** Edit one cva variant option instead of the element's own classes. */
@@ -1903,6 +1910,7 @@ export function transformJSXBatch(
   // Capture bindings before edits. An earlier batch operation can change the next target’s attributes.
   const scopes = new Map<t.JSXElement, BindingScope>();
   const needsScope = operations.some(({ change }, index) => {
+    if (change.type === 'text' && change.renderedText !== undefined) return true;
     if (['prop', 'text', 'stylex'].includes(change.type)) return false;
     if (operations.length > 1 || structural.length || change.type === 'append-module-class') {
       return true;
@@ -2152,6 +2160,21 @@ export function transformJSXBatch(
       case 'text':
         if (typeof change.value !== 'string')
           throw new Error('INVALID_OPERATION: Text must be a string.');
+        if (attribute === 'class' && change.renderedText !== undefined) {
+          const mixed = solidLiteral(
+            targets[index],
+            scopes.get(targets[index]) as NodePath['scope'],
+          );
+          if (
+            !mixed ||
+            !change.wholeLiteral ||
+            !change.value.trim() ||
+            !matchesLiteralEdge(change.renderedText, mixed.literalEdge, mixed.literalText)
+          )
+            throw new Error('UNSUPPORTED_OPERATION: The rendered text does not match the literal.');
+          mutateText(targets[index], change.value);
+          break;
+        }
         if (
           (attribute === 'class' || change.wholeLiteral) &&
           (!hasWholeLiteralText(targets[index]) ||

@@ -273,26 +273,65 @@ export function setAstroStyleAt(
   return setAttribute(code, line, column, 'style', (current) => mergeInlineStyle(current, styles));
 }
 
-/** Replace the text of an element whose only content is literal text. In plain HTML, braces are literal text. */
+// Only a scalar declared in frontmatter and one adjacent literal. The
+// expression and comments stay byte-for-byte intact, including whitespace.
+function astroLiteral(code: string, tag: Tag) {
+  const front =
+    /^---\s*const\s+([A-Za-z_]\w*)\s*=\s*(?:\d+|'[^'\r\n\\]+'|"[^"\r\n\\]+")\s*;?\s*---(?:\r?\n|$)/.exec(
+      code,
+    );
+  const close = code.indexOf('</' + tag.name + '>', tag.end);
+  if (!front || close < 0 || tag.selfClosing) return;
+  const body = code.slice(tag.end, close);
+  const tokens = [...body.matchAll(/<!--[\s\S]*?-->|\{\s*([A-Za-z_]\w*)\s*\}|[^<{}]+/g)];
+  if (tokens.map((m) => m[0]).join('') !== body) return;
+  const parts = tokens.filter((m) => !m[0].startsWith('<!--') && m[0].trim());
+  const index = parts.findIndex((m) => m[1] === front[1]);
+  if (parts.length !== 2 || index < 0 || parts[1 - index][1]) return;
+  const part = parts[1 - index];
+  const raw = part[0].trim();
+  if (/&(?!amp;|lt;|gt;|quot;|#39;|#123;|#125;)/.test(raw)) return;
+  const entities: Record<string, string> = {
+    '&lt;': '<',
+    '&gt;': '>',
+    '&quot;': '"',
+    '&#39;': "'",
+    '&amp;': '&',
+    '&#123;': '{',
+    '&#125;': '}',
+  };
+  const start = tag.end + part.index! + part[0].indexOf(raw);
+  return {
+    start,
+    end: start + raw.length,
+    value: raw.replace(/&[^;]+;/g, (m) => entities[m]),
+    edge: index === 0 ? ('end' as const) : ('start' as const),
+  };
+}
+
 export function setAstroTextAt(
   code: string,
   line: number,
   column: number,
   text: string,
   literalBraces = false,
+  literal?: (value: string, whole: boolean, edge?: 'start' | 'end') => void,
 ): string {
   const tag = target(code, line, column);
   if (!tag) throw new Error(`NODE_NOT_FOUND: No template element exists at ${line}:${column}.`);
   if (tag.spread || tag.attributes.some((item) => item.name.startsWith('set:')))
     throw new Error('UNSUPPORTED_OPERATION: Text is controlled by a directive.');
+  const mixed = !literalBraces && literal && astroLiteral(code, tag);
+  if (mixed) literal?.(mixed.value, false, mixed.edge);
   const close = code.indexOf('<', tag.end);
   const raw = close < 0 ? '' : code.slice(tag.end, close);
   if (
-    tag.selfClosing ||
-    VOID.has(tag.name) ||
-    !code.startsWith(`</${tag.name}`, close) ||
-    !raw.trim() ||
-    (!literalBraces && /[{}]/.test(raw))
+    !mixed &&
+    (tag.selfClosing ||
+      VOID.has(tag.name) ||
+      !code.startsWith(`</${tag.name}`, close) ||
+      !raw.trim() ||
+      (!literalBraces && /[{}]/.test(raw)))
   ) {
     throw new Error('UNSUPPORTED_OPERATION: Select an element that holds only literal text.');
   }
@@ -302,6 +341,7 @@ export function setAstroTextAt(
     .replace(/>/g, '&gt;')
     .replace(/{/g, '&#123;')
     .replace(/}/g, '&#125;');
+  if (mixed) return checked(code, code.slice(0, mixed.start) + escaped + code.slice(mixed.end));
   const [lead, trail] = formattingWhitespace(raw);
   return checked(code, code.slice(0, tag.end) + lead + escaped + trail + code.slice(close));
 }
