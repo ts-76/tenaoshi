@@ -229,10 +229,13 @@ export function setSvelteTextAt(
   );
   if (literals.length !== 1)
     throw new Error('UNSUPPORTED_OPERATION: Select one literal text segment.');
-  literal?.(literals[0].data.trim(), node.fragment.nodes.length === 1);
+  const nodes = node.fragment.nodes;
+  literal?.(
+    literals[0].data.trim(),
+    nodes.every((child: any) => child === literals[0] || child.type === 'Comment'),
+  );
   const raw = code.slice(literals[0].start, literals[0].end);
-  const nodes = node.fragment.nodes,
-    index = nodes.indexOf(literals[0]);
+  const index = nodes.indexOf(literals[0]);
   const [lead, trail] = formattingWhitespace(raw, {
     before: index > 0,
     after: index < nodes.length - 1,
