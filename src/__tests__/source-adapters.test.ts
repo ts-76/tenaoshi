@@ -270,3 +270,74 @@ test('distinguishes static pages and unknown app shells for both Vite hooks', as
     expect(unknown.transform.handler(shell, filename)).toBeNull();
   }
 });
+
+test('keeps Solid and React class attributes separate in one transaction and Undo', async () => {
+  dependencies('react', 'solid-js', 'vite-plugin-solid');
+  const history = new HistoryStore();
+  const service = new MutationService(root, {
+    onPersist: (diffs) => history.push({ description: 'Mixed classes', diffs }),
+  });
+  const files = [
+    [write('React.jsx', react), react, 'className'],
+    [write('Solid.tsx', solid), solid, 'class'],
+  ];
+  const vite = await plugin();
+  const operations = files.map(([file, code]) => {
+    expect(vite.transform.handler(code, file).code).toContain('data-source=');
+    return { ...edit(file, code), change: { type: 'append-class', value: 'card' } };
+  });
+  expect(await service.execute('mixed', operations)).toMatchObject({ success: true });
+  for (const [file, code, attribute] of files) {
+    expect(fs.readFileSync(file, 'utf8')).toBe(code.replace('<p>', '<p ' + attribute + '="card">'));
+  }
+  expect((await service.restoreHistory('undo', history, 'undo')).success).toBe(true);
+  for (const [file, code] of files) expect(fs.readFileSync(file, 'utf8')).toBe(code);
+});
+
+test('reads and edits static Solid utilities while preserving a sibling signal', async () => {
+  dependencies('solid-js', 'vite-plugin-solid');
+  const code =
+    'const Card = (props: Props) => <div><p class="card w-12">Hello</p>{props.count()}</div>';
+  const file = write('Card.tsx', code);
+  const service = new MutationService(root);
+  const op = { ...edit(file, code), column: code.indexOf('<p ') + 1 };
+  expect(service.inspectStyleSources(file, op)).toMatchObject({
+    staticClasses: ['card', 'w-12'],
+    tailwind: {
+      classes: expect.arrayContaining([
+        expect.objectContaining({ property: 'width', className: 'w-12' }),
+      ]),
+    },
+  });
+  expect(
+    await service.execute('width', [
+      { ...op, change: { type: 'class', property: 'width', value: '157px' } },
+    ]),
+  ).toMatchObject({ success: true });
+  expect(fs.readFileSync(file, 'utf8')).toBe(code.replace('w-12', 'w-[157px]'));
+});
+
+test.each([
+  '<p classList={{ active: active() }}>Hello</p>',
+  '<p class={theme()}>Hello</p>',
+  '<p className="card">Hello</p>',
+  '<p {...props}>Hello</p>',
+  '<Show when={ready()}><p>Hello</p></Show>',
+  '<For each={rows()}>{() => <p>Hello</p>}</For>',
+  '<div>{ready() && <p>Hello</p>}</div>',
+  '<p>Hello {name()}</p>',
+])('protects Solid expressions and component children in %s', async (element) => {
+  dependencies('solid-js');
+  const code = 'const Card = () => ' + element;
+  const file = write('Card.jsx', code);
+  const service = new MutationService(root);
+  const op = { ...edit(file, code), column: code.indexOf('<p') + 1 };
+  const change = element.includes('{name()}') ? op.change : { type: 'append-class', value: 'card' };
+  const capabilities = service.inspectStyleSources(file, op).capabilities!;
+  expect(capabilities.blocked[change.type === 'text' ? 'text' : 'class']).toBeTruthy();
+  expect(await service.execute('unsafe', [{ ...op, change }])).toMatchObject({
+    success: false,
+    error: expect.stringContaining('UNSUPPORTED_OPERATION'),
+  });
+  expect(fs.readFileSync(file, 'utf8')).toBe(code);
+});
