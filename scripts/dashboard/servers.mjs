@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { pollPreview } from '../acceptance-poll.mjs';
 import { repo } from './fixtures.mjs';
 
@@ -85,9 +86,8 @@ export async function withServers({ app, name, cli, turbo }, signal, check) {
       (status) => status !== 0 && status !== 503,
       { timeout: 60000, interval: 200 },
     );
-    if (turbo && entry.endsWith('/bin/next'))
-      assert.match(startup, /Next\.js 16\.5\.1 \(Turbopack\)/);
     assert.equal(status, 200, 'Server did not start at ' + origin(port));
+    return stripVTControlCharacters(startup);
   }
   try {
     const port = await availablePort();
@@ -104,7 +104,15 @@ export async function withServers({ app, name, cli, turbo }, signal, check) {
         : ['astro', 'astro-react', 'nuxt'].includes(name)
           ? ['dev', '--host', host]
           : ['--host', host, '--strictPort'];
-    await start(join(app, 'node_modules', entry), [...flags, '--port', String(port)], port);
+    const banner = await start(
+      join(app, 'node_modules', entry),
+      [...flags, '--port', String(port)],
+      port,
+    );
+    if (name === 'next') {
+      const bundler = turbo ? 'Turbopack' : 'webpack';
+      assert.ok(banner.includes(`Next.js 16.5.1 (${bundler})`), banner);
+    }
     let editor = origin(port) + '/__tenaoshi/';
     if (cli) {
       const editorPort = await availablePort();
