@@ -531,3 +531,42 @@ test('Astro preserves frontmatter, scripts and component boundaries around a sta
     '<section class:',
   ]);
 });
+
+test.each([
+  ['Heading.vue', '<template><h1 :class="classes" :style="styles">Title</h1></template>'],
+  ['Heading.svelte', '<h1 class:active={enabled} style:width={size}>Title</h1>'],
+])('%s protects dynamic bindings and ambiguous CSS in a multi-file edit', async (file, source) => {
+  const f = project(file, source);
+  const css = '.active { width: 5px; }\n.active { width: 10px; }\n';
+  f.add('style.css', css);
+  const history = f.history.getState();
+  const append = f.op(file, '<h1', { type: 'append-class', value: 'active' });
+  const remove = f.op(file, '<h1', { type: 'remove-style', value: ['width'] });
+  const rule = f.op('style.css', '.active', {
+    type: 'css-rule',
+    value: { selector: '.active', media: null, property: 'width', value: '240px' },
+  });
+  const text = f.op(file, '<h1', { type: 'text', value: 'Updated' });
+  for (const op of [append, remove, rule]) {
+    const result = await f.service.execute(
+      'guard-' + op.change.type,
+      op === rule ? [text, op] : [op],
+    );
+    expect(result.success, op.change.type).toBe(false);
+    expect(result.error).toMatch(op === rule ? /^AMBIGUOUS_TARGET/ : /^UNSUPPORTED_OPERATION/);
+    expect(f.read()).toBe(source);
+    expect(f.read('style.css')).toBe(css);
+    expect(f.history.getState()).toEqual(history);
+  }
+});
+
+test('a separate static class leaves a Svelte class directive intact', async () => {
+  const file = 'Heading.svelte';
+  const source = '<h1 class:active={enabled}>Title</h1>';
+  const f = project(file, source);
+  const append = f.op(file, '<h1', { type: 'append-class', value: 'heading' });
+  expect((await f.service.execute('append', [append])).success).toBe(true);
+  expect(f.read()).toBe('<h1 class="heading" class:active={enabled}>Title</h1>');
+  expect((await f.service.restoreHistory('restore', f.history, 'undo')).success).toBe(true);
+  expect(f.read()).toBe(source);
+});
