@@ -64,23 +64,29 @@ const mode = requested[0]?.startsWith('--') ? requested.shift() : undefined;
 const manual = mode === '--manual';
 const upstream = mode === '--upstream';
 const routes = mode === '--base' || mode === '--layout';
+const lifecycle = mode?.match(/^--island-(idle|media|only)$/)?.[1];
 const scoped = mode === '--scoped';
 const setup = mode === '--setup';
 const projectRoutes = mode === '--project-routes';
-const dynamic = new Map([
-  ['--shared-classes', { fixture: classFixture, check: checkClasses }],
-  ['--component-batch', { fixture: batchFixture, check: checkBatch }],
-  ['--mixed-text', { fixture: mixedFixture, check: checkMixed }],
-  ['--caller', { fixture: callerFixture, check: checkCaller }],
-  ['--project-routes', { fixture: projectRoutesFixture, check: checkProjectRoutes }],
-  ['--island-styles', { fixture: islandStylesFixture, check: checkIslandStyles }],
-  ['--const-rows', { fixture: constRowsFixture, check: checkRows }],
-  ['--rows', { fixture: rowsFixture, check: checkRows }],
-  ['--dynamic', { fixture: dynamicFixture, check: checkDynamic }],
-  ['--dynamic-classes', { fixture: dynamicClassesFixture, check: checkDynamicClasses }],
-  ['--dimensions', { fixture: dimensionFixture, check: checkDynamicStyles }],
-  ['--dynamic-styles', { fixture: dynamicStylesFixture, check: checkDynamicStyles }],
-]).get(mode);
+const dynamic = lifecycle
+  ? {
+      fixture: (project) => islandStylesFixture(Object.assign(project, { lifecycle })),
+      check: checkIslandStyles,
+    }
+  : new Map([
+      ['--shared-classes', { fixture: classFixture, check: checkClasses }],
+      ['--component-batch', { fixture: batchFixture, check: checkBatch }],
+      ['--mixed-text', { fixture: mixedFixture, check: checkMixed }],
+      ['--caller', { fixture: callerFixture, check: checkCaller }],
+      ['--project-routes', { fixture: projectRoutesFixture, check: checkProjectRoutes }],
+      ['--island-styles', { fixture: islandStylesFixture, check: checkIslandStyles }],
+      ['--const-rows', { fixture: constRowsFixture, check: checkRows }],
+      ['--rows', { fixture: rowsFixture, check: checkRows }],
+      ['--dynamic', { fixture: dynamicFixture, check: checkDynamic }],
+      ['--dynamic-classes', { fixture: dynamicClassesFixture, check: checkDynamicClasses }],
+      ['--dimensions', { fixture: dimensionFixture, check: checkDynamicStyles }],
+      ['--dynamic-styles', { fixture: dynamicStylesFixture, check: checkDynamicStyles }],
+    ]).get(mode);
 const modern = mode === '--compat-vite8';
 const compat = modern || mode === '--compat';
 if (mode && !manual && !upstream && !routes && !scoped && !setup && !dynamic && !compat)
@@ -96,7 +102,7 @@ function supportedApps() {
   if (projectRoutes) return ['vue', 'solid', 'astro'];
   if (routes) return routed;
   if (scoped || mode === '--component-batch') return ['vue', 'svelte', 'astro'];
-  if (mode === '--island-styles')
+  if (lifecycle || mode === '--island-styles')
     return ['astro-react', 'astro-vue', 'astro-svelte', 'astro-solid'];
   if (mode === '--const-rows') return ['react', ...templates];
   if (mode === '--rows') return ['react', 'astro', 'solid'];
@@ -136,7 +142,7 @@ function variants(app) {
 
 function dashboardCheck(project) {
   if (routes) return checkRoutes;
-  if (mode === '--island-styles') return checkIslandStyles;
+  if (lifecycle || mode === '--island-styles') return checkIslandStyles;
   if (project.island) return checkIslands;
   if (upstream) return checkUpstream;
   if (scoped) return checkComponentStyles;
