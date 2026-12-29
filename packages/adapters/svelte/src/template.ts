@@ -329,3 +329,14 @@ export function setSvelteTextAt(
   });
   return replace(code, literals[0].start, literals[0].end, lead + escape(text) + trail);
 }
+
+export function svelteStyleBlocks(code: string) {
+  const { css } = parseTemplate(code);
+  if (!css) return [];
+  const { start, end, styles } = css.content;
+  if (!/^<style(?:\s+lang\s*=\s*(?:"css"|'css'))?\s*>$/.test(code.slice(css.start, start)))
+    return [];
+  if (!styles.trim() || code.slice(start, end) !== styles || !code.startsWith('</style>', end))
+    return [];
+  return [{ start, end, index: 0 }];
+}

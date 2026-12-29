@@ -16,3 +16,5 @@ export {
   editSvelteStyleAt,
   setSvelteTextAt,
 } from './template.js';
+
+export { svelteStyleBlocks } from './template.js';

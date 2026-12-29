@@ -14,3 +14,5 @@ export {
 } from './template.js';
 
 export { analyzeAstro, astroStructurePath, astroPositions, inAstroExpression } from './source.js';
+
+export { astroStyleBlocks } from './source.js';

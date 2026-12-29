@@ -281,3 +281,24 @@ export function vueRow(code: string, line: number, column: number, key: string) 
 }
 
 export const editVueRow = createRowWriter(vueRow, replace);
+
+export function vueStyleBlocks(code: string) {
+  const { descriptor, errors } = parse(code, { sourceMap: false, ignoreEmpty: false });
+  // Empty styles are normally dropped by the SFC compiler, shifting later indexes.
+  if (errors.length || descriptor.styles.some((block) => !block.content.trim())) return [];
+  return descriptor.styles.flatMap((block, index) => {
+    if (!block.scoped) return [];
+    const start = block.loc.start.offset;
+    const end = block.loc.end.offset;
+    // The SFC descriptor omits bound attributes, so check the actual opening tag.
+    const opening = code.slice(code.lastIndexOf('<', start - 1), start);
+    if (
+      !/^<style(?:\s+lang\s*=\s*(?:"css"|'css'))?\s+scoped(?:\s+lang\s*=\s*(?:"css"|'css'))?\s*>$/.test(
+        opening,
+      )
+    )
+      return [];
+    if (!code.startsWith('</style>', end) || code.slice(start, end) !== block.content) return [];
+    return [{ start, end, index }];
+  });
+}

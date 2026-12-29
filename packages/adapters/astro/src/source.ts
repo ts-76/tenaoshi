@@ -115,3 +115,40 @@ export function inAstroExpression(code: string, line: number, column: number) {
   if (!target) unsupported();
   return target.shared;
 }
+
+export function astroStyleBlocks(code: string) {
+  const compiler: typeof import('@astrojs/compiler/sync') = require('@astrojs/compiler/sync');
+  const { ast, diagnostics } = compiler.parse(code, { position: true });
+  if (diagnostics.some((d) => d.severity === 1)) return [];
+  const offset = sourceOffsets(code);
+  const blocks: { start: number; end: number; index: number }[] = [];
+
+  function visit(node: Child, allowed: boolean) {
+    if (!('children' in node)) return;
+    if (node.type !== 'element' || node.name !== 'style') {
+      const nested = allowed && node.type === 'element' && !['template', 'svg'].includes(node.name);
+      for (const child of node.children) visit(child, nested);
+      return;
+    }
+    // Astro omits inline and empty styles, including comment-only blocks.
+    // Reject the file if a generated index might address a different block.
+    const text = node.children[0];
+    if (!allowed || node.children.length !== 1 || text?.type !== 'text') unsupported();
+    const start = offset(text.position?.start.offset);
+    const end = offset(text.position?.end?.offset);
+    const opening = offset(node.position?.start.offset);
+    if (
+      opening < (blocks.at(-1)?.end ?? 0) ||
+      !/^<style(?:\s+lang\s*=\s*(?:"css"|'css'))?\s*>$/.test(code.slice(opening, start)) ||
+      !text.value.replace(/\/\*[\s\S]*?\*\//g, '').trim() ||
+      code.slice(start, end) !== text.value ||
+      !code.startsWith('</style>', end) ||
+      offset(node.position?.end?.offset) !== end + '</style>'.length
+    )
+      unsupported();
+    blocks.push({ start, end, index: blocks.length });
+  }
+
+  for (const node of ast.children) visit(node, true);
+  return blocks;
+}
