@@ -508,3 +508,26 @@ test('Svelte scopes edits away from state, blocks, snippets and directives', asy
     '<section class:',
   ]);
 });
+
+test('Astro preserves frontmatter, scripts and component boundaries around a static subtree', async () => {
+  const source = [
+    '---',
+    'import Card from "./Card.jsx";',
+    'const items = ["日本😀"];',
+    '---',
+    '<!doctype html><html><head><title>ページ</title></head><body>',
+    '<main><aside>😀</aside>' + staticHeader + '<footer>End</footer>',
+    '{items.map(item => <div id="row">{item}</div>)}',
+    '<Card client:load><div id="component"></div></Card>',
+    '<slot><div id="slot"></div></slot>',
+    '<section class:list={items}></section></main>',
+    '<script>const sample = "<header></header>";</script></body></html>',
+  ].join('\r\n');
+  await checkStaticRegion('Mixed.astro', source, [
+    '<main>',
+    '<div id="row"',
+    '<div id="component"',
+    '<div id="slot"',
+    '<section class:',
+  ]);
+});

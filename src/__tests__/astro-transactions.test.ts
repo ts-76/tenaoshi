@@ -266,3 +266,20 @@ test('preserves template coordinates with CRLF, tabs and astral characters', () 
   expect(readAstroClassAt(code, 1, code.indexOf('<span') + 1)).toBeNull();
   expect(setAstroClassAt(code, 2, 4, 'new')).toBe(code.replace('"old"', '"new"'));
 });
+
+test('Astro stamps only actual tags and keeps one bridge after frontmatter', async () => {
+  const { tenaoshiSourceStamping } = await import('../../packages/vite-plugin/src/index.js');
+  const plugin = tenaoshiSourceStamping({ editor: false }) as any;
+  await plugin.configResolved({ command: 'serve', root: '/project' });
+  const render = (code: string, suffix = '') =>
+    plugin.transform.handler(code, '/project/src/pages/index.astro' + suffix);
+  const header = '---\nconst fake = "<head><p>😀</p></head>";\n---\n';
+  const raw = '<main>日本😀<b>Here</b>{"<span>fake</span>"}<Counter client:load /></main>';
+  const result = render(header + raw).code;
+  expect(result.startsWith(header + '<script is:inline>')).toBe(true);
+  expect(result).toContain('<b data-source="src/pages/index.astro:4:11"');
+  expect(result).toContain('{"<span>fake</span>"}<Counter client:load />');
+  expect(render(result).code).toBe(result);
+  for (const suffix of ['?astro&type=style&index=0', '?astro&type=script&index=0'])
+    expect(render(raw, suffix)).toBeNull();
+});
