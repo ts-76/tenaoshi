@@ -5,6 +5,12 @@ import {
   motionPresets,
   writeTailwindMotion,
 } from './tailwind-motion.js';
+import {
+  componentFile,
+  inspectComponentRule,
+  transformComponentRules,
+  type ComponentRule,
+} from './component-style-rules.js';
 import { inspectMotion, writeMotion } from './css-motion.js';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -861,7 +867,12 @@ export class MutationService {
     });
   }
 
-  inspectCssRule(file: string, target: CssRuleTarget) {
+  inspectCssRule(file: string, target: ComponentRule) {
+    if (target.componentStyle !== undefined) {
+      return this.inspectSource(file, componentFile, (code, digest, canonical) =>
+        inspectComponentRule(canonical, code, digest, target),
+      );
+    }
     if (/\.sass$/i.test(file)) parseStylesheet('', file);
     return this.inspectSource(file, editableStylesheet, (code, _digest, canonical) => {
       this.assertAuthoredStylesheet(canonical);
@@ -1188,6 +1199,10 @@ export class MutationService {
         }
         const sources: Omit<StyleSources, 'digest'> = {
           capabilities,
+          ...(componentFile.test(canonical) &&
+            !capabilities.blocked.style && {
+              componentStyle: { file: canonical, line, column, tag },
+            }),
           tailwind: {
             available,
             version: theme.version,
@@ -1643,7 +1658,25 @@ export class MutationService {
           throw Error('The animation definition exceeds the source limit.');
         continue;
       }
+      if (
+        componentFile.test(buffer.file) &&
+        edits.some((edit) => edit.change.type === 'css-rule')
+      ) {
+        if (edits.some((edit) => edit.change.type !== 'css-rule'))
+          throw new Error(
+            'UNSUPPORTED_OPERATION: Review component CSS separately from markup edits.',
+          );
+        buffer.after = transformComponentRules(
+          buffer.file,
+          buffer.before,
+          edits[0].expectedDigest,
+          edits.map((edit) => edit.change.value),
+        );
+        continue;
+      }
       if (styleSheet) {
+        if (edits.some((edit) => edit.change?.value?.componentStyle !== undefined))
+          throw new Error('INVALID_TARGET: Component rules require a component file.');
         if (!edits.length) continue;
         if (edits.length === 1 && edits[0].change?.type === 'css-motion') {
           this.assertWritableStylesheet(buffer.file);

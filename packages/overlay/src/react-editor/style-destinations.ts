@@ -735,6 +735,11 @@ export function destinationReadOnly(
   if (!destination) return 'Choose an available editing source.';
   if (destination.kind === 'css') {
     const { rule, source } = destination.destination;
+    if (
+      source.componentStyle &&
+      !Object.hasOwn(source.declarations, destination.declaration ?? camelToKebab(property))
+    )
+      return 'Choose a property already declared in this component style.';
     if (state && destination.appliedState !== state && !targetsState(rule.selector, state))
       return 'No authored :' + state + ' rule is available for this source.';
     if (!state && selectorStates(rule.selector).length)
@@ -759,6 +764,55 @@ function sameFile(left: string, right: string) {
   const a = left.replaceAll('\\', '/'),
     b = right.replaceAll('\\', '/');
   return a === b || a.endsWith('/' + b) || b.endsWith('/' + a);
+}
+
+// Map only the single scoped selector forms emitted by the dashboard's
+// Vite integrations. An unrelated sheet with the same class is not a match.
+function componentRule(rule: InspectorRule, sources?: StyleSources): InspectorRule | undefined {
+  const origin = sources?.componentStyle;
+  if (
+    !sources ||
+    !origin ||
+    !rule.componentId ||
+    rule.media !== null ||
+    rule.container ||
+    rule.file !== origin.file.replaceAll('\\', '/') ||
+    !rule.componentId.startsWith(rule.file + '?')
+  )
+    return;
+  const query = rule.componentId.slice(rule.file.length + 1);
+  const vue = /^vue&type=style&index=(\d+)&scoped=([a-f0-9]+)&lang\.css$/.exec(query);
+  const astro = /^astro&type=style&index=(\d+)&lang\.css$/.exec(query);
+  let selector;
+  let index = 0;
+  if (rule.file.endsWith('.vue') && vue) {
+    const scope = '[data-v-' + vue[2] + ']';
+    if (!rule.selector.endsWith(scope)) return;
+    selector = rule.selector.slice(0, -scope.length);
+    index = Number(vue[1]);
+  } else if (rule.file.endsWith('.svelte') && query === 'svelte&type=style&lang.css') {
+    selector = rule.selector.match(/^(.+)\.s-[\w-]+$/)?.[1];
+  } else if (rule.file.endsWith('.astro') && astro) {
+    selector = rule.selector.match(/^(.+)\[data-astro-cid-[\w-]+\]$/)?.[1];
+    index = Number(astro[1]);
+  }
+  if (
+    !selector ||
+    !/^(?:[a-z][\w-]*|\.[A-Za-z_][\w-]*)$/.test(selector) ||
+    (selector !== origin.tag && !sources.staticClasses?.some((name) => selector === '.' + name))
+  )
+    return;
+  return {
+    ...rule,
+    selector,
+    compiled: { file: rule.file, selector: rule.selector, media: null },
+    componentStyle: {
+      index,
+      line: origin.line,
+      column: origin.column,
+      expectedDigest: sources.digest,
+    },
+  };
 }
 
 /** Expose authored module targets while retaining unmatched compiled rules for cascade checks. */
@@ -812,6 +866,11 @@ export function authoredCssRules(
     if (rule.generated || isGeneratedStylesheet(rule.file)) continue;
     if (rule.cascadeOnly) {
       result.push({ rule, cascadeOnly: true });
+      continue;
+    }
+    if (rule.componentId) {
+      const mapped = componentRule(rule, sources);
+      result.push(mapped ? { rule: mapped } : { rule, cascadeOnly: true });
       continue;
     }
     if (!isModule(rule.file)) {

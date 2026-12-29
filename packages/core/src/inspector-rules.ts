@@ -1,6 +1,9 @@
 /** Matched, workspace-addressable CSS rules. The server rechecks file identity and selector. */
 export interface InspectorRule {
   file: string;
+  /** Raw Vite id for a compiled component stylesheet, never a CSS output path. */
+  componentId?: string;
+  componentStyle?: { index: number; line: number; column: number; expectedDigest: string };
   selector: string;
   compiled?: { file: string; selector: string; media: string | null };
   media: string | null;
@@ -344,6 +347,17 @@ export function inspectorRules(
     }
     try {
       const rules = sheet.cssRules;
+      if (viteId && viteId.length <= 2048 && /\.(?:vue|svelte|astro)\?/.test(viteId)) {
+        // Preserve the dev query separately so a virtual lang.css module never
+        // becomes a destination for a new global rule.
+        const source = viteId.slice(0, viteId.indexOf('?'));
+        const first = result.length;
+        add(rules, source, null, undefined);
+        for (let i = first; i < result.length; i++) {
+          if (result[i].file === source) result[i].componentId = viteId;
+        }
+        continue;
+      }
       // Inline and constructed stylesheets can override workspace CSS, but
       // must never appear as writable files or contribute to the source menu.
       if (!/\.(?:css|scss)$/i.test(file) || file.length > 2048) {

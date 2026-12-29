@@ -197,6 +197,7 @@ export function canInsert(snapshot: EditorSnapshot) {
 }
 
 export interface InspectorSource {
+  componentStyle?: InspectorRule['componentStyle'];
   file: string;
   digest: string;
   declarations: Record<string, string>;

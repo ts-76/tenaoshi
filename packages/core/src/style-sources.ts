@@ -161,6 +161,7 @@ export function blockedSource(
 }
 
 export interface StyleSources {
+  componentStyle?: { file: string; line: number; column: number; tag: string };
   capabilities?: SourceCapabilities;
   /** Content digest of the JSX file the sources were read from. */
   digest: string;

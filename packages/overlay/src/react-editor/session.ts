@@ -2641,7 +2641,17 @@ export function createEditorSession(
       expectedDigest: source.digest,
       line: 1,
       column: 1,
-      change: { type: 'css-rule', value: { selector, media, property, value, ...options } },
+      change: {
+        type: 'css-rule',
+        value: {
+          selector,
+          media,
+          property,
+          value,
+          ...options,
+          ...(source.componentStyle && { componentStyle: source.componentStyle }),
+        },
+      },
     };
   }
 

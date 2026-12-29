@@ -4,6 +4,7 @@ import {
   type AppendModuleClassChange,
   type CvaEditTarget,
   type HistoryReceipt,
+  type InspectorRule,
   type SourcePreviewFile,
   type StylexChange,
   type StyleState,
@@ -38,6 +39,7 @@ export interface StagedEdit {
     | {
         type: 'css-rule';
         value: {
+          componentStyle?: InspectorRule['componentStyle'];
           selector: string;
           media: string | null;
           property: string;
