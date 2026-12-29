@@ -26,8 +26,8 @@ export const japanese: Readonly<Record<string, string>> = {
     'コンポーネント内のスタイルですでに指定されているプロパティを選択してください。',
   'Only a dedicated external CSS width is editable for this slot.':
     'このスロットでは、対象要素だけに使う外部 CSS のルールを選択すると、指定済みの幅を編集できます。',
-  'With a dynamic color, only an existing external CSS width is editable.':
-    '色が動的な場合は、外部 CSS にすでにある幅だけを編集できます。',
+  'With a dynamic color, choose an existing external CSS width or height.':
+    '色が動的な場合は、外部 CSS にすでにある幅または高さを選択してください。',
   'Preserve the dynamic Vue binding in source.':
     'Vue の動的バインディングは原本で編集してください。',
   'Preserve the dynamic Svelte style directive in source.':

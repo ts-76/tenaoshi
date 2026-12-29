@@ -242,7 +242,17 @@ export function vueStyleBinding(code: string, line: number, column: number): str
   if (!node || node.tagType !== 0) return;
   let binding: string | undefined;
   for (const prop of node.props) {
-    if (prop.type === 6 && prop.name === 'class') continue;
+    if (prop.type === 6 && /^(?:class|id|title|role|(?:data|aria)-[\w-]+)$/.test(prop.name))
+      continue;
+    // readVueClass separately checks every candidate and rejects computed keys.
+    if (
+      prop.type === 7 &&
+      prop.name === 'bind' &&
+      prop.arg?.isStatic &&
+      prop.arg.content === 'class' &&
+      !prop.modifiers.length
+    )
+      continue;
     if (
       binding !== undefined ||
       prop.type !== 7 ||

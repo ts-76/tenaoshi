@@ -377,7 +377,14 @@ export function svelteStyleBinding(code: string, line: number, column: number): 
   if (!node) return;
   let binding: string | undefined;
   for (const attr of node.attributes) {
-    if (attr.type === 'Attribute' && attr.name === 'class') continue;
+    if (attr.type === 'ClassDirective') continue;
+    if (
+      attr.type === 'Attribute' &&
+      /^(?:class|id|title|role|(?:data|aria)-[\w-]+)$/.test(attr.name) &&
+      Array.isArray(attr.value) &&
+      attr.value.every((item: any) => item.type === 'Text')
+    )
+      continue;
     if (
       binding !== undefined ||
       attr.type !== 'StyleDirective' ||

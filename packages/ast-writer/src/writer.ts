@@ -1231,6 +1231,7 @@ export function inspectJsxClasses(
   let directChild = false;
   let solidStaticStructure = false;
   let solidStyle: string | undefined;
+  const dynamicClasses = new Set<string>();
   let mixed: ReturnType<typeof solidLiteral>;
   let textEditable = false;
   const imports = ast.program.body.flatMap((node) => {
@@ -1283,7 +1284,7 @@ export function inspectJsxClasses(
           !!mixed ||
           (hasWholeLiteralText(element.node) && (attribute !== 'class' || solidOwnText(path.node)));
         if (attribute === 'class') {
-          solidStyle = solidStyleBinding(code, path.node);
+          solidStyle = solidStyleBinding(code, path.node, dynamicClasses);
           const root = solidStructureRoot(element);
           solidStaticStructure = !!root;
           directChild = !!root && root !== element.node;
@@ -1319,7 +1320,7 @@ export function inspectJsxClasses(
     classEditable,
     directChild,
     ...(attribute === 'class' && { solidStaticStructure }),
-    ...(solidStyle && { solidStyle }),
+    ...(solidStyle && { solidStyle, dynamicClasses: [...dynamicClasses] }),
     textEditable,
     ...mixed,
   };

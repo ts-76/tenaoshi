@@ -157,7 +157,7 @@ function staticAttribute(
       directives.length === 1 &&
       raw?.startsWith('class:list={') &&
       raw.endsWith('}') &&
-      tag.attributes.every((attr) => attr === directive || !attr.dynamic)
+      tag.attributes.every((attr) => attr === directive || !attr.dynamic || attr.name === 'style')
         ? classBindingKeys(raw.slice('class:list={'.length, -1))
         : undefined;
     if (
@@ -241,7 +241,8 @@ export function astroStyleBinding(code: string, line: number, column: number): s
   if (!tag || tag.spread) return;
   let binding: string | undefined;
   for (const attr of tag.attributes) {
-    if (attr.name === 'class' && !attr.dynamic) continue;
+    if (attr.name === 'class:list') continue;
+    if (!attr.dynamic && /^(?:class|id|title|role|(?:data|aria)-[\w-]+)$/.test(attr.name)) continue;
     if (binding !== undefined || attr.name !== 'style' || !attr.dynamic) return;
     const raw = code.slice(attr.start, attr.end);
     if (!raw.startsWith('style={') || !raw.endsWith('}')) return;

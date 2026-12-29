@@ -65,12 +65,30 @@ export function solidLiteral(node: t.JSXElement, scope: NodePath['scope']) {
   };
 }
 
-export function solidStyleBinding(code: string, opening: t.JSXOpeningElement) {
-  if (opening.attributes.length !== 2) return;
+export function solidStyleBinding(
+  code: string,
+  opening: t.JSXOpeningElement,
+  reserved: Set<string>,
+) {
+  let literal: string | undefined;
+  let dynamic: string[] | undefined;
   let binding: string | undefined;
   for (const attr of opening.attributes) {
     if (!t.isJSXAttribute(attr) || !t.isJSXIdentifier(attr.name)) return;
-    if (attr.name.name === 'class' && t.isStringLiteral(attr.value)) continue;
+    if (
+      /^(?:id|title|role|(?:data|aria)-[\w-]+)$/.test(attr.name.name) &&
+      t.isStringLiteral(attr.value)
+    )
+      continue;
+    if (attr.name.name === 'class' && t.isStringLiteral(attr.value) && literal === undefined) {
+      literal = attr.value.value;
+      continue;
+    }
+    if (attr.name.name === 'classList' && !dynamic && t.isJSXExpressionContainer(attr.value)) {
+      dynamic = classBindingKeys(attr.value.expression);
+      if (!independentClassTokens(literal, dynamic, reserved)) return;
+      continue;
+    }
     if (
       attr.name.name !== 'style' ||
       binding !== undefined ||
@@ -79,7 +97,7 @@ export function solidStyleBinding(code: string, opening: t.JSXOpeningElement) {
       return;
     binding = code.slice(attr.value.expression.start!, attr.value.expression.end!);
   }
-  return binding;
+  return literal ? binding : undefined;
 }
 
 export function solidStaticClass(

@@ -165,6 +165,7 @@ export function sourceWriterFor(
           ),
         staticClasses: [...staticClasses],
         usedClasses,
+        dynamicClasses: [...reserved],
         tag,
         component: '',
         imports: [],
@@ -222,9 +223,9 @@ export function sourceCapabilities(
     if (!info.solidStaticStructure) blocked.insert = reason;
     if (!info.directChild) blocked.delete = blocked.move = reason;
   }
-  const dynamicColor = info.dynamicColor && info.staticClasses.length === 1 && !!blocked.style;
+  const dynamicColor = info.dynamicColor && info.staticClasses.length > 0 && !!blocked.style;
   if (dynamicColor)
-    blocked.style = 'With a dynamic color, only an existing external CSS width is editable.';
+    blocked.style = 'With a dynamic color, choose an existing external CSS width or height.';
   return {
     scope: 'single',
     blocked,

@@ -50,7 +50,7 @@ export function verifyExternalWidthRule(
     !file.endsWith('.css') ||
     file.endsWith('.module.css') ||
     change.media !== null ||
-    change.property !== 'width' ||
+    (change.property !== 'width' && (slot || change.property !== 'height')) ||
     typeof change.value !== 'string' ||
     !/^\.[a-zA-Z_][\w-]*$/.test(change.selector) ||
     Object.keys(change).some(
@@ -60,7 +60,7 @@ export function verifyExternalWidthRule(
         ),
     )
   )
-    throw new Error('UNSUPPORTED_OPERATION: Choose one existing external CSS width.');
+    throw new Error('UNSUPPORTED_OPERATION: Choose one existing external CSS dimension.');
   const sources = inspect(ref.file, ref);
   const { declarations } = inspectCssRule(css, change, file);
   if (
@@ -70,8 +70,19 @@ export function verifyExternalWidthRule(
         !sources.dedicatedClasses?.includes(change.selector.slice(1))
       : !sources.capabilities?.dynamicColor) ||
     !sources.staticClasses.includes(change.selector.slice(1)) ||
-    !Object.hasOwn(declarations, 'width') ||
-    ['all', 'inline-size', 'block-size'].some((key) => Object.hasOwn(declarations, key))
+    sources.capabilities?.conflictingDimensions?.includes(change.property) ||
+    !Object.hasOwn(declarations, change.property) ||
+    [
+      'min-' + change.property,
+      'max-' + change.property,
+      'all',
+      'inline-size',
+      'block-size',
+      'min-inline-size',
+      'max-inline-size',
+      'min-block-size',
+      'max-block-size',
+    ].some((key) => Object.hasOwn(declarations, key))
   )
     throw new Error('UNSUPPORTED_OPERATION: The source or CSS destination changed.');
 }

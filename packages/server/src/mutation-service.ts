@@ -1155,6 +1155,59 @@ export class MutationService {
     };
   }
 
+  // Disabled class tokens do not appear in the live cascade. Check local
+  // author styles too. An incomplete scan cannot grant the exception.
+  private inactiveConflicts(names: string[]) {
+    const both = ['width', 'height'];
+    const pending = [this.projectRoot];
+    const blocked = new Set<string>();
+    let budget = 16 * 1024 * 1024;
+    try {
+      while (pending.length) {
+        const dir = pending.pop()!;
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          const file = path.join(dir, entry.name);
+          if (
+            entry.name.startsWith('.') ||
+            entry.name === 'node_modules' ||
+            isGeneratedStylesheet(path.relative(this.projectRoot, file) + '/source.css')
+          )
+            continue;
+          if (entry.isSymbolicLink()) return both;
+          if (entry.isDirectory()) {
+            pending.push(file);
+            continue;
+          }
+          if (!entry.isFile() || !/\.(?:css|scss|less|sass|vue|svelte|astro)$/i.test(file))
+            continue;
+          budget -= fs.statSync(file).size;
+          if (budget < 0) return both;
+          const source = fs.readFileSync(file, 'utf8');
+          if (!names.some((n) => source.includes('.' + n)) && !source.includes('\\')) continue;
+          if (!file.endsWith('.css')) {
+            if (/<style\b/i.test(source) || !componentFile.test(file)) return both;
+            continue;
+          }
+          parseStylesheet(source, file).walkRules((rule) => {
+            if (
+              !rule.selector.includes('\\') &&
+              !names.some((n) => rule.selector.includes('.' + n))
+            )
+              return;
+            rule.walkDecls(({ prop }) => {
+              if (/^(?:all|(?:min-|max-)?(?:inline|block)-size)$/i.test(prop))
+                both.forEach((k) => blocked.add(k));
+              for (const k of both) if (prop.toLowerCase().endsWith(k)) blocked.add(k);
+            });
+          });
+        }
+      }
+    } catch {
+      return both;
+    }
+    return [...blocked];
+  }
+
   private astroSlot(file: string, code: string, line: number, column: number) {
     if (
       !/^src\/pages\/[\w-]+\.astro$/.test(
@@ -1266,6 +1319,8 @@ export class MutationService {
             }
           }
         }
+        if (capabilities.dynamicColor && info.dynamicClasses?.length)
+          capabilities.conflictingDimensions = this.inactiveConflicts(info.dynamicClasses);
         if (slot) {
           capabilities.astroSlot = slot;
           capabilities.blocked.style = capabilities.blocked.class =
@@ -1776,7 +1831,7 @@ export class MutationService {
           const change = edit.change.value;
           if (change?.dynamicColor === undefined && change?.astroSlot === undefined) continue;
           if (operations.length !== 1)
-            throw new Error('UNSUPPORTED_OPERATION: Review this width separately.');
+            throw new Error('UNSUPPORTED_OPERATION: Review this dimension separately.');
           const verify = () =>
             verifyExternalWidthRule(change, buffer.before, buffer.file, (file, target) =>
               this.inspectStyleSources(file, target),
