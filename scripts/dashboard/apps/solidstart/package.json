@@ -1,0 +1,11 @@
+{
+  "name": "studio-solidstart",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@solidjs/router": "1.0.3",
+    "@solidjs/start": "2.2.6",
+    "solid-js": "1.9.21",
+    "vite": "8.4.6"
+  }
+}
