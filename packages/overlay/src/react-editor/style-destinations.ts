@@ -807,6 +807,7 @@ function componentRule(rule: InspectorRule, sources?: StyleSources): InspectorRu
     selector,
     compiled: { file: rule.file, selector: rule.selector, media: null },
     componentStyle: {
+      file: origin.file,
       index,
       line: origin.line,
       column: origin.column,

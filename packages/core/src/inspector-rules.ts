@@ -3,7 +3,13 @@ export interface InspectorRule {
   file: string;
   /** Raw Vite id for a compiled component stylesheet, never a CSS output path. */
   componentId?: string;
-  componentStyle?: { index: number; line: number; column: number; expectedDigest: string };
+  componentStyle?: {
+    file: string;
+    index: number;
+    line: number;
+    column: number;
+    expectedDigest: string;
+  };
   selector: string;
   compiled?: { file: string; selector: string; media: string | null };
   media: string | null;

@@ -1,6 +1,11 @@
 import { indexSourceLines, type InspectorRule } from '@tenaoshi/core';
 import { componentStyleBlocks } from './component-style-blocks.js';
-import { inspectCssRule, transformCssRules, type CssRuleTarget } from './css-rule-mutations.js';
+import {
+  inspectCssRule,
+  parseStylesheet,
+  transformCssRules,
+  type CssRuleTarget,
+} from './css-rule-mutations.js';
 import { sourceWriterFor } from './source-writer.js';
 
 export const componentFile = /\.(?:vue|svelte|astro)$/i;
@@ -11,6 +16,7 @@ function locate(file: string, code: string, digest: string, target: ComponentRul
   if (
     !componentFile.test(file) ||
     !ref ||
+    ref.file !== file ||
     ref.expectedDigest !== digest ||
     !Number.isInteger(ref.index) ||
     !Number.isInteger(ref.line) ||
@@ -20,8 +26,17 @@ function locate(file: string, code: string, digest: string, target: ComponentRul
     !/^(?:[a-z][\w-]*|\.[A-Za-z_][\w-]*)$/.test(target.selector)
   )
     throw new Error('INVALID_TARGET: Choose an existing component rule on the current element.');
-  const block = componentStyleBlocks(file, code).find((item) => item.index === ref.index);
+  const blocks = componentStyleBlocks(file, code);
+  const block = blocks.find((item) => item.index === ref.index);
   if (!block) throw new Error('UNSUPPORTED_OPERATION: Choose a plain scoped CSS block.');
+  // The menu identifies a rule by file, selector and media. Two scoped
+  // blocks with the same selector would produce the same menu entry.
+  for (const other of blocks) {
+    if (other.index === block.index) continue;
+    const root = parseStylesheet(code.slice(other.start, other.end), 'style.css');
+    if (root.nodes.some((node) => node.type === 'rule' && node.selectors.includes(target.selector)))
+      throw new Error('AMBIGUOUS_TARGET: The selector occurs in multiple component style blocks.');
+  }
   const writer = sourceWriterFor(file);
   const info = writer.inspectClasses(code, ref.line, ref.column);
   if (
@@ -64,6 +79,7 @@ export function transformComponentRules(
     const ref = change.componentStyle;
     if (
       !ref ||
+      ref.file !== file ||
       ref.index !== block.index ||
       ref.expectedDigest !== digest ||
       ref.line !== source.componentStyle.line ||
