@@ -32,15 +32,15 @@ on all six source formats. Its transform checks do not run the six framework dev
 | Setup                                                 | Stamp and select         | Text       | Class and style                | Structure            | Preview update                        | Undo       |
 | ----------------------------------------------------- | ------------------------ | ---------- | ------------------------------ | -------------------- | ------------------------------------- | ---------- |
 | `react` 19.3.1                                        | Heading                  | Save       | Generated `className` + CSS    | Insert span          | Yes                                   | Both edits |
-| `vue` 3.5.48, plugin 5.2.4                            | Heading and shared row   | Static     | New class + CSS width          | Static insertion     | Selection restored in mixed SFC       | All edits  |
-| `svelte` 5.57.2, plugin 5.1.1                         | Heading and shared row   | Static     | New class + CSS width          | Static insertion     | Selection restored in mixed component | All edits  |
-| `astro` 7.5.1                                         | Heading                  | Static     | New class + CSS width          | Static insertion     | Yes                                   | All edits  |
-| `astro-react` 7.5.1, integration 7.1.11, React 19.3.1 | Host and hydrated button | Both files | Host class + CSS width         | Host only            | Host and Island                       | All edits  |
+| `vue` 3.5.48, plugin 5.2.4                            | Heading and shared row   | Static     | New class + CSS width          | Static subtree edits | Selection restored in mixed SFC       | All edits  |
+| `svelte` 5.57.2, plugin 5.1.1                         | Heading and shared row   | Static     | New class + CSS width          | Static subtree edits | Selection restored in mixed component | All edits  |
+| `astro` 7.5.1                                         | Heading                  | Static     | New class + CSS width          | Static subtree edits | Yes                                   | All edits  |
+| `astro-react` 7.5.1, integration 7.1.11, React 19.3.1 | Host and hydrated button | Both files | Host class + CSS width         | Static host subtree  | Host and Island                       | All edits  |
 | `solid` 1.9.21, plugin 2.11.17                        | Heading and shared row   | Static     | Generated `class` + width edit | Static in-flow edits | JSX and TSX                           | All edits  |
 | `solidstart` 2.2.6, Solid 1.9.21, Vite 8.4.6          | Board and details route  | Static     | Generated `class` + width edit | Static in-flow edits | SSR and client navigation             | All edits  |
-| `html`                                                | Heading                  | Static     | New class + CSS width          | Refused on this page | Text and styles                       | All edits  |
+| `html`                                                | Heading                  | Static     | New class + CSS width          | Static header        | Yes                                   | All edits  |
 | `next` 16.5.1 App Router, React 19.3.1                | Client and Server        | Both       | Generated `className` + width  | Insert span          | webpack and Turbopack                 | All edits  |
-| `nuxt` 4.7.1, Vue 3.5.48, Vite 8.4.6, Nitro 2.14.0    | Three roots              | Static     | Browser unverified             | Static insertion     | SSR, hydration and routing            | Both edits |
+| `nuxt` 4.7.1, Vue 3.5.48, Vite 8.4.6, Nitro 2.14.0    | Three roots              | Static     | New class + CSS on both routes | Static insertion     | SSR, hydration and routing            | All edits  |
 | `sveltekit` 2.70.4, Svelte 5.57.2, Vite 7.3.8         | Layout and two pages     | Static     | Plain CSS width                | Static insertion     | SSR, hydration and routing            | All edits  |
 
 Run `vp run test:dashboard vue svelte astro astro-react html` to check static heading styles.
@@ -67,16 +67,46 @@ A `configured` diagnosis alone says nothing about editability.
   button alongside a static header and a mapped list. The test clicks the hydrated button,
   checks a single bridge and compares changes to `src/pages/index.astro` and `src/Favorite.jsx`
   separately. Other Island runtimes and hydration directives are unverified.
-- Run `vp run test:dashboard html`. The table and script allow a heading edit but rule out
-  structural changes on this page. The runner checks the refusal, files and disabled Undo.
+- Run `vp run test:dashboard vue svelte astro astro-react html` for the
+  [Layers checks](../scripts/dashboard/template-structure.mjs). Move the heading up
+  with Alt+ArrowUp, insert a frame, drag the heading inside it and delete the heading.
+  The test compares DOM order, the selected layer and exact files, then undoes all four
+  steps. Deleting the header root is blocked. In mixed components, the Astro page
+  with a React Island and the HTML document, dragging into the stats section is
+  also refused. The HTML page allows editing the header while refusing insertion
+  into the main element containing the table. Refusals leave Undo disabled.
 
 ## Separate editor and SSR
 
 Run `vp run test:dashboard next nuxt sveltekit solidstart`. The CLI runs at the app root and proxies a local preview on a separate origin. See the [setup guide](INSTALL.md#nuxt-and-sveltekit) for the hooks.
 
 - **Next.js** runs the same dashboard with `--webpack` and `--turbopack`. The runner checks both bundler banners, the Client Component and the Server Component reached through `Link`, original coordinates and digests, CSS, Undo and an external change during review. It builds both routes with Turbopack and checks their production HTML. A separate webpack pass checks a stylesheet imported only by the page.
-- **Nuxt** uses the Vite builder and Nitro with default `app/`, explicit `src/` and `.`. Each variant keeps a duplicate `Overview.vue` at the root, waits for `app:mounted` and checks the exact source after editing and Undo. The separate details page must open without a document reload.
+- **Nuxt** uses the Vite builder and Nitro. The [route checks](#nuxt-471) cover three source directories.
 - **SvelteKit** uses `@sveltejs/vite-plugin-svelte` 6.2.4. A layout and two pages render identical headings. The runner checks which file changes, verifies one bridge, edits each page's text, CSS width and static children, and checks selection clearing on navigation. Server-only paths and generated directories are also covered in `src/__tests__/host-roots.test.ts`.
+
+### Nuxt 4.7.1
+
+Run `vp run test:dashboard nuxt` to exercise the three configurations in order.
+Use the paths below to check the two files in each initial review.
+
+| Source directory | Board                               | Details                                    |
+| ---------------- | ----------------------------------- | ------------------------------------------ |
+| Default `app/`   | `app/Overview.vue`, `app/style.css` | `app/pages/details.vue`, `app/details.css` |
+| `srcDir: 'src/'` | `src/Overview.vue`, `src/style.css` | `src/pages/details.vue`, `src/details.css` |
+| `srcDir: '.'`    | `src/Overview.vue`, `src/style.css` | `pages/details.vue`, `details.css`         |
+
+1. After `app:mounted`, select the board heading and use Staged mode. Add a class
+   with Width set to 240px. Review both files and apply. Change Width to 315px
+   on the new rule, check the CSS-only diff, apply and undo both changes.
+2. Open **Details** in Preview without a document reload. Switch to Select and
+   repeat the same edits and Undo steps on the details heading.
+3. Stage a new width of 280px on Details. With the review open, navigate back.
+   The selection clears and the diff still names the details files. Change
+   `details.css` externally and verify that approval is blocked. Discard the draft.
+
+The runner compares the original files, including same-name copies and the
+other page’s styles, and checks hashes of generated JS, TS, CSS and Vue files
+under `.nuxt` throughout the edits.
 
 ### SolidStart 2.2.6
 

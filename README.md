@@ -52,9 +52,9 @@ If a layer moves deeper than the Layers panel can display, **Hide** clears so yo
 | React JSX/TSX                           | Yes                               | Yes                                   |
 | Solid JSX/TSX                           | Static `class` and literal text   | Normal flow within one static subtree |
 | Vue, Svelte, Astro                      | Static parts                      | Static subtrees only                  |
-| Plain HTML without a detected framework | Static parts                      | Simple static structure only          |
+| Plain HTML without a detected framework | Static parts                      | Static subtrees only                  |
 
-Vue, Svelte and Astro allow static subtrees alongside scripts and loops. Select an explicitly closed container in Layers and use Frame or Text → **Insert inside**. Move or delete children within the same static tree. HTML requires a simple document. See [supported markup](docs/TEMPLATE-EDITING.md#static-structure-editing) and [dashboard checks](docs/DASHBOARD.md#current-coverage).
+Vue, Svelte and Astro allow static subtrees alongside scripts and loops. Select an explicitly closed container in Layers and use Frame or Text → **Insert inside**. Move or delete children within the same static tree. In HTML, a static header can be edited alongside a table or script when its source nesting matches the parsed document. See [supported markup](docs/TEMPLATE-EDITING.md#static-structure-editing) and [dashboard checks](docs/DASHBOARD.md#current-coverage).
 
 Templates also support drag and resize with eligible Tailwind classes. Use `Shift+A` to add flex auto layout to eligible layers. **Hug** sizes a layer to its contents and **Fill** uses available space where the layout supports it.
 

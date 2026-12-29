@@ -52,9 +52,9 @@ pnpm add -D tenaoshi
 | React JSX/TSX                       | 対応                          | 対応                             |
 | Solid JSX/TSX                       | 静的な `class` と固定テキスト | 同じ静的な範囲内の通常フローのみ |
 | Vue・Svelte・Astro                  | 静的な部分                    | 静的な部分のみ                   |
-| 素の HTML（フレームワーク未検出時） | 静的な部分                    | 単純な静的構造のみ               |
+| 素の HTML（フレームワーク未検出時） | 静的な部分                    | 静的な部分のみ                   |
 
-Vue・Svelte・Astro では、同じファイルにスクリプトや繰り返しがあっても、それらから独立した静的な範囲を編集できます。Layers で明示的な終了タグのあるコンテナを選び、Frame または Text の **Insert inside** で子要素を追加します。移動と削除は同じ静的な範囲内に限ります。HTML は文書全体の構造に制約があります。[形式別の制限](docs/TEMPLATE-EDITING.md#static-structure-editing)・[共通サンプルでの検証範囲](docs/DASHBOARD.md#current-coverage)
+Vue・Svelte・Astro では、同じファイルにスクリプトや繰り返しがあっても、それらから独立した静的な範囲を編集できます。Layers で明示的な終了タグのあるコンテナを選び、Frame または Text の **Insert inside** で子要素を追加します。移動と削除は同じ静的な範囲内に限ります。HTML でも、原本とブラウザーで親子関係が一致すれば、表やスクリプトの隣にある静的なヘッダーを編集できます。[形式別の制限](docs/TEMPLATE-EDITING.md#static-structure-editing)・[共通サンプルでの検証範囲](docs/DASHBOARD.md#current-coverage)
 
 テンプレートでは対応する Tailwind クラスで移動とサイズ変更もできます。対応するレイヤーを選んで `Shift+A` を押すと、Flexbox を使った自動レイアウトを追加できます。**Hug** は内容に合わせて大きさを決め、**Fill** は対応するレイアウトで空き領域を使います。
 

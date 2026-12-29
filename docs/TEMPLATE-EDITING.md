@@ -54,12 +54,12 @@ child. Text inserts `<span>New text</span>`. Delete removes a child and its
 subtree. Drag a layer before or after a sibling or into another supported
 container in the same file. Undo restores the original source, including whitespace.
 
-| Format | Accepted input for structure changes                                                                         |
-| ------ | ------------------------------------------------------------------------------------------------------------ |
-| Vue    | A static subtree in an HTML template, including SFCs with script setup, scoped CSS and dynamic siblings      |
-| Svelte | A static subtree in Svelte 5 markup, including components with script, style and sibling control blocks      |
-| Astro  | A static subtree separate from frontmatter, expressions, slots, scripts and Islands                          |
-| HTML   | One root in a fragment or a simple document body. The optional head can contain a UTF-8 charset and a title. |
+| Format | Accepted input for structure changes                                                                    |
+| ------ | ------------------------------------------------------------------------------------------------------- |
+| Vue    | A static subtree in an HTML template, including SFCs with script setup, scoped CSS and dynamic siblings |
+| Svelte | A static subtree in Svelte 5 markup, including components with script, style and sibling control blocks |
+| Astro  | A static subtree separate from frontmatter, expressions, slots, scripts and Islands                     |
+| HTML   | One static root in a fragment, or a static subtree inside explicitly closed `html` and `body` elements  |
 
 Use explicit closing tags, quoted static attributes and a single tree.
 Containers include `main`, `div`, `section`, `article`, `aside`, `nav`,
@@ -73,12 +73,19 @@ such as `p`, `button`, headings or `span`. For example:
 </main>
 ```
 
-Vue, Svelte and Astro use the largest static subtree around the selected target.
+The editor uses the largest supported static subtree around the selected target.
 The path to that tree must follow native elements with static attributes.
 Moves must stay inside the same tree. The root of a static subtree can
 receive new children but cannot itself be removed or moved. A dynamic
-sibling outside this tree is preserved. HTML requires the entire
-editable template to fit the subset.
+sibling outside this tree is preserved.
+
+In an HTML document, a table or script may sit outside the edited tree.
+For example, a static `header` next to a table can accept a new child even
+when the enclosing `main` cannot. The parser must match the original tag
+ranges, parent path and sibling order. A browser repair that moves content
+out of a table or duplicates a start tag can make the target ambiguous.
+The editor rejects such targets. This check covers the parsed markup and
+cannot predict later DOM changes by page scripts.
 
 Inside the tree, unknown tags, comments, directives,
 expressions, self-closing tags, mixed content and components block structural
@@ -87,8 +94,8 @@ files are outside this scope. A refused edit leaves all files and history untouc
 
 The writer checks source positions against the format adapter, copies original
 source ranges and reparses the result. Tests compare exact diffs, follow nested
-children through moves, and restore the original bytes with Undo. The hosted
-Chromium suite exercises insertion, reordering, deletion and three Undo steps on plain HTML. It also verifies selection, insertion and Undo on a standalone Astro page under `src/pages/`.
+children through moves, and restore the original bytes with Undo. The [dashboard suite](DASHBOARD.md#current-coverage) checks all four
+formats through Layers. The hosted Chromium suite exercises insertion, reordering, deletion and three Undo steps on plain HTML. It also verifies selection, insertion and Undo on a standalone Astro page under `src/pages/`.
 
 ## Read-only quality experiment
 
