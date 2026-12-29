@@ -34,7 +34,12 @@ import { dynamicClassesFixture, checkDynamicClasses } from './dashboard/dynamic-
 import { dynamicStylesFixture, checkDynamicStyles } from './dashboard/dynamic-styles.mjs';
 import { rowsFixture, checkRows, dynamicFixture, checkDynamic } from './dashboard/dynamic.mjs';
 import { installPacked, upstreamFixture, checkUpstream } from './dashboard/upstream.mjs';
-import { islandFixture, checkIslands } from './dashboard/islands.mjs';
+import {
+  islandFixture,
+  checkIslands,
+  islandStylesFixture,
+  checkIslandStyles,
+} from './dashboard/islands.mjs';
 import { configureRoutes, checkRoutes } from './dashboard/roots.mjs';
 const engines = { chromium, firefox, webkit };
 const engine = process.env.TENAOSHI_DASHBOARD_BROWSER ?? 'chromium';
@@ -46,6 +51,7 @@ const upstream = mode === '--upstream';
 const routes = mode === '--base' || mode === '--layout';
 const scoped = mode === '--scoped';
 const dynamic = new Map([
+  ['--island-styles', { fixture: islandStylesFixture, check: checkIslandStyles }],
   ['--rows', { fixture: rowsFixture, check: checkRows }],
   ['--dynamic', { fixture: dynamicFixture, check: checkDynamic }],
   ['--dynamic-classes', { fixture: dynamicClassesFixture, check: checkDynamicClasses }],
@@ -62,6 +68,8 @@ function supportedApps() {
   const templates = ['vue', 'svelte', 'solid', 'astro'];
   if (routes) return routed;
   if (scoped) return ['vue', 'svelte', 'astro'];
+  if (mode === '--island-styles')
+    return ['astro-react', 'astro-vue', 'astro-svelte', 'astro-solid'];
   if (mode === '--rows') return ['react', 'astro', 'solid'];
   if (dynamic || upstream) return templates;
   if (compat) return ['react', ...templates, ...routed];
@@ -94,6 +102,7 @@ function variants(app) {
 
 function dashboardCheck(project) {
   if (routes) return checkRoutes;
+  if (mode === '--island-styles') return checkIslandStyles;
   if (project.island) return checkIslands;
   if (upstream) return checkUpstream;
   if (scoped) return checkComponentStyles;

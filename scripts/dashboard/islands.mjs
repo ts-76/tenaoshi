@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { moveInside } from './layer-actions.mjs';
 import { expect } from 'playwright/test';
 
@@ -81,5 +81,153 @@ export async function checkIslands({ name, app, src, island }, page, url, editor
     await expect(el).toHaveText('Same title', { timeout: 15000 });
     assert.deepEqual(read(), original);
     console.log(name, 'PASS: stamp, text, reselect and Undo', files[index]);
+  }
+}
+
+export function islandStylesFixture(project) {
+  const { name, src } = project;
+  if (name === 'astro-react') {
+    project.island = 'jsx';
+    islandFixture(project);
+  }
+  const attribute = name === 'astro-react' ? 'className' : 'class';
+  for (const child of ['Loaded', 'Later']) {
+    const file = join(src, child + '.' + project.island);
+    writeFileSync(
+      file,
+      readFileSync(file, 'utf8').replace('<button ', '<button ' + attribute + '="shared" '),
+    );
+  }
+  const parent = join(src, 'pages/index.astro');
+  writeFileSync(
+    parent,
+    readFileSync(parent, 'utf8')
+      .replace('---', "---\nimport '../islands.css';\nimport '../theme.css';")
+      .replace('<h1>', '<h1 class="shared">'),
+  );
+  writeFileSync(
+    join(src, 'islands.css'),
+    '.shared { box-sizing: border-box; display: block; }\n@media print { body { color: black; } }\n',
+  );
+  writeFileSync(
+    join(src, 'theme.css'),
+    '.shared { color: navy; }\n.shared { font-weight: 500; }\n',
+  );
+}
+
+export async function checkIslandStyles({ name, app, src, island }, page, url, editor) {
+  const files = [
+    'pages/index.astro',
+    'Loaded.' + island,
+    'Later.' + island,
+    'islands.css',
+    'theme.css',
+  ];
+  const read = () => files.map((file) => readFileSync(join(src, file), 'utf8'));
+  const original = read();
+  const frame = page.frameLocator('iframe[title="App preview"]');
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const undo = button('Undo');
+  const dest = page.getByRole('combobox', { name: 'Edit styles in', exact: true });
+  const width = page.getByRole('textbox', { name: 'Width', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Source changes' });
+  const diff = (i) =>
+    dialog.getByLabel('Diff for ' + relative(app, join(src, files[i])), { exact: true });
+  await page.goto(editor);
+  await frame.locator('html[data-tenaoshi-design-mode]').waitFor({ state: 'attached' });
+  await expect(frame.locator('astro-island[ssr] #Later')).toHaveCount(1);
+  await expect(frame.locator('astro-island:not([ssr]) #Loaded')).toHaveCount(1);
+  const layers = page.locator('.layer-select[title="Same title"]');
+  await expect(layers).toHaveCount(2);
+  const nodes = ['h1', '#Loaded', '#Later'].map((selector) => frame.locator(selector));
+  const widths = await Promise.all(
+    nodes.map((n) => n.evaluate((el) => getComputedStyle(el).width)),
+  );
+  await moveInside(
+    page,
+    layers.nth(1).locator('..'),
+    page.locator('.layer-select[title="header"]').locator('..'),
+    false,
+  );
+  assert.deepEqual(read(), original);
+  await expect(undo).toBeDisabled();
+  for (const i of [1, 2]) {
+    const el = nodes[i];
+    const ready = frame.locator('astro-island:not([ssr]) #' + (i === 1 ? 'Loaded' : 'Later'));
+    const others = async () => {
+      for (const [j, node] of nodes.entries())
+        if (j !== i) {
+          await expect(node).toHaveClass('shared');
+          await expect(node).toHaveCSS('width', widths[j]);
+        }
+    };
+    async function select() {
+      await el.scrollIntoViewIfNeeded();
+      await expect(ready).toHaveCount(1);
+      await el.click();
+      await expect(el).toHaveAttribute('data-tenaoshi-selected');
+      const stamp = await el.getAttribute('data-source');
+      assert.equal(
+        resolve(app, stamp.replace(/:\d+:\d+(?::[a-f0-9]+)?$/, '')),
+        join(src, files[i]),
+      );
+    }
+    async function review(px, count, expected) {
+      await width.fill(String(px));
+      await width.press('Enter');
+      await button('Review changes').click();
+      await expect(dialog.locator('pre')).toHaveCount(count);
+      await expect(diff(3)).toContainText('width: ' + px + 'px;');
+      assert.deepEqual(read(), expected);
+      await others();
+    }
+    await select();
+    await page.getByLabel('Writeback mode').selectOption('staged');
+    await dest.click();
+    for (const file of ['theme.css', 'islands.css'])
+      await expect(
+        page.getByRole('option', { name: 'New class in ' + file, exact: true }),
+      ).toBeVisible();
+    await expect(
+      page.getByRole('option', { name: /^\.shared · Base · theme\.css/ }),
+    ).toBeDisabled();
+    await page.getByRole('option', { name: 'New class in islands.css', exact: true }).click();
+    await review(240, 2, original);
+    const change = await diff(i).innerText();
+    const added = change.match(/class(?:Name)?="shared ([a-z][\w-]*)"/)?.[1];
+    assert.ok(added && added !== 'shared', change);
+    const next = [...original];
+    next[i] = next[i].replace('"shared"', '"shared ' + added + '"');
+    next[3] = next[3].replace('@media', '.' + added + ' { width: 240px; }\n@media');
+    await button('Apply changes').click();
+    await expect(button('Review changes')).toHaveCount(0);
+    await expect(el).toContainClass(added, { timeout: 15000 });
+    await expect(el).toHaveCSS('width', '240px');
+    assert.deepEqual(read(), next);
+    await others();
+    await select();
+    await dest.click();
+    await page
+      .getByRole('option', { name: '.' + added + ' · Base · islands.css', exact: true })
+      .click();
+    await review(315, 1, next);
+    await button('Apply changes').click();
+    await expect(button('Review changes')).toHaveCount(0);
+    await expect(el).toHaveCSS('width', '315px');
+    assert.deepEqual(
+      read(),
+      next.map((s, j) => (j === 3 ? s.replace('240px', '315px') : s)),
+    );
+    await others();
+    await undo.click();
+    await expect(el).toHaveCSS('width', '240px');
+    assert.deepEqual(read(), next);
+    await undo.click();
+    await expect(el).toHaveClass('shared');
+    await expect(el).toHaveCSS('width', widths[i]);
+    await others();
+    await expect(undo).toBeDisabled();
+    assert.deepEqual(read(), original);
+    console.log(name, 'PASS: isolated class and CSS, reselect and Undo', files[i]);
   }
 }
