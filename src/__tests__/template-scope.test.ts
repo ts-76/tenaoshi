@@ -486,3 +486,25 @@ test('Vue scopes static edits within an SFC with directives, slots and scoped CS
     '<section :class',
   ]);
 });
+
+test('Svelte scopes edits away from state, blocks, snippets and directives', async () => {
+  const source = [
+    '<script>let rows = $state([1]); let name = $state("")</script>',
+    '<main>' + staticHeader + '<footer>End</footer>',
+    '{#if rows.length}<div id="condition"></div>{/if}',
+    '{#each rows as row}<div id="row"></div>{/each}',
+    '<Widget><div id="component"></div></Widget>',
+    '{#snippet card()}<div id="snippet"></div>{/snippet}',
+    '<input bind:value={name}/><section class:active={name} style:color={name}>{name}</section>',
+    '</main>',
+    '<style>h1 { color: blue }</style>',
+  ].join('\n');
+  await checkStaticRegion('Mixed.svelte', source, [
+    '<main>',
+    '<div id="condition"',
+    '<div id="row"',
+    '<div id="component"',
+    '<div id="snippet"',
+    '<section class:',
+  ]);
+});
