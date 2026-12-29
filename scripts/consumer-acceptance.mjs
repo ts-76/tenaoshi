@@ -375,6 +375,10 @@ function h(tag, attrs, ...children) {
   await waitForStyles(reactButton, { 'flex-direction': 'column' });
   // CSS can render before Properties finishes refreshing the matching rules.
   // Keyboard presses need an enabled target, even after waitForStyles succeeds.
+  await page
+    .getByRole('group', { name: 'Direction', exact: true })
+    .getByRole('button', { name: 'Vertical', exact: true, pressed: true, disabled: false })
+    .waitFor();
   await page.getByRole('button', { name: 'Wrap', exact: true, disabled: false }).press('Space');
   await waitForStyles(reactButton, { 'flex-wrap': 'wrap' });
   const alignmentGrid = page.getByRole('group', { name: 'Alignment', exact: true });
@@ -1961,7 +1965,10 @@ document.body.append(<section className="inspector-test-grid">
   );
 
   await mode.selectOption('staged');
+  let savedColumns = 'minmax(0, 1fr)';
   for (const trackSize of ['40px 1fr', '50px 1fr']) {
+    // The file can change before the inspector re-reads the selected media rule.
+    await columns.and(page.locator('input:enabled[value="' + savedColumns + '"]')).waitFor();
     const beforeCssDraft = fs.readFileSync(inspectorCss, 'utf8');
     await columns.fill(trackSize);
     await columns.press('Enter');
@@ -1975,6 +1982,7 @@ document.body.append(<section className="inspector-test-grid">
       (css) => css.includes('grid-template-columns: ' + trackSize),
       'inspector.css',
     );
+    savedColumns = trackSize;
   }
   await mode.selectOption('instant');
   console.log(
