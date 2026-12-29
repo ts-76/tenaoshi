@@ -26,6 +26,7 @@ import type { File } from '@babel/types';
 import { parseVueSFC } from './vue-compiler.js';
 import parseDOMModule from 'html-dom-parser';
 import type { FrameworkId } from './types.js';
+import { sourceSyntax } from './source-adapters.js';
 import { detectProjectMeta } from './detect.js';
 
 // CJS interop
@@ -99,7 +100,6 @@ function trimText(raw: string): string | undefined {
 
 // ── Source file discovery ─────────────────────────────────────────────────────
 
-const SOURCE_EXTS = new Set(['.jsx', '.tsx', '.vue', '.svelte', '.astro', '.html', '.js', '.ts']);
 const IGNORE_DIRS = new Set([
   'node_modules',
   '.git',
@@ -126,7 +126,7 @@ export function collectSourceFiles(dir: string): string[] {
       if (entry.isDirectory()) {
         if (IGNORE_DIRS.has(entry.name) || entry.name.startsWith('.')) continue;
         walk(path.join(current, entry.name));
-      } else if (entry.isFile() && SOURCE_EXTS.has(path.extname(entry.name).toLowerCase())) {
+      } else if (entry.isFile() && sourceSyntax(entry.name)) {
         results.push(path.join(current, entry.name));
       }
     }
@@ -768,14 +768,13 @@ function scanHtmlFile(filePath: string): ComponentBucket[] {
 // ── Dispatch ──────────────────────────────────────────────────────────────────
 
 export function scanSourceFile(filePath: string): ComponentBucket[] {
-  const ext = path.extname(filePath).toLowerCase();
+  const syntax = sourceSyntax(filePath);
   try {
-    if (ext === '.vue') return scanVueFile(filePath);
-    if (ext === '.svelte') return scanSvelteFile(filePath);
-    if (ext === '.astro') return scanAstroFile(filePath);
-    if (ext === '.html') return scanHtmlFile(filePath);
-    if (['.jsx', '.tsx', '.js', '.ts'].includes(ext))
-      return scanJsxSource(filePath, fs.readFileSync(filePath, 'utf8'));
+    if (syntax === 'vue') return scanVueFile(filePath);
+    if (syntax === 'svelte') return scanSvelteFile(filePath);
+    if (syntax === 'astro') return scanAstroFile(filePath);
+    if (syntax === 'html') return scanHtmlFile(filePath);
+    if (syntax === 'jsx') return scanJsxSource(filePath, fs.readFileSync(filePath, 'utf8'));
   } catch (e) {
     console.warn(`[Tenaoshi registry] Failed to scan ${filePath}: ${e}`);
   }
@@ -815,7 +814,6 @@ export function watchRegistry(
   // chokidar is a CJS package, so it is loaded with require.
   const chokidar = require('chokidar');
   const meta = detectProjectMeta(projectRoot);
-  const WATCH_EXTS = /\.(jsx|tsx|js|ts|vue|svelte|astro|html)$/i;
 
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   signal?.addEventListener(
@@ -846,13 +844,13 @@ export function watchRegistry(
   });
 
   watcher.on('add', (p: string) => {
-    if (WATCH_EXTS.test(p)) scheduleRebuild();
+    if (sourceSyntax(p)) scheduleRebuild();
   });
   watcher.on('change', (p: string) => {
-    if (WATCH_EXTS.test(p)) scheduleRebuild();
+    if (sourceSyntax(p)) scheduleRebuild();
   });
   watcher.on('unlink', (p: string) => {
-    if (WATCH_EXTS.test(p)) scheduleRebuild();
+    if (sourceSyntax(p)) scheduleRebuild();
   });
 
   return watcher;

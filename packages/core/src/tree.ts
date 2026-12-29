@@ -8,6 +8,7 @@ import { parse } from '@babel/parser';
 import traverse from '@babel/traverse';
 import { computeNodeHash, sourceStamp, stampHTMLTemplate } from './utils.js';
 import parseDOMModule from 'html-dom-parser';
+import { sourceSyntax } from './source-adapters.js';
 import { parseVueSFC } from './vue-compiler.js';
 
 const parseDOM = (parseDOMModule as any).default || parseDOMModule;
@@ -19,24 +20,20 @@ export function buildComponentTree(
   filepath?: string,
   directParents?: Record<string, number>,
 ): import('./types.js').ComponentTreeNode[] {
-  const isHTML = filepath?.endsWith('.html');
-  const isVue = filepath?.endsWith('.vue');
-  const isSvelte = filepath?.endsWith('.svelte');
-  const isAstro = filepath?.endsWith('.astro');
-
-  if (isHTML || isVue || isSvelte || isAstro) {
+  const syntax = filepath && sourceSyntax(filepath);
+  if (syntax && syntax !== 'jsx') {
     let templateContent = code;
     if (filepath) {
       templateContent = stampHTMLTemplate(code, filepath);
     }
-    if (isVue) {
+    if (syntax === 'vue') {
       try {
         const parsed = parseVueSFC(templateContent);
         templateContent = parsed.descriptor.template?.content || '';
       } catch (e) {
         console.error('[Tenaoshi] Vue SFC parse error:', e);
       }
-    } else if (isAstro) {
+    } else if (syntax === 'astro') {
       // Mask frontmatter block (--- ... ---) so HTML DOM parser receives clean markup
       templateContent = templateContent.replace(/^\s*---[\s\S]*?\n---/m, (match) =>
         ' '.repeat(match.length),
