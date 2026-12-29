@@ -400,3 +400,105 @@ test.each([
   expect(result.message).toContain(requirement);
   expect(result.message).toContain('tenaoshi <app-port>');
 });
+
+test.each([
+  ['vue', '@vitejs/plugin-vue', 'ui'],
+  ['svelte', '@sveltejs/vite-plugin-svelte', '{svelte as ui}'],
+  ['solid-js', 'vite-plugin-solid', 'ui'],
+])('previews one direct %s plugin and rechecks before applying', (runtime, mod, binding) => {
+  project();
+  write(
+    'package.json',
+    JSON.stringify({ dependencies: { vite: '*', tenaoshi: '*', [runtime]: '*', [mod]: '*' } }),
+  );
+  const config = 'vite.config.ts';
+  const source =
+    '// @ts-check\r\nimport ' +
+    binding +
+    " from '" +
+    mod +
+    "';\r\nimport paths from 'vite-tsconfig-paths';\r\nexport default {plugins:[/* keep */ ui(), paths()]}";
+  const read = () => readFileSync(join(root, config), 'utf8');
+  write(config, source);
+  const hash = previewHash();
+  expect(read()).toBe(source);
+  write(config, source + ' // changed');
+  expect(setup(root, hash).ok).toBe(false);
+  expect(read()).toBe(source + ' // changed');
+  write(config, source);
+  expect(setup(root, hash).ok).toBe(true);
+  const expected = source
+    .replace('import ', "import { tenaoshiSourceStamping } from 'tenaoshi/vite-plugin';\r\nimport ")
+    .replace('[/* keep */', '[tenaoshiSourceStamping(), /* keep */');
+  expect(read()).toBe(expected);
+  expect(diagnose(root).status).toBe('configured');
+  expect(setup(root).message).not.toContain('--apply');
+  expect(read()).toBe(expected);
+  for (const expr of [
+    'ui(), ui()',
+    'ui(), paths(), paths()',
+    'ui(),...list',
+    'options.map(ui)',
+    'ui(opts)',
+    'conditional && ui()',
+    'paths()',
+  ]) {
+    const changed = source.replace('ui(), paths()', expr);
+    write(config, changed);
+    expect(setup(root).ok).toBe(false);
+    expect(setup(root, hash).ok).toBe(false);
+    expect(read()).toBe(changed);
+  }
+});
+test.each([
+  ['{}', '{ vite: { plugins: [tenaoshiSourceStamping()] },}'],
+  ['{vite:{ /* keep */ }}', '{vite:{ plugins: [tenaoshiSourceStamping()], /* keep */ }}'],
+  ['{vite:{plugins:[/* keep */]}}', '{vite:{plugins:[tenaoshiSourceStamping()/* keep */]}}'],
+  ['{vite:{plugins:[paths()]}}', '{vite:{plugins:[tenaoshiSourceStamping(), paths()]}}'],
+])('inserts only in Astro vite.plugins for %s', (config, expected) => {
+  project('astro');
+  const prefix =
+    "import {defineConfig as define} from 'astro/config';\nimport paths from 'vite-tsconfig-paths';\nexport default define(";
+  const file = 'astro.config.mjs';
+  const source = prefix + config + ')';
+  const read = () => readFileSync(join(root, file), 'utf8');
+  write(file, source);
+  const hash = previewHash();
+  expect(read()).toBe(source);
+  write(file, source + ' // external');
+  expect(setup(root, hash).ok).toBe(false);
+  expect(read()).toBe(source + ' // external');
+  write(file, source);
+  write('astro.config.ts', source);
+  expect(setup(root, hash).ok).toBe(false);
+  rmSync(join(root, 'astro.config.ts'));
+  expect(setup(root, hash).ok).toBe(true);
+  const next =
+    "import { tenaoshiSourceStamping } from 'tenaoshi/vite-plugin';\n" + prefix + expected + ')';
+  expect(read()).toBe(next);
+  expect(diagnose(root).status).toBe('configured');
+  expect(setup(root).message).not.toContain('--apply');
+  expect(read()).toBe(next);
+});
+test.each([
+  '{vite: config}',
+  '{plugins:[]}',
+  '{server: getServer()}',
+  '{vite:{root:"../other"}}',
+  '{vite:{server:{...defaults}}}',
+  '{vite:{server:{port:1, port:2}}}',
+  '{vite:{plugins:[...list]}}',
+  '{vite:{},vite:{}}',
+  '{vite:{plugins:[],plugins:[]}}',
+  '{integrations:[custom()]}',
+  '{...other}',
+  '() => ({})',
+])('refuses dynamic or ambiguous Astro setup %s', (config) => {
+  project('astro');
+  const file = 'astro.config.mjs';
+  const source = 'export default ' + config;
+  write(file, source);
+  expect(setup(root).ok).toBe(false);
+  expect(setup(root, 'a'.repeat(64)).ok).toBe(false);
+  expect(readFileSync(join(root, file), 'utf8')).toBe(source);
+});
