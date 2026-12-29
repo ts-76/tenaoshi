@@ -11,6 +11,7 @@ export const setups = {
   vue: { ui: 'vue', extension: 'vue' },
   svelte: { ui: 'svelte', extension: 'svelte' },
   astro: { extension: 'astro' },
+  'astro-react': { extension: 'astro' },
   solid: { ui: 'solid', extension: 'jsx' },
   html: {},
   next: { ui: 'react', extension: 'jsx', cli: true },
@@ -47,6 +48,23 @@ export function prepare(root, names) {
       for (const file of ['next.config.js', 'app/layout.jsx', 'app/preview-ready.jsx']) {
         cpSync(join(repo, 'examples/next-app', file), join(app, file));
       }
+    }
+    if (name === 'astro-react') {
+      const base = join(fixtures, 'apps/astro/src');
+      const target = join(src, 'pages/index.astro');
+      const content = readFileSync(join(base, 'pages/index.astro'), 'utf8');
+      const header = readFileSync(join(base, 'Overview.astro'), 'utf8').trim();
+      mkdirSync(join(src, 'pages'));
+      writeFileSync(
+        target,
+        content
+          .replace(
+            "import Overview from '../Overview.astro';",
+            "import Favorite from '../Favorite.jsx';",
+          )
+          .replace('<Overview />', header + '\n        <Favorite client:load />'),
+      );
+      return { name, app, src, target, cli };
     }
     const target = extension ? join(src, 'Overview.' + extension) : join(app, 'index.html');
     return { name, app, src, target, cli };

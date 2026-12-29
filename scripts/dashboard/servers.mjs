@@ -89,11 +89,12 @@ export async function withServers({ app, name, cli }, signal, check) {
         next: 'next/dist/bin/next',
         nuxt: 'nuxt/bin/nuxt.mjs',
         astro: 'astro/bin/astro.mjs',
+        'astro-react': 'astro/bin/astro.mjs',
       }[name] ?? 'vite/bin/vite.js';
     const flags =
       name === 'next'
         ? ['dev', '--webpack', '--hostname', host]
-        : ['astro', 'nuxt'].includes(name)
+        : ['astro', 'astro-react', 'nuxt'].includes(name)
           ? ['dev', '--host', host]
           : ['--host', host, '--strictPort'];
     await start(join(app, 'node_modules', entry), [...flags, '--port', String(port)], port);

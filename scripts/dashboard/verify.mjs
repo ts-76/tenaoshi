@@ -193,5 +193,48 @@ export async function verifyDashboard(project, page, url, editor) {
     assert.deepEqual(sources(project), original);
     console.log(name, 'PASS: header insertion and Undo', markup);
   }
+  if (name === 'astro-react') {
+    await openEditor();
+    const favorite = frame.locator('astro-island:not([ssr]) #favorite');
+    await expect(favorite).toHaveText('お気に入り');
+    assert.equal(
+      await frame
+        .locator('script')
+        .evaluateAll(
+          (scripts) =>
+            scripts.filter((s) => s.textContent.includes('__tenaoshi_initialized__')).length,
+        ),
+      1,
+    );
+    const islandKey = relative(app, join(src, 'Favorite.jsx'));
+    const readStamp = async () => {
+      const id = await favorite.getAttribute('data-source');
+      assert.ok(
+        id && resolve(app, id.replace(/:\d+:\d+(?::[a-f0-9]+)?$/, '')) === join(app, islandKey),
+        id,
+      );
+    };
+    await readStamp();
+    await button('Preview').click();
+    await favorite.click();
+    await expect(favorite).toHaveAttribute('aria-pressed', 'true');
+    await button('Select').click();
+    await favorite.click();
+    await expect(favorite).toHaveAttribute('data-tenaoshi-selected');
+    await expect(field).toHaveValue('お気に入り');
+    await field.fill('保存する');
+    await button('Apply text').click();
+    await expect(favorite).toHaveText('保存する', { timeout: 15000 });
+    await readStamp();
+    assert.deepEqual(sources(project), {
+      ...original,
+      [islandKey]: original[islandKey].replace('お気に入り', '保存する'),
+    });
+    await undo.click();
+    await expect(favorite).toHaveText('お気に入り', { timeout: 15000 });
+    await readStamp();
+    assert.deepEqual(sources(project), original);
+    console.log(name, 'PASS: hydrated React Island source, save, refresh and Undo');
+  }
   assert.deepEqual(errors, []);
 }
