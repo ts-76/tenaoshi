@@ -16,7 +16,7 @@ function manual(reason: string) {
     ok: false as const,
     message:
       reason +
-      '\nCheck your active Vite config manually. If absent, add import { tenaoshiSourceStamping } from "tenaoshi/vite-plugin"; and put tenaoshiSourceStamping() first in plugins. Run pnpm exec tenaoshi doctor.',
+      '\nCheck your active Vite config manually. For standalone Vite apps, if absent, add import { tenaoshiSourceStamping } from "tenaoshi/vite-plugin"; and put tenaoshiSourceStamping() first in plugins. Run pnpm exec tenaoshi doctor.',
   };
 }
 

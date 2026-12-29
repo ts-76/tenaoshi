@@ -272,6 +272,11 @@ export function diagnose(directory: string, target?: ViteTarget) {
       'review',
       'SvelteKit: check editor: false before sveltekit(), app.html and the navigation hooks in +layout.svelte. See scripts/dashboard/apps/sveltekit. Run pnpm exec tenaoshi <app-port> separately.',
     );
+  if (deps['@solidjs/start'])
+    return result(
+      'review',
+      'SolidStart 2.2: check tenaoshiSourceStamping({ editor: false }) before solidStart() and the development hooks in entry-server.jsx and app.jsx. See scripts/dashboard/apps/solidstart. Run pnpm exec tenaoshi <app-port> separately.',
+    );
   if (!deps.next && !astro && !deps.vite && !deps['vite-plus'])
     return result(
       'unsupported',
