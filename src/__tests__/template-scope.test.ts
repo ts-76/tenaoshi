@@ -579,6 +579,24 @@ test.each([
   }
 });
 
+test('Svelte distinguishes comments from expressions in canvas text and preserves both', async () => {
+  const file = 'Heading.svelte';
+  const source = '<h2>Commented<!-- note --></h2><p>Count<!-- note -->{count}</p>';
+  const f = project(file, source);
+  const change = { type: 'text', value: 'Updated', wholeLiteral: false } as const;
+  const mixed = f.op(file, '<p>', change);
+  expect(f.service.inspectStyleSources(file, mixed).capabilities?.mixedText).toBe(true);
+  expect((await f.service.execute('mixed', [mixed])).success).toBe(false);
+  const plain = f.op(file, '<h2>', change);
+  const caps = f.service.inspectStyleSources(file, plain).capabilities!;
+  expect(caps.literalText).toBe('Commented');
+  expect(caps.mixedText).toBeFalsy();
+  expect((await f.service.execute('plain', [plain])).success).toBe(true);
+  expect(f.read()).toBe(source.replace('Commented', 'Updated'));
+  expect((await f.service.restoreHistory('undo', f.history, 'undo')).success).toBe(true);
+  expect(f.read()).toBe(source);
+});
+
 test('a separate static class leaves a Svelte class directive intact', async () => {
   const file = 'Heading.svelte';
   const source = '<h1 class:active={enabled}>Title</h1>';

@@ -21,7 +21,8 @@ const reversed = ref(false);
 <style>ul:has(~ #reversed){display:flex;flex-direction:column-reverse}ul:has(+ #filtered) [data-row-key="a"]{display:none}</style>`,
   svelte: `<script>let on = $state(false);</script>
 <header><button onclick={()=>on=!on}>Toggle</button>
-<h1 class:active={on} style:width={on?'210px':'180px'}>Board {on ? 2 : 1}</h1></header>`,
+<h1 class:active={on} style:width={on?'210px':'180px'}>Board {on ? 2 : 1}</h1></header>
+<h2>Commented<!-- note --></h2>`,
   solid: `import {createSignal} from 'solid-js';
 export default function Overview(){
  const [on,setOn] = createSignal(false);
@@ -135,6 +136,18 @@ export async function checkDynamic(project, page, url, editor) {
     await button('Undo').click();
     await expect.poll(read).toBe(original);
     await expect(toggle).toHaveText('Toggle');
+  }
+  if (name === 'svelte') {
+    const commented = frame.locator('header + h2');
+    await commented.dblclick();
+    await expect(commented).toHaveAttribute('contenteditable', 'plaintext-only');
+    await commented.fill('Updated');
+    await commented.blur();
+    await expect.poll(read).toBe(original.replace('Commented', 'Updated'));
+    await expect(commented).toHaveText('Updated');
+    await button('Undo').click();
+    await expect.poll(read).toBe(original);
+    await expect(commented).toHaveText('Commented');
   }
   if (name === 'vue') {
     const row = frame.locator('[data-row-key="b"]');
