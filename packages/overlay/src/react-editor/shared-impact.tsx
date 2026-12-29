@@ -13,8 +13,10 @@ export function useClassImpact(
   enabled = true,
   revision?: string,
 ) {
+  // Review summaries only carry the authored address. A component's
+  // local class cannot be counted by the global DOM and JSX queries.
   const name =
-    rule && !/\.module\.(css|scss)$/i.test(rule.file)
+    rule && !/\.(?:vue|svelte|astro|module\.(?:css|scss))$/i.test(rule.file)
       ? /^\.([a-zA-Z_-][\w-]{0,255})$/.exec(rule.selector)?.[1]
       : undefined;
   const media = rule?.media ?? null;
