@@ -434,6 +434,13 @@ test.each([
   expect(diagnose(root).status).toBe('configured');
   expect(setup(root).message).not.toContain('--apply');
   expect(read()).toBe(expected);
+  const aliases = source
+    .replace('export default', "import otherPaths from 'vite-tsconfig-paths';export default")
+    .replace('ui(), paths()', 'ui(), paths(), otherPaths()');
+  write(config, aliases);
+  expect(setup(root).ok).toBe(false);
+  expect(setup(root, hash).ok).toBe(false);
+  expect(read()).toBe(aliases);
   for (const expr of [
     'ui(), ui()',
     'ui(), paths(), paths()',
