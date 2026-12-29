@@ -75,21 +75,30 @@ export async function checkDynamicStyles({ name, app, src, target }, page, url, 
   await h1.click();
   await expect(h1).toHaveAttribute('data-tenaoshi-selected');
   await page.getByLabel('Writeback mode').selectOption('staged');
-  await destination.click();
-  await page
-    .getByRole('option', { name: '.dynamic-title · Base · style.css', exact: true })
-    .click();
-  await expect(width).toBeEditable();
-  await width.fill('240');
-  await width.press('Enter');
-  await button('Review changes').click();
   const dialog = page.getByRole('dialog', { name: 'Source changes' });
-  await expect(dialog.locator('pre')).toHaveCount(1);
-  await expect(dialog.getByLabel('Diff for ' + relative(app, css), { exact: true })).toContainText(
-    'width: 240px;',
+  const restrictions = page.locator('.inspector-scroll details').filter({
+    has: page.getByText('Unavailable edits', { exact: true }),
+  });
+  await expect(restrictions).toContainText(
+    'With a dynamic color, only an existing external CSS width is editable.',
   );
-  assert.equal(read(css), original);
-  assert.equal(read(target), fixtures[name]);
+  async function review(px) {
+    await destination.click();
+    await page
+      .getByRole('option', { name: '.dynamic-title · Base · style.css', exact: true })
+      .click();
+    await expect(width).toBeEditable();
+    await width.fill(String(px));
+    await width.press('Enter');
+    await button('Review changes').click();
+    await expect(dialog.locator('pre')).toHaveCount(1);
+    await expect(
+      dialog.getByLabel('Diff for ' + relative(app, css), { exact: true }),
+    ).toContainText('width: ' + px + 'px;');
+    assert.equal(read(css), original);
+    assert.equal(read(target), fixtures[name]);
+  }
+  await review(240);
   await button('Apply changes').click();
   await expect(button('Review changes')).toHaveCount(0);
   await expect(h1).toHaveCSS('width', '240px');
@@ -102,5 +111,19 @@ export async function checkDynamicStyles({ name, app, src, target }, page, url, 
   assert.equal(read(css), original);
   assert.equal(read(target), fixtures[name]);
   await expect(button('Undo')).toBeDisabled();
-  console.log(name, 'PASS: dynamic color, reviewed external width, state changes and Undo');
+  await h1.click();
+  await review(260);
+  const external = original.replace(declaration, declaration.replace('180px', '190px'));
+  writeFileSync(css, external);
+  await expect(dialog.getByText('Source changed during review.', { exact: false })).toBeVisible();
+  await expect(button('Apply changes')).toHaveCount(0);
+  await button('Discard changes').click();
+  await expect(button('Undo')).toBeDisabled();
+  await expect(h1).toHaveCSS('width', '190px');
+  assert.equal(read(css), external);
+  assert.equal(read(target), fixtures[name]);
+  console.log(
+    name,
+    'PASS: dynamic color, reviewed external width, state changes, Undo and conflict',
+  );
 }
