@@ -48,8 +48,36 @@ export async function checkDynamic(project, page, url, editor) {
   const button = (name) => page.getByRole('button', { name, exact: true });
   const field = page.getByRole('textbox', { name: 'Text content', exact: true });
   const mixed = ['vue', 'svelte'].includes(name);
+  let releaseTree;
+  if (mixed) {
+    // Hold the initial source revision until the first double-click reaches the editor.
+    await page.routeWebSocket(
+      (url) => url.pathname === '/__tenaoshi/ws',
+      (socket) => {
+        const server = socket.connectToServer();
+        server.onMessage((value) => {
+          const message = JSON.parse(value);
+          if (!releaseTree && message.type === 'tree' && message.file?.endsWith('.' + name))
+            releaseTree = () => socket.send(value);
+          else socket.send(value);
+        });
+      },
+    );
+  }
   await page.goto(editor);
   await frame.locator('html[data-tenaoshi-design-mode]').waitFor({ state: 'attached' });
+  if (mixed) {
+    const toggle = frame.locator('header button');
+    await toggle.dblclick();
+    await expect.poll(() => !!releaseTree).toBe(true);
+    await expect(toggle).not.toHaveAttribute('contenteditable', /.+/);
+    releaseTree();
+    await expect(toggle).toHaveAttribute('contenteditable', 'plaintext-only');
+    await expect(page.locator('.canvas-error')).toHaveCount(0);
+    await toggle.press('Escape');
+    await expect(toggle).not.toHaveAttribute('contenteditable', /.+/);
+    assert.equal(read(), original);
+  }
   await heading.click();
   await expect(field).toHaveValue('Board');
   await expect(page.locator('.selection-summary details')).toContainText('Style');
