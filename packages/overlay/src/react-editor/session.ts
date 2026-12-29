@@ -11,6 +11,7 @@ import {
   camelToKebab,
   sectioningTags,
   motionUtility,
+  nextPageEntry,
   markLayerCopy,
   assetPaste,
   editorShortcut,
@@ -2459,6 +2460,14 @@ export function createEditorSession(
       styleRules(instanceId),
     ]);
     if (sources.tailwind.available) return { kind: 'tailwind' } as const;
+    const pages = preview.stylesheets?.filter((file) => nextPageEntry(file)) ?? [];
+    if (pages.length) {
+      if (sources.stylesheets.length > 1 || (!sources.stylesheets.length && pages.length !== 1))
+        throw new Error(
+          'Cannot identify one Next.js page stylesheet. Import CSS in the component.',
+        );
+      if (!sources.stylesheets.length) return { kind: 'next-page', bundle: pages[0] } as const;
+    }
     const matchedRules = authoredCssRules(preview.rules, sources, frame?.clientWidth ?? 0).map(
       ({ rule }) => rule,
     );

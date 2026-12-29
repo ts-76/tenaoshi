@@ -56,6 +56,7 @@ import { parse } from '@babel/parser';
 import type { HistoryStore } from './history-manager.js';
 import { importImage, validateImage, scanImages } from './image-assets.js';
 import { cvaSourceLoader, remapCvaSource } from './cva-sources.js';
+import { nextPageStylesheet } from './next-page-styles.js';
 import { resolveRelativeModule } from './relative-module.js';
 import { ProjectPaths } from './project-paths.js';
 import { sourcePreview } from './source-preview.js';
@@ -1564,6 +1565,7 @@ export class MutationService {
         }
       }
     }
+    const verifyStyleTargets: (() => void)[] = [];
     const structuralRules = new Map<
       string,
       (CssRuleTarget & { property: string; value: string; createBase: boolean })[]
@@ -1658,7 +1660,18 @@ export class MutationService {
         styles,
         existing,
       ) => {
-        const destination = op.change.styleTarget;
+        let destination = op.change.styleTarget;
+        if (destination?.kind === 'next-page') {
+          const { bundle } = destination;
+          const resolve = () =>
+            nextPageStylesheet(this.paths, bundle, buffer.file, PREVIEW_SOURCE_BYTES);
+          const file = resolve();
+          verifyStyleTargets.push(() => {
+            if (resolve() !== file)
+              throw new SourceError('STALE_DIGEST', 'The page stylesheet changed.');
+          });
+          destination = { kind: 'stylesheet', file };
+        }
         if (!destination) return inlineStyleDisabled();
         if (destination.kind === 'tailwind') {
           const className = Object.entries(styles).reduce(
@@ -1781,7 +1794,7 @@ export class MutationService {
       const buffer = buffers.get(file)!;
       buffer.after = transformCssRules(buffer.after, rules, file);
     }
-    return { buffers, selectionRemaps, deletedSourceIds, cvaEdits };
+    return { buffers, selectionRemaps, deletedSourceIds, cvaEdits, verifyStyleTargets };
   }
 
   private apply(
@@ -1913,6 +1926,7 @@ export class MutationService {
       for (const buffer of buffers.values()) {
         if (!buffer.temporary) continue;
         checkCheckout();
+        for (const verify of prepared.verifyStyleTargets) verify();
         if (prepared.cvaEdits.has(buffer.file)) {
           if (
             operations.some((op) =>

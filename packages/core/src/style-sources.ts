@@ -191,7 +191,16 @@ export interface AppendModuleClassChange {
 }
 
 /** Where a structural edit puts the styles of the element it creates or changes. */
-export type StructureStyleTarget = { kind: 'tailwind' } | { kind: 'stylesheet'; file: string };
+export type StructureStyleTarget =
+  | { kind: 'tailwind' }
+  | { kind: 'stylesheet'; file: string }
+  | { kind: 'next-page'; bundle: string };
+
+/** Only static App Router routes have an unambiguous webpack URL here. */
+export function nextPageEntry(bundle: string) {
+  if (typeof bundle !== 'string' || bundle.length > 2048) return;
+  return /^\/?_next\/static\/css\/app\/((?:[\w-]+\/)*page)\.css$/.exec(bundle)?.[1];
+}
 
 export const styleStatePattern = new RegExp(
   `(?<![\\\\:]):(${styleStates.join('|')})(?![\\w-])`,
