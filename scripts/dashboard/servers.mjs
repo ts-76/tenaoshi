@@ -50,7 +50,7 @@ export async function withServers({ app, name, cli, turbo, production, base }, s
     signal.throwIfAborted();
     const child = spawn(process.execPath, [entry, ...args], {
       cwd: app,
-      stdio: ['inherit', 'pipe', 'inherit'],
+      stdio: ['ignore', 'pipe', 'inherit'],
       detached: process.platform !== 'win32',
       env: {
         ...process.env,

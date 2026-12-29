@@ -1,0 +1,33 @@
+name: Dashboard compatibility
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '35 3 * * 1'
+
+permissions:
+  contents: read
+
+env:
+  VP_GIT_HOOKS: 0
+
+jobs:
+  browsers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: voidzero-dev/setup-vp@v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: true
+          run-install: '{ args: ["--frozen-lockfile"] }'
+      - run: vp run build
+      - run: vp exec playwright install --with-deps ${{ matrix.browser }}
+      - run: vp run test:dashboard react vue svelte astro solid sveltekit
+        env:
+          TENAOSHI_DASHBOARD_BROWSER: ${{ matrix.browser }}

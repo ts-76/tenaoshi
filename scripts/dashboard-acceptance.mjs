@@ -1,8 +1,17 @@
 import { execFileSync } from 'node:child_process';
-import { accessSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
+import {
+  accessSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+} from 'node:fs';
+import { createInterface } from 'node:readline/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium } from 'playwright';
+import { chromium, firefox, webkit } from 'playwright';
 import {
   prepare,
   repo,
@@ -24,11 +33,16 @@ import { dynamicFixture, checkDynamic } from './dashboard/dynamic.mjs';
 import { installPacked, upstreamFixture, checkUpstream } from './dashboard/upstream.mjs';
 import { islandFixture, checkIslands } from './dashboard/islands.mjs';
 import { configureRoutes, checkRoutes } from './dashboard/roots.mjs';
+const engines = { chromium, firefox, webkit };
+const engine = process.env.TENAOSHI_DASHBOARD_BROWSER ?? 'chromium';
+if (!Object.hasOwn(engines, engine)) throw new Error('Unsupported dashboard browser: ' + engine);
 const requested = process.argv.slice(2);
+const manual = requested[0] === '--manual';
+if (manual && requested.length !== 2) throw new Error('Pass --manual followed by one app.');
 const upstream = requested[0] === '--upstream';
 const routes = ['--base', '--layout'].includes(requested[0]) ? requested[0] : undefined;
 const dynamic = requested[0] === '--dynamic';
-const scenario = upstream || dynamic || routes;
+const scenario = manual || upstream || dynamic || routes;
 if (scenario) requested.shift();
 const routedNames = ['next', 'nuxt', 'sveltekit', 'solidstart'];
 const names = requested.length
@@ -73,7 +87,45 @@ try {
     join(root, 'node_modules/tenaoshi'),
     'junction',
   );
-  browser = await chromium.launch({ handleSIGINT: false, handleSIGTERM: false });
+  if (manual) {
+    const [project] = projects;
+    if (project.name === 'nuxt') useNuxtRoot({ ...project, srcDir: 'app' });
+    if (project.island) islandFixture(project);
+    await withServers(project, controller.signal, async (url, editor) => {
+      console.log('Temporary sources:', project.app, '\nApp:', url, '\nEditor:', editor);
+      const input = createInterface({ input: process.stdin, output: process.stdout });
+      input.on('SIGINT', interrupt);
+      try {
+        await input.question('Press Enter to stop and discard the copy. ', {
+          signal: controller.signal,
+        });
+      } finally {
+        input.close();
+      }
+    });
+  } else await runChecks(projects);
+} finally {
+  try {
+    await browser?.close();
+  } finally {
+    rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+
+async function runChecks(projects) {
+  // macOS Nightly can fail at startup if a user has never opened Firefox.
+  const isolated = engine === 'firefox' && process.platform === 'darwin';
+  const home = join(root, 'browser-home');
+  if (isolated)
+    mkdirSync(join(home, 'Library/Application Support/Firefox/Profiles'), { recursive: true });
+  browser = await engines[engine].launch({
+    handleSIGINT: false,
+    handleSIGTERM: false,
+    env: isolated
+      ? { ...process.env, HOME: home, CFFIXED_USER_HOME: home, TMPDIR: home }
+      : undefined,
+  });
+  console.log('Dashboard runtime:', process.version, engine, browser.version());
   for (const project of projects.flatMap((app) =>
     scenario
       ? [app]
@@ -147,10 +199,4 @@ try {
     }
   }
   controller.signal.throwIfAborted();
-} finally {
-  try {
-    await browser?.close();
-  } finally {
-    rmSync(root, { recursive: true, force: true, maxRetries: 3 });
-  }
 }
