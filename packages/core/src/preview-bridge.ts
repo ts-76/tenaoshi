@@ -260,6 +260,7 @@ export function tenaoshiBridge(
   }
   var interactionMode = false;
   var inlineEditEpoch = 0;
+  var routeEpoch = 0;
   var editorShortcuts = false;
   var commandPaletteFocus = null;
   if (document.documentElement) {
@@ -604,6 +605,22 @@ export function tenaoshiBridge(
   });
   window.addEventListener('popstate', function () {
     sendAnnotationViewport(true);
+  });
+
+  // A router can retain the layout while replacing the page. Cancel pending
+  // inline edits and selection recovery before the old nodes disappear.
+  window.addEventListener('tenaoshi:navigate', function () {
+    routeEpoch++;
+    window.__tenaoshi_inline_editing__?.blur();
+    var marked = document.querySelectorAll('[__TENAOSHI_SELECTED_ATTR__]');
+    for (var i = 0; i < marked.length; i++) marked[i].removeAttribute('__TENAOSHI_SELECTED_ATTR__');
+    selected = null;
+    selectedSlot = null;
+    workbenchDrag.setTarget(null, '', 0);
+    postToEditor({ type: 'tenaoshi:clear-selection', fromPointer: true }, '*');
+  });
+  window.addEventListener('tenaoshi:navigated', function () {
+    sendDOMTree(true);
   });
 
   function sendDOMTree(rendered, stylesChanged) {
@@ -1350,6 +1367,7 @@ export function tenaoshiBridge(
         ) {
           var originalText = el.textContent;
           var editEpoch = inlineEditEpoch;
+          var editRoute = routeEpoch;
           var originalContentEditable = el.getAttribute('contenteditable');
           el.contentEditable = 'plaintext-only';
           el.focus();
@@ -1386,7 +1404,7 @@ export function tenaoshiBridge(
               (el.getAttribute && el.getAttribute('__TENAOSHI_SOURCE_ATTR__')) || getElId(el);
             // Let the editor apply the preview only after accepting this edit's session.
             if (el.textContent !== originalText) el.textContent = originalText;
-            if (editEpoch !== inlineEditEpoch) return;
+            if (editEpoch !== inlineEditEpoch || editRoute !== routeEpoch) return;
             if (newText !== (originalText ? originalText.trim() : '')) {
               // The edit is trimmed, but an edge space that separates the text from adjacent page text is a word break.
               var value = newText,
