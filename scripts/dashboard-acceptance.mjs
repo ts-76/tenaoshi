@@ -16,8 +16,10 @@ import { withServers } from './dashboard/servers.mjs';
 import { verifyDashboard } from './dashboard/verify.mjs';
 
 import { dynamicFixture, checkDynamic } from './dashboard/dynamic.mjs';
+import { installPacked, upstreamFixture, checkUpstream } from './dashboard/upstream.mjs';
 const requested = process.argv.slice(2);
-const dynamic = requested[0] === '--dynamic';
+const upstream = requested[0] === '--upstream';
+const dynamic = upstream || requested[0] === '--dynamic';
 if (dynamic) requested.shift();
 const names = requested.length
   ? [...new Set(requested)]
@@ -47,7 +49,11 @@ try {
     timeout: 180000,
   });
   // Resolve the public plugin and loader exports from this checkout's build.
-  symlinkSync(repo, join(root, 'node_modules/tenaoshi'), 'junction');
+  symlinkSync(
+    upstream ? installPacked(root) : repo,
+    join(root, 'node_modules/tenaoshi'),
+    'junction',
+  );
   browser = await chromium.launch({ handleSIGINT: false, handleSIGTERM: false });
   for (const project of projects.flatMap((app) =>
     dynamic
@@ -85,7 +91,8 @@ try {
       }
       if (project.pageStylesheet) usePageStylesheet(project);
       if (project.mixed) project.target = useMixedComponent(project);
-      if (dynamic) dynamicFixture(project);
+      if (upstream) upstreamFixture(project, root);
+      else if (dynamic) dynamicFixture(project);
       else if (!project.cli) verifySetup(project);
       if (!dynamic && (!project.cli || project.name === 'solidstart')) verifyProduction(project);
       await withServers(project, controller.signal, async (url, editor) => {
@@ -94,7 +101,12 @@ try {
           viewport: { width: 1560, height: 960 },
         });
         try {
-          await (dynamic ? checkDynamic : verifyDashboard)(project, page, url, editor);
+          await (upstream ? checkUpstream : dynamic ? checkDynamic : verifyDashboard)(
+            project,
+            page,
+            url,
+            editor,
+          );
         } finally {
           await page.close();
         }
