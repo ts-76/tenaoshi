@@ -265,11 +265,32 @@ export function createStagedChanges(options: {
             'This file changed since staging began. Discard the draft and edit the latest source.',
           );
         }
-        // The server can apply one component rule per file. Compare before
-        // coalescing edits, since two blocks can have the same selector.
+        // Check destination evidence before coalescing by selector.
         const previous = draft.edit.change;
         const a = previous.type === 'css-rule' ? previous.value : undefined;
         const b = edit.change.type === 'css-rule' ? edit.change.value : undefined;
+        if (
+          (a?.componentStyle || b?.componentStyle) &&
+          (!a?.componentStyle || draft.destinations?.length) &&
+          (!b?.componentStyle || destinations?.length)
+        ) {
+          const other = a?.componentStyle ? edit.change : previous;
+          if (a?.componentStyle && b?.componentStyle && a.selector !== b.selector) continue;
+          if (
+            other.type === 'text' &&
+            !other.row &&
+            !other.childDigest &&
+            !other.astroLayoutDigest &&
+            other.renderedText === undefined &&
+            ![...next.values()].some(
+              ({ edit: e }) =>
+                e.file === edit.file &&
+                e.change.type === 'text' &&
+                stagedEditKey(e) !== stagedEditKey(previous.type === 'text' ? draft.edit : edit),
+            )
+          )
+            continue;
+        }
         if (
           (a?.componentStyle || b?.componentStyle) &&
           (!a?.componentStyle ||

@@ -1,4 +1,5 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
+import { componentRemaps } from './template-mutations.js';
 import {
   existingMotion,
   tailwindEntry,
@@ -425,7 +426,8 @@ export class MutationService {
           op.change.renderedText !== undefined ||
           op.change.childDigest ||
           op.change.astroLayoutDigest ||
-          op.change.value?.astroSlot
+          op.change.value?.astroSlot ||
+          op.change.value?.componentStyle
         )
           block('overlap', source.file);
         else if (!reason) {
@@ -1799,21 +1801,23 @@ export class MutationService {
           throw Error('The animation definition exceeds the source limit.');
         continue;
       }
-      if (
-        componentFile.test(buffer.file) &&
-        edits.some((edit) => edit.change.type === 'css-rule')
-      ) {
-        if (edits.some((edit) => edit.change.type !== 'css-rule'))
-          throw new Error(
-            'UNSUPPORTED_OPERATION: Review component CSS separately from markup edits.',
-          );
-        buffer.after = transformComponentRules(
-          buffer.file,
-          buffer.before,
-          edits[0].expectedDigest,
-          edits.map((edit) => edit.change.value),
-        );
-        continue;
+      const rules = componentFile.test(buffer.file)
+        ? edits.filter((edit) => edit.change.type === 'css-rule')
+        : [];
+      const markup = rules.length ? edits.filter((edit) => edit.change.type !== 'css-rule') : edits;
+      if (rules.length) {
+        if (
+          markup.length > 1 ||
+          markup.some(
+            ({ change }) =>
+              change.type !== 'text' ||
+              change.row ||
+              change.childDigest ||
+              change.astroLayoutDigest ||
+              change.renderedText !== undefined,
+          )
+        )
+          throw new Error('UNSUPPORTED_OPERATION: Review only one literal with component styles.');
       }
       if (styleSheet) {
         if (edits.some((edit) => edit.change?.value?.componentStyle !== undefined))
@@ -2013,11 +2017,21 @@ export class MutationService {
         if (dedicated) return;
         return module ? { binding: candidate!.binding!, key: moduleKey } : { className };
       };
-      const transformed = writer.transform(buffer.before, edits, {
+      let transformed = writer.transform(buffer.before, markup, {
         theme,
         structureStyles,
         refuseInline: inlineStyleDisabled,
       });
+      if (rules.length) {
+        const code = transformComponentRules(
+          buffer.file,
+          buffer.before,
+          edits[0].expectedDigest,
+          rules.map((edit) => edit.change.value),
+          transformed.code,
+        );
+        transformed = componentRemaps(buffer.file, buffer.before, code);
+      }
       buffer.after = transformed.code;
       if (preview && buffer.file !== inspectFile) continue;
       const newDigest = contentDigest(buffer.after);

@@ -360,6 +360,19 @@ export function transformTemplateBatch(
         );
     }
   }
+  return componentRemaps(file, source, code, before);
+}
+
+export function componentRemaps(
+  file: string,
+  source: string,
+  code: string,
+  previous?: { line: number; column: number }[],
+) {
+  const syntax = sourceSyntax(file);
+  if (!syntax || syntax === 'jsx') throw new Error('INVALID_TARGET: Expected a template.');
+  const writer = templateWriters[syntax];
+  const before = previous ?? writer.list(source);
   const after = writer.list(code);
   if (after.length !== before.length)
     throw new Error('INVALID_OUTPUT: The template structure changed unexpectedly.');
