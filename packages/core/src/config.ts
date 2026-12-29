@@ -4,6 +4,8 @@
  * Single source of truth for every value that used to be hardcoded.
  */
 
+import type { JsxFramework } from './source-adapters.js';
+
 export interface TenaoshiEditorTheme {
   accentColor: string;
   bgCanvas: string;
@@ -27,6 +29,8 @@ export interface TenaoshiConfig {
     allowedOrigins: string[];
     livePreviewOrigin?: string;
   };
+  /** Default JSX runtime for mixed projects. A file pragma takes precedence. */
+  jsxFramework?: JsxFramework;
   // Behavior
   historyLimit: number;
   selfWriteDebounceMs: number;

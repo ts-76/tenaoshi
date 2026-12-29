@@ -267,6 +267,13 @@ async function runBuild() {
     plugins: [workspaceGuardPlugin],
   });
 
+  const requireFromCore = createRequire(path.join(projectRoot, 'packages/core/package.json'));
+  const nodeAlias = {
+    ...workspaceAlias,
+    // The UMD entry requires internal paths at runtime when bundled by esbuild.
+    'jsonc-parser': requireFromCore.resolve('jsonc-parser/lib/esm/main.js'),
+  };
+
   // 1. Library entry point
   await build({
     entryPoints: [path.join(projectRoot, 'src/index.ts')],
@@ -280,7 +287,7 @@ async function runBuild() {
       js: esmBanner,
     },
     external: externals,
-    alias: workspaceAlias,
+    alias: nodeAlias,
     plugins: [workspaceGuardPlugin],
   });
 
@@ -305,11 +312,7 @@ async function runBuild() {
       js: esmBanner + licenseBanner([yamlLicense.trim()]),
     },
     external: externals,
-    alias: {
-      ...workspaceAlias,
-      // The UMD entry requires internal paths at runtime when bundled by esbuild.
-      'jsonc-parser': requireFromCli.resolve('jsonc-parser/lib/esm/main.js'),
-    },
+    alias: nodeAlias,
     plugins: [workspaceGuardPlugin],
   });
 
@@ -329,7 +332,7 @@ async function runBuild() {
       js: esmBanner,
     },
     external: externals,
-    alias: workspaceAlias,
+    alias: nodeAlias,
     plugins: [workspaceGuardPlugin],
   });
 
@@ -358,7 +361,7 @@ async function runBuild() {
       js: esmBanner,
     },
     external: externals,
-    alias: workspaceAlias,
+    alias: nodeAlias,
     plugins: [workspaceGuardPlugin],
   });
 

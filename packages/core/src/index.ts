@@ -14,7 +14,19 @@ export {
   formattingWhitespace,
 } from './utils.js';
 export { indexSourceLines } from './source-lines.js';
-export { detectProjectMeta } from './detect.js';
+export { detectProjectMeta, detectProjectAdapters, type ProjectAdapters } from './detect.js';
+export {
+  sourceSyntax,
+  sourceAdapters,
+  type JsxFramework,
+  type SourceAdapterId,
+  type SourceSyntax,
+} from './source-adapters.js';
+export {
+  selectSourceAdapter,
+  adapterWriteRefusal,
+  type AdapterSelection,
+} from './select-adapter.js';
 export { buildComponentTree, getNestingPath } from './tree.js';
 export { DEFAULT_CONFIG, resolveConfig } from './config.js';
 export type {
