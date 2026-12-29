@@ -102,7 +102,7 @@ function supportedApps() {
   if (mode === '--mixed-text') return ['astro', 'solid'];
   if (mode === '--caller') return ['vue', 'svelte'];
   if (projectRoutes) return ['vue', 'solid', 'astro'];
-  if (frameworkSetup) return ['next', 'nuxt'];
+  if (frameworkSetup) return ['next', 'nuxt', 'sveltekit'];
   if (routes) return routed;
   if (scoped || mode === '--component-batch') return ['vue', 'svelte', 'astro'];
   if (lifecycle || mode === '--island-styles')

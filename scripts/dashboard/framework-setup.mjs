@@ -50,6 +50,21 @@ export function setupFixture(project) {
     );
     files = ['nuxt.config.mjs', root + 'tenaoshi.client.js'];
   }
+  if (name === 'sveltekit') {
+    const layout = 'src/routes/+layout.svelte';
+    const hook = 'src/hooks.server.js';
+    write(
+      'vite.config.mjs',
+      "import { sveltekit } from '@sveltejs/kit/vite';\nexport default { plugins: [sveltekit()] };\n",
+    );
+    write(hook, 'export const handle = async ({event, resolve}) => resolve(event);\n');
+    write(
+      layout,
+      '<script>let { children } = $props();</script>' + read(layout).split('</script>')[1],
+    );
+    project.details = join(app, 'src/routes/details/+page.svelte');
+    files = ['vite.config.mjs', layout, hook];
+  }
   const assets = join(app, name === 'sveltekit' ? 'static' : 'public');
   mkdirSync(assets, { recursive: true });
   writeFileSync(join(assets, 'probe.txt'), 'board-asset');
