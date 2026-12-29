@@ -53,6 +53,7 @@ import {
 import { configureRoutes, checkRoutes } from './dashboard/roots.mjs';
 import { projectRoutesFixture, checkProjectRoutes } from './dashboard/project-routes.mjs';
 import { callerFixture, checkCaller } from './dashboard/caller.mjs';
+import { batchFixture, checkBatch } from './dashboard/component-batch.mjs';
 import { mixedFixture, checkMixed } from './dashboard/mixed-text.mjs';
 const engines = { chromium, firefox, webkit };
 const engine = process.env.TENAOSHI_DASHBOARD_BROWSER ?? 'chromium';
@@ -66,6 +67,7 @@ const scoped = mode === '--scoped';
 const setup = mode === '--setup';
 const projectRoutes = mode === '--project-routes';
 const dynamic = new Map([
+  ['--component-batch', { fixture: batchFixture, check: checkBatch }],
   ['--mixed-text', { fixture: mixedFixture, check: checkMixed }],
   ['--caller', { fixture: callerFixture, check: checkCaller }],
   ['--project-routes', { fixture: projectRoutesFixture, check: checkProjectRoutes }],
@@ -90,7 +92,7 @@ function supportedApps() {
   if (mode === '--caller') return ['vue', 'svelte'];
   if (projectRoutes) return ['vue', 'solid', 'astro'];
   if (routes) return routed;
-  if (scoped) return ['vue', 'svelte', 'astro'];
+  if (scoped || mode === '--component-batch') return ['vue', 'svelte', 'astro'];
   if (mode === '--island-styles')
     return ['astro-react', 'astro-vue', 'astro-svelte', 'astro-solid'];
   if (mode === '--const-rows') return ['react', ...templates];
