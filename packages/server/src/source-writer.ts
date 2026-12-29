@@ -6,7 +6,15 @@ import {
   type JSXMutation,
 } from '@tenaoshi/ast-writer';
 import { templateStructureAt } from './template-structure.js';
-import { sourceSyntax, type SourceSyntax, type TailwindTheme } from '@tenaoshi/core';
+import {
+  blockedSource,
+  sharedSourceReason,
+  staticStructureReason,
+  type SourceCapabilities,
+  sourceSyntax,
+  type SourceSyntax,
+  type TailwindTheme,
+} from '@tenaoshi/core';
 import {
   inspectTemplateInlineStyles,
   templateWriters,
@@ -127,4 +135,28 @@ export function sourceWriterFor(file: string): SourceWriter {
       );
     },
   };
+}
+
+export function sourceCapabilities(
+  writer: SourceWriter,
+  info: ReturnType<SourceWriter['inspectClasses']>,
+  solid: boolean,
+): SourceCapabilities {
+  if (info.repeated) return blockedSource(sharedSourceReason, 'shared');
+  const blocked: SourceCapabilities['blocked'] = {};
+  if (!info.textEditable) blocked.text = 'Select one literal text segment.';
+  if (!info.classEditable) blocked.class = 'The class is controlled by an expression.';
+  const jsx = writer.syntax === 'jsx';
+  if (!info.insertable)
+    blocked.insert = jsx ? 'Choose a container that accepts children.' : staticStructureReason;
+  if (!info.directChild)
+    blocked.delete = blocked.move = jsx ? 'Select a direct JSX child.' : staticStructureReason;
+  if (solid) {
+    blocked.class =
+      blocked.style =
+      blocked.delete =
+      blocked.move =
+        'Solid JSX only supports text edits and in-flow text insertion.';
+  }
+  return { scope: 'single', blocked };
 }

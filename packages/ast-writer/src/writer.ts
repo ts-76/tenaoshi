@@ -25,6 +25,7 @@ import {
 import { spliceChanges } from './splice.js';
 import { mutateStylex, printStylexEdits, stylexSources } from './stylex.js';
 import {
+  sharedSourceReason,
   mutationVariants,
   splitClassVariants,
   defaultTailwindTheme,
@@ -1827,6 +1828,8 @@ export function transformJSXBatch(
   if (structural.length && operations.length !== 1 && !restyleBeforeMove) {
     throw new Error('UNSUPPORTED_OPERATION: A structural action must have its own transaction.');
   }
+  const repeated = new Set<t.JSXElement>();
+  let referencesRepeated = false;
   const resolve = (id: string): t.JSXElement => {
     const local = typeof id === 'string' && id.match(/^line:(\d+):col:(\d+)(?::([a-fA-F0-9]+))?$/);
     const full = typeof id === 'string' && id.match(/^.*?:(\d+):(\d+)(?::([a-fA-F0-9]+))?$/);
@@ -1844,6 +1847,7 @@ export function transformJSXBatch(
         match[3]
     )
       throw new Error('STALE_NODE: The referenced node changed.');
+    if (repeated.has(nodes[index])) referencesRepeated = true;
     return nodes[index];
   };
   const targets = operations.map((op) => {
@@ -1876,14 +1880,15 @@ export function transformJSXBatch(
           !t.isStringLiteral(attr.value.expression)),
     );
   });
-  if (needsScope) {
-    const targetSet = new Set(targets);
-    traverse(ast, {
-      JSXElement(path: { node: t.JSXElement; scope: BindingScope }) {
-        if (targetSet.has(path.node)) scopes.set(path.node, path.scope);
-      },
-    });
-  }
+  const targetSet = new Set(targets);
+  traverse(ast, {
+    noScope: !needsScope,
+    JSXElement(path: NodePath<t.JSXElement>) {
+      const selected = targetSet.has(path.node);
+      if (selected && needsScope) scopes.set(path.node, path.scope);
+      if ((selected || structural.length) && repeatedJsxElement(path)) repeated.add(path.node);
+    },
+  });
   const stylexEdits = new Map<t.ObjectProperty, Set<string>>();
   operations.forEach((op, index) => {
     const scope = scopes.get(targets[index]);
@@ -2110,6 +2115,9 @@ export function transformJSXBatch(
         }
     }
   });
+  // Preserve specific placement errors, but never print a mutation of a shared row.
+  if (referencesRepeated || targets.some((node) => repeated.has(node)))
+    throw new Error('UNSUPPORTED_OPERATION: ' + sharedSourceReason);
   const code = stylexEdits.size
     ? printStylexEdits(source, ast, stylexEdits, printEdited)
     : printEdited(source, ast);

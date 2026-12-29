@@ -1,5 +1,11 @@
 import type { JSXMutation } from '@tenaoshi/ast-writer';
-import { sectioningTags, textTags, forbiddenFrameAncestor, hasTagAttribute } from '@tenaoshi/core';
+import {
+  staticStructureReason,
+  sectioningTags,
+  textTags,
+  forbiddenFrameAncestor,
+  hasTagAttribute,
+} from '@tenaoshi/core';
 
 type Point = { line: number; column: number };
 type ElementRange = Point & {
@@ -13,9 +19,7 @@ type Edit = Pick<JSXMutation, 'line' | 'column' | 'change'>;
 const containers = new Set([...sectioningTags, 'main']);
 const leaves = new Set([...textTags, 'button', 'a', 'b', 'i', 'code']);
 function refuse(): never {
-  throw new Error(
-    'UNSUPPORTED_OPERATION: Choose explicitly closed static elements in one template. Edit components, bindings and control flow in source.',
-  );
+  throw new Error('UNSUPPORTED_OPERATION: ' + staticStructureReason);
 }
 
 // Recognize a closed subset of markup, never skip an unfamiliar token. Adapter

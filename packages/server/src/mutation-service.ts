@@ -25,6 +25,7 @@ import {
 } from '@tenaoshi/ast-writer';
 import {
   adapterWriteRefusal,
+  blockedSource,
   detectProjectAdapters,
   selectSourceAdapter,
   type JsxFramework,
@@ -61,7 +62,12 @@ import { resolveRelativeModule } from './relative-module.js';
 import { ProjectPaths } from './project-paths.js';
 import { sourcePreview } from './source-preview.js';
 import { gitCheckout, matchStagedTarget } from './staged-source.js';
-import { sourceWriterFor, type SourceWriter, type SourceWriterOptions } from './source-writer.js';
+import {
+  sourceCapabilities,
+  sourceWriterFor,
+  type SourceWriter,
+  type SourceWriterOptions,
+} from './source-writer.js';
 import {
   editableStylesheet,
   inspectCssRule,
@@ -1147,7 +1153,13 @@ export class MutationService {
             name: ref.local,
             file: path.resolve(path.dirname(canonical), ref.importPath),
           }));
+        const project = detectProjectAdapters(this.projectRoot);
+        const selection = selectSourceAdapter(canonical, code, project, this.options.jsxFramework);
+        const refusal = adapterWriteRefusal(selection, project);
         const sources: Omit<StyleSources, 'digest'> = {
+          capabilities: refusal
+            ? blockedSource(refusal)
+            : sourceCapabilities(writer, info, selection.adapter === 'solid'),
           tailwind: {
             available,
             version: theme.version,

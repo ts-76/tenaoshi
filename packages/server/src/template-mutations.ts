@@ -5,6 +5,7 @@ import {
   camelToKebab,
   kebabToCamel,
   sourceSyntax,
+  sharedSourceReason,
   type SourceSyntax,
   type TailwindTheme,
 } from '@tenaoshi/core';
@@ -206,6 +207,8 @@ export function transformTemplateBatch(
     if (!before.some((node) => node.line === line && node.column === column)) {
       throw new Error(`NODE_NOT_FOUND: No template element exists at ${line}:${column}.`);
     }
+    if (writer.repeated(source, line, column))
+      throw new Error('UNSUPPORTED_OPERATION: ' + sharedSourceReason);
     const readClass = () => writer.readClass(code, line, column) ?? '';
     const tailwind = (values: Record<string, unknown>) => {
       const current = readClass();

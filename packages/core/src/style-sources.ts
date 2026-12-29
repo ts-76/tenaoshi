@@ -127,7 +127,37 @@ export interface SuggestedClass {
   moduleAlternatives?: string[];
 }
 
+export const sharedSourceReason =
+  'This source can render multiple rows. Edit the data or the shared template in source.';
+export const staticStructureReason =
+  'Choose explicitly closed static elements in one template. Edit components, bindings and control flow in source.';
+export type SourceAction = 'text' | 'class' | 'style' | 'insert' | 'delete' | 'move';
+
+/** Per-element restrictions. Destination, placement and revision checks still apply to each edit. */
+export interface SourceCapabilities {
+  scope: 'single' | 'shared';
+  blocked: Partial<Record<SourceAction, string>>;
+}
+
+export function blockedSource(
+  reason: string,
+  scope: SourceCapabilities['scope'] = 'single',
+): SourceCapabilities {
+  return {
+    scope,
+    blocked: {
+      text: reason,
+      class: reason,
+      style: reason,
+      insert: reason,
+      delete: reason,
+      move: reason,
+    },
+  };
+}
+
 export interface StyleSources {
+  capabilities?: SourceCapabilities;
   /** Content digest of the JSX file the sources were read from. */
   digest: string;
   tailwind: {
