@@ -64,3 +64,38 @@ build is scanned for editor markers.
   element a unique class and explicitly select its existing rule in the imported CSS.
   Review text and width separately. A changed layout invalidates the review. Named,
   repeated or dynamic slots and cross-slot structure edits remain protected.
+
+## Larger public applications (2026-12-30)
+
+On Node 24.24.0 with Chromium 159.0.8154.6, the following MIT-licensed applications ran with a local 0.2.0 tarball from `4e8e20d9`. Counts are regular files under src, including the probe components and CSS. The previous column uses the first table above. The test targets are small static panels added to these applications. The results establish a safe editing case inside a larger tree. They do not establish that an arbitrary existing dashboard widget is editable.
+
+| Source                                                                                                                       | Previous | Tested | Shared content | Routes                    |
+| ---------------------------------------------------------------------------------------------------------------------------- | -------: | -----: | -------------- | ------------------------- |
+| [Salvia Vue v8](https://github.com/salvia-kit/vue-dashboards/tree/24b51c6ca03db241e835739a3e91c057e0291183/dashboard-v8)     |       34 |     45 | Content.vue    | Home and Call Stats       |
+| [Salvia Svelte v8 and v1](https://github.com/salvia-kit/svelte-dashboards/tree/b6578c0dbdd69c64e7808104ec06f98dd94d1243)     |       78 |     87 | Content.svelte | Home and Call Stats in v8 |
+| [Salvia Solid v8](https://github.com/salvia-kit/solid-dashboards/tree/74e09716ef4dffcc06614337ec73fa172952c339/dashboard-v8) |       17 |     41 | Content.tsx    | Home and Call Stats       |
+| [AstroWind](https://github.com/onwidget/astrowind/tree/14e1a691f80548dcc36370847b1a02c0d0b12821)                             |       29 |    125 | Layout.astro   | Home and About            |
+
+### Reproduce the adapted projects
+
+1. Follow the packing and isolated installation steps above. Keep each license. Copy src and available public assets. For Salvia use the Vite 6.4.6 configurations and exact dependencies from [the dashboard apps](../scripts/dashboard/apps). Omit the Tailwind stylesheet import. Mount at #root. For Vue 3.5.48 (plugin 5.2.4) and Solid 1.9.21 (plugin 2.11.17), use vue-router 4.6.5 and @solidjs/router 0.8.4 respectively. Replace virtual page imports with Vite glob imports under src/pages and alias /about to statistics/call-stats. Keep the dashboard layout.
+2. For Svelte 5.57.2 (plugin 5.1.1), copy v1/src into v8/src/v1. Mount a Svelte component with eager glob imports of both route trees. Use v8's Layout and +page.svelte at /, its statistics/call-stats page at /about and v1 at /legacy. Replace Kit's page store with a readable containing the current URL and set browser to true. This is a standalone Vite check. The legacy route was included in the build but not edited.
+3. For AstroWind, keep vendor, astro.config.ts and tsconfig.json. Use the direct dependency versions in its package-lock.json, excluding linting, formatting, TypeScript and @types packages. Keep Astro 7.3.1, Tailwind and ClientRouter. Disable web font fetching and remove the Font tag. Add the stamping plugin before Tailwind and disable the dev toolbar.
+4. Render First on / and Second on /about before the dashboard layout or directly inside AstroWind's Layout. Give each its own file, import probe.css and sizes.css, and use the markup below. In Second change home to away, Home to Away and link back to /. Position .experiment above the application in probe.css. Set .probe-home and .probe-away in sizes.css to 195px and 200px respectively.
+5. Use the build and dev commands above and block non-loopback browser requests. Change the heading to Revised, set its existing width to 243px, insert a Frame inside route-group, move that group down with Alt+ArrowDown, drag the heading into the group, and delete the heading using Delete on the selected layer. Undo **after each** operation. Wait for the preview to settle after an Astro reload. In Preview follow the link to /about, return to Select and repeat.
+
+```html
+<section class="experiment">
+  <div class="route-group"><p>Studio</p></div>
+  <h2 class="probe-home">Home title</h2>
+  <a href="/about">Other page</a>
+</section>
+```
+
+### Observations
+
+All six operations passed on each route. AstroWind passed the full sequence on both pages after waiting for reloads. Salvia used separate runs for Delete. We checked the source path, modified files, rendered text, width or structure, then compared the tracked source and style contents with the starting snapshot after Undo. The other panel's source stayed unchanged. Salvia's shared Active projects label had the same source location on both pages. We did not change it or check another open tab. A Delete sent immediately after a canvas click could do nothing. Focusing the selected layer made the shortcut work. AstroWind sometimes reloaded between selection and input. The second route was checked at /about, without a trailing slash. These results exclude upstream visual parity, authentication, remote content and production deployment.
+
+Cross-file drops were refused on **both pages of all four applications**. In Salvia we dragged Active projects from Content into route-group. In AstroWind we dragged the panel heading into the shared main element of PageLayout.astro. In each case the target refused the drop, source files stayed unchanged and Undo remained disabled.
+
+All four production builds passed the [marker scan](../scripts/dashboard/production.mjs). For a smaller reproduction without remote application data, run `vp run test:dashboard --project-structure`. This [regression](../scripts/dashboard/project-structure.mjs) exercises the four structure operations with per-operation Undo in each framework and refuses dragging the heading into the stats section in a different source file.
