@@ -47,6 +47,7 @@ test.each([
   ['nuxt', 'vue', 'nuxt'],
   ['svelte', 'svelte', 'none'],
   ['@sveltejs/kit', 'svelte', 'none'],
+  ['@solidjs/start', 'unknown', 'none'],
   ['astro', 'astro', 'astro'],
   ['vite', 'unknown', 'none'],
 ])('preserves the public project summary for %s', (dep, framework, metaFramework) => {
@@ -341,3 +342,65 @@ test.each([
   });
   expect(fs.readFileSync(file, 'utf8')).toBe(code);
 });
+
+test.each(['jsx', 'tsx'])(
+  'SolidStart only stamps authored %s page modules before tree shaking',
+  async (ext) => {
+    dependencies('solid-js', '@solidjs/start', 'vite');
+    expect(detectProjectAdapters(root)).toMatchObject({
+      frameworks: ['solid'],
+      metaFramework: 'solidstart',
+      buildTools: ['vite'],
+    });
+    fs.mkdirSync(path.join(root, 'src/routes'), { recursive: true });
+    const source = 'export default function Page() { return <p>Hello</p>; }';
+    const file = write('src/routes/details.' + ext, source);
+    const query = '?pick=default&pick=$css&lang.' + ext;
+    const id = file + query;
+    const vite = await plugin();
+    expect(vite.transform.handler(source, id)).toBeNull();
+    vite.configureServer({ middlewares: { use() {} } });
+    const transform = vite.transform.handler;
+    const server = transform(source, id, { ssr: true });
+    expect(server.code).toContain(
+      'details.' + ext + ':1:41" data-source-revision="' + contentDigest(source) + '"',
+    );
+    expect(server.code).not.toContain('import.meta.hot');
+    const client = transform(source, id, { ssr: false });
+    expect(client.code.startsWith(server.code)).toBe(true);
+    expect(client.code).toContain('vite:afterUpdate');
+    expect(client.map.sourcesContent).toEqual([source]);
+    expect(transform('// compiled\n' + source, id)).toBeNull();
+    for (const other of [
+      file + '?pick=GET&lang.' + ext,
+      file + '?pick=route&lang.' + ext,
+      id + '&raw',
+      id + '?v=abc',
+      id + 'x',
+      write('Other.' + ext, source) + query,
+    ])
+      expect(transform(source, other)).toBeNull();
+
+    for (const name of ['solid-js', '@solidjs/start']) {
+      dependencies(name, 'vite');
+      const incomplete = await plugin();
+      incomplete.configureServer({ middlewares: { use() {} } });
+      expect(incomplete.transform.handler(source, id)).toBeNull();
+    }
+
+    dependencies('solid-js', '@solidjs/start', 'vite', 'react');
+    const mixed = await plugin();
+    mixed.configureServer({ middlewares: { use() {} } });
+    expect(mixed.transform.handler(source, id)).toBeNull();
+    const history = new HistoryStore();
+    const service = new MutationService(root, {
+      onPersist: (diffs) => history.push({ description: 'Route', diffs }),
+    });
+    expect(await service.execute('route', [edit(file, source)])).toMatchObject({
+      success: false,
+      error: expect.stringContaining('Ambiguous JSX'),
+    });
+    expect(fs.readFileSync(file, 'utf8')).toBe(source);
+    expect(history.review().stack).toHaveLength(0);
+  },
+);
