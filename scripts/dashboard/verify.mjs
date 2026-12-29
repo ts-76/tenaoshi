@@ -5,6 +5,7 @@ import { join, relative, resolve } from 'node:path';
 import { expect } from 'playwright/test';
 import { verifyTemplateStyles } from './template-styles.mjs';
 import { verifyKitRoutes } from './kit-routes.mjs';
+import { verifySolidStructure } from './solid-structure.mjs';
 import { projects } from './shared/projects.js';
 
 const title = 'プロジェクト概要';
@@ -283,6 +284,18 @@ export async function verifyDashboard(project, page, url, editor) {
     assert.deepEqual(sources(project), original);
     console.log(name, 'PASS: header insertion and Undo', markup);
   }
+  const checkStructure = (file) =>
+    verifySolidStructure({
+      page,
+      frame,
+      button,
+      original,
+      readSources: () => sources(project),
+      key: relative(app, file),
+      css,
+      details: file === project.details,
+    });
+  if (solid) await checkStructure(target);
   if (name === 'next' && !project.pageStylesheet) {
     await openEditor();
     await h1.click();
@@ -338,6 +351,11 @@ export async function verifyDashboard(project, page, url, editor) {
     if (solidStart)
       assert.equal(await details.evaluate(() => performance.timeOrigin), documentStart);
     console.log(name, 'PASS: client navigation, revision and Undo');
+    if (solidStart) {
+      await checkStructure(file);
+      await checkRevision(details, file);
+      assert.equal(await details.evaluate(() => performance.timeOrigin), documentStart);
+    }
   }
   if (name === 'next' && !project.pageStylesheet) {
     const details = frame.locator('main h1');

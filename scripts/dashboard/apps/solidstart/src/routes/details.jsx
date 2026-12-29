@@ -1,3 +1,5 @@
+import '../board/style.css';
+
 export default function Details() {
   return (
     <main>
