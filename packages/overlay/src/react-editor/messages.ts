@@ -16,6 +16,8 @@ export const japanese: Readonly<Record<string, string>> = {
     '同じファイルの別の CSS ルールやマークアップを編集する前に、下書きをレビューしてください。',
   'Choose a property already declared in this component style.':
     'コンポーネント内のスタイルですでに指定されているプロパティを選択してください。',
+  'Only a dedicated external CSS width is editable for this slot.':
+    'このスロットでは、対象要素だけに使う外部 CSS のルールを選択すると、指定済みの幅を編集できます。',
   'With a dynamic color, only an existing external CSS width is editable.':
     '色が動的な場合は、外部 CSS にすでにある幅だけを編集できます。',
   'Preserve the dynamic Vue binding in source.':

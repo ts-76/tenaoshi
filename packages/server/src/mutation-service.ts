@@ -5,7 +5,8 @@ import {
   motionPresets,
   writeTailwindMotion,
 } from './tailwind-motion.js';
-import { verifyDynamicColorRule } from './dynamic-color.js';
+import { verifyExternalWidthRule } from './dynamic-color.js';
+import { astroSlotPage, singleAstroSlot } from '@tenaoshi/adapter-astro';
 import {
   componentFile,
   inspectComponentRule,
@@ -123,7 +124,7 @@ export interface MutationOperation extends Pick<
   column: number;
   hash?: string;
   historyLabel?: string;
-  change: JSXMutation['change'];
+  change: JSXMutation['change'] & { astroLayoutDigest?: string };
 }
 
 // Allow literal classes and plain stylesheet insertion. Positioned layers
@@ -417,7 +418,13 @@ export class MutationService {
         }
         if (latest.digest === op.expectedDigest) proposed.push(op);
         else if (op.change.cvaTarget) block('dependency', source.file);
-        else if (strict || op.change.row) block('overlap', source.file);
+        else if (
+          strict ||
+          op.change.row ||
+          op.change.astroLayoutDigest ||
+          op.change.value?.astroSlot
+        )
+          block('overlap', source.file);
         else if (!reason) {
           const match = matchStagedTarget(source.file, source.before, latest.before, op);
           if (typeof match === 'string') block(match, source.file);
@@ -1145,6 +1152,31 @@ export class MutationService {
     };
   }
 
+  private astroSlot(file: string, code: string, line: number, column: number) {
+    if (
+      !/^src\/pages\/[\w-]+\.astro$/.test(
+        path.relative(this.projectRoot, file).replaceAll('\\', '/'),
+      )
+    )
+      return;
+    try {
+      const page = astroSlotPage(code, line, column);
+      if (!page) return;
+      const layout = path.resolve(path.dirname(file), page.layout);
+      const checked = this.inspectSource(layout, /\.astro$/, (source) => ({
+        valid: singleAstroSlot(source),
+      }));
+      if (checked.file !== layout || !checked.valid) return;
+      return {
+        layoutDigest: checked.digest,
+        stylesheet: page.stylesheet && path.resolve(path.dirname(file), page.stylesheet),
+      };
+    } catch {
+      // Unresolved, out-of-project and malformed dependencies keep the shared restriction.
+      return;
+    }
+  }
+
   inspectStyleSources(
     file: string,
     target: { line: number; column: number; expectedDigest: string },
@@ -1193,9 +1225,22 @@ export class MutationService {
             file: path.resolve(path.dirname(canonical), ref.importPath),
           }));
         const refusal = adapterWriteRefusal(selection, project);
+        const slot =
+          !refusal && writer.syntax === 'astro' && info.repeated && info.textEditable
+            ? this.astroSlot(canonical, code, line, column)
+            : undefined;
         const capabilities = refusal
           ? blockedSource(refusal)
-          : sourceCapabilities(writer, info, selection.adapter === 'solid');
+          : sourceCapabilities(
+              writer,
+              slot ? { ...info, repeated: false } : info,
+              selection.adapter === 'solid',
+            );
+        if (slot) {
+          capabilities.astroSlot = slot;
+          capabilities.blocked.style = capabilities.blocked.class =
+            'Only a dedicated external CSS width is editable for this slot.';
+        }
         if (
           writer.readRow &&
           capabilities.scope === 'shared' &&
@@ -1698,13 +1743,11 @@ export class MutationService {
         }
         for (const edit of edits) {
           const change = edit.change.value;
-          if (change?.dynamicColor === undefined) continue;
+          if (change?.dynamicColor === undefined && change?.astroSlot === undefined) continue;
           if (operations.length !== 1)
-            throw new Error(
-              'UNSUPPORTED_OPERATION: Review the dynamic color and width separately.',
-            );
+            throw new Error('UNSUPPORTED_OPERATION: Review this width separately.');
           const verify = () =>
-            verifyDynamicColorRule(change, buffer.before, buffer.file, (file, target) =>
+            verifyExternalWidthRule(change, buffer.before, buffer.file, (file, target) =>
               this.inspectStyleSources(file, target),
             );
           verify();
@@ -1750,7 +1793,26 @@ export class MutationService {
         }
       }
       const theme = this.options.theme?.() ?? loadTailwindTheme(this.projectRoot);
-      const writer = sourceWriterFor(buffer.file, solidFiles.has(buffer.file));
+      const slotText = edits.find((edit) => edit.change.astroLayoutDigest !== undefined);
+      if (slotText) {
+        if (
+          operations.length !== 1 ||
+          slotText.change.type !== 'text' ||
+          !slotText.change.astroLayoutDigest
+        )
+          throw new Error('UNSUPPORTED_OPERATION: Review the slot text separately.');
+        const verify = () => {
+          const current = this.inspectStyleSources(buffer.file, slotText);
+          if (current.capabilities?.astroSlot?.layoutDigest !== slotText.change.astroLayoutDigest)
+            throw new SourceError(
+              'STALE_DIGEST',
+              'The page layout changed. Select the layer again.',
+            );
+        };
+        verify();
+        verifyStyleTargets.push(verify);
+      }
+      const writer = sourceWriterFor(buffer.file, solidFiles.has(buffer.file), slotText);
       const structureStyles: SourceWriterOptions['structureStyles'] = (
         op,
         tag,

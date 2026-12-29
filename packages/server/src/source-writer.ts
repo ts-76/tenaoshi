@@ -78,7 +78,11 @@ function jsxWriter(attribute: 'className' | 'class'): SourceWriter {
   };
 }
 
-export function sourceWriterFor(file: string, solid = false): SourceWriter {
+export function sourceWriterFor(
+  file: string,
+  solid = false,
+  verifiedSlot?: { line: number; column: number },
+): SourceWriter {
   const syntax = sourceSyntax(file);
   if (!syntax) throw new Error('UNSUPPORTED_OPERATION: Unsupported source file type.');
   if (syntax === 'jsx') return jsxWriter(solid ? 'class' : 'className');
@@ -187,6 +191,7 @@ export function sourceWriterFor(file: string, solid = false): SourceWriter {
           },
         })),
         theme,
+        verifiedSlot,
       );
     },
   };

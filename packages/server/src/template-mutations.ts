@@ -215,6 +215,7 @@ export function transformTemplateBatch(
   source: string,
   edits: Edit[],
   theme: TailwindTheme,
+  verifiedSlot?: { line: number; column: number },
 ) {
   const syntax = sourceSyntax(file);
   if (!syntax || syntax === 'jsx')
@@ -247,7 +248,12 @@ export function transformTemplateBatch(
       code = writer.row.edit(code, line, column, change.row.key, change.row.text, change.value);
       continue;
     }
-    if (writer.repeated(source, line, column))
+    const pageText =
+      syntax === 'astro' &&
+      change.type === 'text' &&
+      verifiedSlot?.line === line &&
+      verifiedSlot.column === column;
+    if (!pageText && writer.repeated(source, line, column))
       throw new Error('UNSUPPORTED_OPERATION: ' + sharedSourceReason);
     // A dynamic style can override the proposed utility or external rule.
     if (change.type !== 'text') writer.readStyle(code, line, column);

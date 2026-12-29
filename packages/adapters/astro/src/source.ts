@@ -176,3 +176,113 @@ export const editAstroRow = createRowWriter(
   astroRow,
   (code, start, end, text) => code.slice(0, start) + text + code.slice(end),
 );
+
+// A page may pass several literal siblings, but the selected element must be a
+// direct child of the only layout invocation. Never infer this from DOM counts.
+export function astroSlotPage(code: string, line: number, column: number) {
+  const compiler: typeof import('@astrojs/compiler/sync') = require('@astrojs/compiler/sync');
+  const { ast, diagnostics } = compiler.parse(code, { position: true });
+  if (diagnostics.length) return;
+  const [front, root, extra] = ast.children.filter(
+    (node) => node.type !== 'text' || node.value.trim(),
+  );
+  if (
+    extra ||
+    front?.type !== 'frontmatter' ||
+    root?.type !== 'component' ||
+    root.attributes.length
+  )
+    return;
+  const [layoutImport, cssImport, more] = front.value.trim().split(/\r?\n/);
+  const layout = /^import\s+([A-Z]\w*)\s+from\s*(['"])(\.\.\/layouts\/[\w-]+\.astro)\2\s*;?$/.exec(
+    layoutImport.trim(),
+  );
+  const css =
+    cssImport && /^import\s*(['"])(\.\.\/(?:[\w-]+\/)*[\w-]+\.css)\1\s*;?$/.exec(cssImport.trim());
+  if (!layout || layout[1] !== root.name || (cssImport && !css) || more !== undefined) return;
+  const offset = sourceOffsets(code);
+  const target = indexSourceLines(code).offsetAt(line, column);
+  let found = false;
+  for (const child of root.children) {
+    if (child.type === 'text' && !child.value.trim()) continue;
+    if (
+      child.type !== 'element' ||
+      !/^(?:p|h[1-6]|span)$/.test(child.name) ||
+      child.attributes.length > 1 ||
+      child.attributes.some(
+        (a) => a.name !== 'class' || a.kind !== 'quoted' || !/^[a-zA-Z_][\w-]*$/.test(a.value),
+      ) ||
+      child.children.length !== 1 ||
+      child.children[0].type !== 'text' ||
+      !child.children[0].value.trim()
+    )
+      return;
+    const start = offset(child.position?.start.offset);
+    const end = offset(child.position?.end?.offset);
+    if (
+      start < 0 ||
+      end <= start ||
+      !code.startsWith('<' + child.name, start) ||
+      !code.slice(start, end).endsWith('</' + child.name + '>')
+    )
+      return;
+    if (start === target) found = true;
+  }
+  if (found && code.trimEnd().endsWith('</' + root.name + '>'))
+    return { layout: layout[3], stylesheet: css ? css[2] : undefined };
+}
+
+// Only native, static containers can enclose a single empty, unnamed slot.
+// In particular, no frontmatter, nested component or expression may render it again.
+export function singleAstroSlot(source: string) {
+  const code = source.trimEnd();
+  const compiler: typeof import('@astrojs/compiler/sync') = require('@astrojs/compiler/sync');
+  const { ast, diagnostics } = compiler.parse(code, { position: true });
+  if (diagnostics.length) return false;
+  const offset = sourceOffsets(code);
+  let slots = 0;
+  function visit(node: Child, parent: string): boolean {
+    if (node.type === 'text' || node.type === 'doctype') return true;
+    if (
+      node.type !== 'element' ||
+      node.attributes.some(
+        (a) =>
+          a.kind !== 'quoted' ||
+          (!/^(?:class|id|lang|dir)$/.test(a.name) &&
+            !(node.name === 'a' && a.name === 'href' && /^\/[\w/-]*$/.test(a.value))),
+      )
+    )
+      return false;
+    // Compiler 4 can omit the outer html position. Verify its literal envelope
+    // independently while requiring positions for every node inside it.
+    if (node.name === 'html' && !parent && !node.position) {
+      return (
+        /^\s*<html>/.test(code) &&
+        code.endsWith('</html>') &&
+        node.children.every((child) => visit(child, node.name))
+      );
+    }
+    const start = offset(node.position?.start.offset);
+    const end = offset(node.position?.end?.offset);
+    if (start < 0 || end <= start || !code.startsWith('<' + node.name, start)) return false;
+    if (node.name === 'slot') {
+      slots++;
+      return (
+        /^(?:body|main|article|section|div)$/.test(parent) &&
+        // Compiler 4 can point to the final ">" or one byte past it.
+        /^<slot\s*\/>$/.test(code.slice(start, code[end] === '>' ? end + 1 : end))
+      );
+    }
+    if (
+      !/^(?:html|head|title|body|main|article|section|div|header|footer|a|p|h[1-6]|span)$/.test(
+        node.name,
+      ) ||
+      !code.slice(start, end).endsWith('</' + node.name + '>')
+    )
+      return false;
+    if (parent === 'head' && node.name !== 'title') return false;
+    if (['title', 'p', 'span', 'a'].includes(parent) || /^h[1-6]$/.test(parent)) return false;
+    return node.children.every((child) => visit(child, node.name));
+  }
+  return ast.children.every((node) => visit(node, '')) && slots === 1;
+}

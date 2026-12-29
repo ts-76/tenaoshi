@@ -1,7 +1,7 @@
 import type { SavedStaged } from './staged.js';
 import type { DraftProperty, DraftSelection, DraftStorage } from './draft-storage.js';
 import { mixedStyleRoutes } from './mixed-styles.js';
-import { externalColorWidth } from './dynamic-color.js';
+import { externalWidthAllowed } from './dynamic-color.js';
 import { translate } from './language.js';
 import { confirmAction } from './confirm-dialog.js';
 import { createPreviewSharing } from './preview-sharing.js';
@@ -2377,6 +2377,11 @@ export function createEditorSession(
     } satisfies DestinationContext;
   }
 
+  const changedDuringReview = () =>
+    new Error(
+      translate('The writeback destination changed during review. Review it again before saving.'),
+    );
+
   async function confirmStagedDestinations(checks: StagedDestinationCheck[]) {
     const groups = new Map<string, StagedDestinationCheck[]>();
     for (const check of checks) {
@@ -2401,12 +2406,6 @@ export function createEditorSession(
       frame?.clientHeight,
     ];
     const reviewView = JSON.stringify(currentView());
-    const changedDuringReview = () =>
-      new Error(
-        translate(
-          'The writeback destination changed during review. Review it again before saving.',
-        ),
-      );
     async function readDestinations() {
       const results = await Promise.all(
         [...groups.values()].map(async (group) => {
@@ -2518,9 +2517,15 @@ export function createEditorSession(
           context.mixedRoutes = routes;
           for (const check of group) {
             if (
-              check.dynamicColor &&
-              (check.dynamicColor !== expectedDigest ||
-                !externalColorWidth(context, check.property))
+              (check.dynamicColor &&
+                (check.dynamicColor !== expectedDigest ||
+                  !context.sources?.capabilities?.dynamicColor)) ||
+              (check.astroLayoutDigest &&
+                (check.astroLayoutDigest !==
+                  context.sources?.capabilities?.astroSlot?.layoutDigest ||
+                  findLayers(snapshot.layers, source, true).length !== 1)) ||
+              ((check.dynamicColor || check.astroLayoutDigest) &&
+                !externalWidthAllowed(context, check.property))
             )
               throw changedDuringReview();
           }
@@ -2542,7 +2547,8 @@ export function createEditorSession(
     const current = await readDestinations();
     const changed = current.filter(({ check, current }) => check.key !== destinationKey(current));
     if (!changed.length) return true;
-    if (changed.some(({ check }) => check.dynamicColor)) throw changedDuringReview();
+    if (changed.some(({ check }) => check.dynamicColor || check.astroLayoutDigest))
+      throw changedDuringReview();
     if (
       !(await confirmAction({
         question: translate(
@@ -2640,6 +2646,7 @@ export function createEditorSession(
     value: string | null,
     options?: {
       dynamicColor?: ElementEditRef;
+      astroSlot?: ElementEditRef & { layoutDigest: string };
       createBase?: boolean;
       createScoped?: boolean;
       moveToEnd?: boolean;
@@ -2901,6 +2908,12 @@ export function createEditorSession(
           edits.push(
             cssEdit(targetSource, selector, media, name, value, {
               ...(context.sources?.capabilities?.dynamicColor && { dynamicColor: ref }),
+              ...(context.sources?.capabilities?.astroSlot && {
+                astroSlot: {
+                  ...ref,
+                  layoutDigest: context.sources.capabilities.astroSlot.layoutDigest,
+                },
+              }),
               ...(create &&
                 index === 0 &&
                 (media !== null
@@ -3088,10 +3101,13 @@ export function createEditorSession(
     if (visibleScopeStillCurrent) context = await readCurrentDestination();
     const restriction = context.sources?.capabilities?.blocked.style;
     const dynamicColor = context.sources?.capabilities?.dynamicColor;
+    const astroLayoutDigest = context.sources?.capabilities?.astroSlot?.layoutDigest;
     if (
-      restriction &&
-      !(dynamicColor && properties.length === 1 && externalColorWidth(context, properties[0]))
+      astroLayoutDigest !== shown.sources?.capabilities?.astroSlot?.layoutDigest ||
+      (astroLayoutDigest && target.sharedInstances !== 1)
     )
+      throw changedDuringReview();
+    if (restriction && !(properties.length === 1 && externalWidthAllowed(context, properties[0])))
       throw new Error(translate(restriction));
     const inline =
       !dynamicColor && (target.inlineStyle !== undefined || properties.some(context.inlineHas))
@@ -3127,7 +3143,7 @@ export function createEditorSession(
     }
     if (
       dynamicColor &&
-      (!externalColorWidth(context, properties[0]) ||
+      (!externalWidthAllowed(context, properties[0]) ||
         Array.from(inlineDeclarations(target.inlineStyle) ?? []).some((name) => name !== 'color'))
     )
       throw new Error(translate(restriction!));
@@ -3136,7 +3152,7 @@ export function createEditorSession(
         const previous = summarizeDestination(target, shown, property);
         const next = summarizeDestination(target, context, property);
         if (destinationKey(previous) === destinationKey(next)) return [];
-        if (dynamicColor || shown.sources?.capabilities?.dynamicColor)
+        if (astroLayoutDigest || dynamicColor || shown.sources?.capabilities?.dynamicColor)
           throw new Error(
             translate(
               'The writeback destination changed during review. Review it again before saving.',
@@ -3260,6 +3276,7 @@ export function createEditorSession(
           property,
           inline: context.inlineHas(property),
           ...(dynamicColor && { dynamicColor: ref.expectedDigest }),
+          ...(astroLayoutDigest && { astroLayoutDigest }),
           liveRoute: liveRoutes?.get(property),
           key: destinationKey(summary),
           description,
@@ -3700,6 +3717,9 @@ export function createEditorSession(
     const restrictions = snapshot.sourceCapabilities;
     if (!wholeLiteral && restrictions?.mixedText)
       throw new Error(translate('Edit the fixed text in Properties.'));
+    const astroLayoutDigest = restrictions?.astroSlot?.layoutDigest;
+    if (astroLayoutDigest && target.sharedInstances !== 1)
+      throw new Error('Select a layer with its own source to stage edits.');
     const row = restrictions?.row;
     if (
       wholeLiteral &&
@@ -3732,7 +3752,7 @@ export function createEditorSession(
     try {
       await editProperties(
         target,
-        { type: 'text', value, wholeLiteral },
+        { type: 'text', value, wholeLiteral, ...(astroLayoutDigest && { astroLayoutDigest }) },
         () => {
           const selection = snapshot.selection;
           if (selection?.instanceId === target.instanceId)

@@ -41,6 +41,13 @@ export interface StagedEdit {
         value: {
           componentStyle?: InspectorRule['componentStyle'];
           dynamicColor?: { file: string; line: number; column: number; expectedDigest: string };
+          astroSlot?: {
+            file: string;
+            line: number;
+            column: number;
+            expectedDigest: string;
+            layoutDigest: string;
+          };
           selector: string;
           media: string | null;
           property: string;
@@ -53,7 +60,13 @@ export interface StagedEdit {
         };
       }
     | { type: 'append-class'; value: string }
-    | { type: 'text'; value: string; wholeLiteral?: boolean; row?: { key: string; text: string } };
+    | {
+        type: 'text';
+        value: string;
+        wholeLiteral?: boolean;
+        astroLayoutDigest?: string;
+        row?: { key: string; text: string };
+      };
 }
 
 export interface PreviewTarget {
@@ -76,6 +89,7 @@ export interface StagedDestinationCheck {
   property: string;
   inline: boolean;
   dynamicColor?: string;
+  astroLayoutDigest?: string;
   liveRoute?: MixedStyleRoute;
   key: string;
   description: DestinationDescription;

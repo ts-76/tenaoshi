@@ -8,7 +8,7 @@ import {
   type MutationOperation,
 } from '../../packages/server/src/mutation-service.js';
 import { HistoryStore } from '../../packages/server/src/history-manager.js';
-import { externalColorWidth } from '../../packages/overlay/src/react-editor/dynamic-color.js';
+import { externalWidthAllowed } from '../../packages/overlay/src/react-editor/dynamic-color.js';
 import type { DestinationContext } from '../../packages/overlay/src/react-editor/style-destinations.js';
 
 const roots: string[] = [];
@@ -80,11 +80,11 @@ test.each(fixtures)(
       inlineHas: () => false,
       cssHas: () => true,
     };
-    expect(externalColorWidth(context, 'width')).toBe(true);
-    expect(externalColorWidth(context, 'color')).toBe(false);
-    expect(externalColorWidth({ ...context, cascadeIncomplete: true }, 'width')).toBe(false);
+    expect(externalWidthAllowed(context, 'width')).toBe(true);
+    expect(externalWidthAllowed(context, 'color')).toBe(false);
+    expect(externalWidthAllowed({ ...context, cascadeIncomplete: true }, 'width')).toBe(false);
     expect(
-      externalColorWidth({ ...context, rules: [destination, { ...destination }] }, 'width'),
+      externalWidthAllowed({ ...context, rules: [destination, { ...destination }] }, 'width'),
     ).toBe(false);
     const staged = service.beginStaged();
     service.captureStaged(staged, [op]);

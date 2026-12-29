@@ -2,10 +2,12 @@ import { resolveStyleDestination, type DestinationContext } from './style-destin
 
 // This exemption is for a single existing width, never a new selector,
 // a utility, an inline migration or a different property of that rule.
-export function externalColorWidth(context: DestinationContext, property: string) {
+export function externalWidthAllowed(context: DestinationContext, property: string) {
   const sources = context.sources;
+  const slot = sources?.capabilities?.astroSlot;
   if (
-    !sources?.capabilities?.dynamicColor ||
+    !sources ||
+    (!sources.capabilities?.dynamicColor && !slot) ||
     property !== 'width' ||
     context.state ||
     context.inlineHas(property) ||
@@ -20,6 +22,10 @@ export function externalColorWidth(context: DestinationContext, property: string
     return false;
   const { rule, source } = destination.destination;
   if (
+    (slot &&
+      (context.preferred === 'auto' ||
+        source.file !== slot.stylesheet ||
+        !sources.dedicatedClasses?.includes(sources.staticClasses[0]))) ||
     rule.media !== null ||
     rule.generated ||
     rule.compiled ||
