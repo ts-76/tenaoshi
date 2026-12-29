@@ -270,7 +270,7 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
         if (!syntax || (syntax === 'jsx' && !/\.[jt]sx$/.test(cleanId))) return null;
         if (syntax === 'html' && project.frameworks.length) return null;
         const selection = selectSourceAdapter(cleanId, code, project, tenaoshiConfig.jsxFramework);
-        if (adapterWriteRefusal(selection)) return null;
+        if (adapterWriteRefusal(selection, project)) return null;
 
         if (syntax === 'jsx') {
           const result = stampJSX(code, cleanId, tenaoshiConfig.sourceAttribute);

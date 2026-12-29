@@ -120,6 +120,24 @@ export interface MutationOperation extends Pick<
   change: JSXMutation['change'];
 }
 
+// Keep the standalone Solid text path without rewriting existing attributes
+// using React conventions. Positioned insertion can also restyle the parent.
+function supportsSolidTextEdit(change: MutationOperation['change']) {
+  if (change.cvaTarget) return false;
+  if (change.type === 'text') return true;
+  return (
+    change.type === 'insert' &&
+    change.elementType === 'text' &&
+    !change.detached &&
+    change.x === undefined &&
+    change.y === undefined &&
+    change.parentX === undefined &&
+    change.parentY === undefined &&
+    change.styleTarget?.kind === 'stylesheet' &&
+    !moduleStylesheet.test(change.styleTarget.file)
+  );
+}
+
 export interface MutationResult {
   transactionId: string;
   success: boolean;
@@ -1557,8 +1575,19 @@ export class MutationService {
           project,
           this.options.jsxFramework,
         );
-        const refusal = adapterWriteRefusal(selection);
+        const refusal = adapterWriteRefusal(selection, project);
         if (refusal) throw new Error('UNSUPPORTED_OPERATION: ' + refusal);
+        if (
+          selection.adapter === 'solid' &&
+          (cvaEdits.has(buffer.file) ||
+            operations.some(
+              ({ change }, index) => targets[index] === buffer && !supportsSolidTextEdit(change),
+            ))
+        ) {
+          throw new Error(
+            'UNSUPPORTED_OPERATION: Solid JSX only supports text edits and in-flow text insertion.',
+          );
+        }
       }
     }
     const selectionRemaps: MutationResult['selectionRemaps'] = [];

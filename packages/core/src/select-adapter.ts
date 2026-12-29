@@ -116,9 +116,18 @@ export function selectSourceAdapter(
   return { adapter: 'jsx', reason: 'syntax-only' };
 }
 
-// Solid shares the parser but needs its own attribute rules before it can be written.
-export function adapterWriteRefusal(selection: AdapterSelection): string | undefined {
-  if (selection.adapter === 'solid') return 'Solid JSX editing is not supported yet.';
+// The legacy JSX path supports basic text operations in standalone Solid projects.
+// Do not use it to infer a Solid writer in a mixed or unidentified JSX runtime.
+export function adapterWriteRefusal(
+  selection: AdapterSelection,
+  project: ProjectAdapters,
+): string | undefined {
+  if (
+    selection.adapter === 'solid' &&
+    (!project.frameworks.includes('solid') || project.frameworks.includes('react'))
+  ) {
+    return 'Solid JSX editing requires an unambiguous Solid project.';
+  }
   if (selection.adapter !== null) return;
   switch (selection.reason) {
     case 'ambiguous-jsx':
