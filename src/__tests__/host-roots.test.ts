@@ -79,3 +79,24 @@ test.each(['.nuxt', '.output', '.svelte-kit', '.next', '_next'])(
       expect(() => paths.sourceFile(file)).toThrow('Generated');
   },
 );
+
+test.each([
+  'src/lib/server/Private.svelte',
+  'src/routes/+page.server.ts',
+  'src/hooks.server.js',
+  'src/routes/api/+server.js',
+  'src/lib/Secret.server.svelte',
+])('Kit keeps %s out of preview and writeback', async (local) => {
+  write('package.json', '{"devDependencies":{"@sveltejs/kit":"*"}}');
+  const code = '<p>Hello</p>';
+  const file = write(local, code);
+  const vite = await plugin(root);
+  expect(vite.transform.handler(code, file)).toBeNull();
+  const alias = join(root, 'Public.svelte');
+  symlinkSync(file, alias);
+  const paths = new ProjectPaths(root);
+  for (const candidate of [file, alias])
+    expect(() => paths.sourceFile(candidate)).toThrow('server-only');
+  write('package.json', '{"dependencies":{"svelte":"*"}}');
+  expect(paths.sourceFile(file)).toBe(file);
+});
