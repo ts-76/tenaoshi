@@ -140,6 +140,20 @@ function setAttribute(
   const previous = current?.value ?? '';
   const value = next(previous);
   if (value === previous) return code;
+  if (name === 'class') {
+    // A directive can remove its token even when the literal class contains it.
+    const before = new Set(previous.split(/\s+/));
+    const after = new Set(value?.split(/\s+/));
+    if (
+      node.attributes.some(
+        (item: any) =>
+          item.type === 'ClassDirective' && before.has(item.name) !== after.has(item.name),
+      )
+    )
+      throw new Error(
+        'UNSUPPORTED_OPERATION: Preserve the dynamic Svelte class directive in source.',
+      );
+  }
   if (value === null)
     return current
       ? replace(
