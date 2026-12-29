@@ -102,7 +102,7 @@ function supportedApps() {
   if (mode === '--mixed-text') return ['astro', 'solid'];
   if (mode === '--caller') return ['vue', 'svelte'];
   if (projectRoutes) return ['vue', 'solid', 'astro'];
-  if (frameworkSetup) return ['next'];
+  if (frameworkSetup) return ['next', 'nuxt'];
   if (routes) return routed;
   if (scoped || mode === '--component-batch') return ['vue', 'svelte', 'astro'];
   if (lifecycle || mode === '--island-styles')
@@ -120,6 +120,8 @@ if (names.some((name) => !supported.includes(name)))
 
 function variants(app) {
   if ((compat || frameworkSetup) && app.name === 'next') return [app, { ...app, turbo: true }];
+  if (frameworkSetup && app.name === 'nuxt')
+    return ['app', 'src/', '.'].map((srcDir) => ({ ...app, srcDir }));
   if (compat && app.name === 'nuxt') return [{ ...app, srcDir: 'app' }];
   if (projectRoutes && app.name === 'solid')
     return [
@@ -274,7 +276,7 @@ async function runChecks(projects) {
       });
       phase = 'production';
       if (project.turbo && !compat) verifyNextProduction(project);
-      if (!mode && (project.srcDir === 'app' || project.name === 'sveltekit'))
+      if ((!mode || frameworkSetup) && (project.srcDir === 'app' || project.name === 'sveltekit'))
         await verifySsrProduction(project, browser, controller.signal);
     } catch (error) {
       console.error('FAIL:', label, phase, error);

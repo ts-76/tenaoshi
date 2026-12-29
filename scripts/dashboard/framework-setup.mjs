@@ -38,6 +38,18 @@ export function setupFixture(project) {
     rmSync(join(app, root, 'tenaoshi-preview-ready.jsx'), { force: true });
     files = ['next.config.js', root + '/layout.jsx', root + '/tenaoshi-preview-ready.jsx'];
   }
+  if (name === 'nuxt') {
+    const root = project.srcDir === '.' ? '' : project.srcDir.replace(/\/$/, '') + '/';
+    rmSync(join(app, root, 'plugins/tenaoshi.client.js'));
+    rmSync(join(app, root, 'tenaoshi.client.js'), { force: true });
+    write(
+      'nuxt.config.mjs',
+      "export default defineNuxtConfig({ compatibilityDate:'2025-07-15',devtools:{enabled:false},srcDir:" +
+        JSON.stringify(project.srcDir) +
+        ",app:{head:{htmlAttrs:{lang:'ja'},title:'Studio Board'}},nitro:{},vite:{plugins:[]} });",
+    );
+    files = ['nuxt.config.mjs', root + 'tenaoshi.client.js'];
+  }
   const assets = join(app, name === 'sveltekit' ? 'static' : 'public');
   mkdirSync(assets, { recursive: true });
   writeFileSync(join(assets, 'probe.txt'), 'board-asset');
