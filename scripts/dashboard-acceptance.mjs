@@ -50,6 +50,7 @@ const manual = mode === '--manual';
 const upstream = mode === '--upstream';
 const routes = mode === '--base' || mode === '--layout';
 const scoped = mode === '--scoped';
+const setup = mode === '--setup';
 const dynamic = new Map([
   ['--island-styles', { fixture: islandStylesFixture, check: checkIslandStyles }],
   ['--rows', { fixture: rowsFixture, check: checkRows }],
@@ -59,7 +60,7 @@ const dynamic = new Map([
 ]).get(mode);
 const modern = mode === '--compat-vite8';
 const compat = modern || mode === '--compat';
-if (mode && !manual && !upstream && !routes && !scoped && !dynamic && !compat)
+if (mode && !manual && !upstream && !routes && !scoped && !setup && !dynamic && !compat)
   throw new Error('Unknown dashboard mode: ' + mode);
 if (manual && requested.length !== 1) throw new Error('Pass --manual followed by one app.');
 
@@ -71,7 +72,7 @@ function supportedApps() {
   if (mode === '--island-styles')
     return ['astro-react', 'astro-vue', 'astro-svelte', 'astro-solid'];
   if (mode === '--rows') return ['react', 'astro', 'solid'];
-  if (dynamic || upstream) return templates;
+  if (dynamic || setup || upstream) return templates;
   if (compat) return ['react', ...templates, ...routed];
   return Object.keys(setups);
 }
@@ -208,8 +209,9 @@ async function runChecks(projects) {
       else if (upstream) upstreamFixture(project, root);
       else if (scoped) componentStylesFixture(project);
       else if (dynamic) dynamic.fixture(project);
-      else if (!project.cli) verifySetup(project);
-      if (!mode && (!project.cli || project.name === 'solidstart')) verifyProduction(project);
+      else if (!project.cli) verifySetup(project, setup);
+      if ((!mode || setup) && (!project.cli || project.name === 'solidstart'))
+        verifyProduction(project);
       phase = 'server startup';
       await withServers(project, controller.signal, async (url, editor) => {
         phase = 'browser';
