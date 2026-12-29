@@ -11,6 +11,7 @@ import {
   blockedSource,
   sharedSourceReason,
   staticStructureReason,
+  type RowReader,
   type SourceCapabilities,
   sourceSyntax,
   type SourceSyntax,
@@ -28,6 +29,7 @@ export type SourceWriterOptions = Required<NonNullable<Parameters<typeof transfo
  * failures propagate to the transaction before any file is persisted. */
 export interface SourceWriter {
   syntax: SourceSyntax;
+  readRow?: RowReader;
   inspectInlineStyles: typeof inspectInlineStyles;
   inspectClasses(
     code: string,
@@ -75,6 +77,7 @@ export function sourceWriterFor(file: string, solid = false): SourceWriter {
   const writer = templateWriters[syntax];
   return {
     syntax,
+    readRow: writer.row?.read,
     inspectInlineStyles: (code, line, column) =>
       inspectTemplateInlineStyles(writer, code, line, column),
     inspectClasses(code, line, column) {

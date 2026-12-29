@@ -7,10 +7,13 @@ import {
   kebabToCamel,
   sourceSyntax,
   sharedSourceReason,
+  type createRowWriter,
+  type RowReader,
   type SourceSyntax,
   type TailwindTheme,
 } from '@tenaoshi/core';
 import {
+  vueRow,
   editVueRow,
   listVueElements,
   vueStructurePath,
@@ -48,6 +51,7 @@ type Edit = Pick<JSXMutation, 'line' | 'column' | 'change'>;
 /** How one template language finds an element by the position of its opening tag and rewrites it. */
 export interface TemplateWriter {
   label: string;
+  row?: { read: RowReader; edit: ReturnType<typeof createRowWriter> };
   structurePath: StructurePath;
   repeated(code: string, line: number, column: number): boolean;
   list(code: string): { line: number; column: number }[];
@@ -73,6 +77,7 @@ const vueId = (line: number, column: number) => `vue:${line}:${column}`;
 export const templateWriters: Record<Exclude<SourceSyntax, 'jsx'>, TemplateWriter> = {
   vue: {
     label: 'Vue',
+    row: { read: vueRow, edit: editVueRow },
     structurePath: vueStructurePath,
     repeated: repeatedVueElement,
     list: listVueElements,
@@ -229,9 +234,9 @@ export function transformTemplateBatch(
     if (checkHTML && !checkHTML(line, column))
       throw new Error('UNSUPPORTED_OPERATION: ' + htmlRepairReason);
     if (change.row !== undefined) {
-      if (syntax !== 'vue' || change.type !== 'text' || !change.row || edits.length !== 1)
+      if (!writer.row || change.type !== 'text' || !change.row || edits.length !== 1)
         throw new Error('UNSUPPORTED_OPERATION: Review one keyed Vue row at a time.');
-      code = editVueRow(code, line, column, change.row.key, change.row.text, change.value);
+      code = writer.row.edit(code, line, column, change.row.key, change.row.text, change.value);
       continue;
     }
     if (writer.repeated(source, line, column))

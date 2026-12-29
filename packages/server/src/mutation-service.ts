@@ -5,7 +5,6 @@ import {
   motionPresets,
   writeTailwindMotion,
 } from './tailwind-motion.js';
-import { vueRow } from '@tenaoshi/adapter-vue';
 import { inspectMotion, writeMotion } from './css-motion.js';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -1183,8 +1182,8 @@ export class MutationService {
         const capabilities = refusal
           ? blockedSource(refusal)
           : sourceCapabilities(writer, info, selection.adapter === 'solid');
-        if (writer.syntax === 'vue' && capabilities.scope === 'shared' && rowKey) {
-          const row = vueRow(code, line, column, rowKey);
+        if (writer.readRow && capabilities.scope === 'shared' && rowKey) {
+          const row = writer.readRow(code, line, column, rowKey);
           if (row) capabilities.row = { key: rowKey, text: row.text };
         }
         const sources: Omit<StyleSources, 'digest'> = {

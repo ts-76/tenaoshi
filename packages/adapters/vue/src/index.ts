@@ -1,7 +1,12 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import { createRequire } from 'node:module';
 import type { parse as parseSFC } from '@vue/compiler-sfc';
-import { formattingWhitespace, mergeInlineStyle } from '@tenaoshi/core';
+import {
+  createRowWriter,
+  formattingWhitespace,
+  inlineJsonRow,
+  mergeInlineStyle,
+} from '@tenaoshi/core';
 
 const require = createRequire(import.meta.url);
 
@@ -266,64 +271,13 @@ export function vueRow(code: string, line: number, column: number, key: string) 
     )
       return;
     const prefix = /^row\s+in\s+/.exec(array.source)?.[0];
-    if (!prefix || array.source.length > 32768 || /[<>&']/.test(array.source)) return;
-    const raw = array.source.slice(prefix.length);
-    // Require canonical JSON so duplicate fields and computed keys cannot
-    // disappear during parsing. The offset comes from the serialized prefix.
-    let rows;
-    try {
-      rows = JSON.parse(raw);
-    } catch {
-      return;
-    }
-    if (!Array.isArray(rows) || JSON.stringify(rows) !== raw) return;
-    const seen = new Set<string>();
-    let result;
-    let offset = array.start.offset + prefix.length + 1;
-    for (const item of rows) {
-      if (
-        !item ||
-        Object.keys(item).join() !== 'id,text' ||
-        typeof item.id !== 'string' ||
-        !/^[A-Za-z0-9_-]{1,64}$/.test(item.id) ||
-        seen.has(item.id) ||
-        typeof item.text !== 'string' ||
-        !item.text ||
-        item.text.trim() !== item.text
-      )
-        return;
-      seen.add(item.id);
-      const serialized = JSON.stringify(item);
-      if (item.id === key) {
-        const end = offset + serialized.length - 1;
-        result = { text: item.text, start: end - JSON.stringify(item.text).length, end };
-      }
-      offset += serialized.length + 1;
-    }
-    return result;
+    if (!prefix || array.source.length > 32768) return;
+    return inlineJsonRow(
+      array.source.slice(prefix.length),
+      array.start.offset + prefix.length,
+      key,
+    );
   }
 }
 
-export function editVueRow(
-  code: string,
-  line: number,
-  column: number,
-  key: string,
-  previous: string,
-  value: string,
-) {
-  const row = vueRow(code, line, column, key);
-  if (
-    !row ||
-    row.text !== previous ||
-    typeof value !== 'string' ||
-    !value ||
-    value.trim() !== value ||
-    /[<>&']/.test(value)
-  )
-    throw new Error('UNSUPPORTED_OPERATION: Choose one unchanged keyed row with plain text.');
-  const next = replace(code, row.start, row.end, JSON.stringify(value));
-  if (vueRow(next, line, column, key)?.text !== value)
-    throw new Error('UNSUPPORTED_OPERATION: The row key could not be verified.');
-  return next;
-}
+export const editVueRow = createRowWriter(vueRow, replace);
