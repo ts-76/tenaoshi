@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { repo } from './fixtures.mjs';
 
 // The runner links the checkout after installing the frozen app packages.
@@ -32,15 +32,31 @@ export function verifyProduction({ app, name }) {
   const files = readdirSync(out, { recursive: true, withFileTypes: true }).filter(
     (entry) => entry.isFile() && /\.(?:html|[cm]?js|css)$/.test(entry.name),
   );
-  assert.ok(
-    files.some((file) => file.name === 'index.html'),
-    'Missing production page',
-  );
+  if (name === 'solidstart') {
+    assert.ok(
+      files.some(
+        (file) => join(file.parentPath, file.name) === join(out, 'server/entry-server.js'),
+      ),
+      'Missing SSR entry',
+    );
+    assert.ok(
+      files.some(
+        (file) =>
+          file.parentPath.startsWith(join(out, 'client') + sep) && file.name.endsWith('.js'),
+      ),
+      'Missing client bundle',
+    );
+  } else {
+    assert.ok(
+      files.some((file) => file.name === 'index.html'),
+      'Missing production page',
+    );
+  }
   for (const file of files) {
     const path = join(file.parentPath, file.name);
     assert.doesNotMatch(
       readFileSync(path, 'utf8'),
-      /data-source(?:-revision)?[="'\s:]|__tenaoshi|data-tenaoshi|tenaoshi\/vite-plugin/i,
+      /data-source(?:-revision)?[="'\s:]|__tenaoshi|data-tenaoshi|tenaoshi:hydrated|tenaoshi:navigate|tenaoshi\/vite-plugin/i,
       path,
     );
   }

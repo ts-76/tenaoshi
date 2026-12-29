@@ -73,10 +73,8 @@ try {
       }
       if (project.pageStylesheet) usePageStylesheet(project);
       if (project.mixed) project.target = useMixedComponent(project);
-      if (!project.cli) {
-        verifySetup(project);
-        verifyProduction(project);
-      }
+      if (!project.cli) verifySetup(project);
+      if (!project.cli || project.name === 'solidstart') verifyProduction(project);
       await withServers(project, controller.signal, async (url, editor) => {
         const page = await browser.newPage({
           locale: 'en-US',

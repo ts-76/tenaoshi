@@ -47,7 +47,9 @@ export async function verifyDashboard(project, page, url, editor) {
   const { name, app, target, src } = project;
   const original = sources(project);
   const key = relative(app, target);
-  const css = relative(app, join(src, 'style.css'));
+  const solidStart = name === 'solidstart';
+  const solid = name === 'solid' || solidStart;
+  const css = relative(app, join(src, solidStart ? 'board/style.css' : 'style.css'));
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => {
@@ -55,10 +57,28 @@ export async function verifyDashboard(project, page, url, editor) {
       errors.push(message.text());
   });
   page.setDefaultTimeout(15000);
-  const routed = project.srcDir || name === 'sveltekit';
+  const routed = project.srcDir || name === 'sveltekit' || solidStart;
   if (routed) {
     const html = await (await page.request.get(url)).text();
-    assert.ok(html.includes('data-source="' + key + ':'));
+    assert.ok(
+      html.includes('data-source="' + (solidStart ? target.replaceAll('\\', '/') : key) + ':'),
+    );
+    if (solidStart) {
+      const details = await page.request.get(url + '/details');
+      assert.equal(details.status(), 200);
+      for (const [response, file] of [
+        [html, target],
+        [await details.text(), project.details],
+      ]) {
+        assert.doesNotMatch(response, /__tenaoshi_initialized__|__tenaoshiAfterUpdate/);
+        const digest = createHash('sha256').update(read(file)).digest('hex');
+        assert.ok(response.includes('<h1 data-source="' + file.replaceAll('\\', '/') + ':'));
+        assert.ok(response.includes('data-source-revision="' + digest + '"'));
+      }
+      const client = await page.request.get(url + '/src/board/Overview.jsx');
+      assert.equal(client.status(), 200);
+      assert.match(await client.text(), /__tenaoshiAfterUpdate/);
+    }
     assert.match(html, /<html[^>]*data-tenaoshi-defer/);
   }
   await filterProjects(page, url);
@@ -87,6 +107,7 @@ export async function verifyDashboard(project, page, url, editor) {
   async function checkRevision(element, file) {
     const code = read(file);
     const id = await element.getAttribute('data-source');
+    assert.ok(id, 'Missing source ID for ' + relative(app, file));
     const [, path, line, column] = id.match(/^(.+?):(\d+):(\d+)(?::[a-f0-9]{8})?$/);
     if (name === 'next') assert.match(id, /:[a-f0-9]{8}$/);
     assert.equal(resolve(app, path), file);
@@ -108,7 +129,11 @@ export async function verifyDashboard(project, page, url, editor) {
     assert.equal(await h1.evaluate(() => window.__tenaoshiHydrated), true);
     await checkRevision(h1, target);
   }
-  if (['react', 'vue', 'svelte', 'solid'].includes(name)) {
+  if (solidStart) {
+    await expect(frame.locator('script[data-start-url]')).toHaveAttribute('data-start-url', '/');
+    await expect(frame.locator('script[data-tenaoshi-bridge]')).toHaveCount(1);
+  }
+  if (solid || ['react', 'vue', 'svelte'].includes(name)) {
     const layer = page.locator('.layer-select').filter({ hasText: projects[0].name }).first();
     await layer.scrollIntoViewIfNeeded();
     await expect
@@ -143,6 +168,7 @@ export async function verifyDashboard(project, page, url, editor) {
     console.log(name, 'PASS: repeated-row warning and Delete protection');
   }
   if (project.mixed) await expect(header).toHaveCSS('isolation', 'isolate');
+  const initialDocument = solidStart && (await h1.evaluate(() => performance.timeOrigin));
   const stamp = await h1.getAttribute('data-source');
   const match = stamp?.match(/^(.+?):(\d+):(\d+)(?::[a-f0-9]{8})?$/);
   assert.ok(match, 'Missing heading source position: ' + stamp);
@@ -172,6 +198,10 @@ export async function verifyDashboard(project, page, url, editor) {
   await undo.click();
   await expect(h1).toHaveText(title, { timeout: 15000 });
   assert.deepEqual(sources(project), original);
+  if (solidStart) {
+    await checkRevision(h1, target);
+    assert.equal(await h1.evaluate(() => performance.timeOrigin), initialDocument);
+  }
   console.log(name, 'PASS: heading source, save, preview and Undo');
 
   await openEditor();
@@ -199,7 +229,7 @@ export async function verifyDashboard(project, page, url, editor) {
     }
     const after = sources(project);
     const jsx = /\.[jt]sx$/.test(target);
-    const attribute = name === 'solid' ? 'class' : 'className';
+    const attribute = solid ? 'class' : 'className';
     const markup = jsx
       ? '<span ' + attribute + '="overview-span">New text</span>'
       : '<span>New text</span>';
@@ -216,7 +246,7 @@ export async function verifyDashboard(project, page, url, editor) {
       );
     }
     assert.deepEqual(after, expected);
-    if (name === 'solid') {
+    if (solid) {
       await expect(child).toHaveAttribute('data-tenaoshi-selected');
       await expect(child).toHaveCSS('width', '120px');
       const width = page.getByRole('textbox', { name: 'Width', exact: true });
@@ -260,8 +290,8 @@ export async function verifyDashboard(project, page, url, editor) {
     assert.deepEqual(sources(project), original);
     console.log(name, 'PASS: authored CSS width and class, refresh and Undo');
   }
-  if ((name === 'next' && !project.pageStylesheet) || project.srcDir) {
-    if (project.srcDir) await openEditor();
+  if ((name === 'next' && !project.pageStylesheet) || project.details) {
+    if (project.details) await openEditor();
     const documentStart = await h1.evaluate(() => performance.timeOrigin);
     await button('Preview').click();
     await frame.getByRole('link', { name: 'Details', exact: true }).click();
@@ -280,12 +310,17 @@ export async function verifyDashboard(project, page, url, editor) {
     await expect(field).toHaveValue('More details');
     await button('Apply text').click();
     await expect(details).toHaveText('More details', { timeout: 15000 });
-    assert.equal(read(file), source.replace('>Details<', '>More details<'));
+    assert.deepEqual(sources(project), {
+      ...original,
+      [relative(app, file)]: source.replace('>Details<', '>More details<'),
+    });
     await checkRevision(details, file);
     await undo.click();
     await expect(details).toHaveText('Details', { timeout: 15000 });
     await checkRevision(details, file);
     assert.deepEqual(sources(project), original);
+    if (solidStart)
+      assert.equal(await details.evaluate(() => performance.timeOrigin), documentStart);
     console.log(name, 'PASS: client navigation, revision and Undo');
   }
   if (name === 'next' && !project.pageStylesheet) {

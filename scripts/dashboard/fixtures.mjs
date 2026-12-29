@@ -13,6 +13,7 @@ export const setups = {
   astro: { extension: 'astro' },
   'astro-react': { extension: 'astro' },
   solid: { ui: 'solid', extension: 'jsx' },
+  solidstart: { ui: 'solid', extension: 'jsx', cli: true },
   html: {},
   next: { ui: 'react', extension: 'jsx', cli: true },
   nuxt: { ui: 'vue', extension: 'vue', cli: true },
@@ -34,9 +35,11 @@ export function prepare(root, names) {
         !/(?:^|[\\/])(?:node_modules|\.[^\\/]+|tenaoshi-components\.json)$/.test(file),
     });
     if (name === 'nuxt') return { name, app, cli };
-    if (ui) cpSync(join(shared, ui), src, { recursive: true });
-    cpSync(join(shared, 'style.css'), join(src, 'style.css'));
-    if (name !== 'html') cpSync(join(shared, 'projects.js'), join(src, 'projects.js'));
+    // Keep the shared App.jsx distinct from SolidStart's app.jsx on macOS.
+    const board = name === 'solidstart' ? join(src, 'board') : src;
+    if (ui) cpSync(join(shared, ui), board, { recursive: true });
+    cpSync(join(shared, 'style.css'), join(board, 'style.css'));
+    if (name !== 'html') cpSync(join(shared, 'projects.js'), join(board, 'projects.js'));
     if (!ui) cpSync(join(shared, 'filter.js'), join(src, 'filter.js'));
     if (ui && !cli) {
       const html = readFileSync(join(shared, 'index.html'), 'utf8');
@@ -67,7 +70,9 @@ export function prepare(root, names) {
       );
       return { name, app, src, target, cli };
     }
-    const target = extension ? join(src, 'Overview.' + extension) : join(app, 'index.html');
+    const target = extension ? join(board, 'Overview.' + extension) : join(app, 'index.html');
+    if (name === 'solidstart')
+      return { name, app, src, target, cli, details: join(src, 'routes/details.jsx') };
     return { name, app, src, target, cli };
   });
 }
