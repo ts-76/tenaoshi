@@ -10,7 +10,7 @@ import {
   useMixedComponent,
   usePageStylesheet,
 } from './dashboard/fixtures.mjs';
-import { verifyProduction, verifySetup } from './dashboard/production.mjs';
+import { verifyNextProduction, verifyProduction, verifySetup } from './dashboard/production.mjs';
 import { withServers } from './dashboard/servers.mjs';
 import { verifyDashboard } from './dashboard/verify.mjs';
 
@@ -43,7 +43,7 @@ try {
   browser = await chromium.launch({ handleSIGINT: false, handleSIGTERM: false });
   for (const project of projects.flatMap((app) =>
     app.name === 'next'
-      ? [app, { ...app, pageStylesheet: true }]
+      ? [app, { ...app, turbo: true }, { ...app, pageStylesheet: true }]
       : app.name === 'solid'
         ? [app, { ...app, tsx: true }]
         : ['vue', 'svelte'].includes(app.name)
@@ -51,11 +51,13 @@ try {
           : [app],
   )) {
     controller.signal.throwIfAborted();
-    const label = project.pageStylesheet
-      ? 'next (page CSS only)'
-      : project.tsx
-        ? 'solid (TSX)'
-        : project.name + (project.mixed ? ' (same component)' : '');
+    const label = project.turbo
+      ? 'next (Turbopack)'
+      : project.pageStylesheet
+        ? 'next (page CSS only)'
+        : project.tsx
+          ? 'solid (TSX)'
+          : project.name + (project.mixed ? ' (same component)' : '');
     console.log('Checking dashboard:', label);
     try {
       if (project.tsx) {
@@ -80,8 +82,10 @@ try {
           await page.close();
         }
       });
+      if (project.turbo) verifyNextProduction(project);
     } catch (error) {
       console.error('FAIL:', label, error);
+      if (project.name === 'next') prepare(root, ['next']);
       process.exitCode = 1;
     }
   }

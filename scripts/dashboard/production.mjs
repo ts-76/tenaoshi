@@ -46,3 +46,23 @@ export function verifyProduction({ app, name }) {
   }
   console.log(name, 'PASS: production assets contain no editor markers');
 }
+
+export function verifyNextProduction({ app }) {
+  execFileSync(
+    process.execPath,
+    [join(app, 'node_modules/next/dist/bin/next'), 'build', '--turbopack'],
+    {
+      cwd: app,
+      stdio: 'inherit',
+      timeout: 120000,
+      env: { ...process.env, NEXT_TELEMETRY_DISABLED: '1' },
+    },
+  );
+  for (const path of ['index', 'details']) {
+    const html = readFileSync(join(app, '.next/server/app', path + '.html'), 'utf8');
+    assert.match(html, /<h1>/);
+    // Flight serializes the layout's undefined defer prop even when absent from the DOM.
+    assert.doesNotMatch(html, /data-source(?:-revision)?[=\\"]|data-tenaoshi[\w-]*=|__tenaoshi/);
+  }
+  console.log('next PASS: production routes without editor stamps');
+}

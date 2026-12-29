@@ -80,11 +80,6 @@ export function usePageStylesheet({ src }) {
     if (!code.includes(css)) throw new Error('Missing component stylesheet import in ' + file);
     writeFileSync(path, code.replace(css, ''));
   }
-  mkdirSync(join(src, 'details'));
-  writeFileSync(
-    join(src, 'details/page.jsx'),
-    'export default function Details() { return <main><h1>Details</h1></main>; }',
-  );
   const page = join(src, 'page.jsx');
   const code = readFileSync(page, 'utf8');
   if (!code.startsWith("'use client';\n")) throw new Error('Missing Next client boundary');

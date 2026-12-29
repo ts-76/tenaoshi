@@ -43,13 +43,13 @@ async function stop(child) {
   }
 }
 
-export async function withServers({ app, name, cli }, signal, check) {
+export async function withServers({ app, name, cli, turbo }, signal, check) {
   const children = [];
   async function start(entry, args, port) {
     signal.throwIfAborted();
     const child = spawn(process.execPath, [entry, ...args], {
       cwd: app,
-      stdio: 'inherit',
+      stdio: ['inherit', 'pipe', 'inherit'],
       detached: process.platform !== 'win32',
       env: {
         ...process.env,
@@ -62,6 +62,11 @@ export async function withServers({ app, name, cli }, signal, check) {
     });
     await once(child, 'spawn');
     children.push(child);
+    let startup = '';
+    child.stdout.on('data', (chunk) => {
+      if (startup.length < 4096) startup += chunk;
+      process.stdout.write(chunk);
+    });
     const status = await pollPreview(
       async () => {
         signal.throwIfAborted();
@@ -80,6 +85,8 @@ export async function withServers({ app, name, cli }, signal, check) {
       (status) => status !== 0 && status !== 503,
       { timeout: 60000, interval: 200 },
     );
+    if (turbo && entry.endsWith('/bin/next'))
+      assert.match(startup, /Next\.js 16\.5\.1 \(Turbopack\)/);
     assert.equal(status, 200, 'Server did not start at ' + origin(port));
   }
   try {
@@ -93,7 +100,7 @@ export async function withServers({ app, name, cli }, signal, check) {
       }[name] ?? 'vite/bin/vite.js';
     const flags =
       name === 'next'
-        ? ['dev', '--webpack', '--hostname', host]
+        ? ['dev', turbo ? '--turbopack' : '--webpack', '--hostname', host]
         : ['astro', 'astro-react', 'nuxt'].includes(name)
           ? ['dev', '--host', host]
           : ['--host', host, '--strictPort'];

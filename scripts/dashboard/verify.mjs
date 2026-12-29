@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { expect } from 'playwright/test';
 import { projects } from './shared/projects.js';
@@ -75,7 +76,28 @@ export async function verifyDashboard(project, page, url, editor) {
       await frame.locator('html[data-tenaoshi-design-mode]').waitFor({ state: 'attached' });
     }
   }
+  async function checkRevision(element, file) {
+    const code = read(file);
+    const id = await element.getAttribute('data-source');
+    const [, path, line, column] = id.match(/^(.+?):(\d+):(\d+):[a-f0-9]{8}$/);
+    assert.equal(resolve(app, path), file);
+    assert.ok(
+      code
+        .split('\n')
+        [Number(line) - 1].slice(Number(column) - 1)
+        .startsWith('<h1>'),
+    );
+    await expect(element).toHaveAttribute(
+      'data-source-revision',
+      createHash('sha256').update(code).digest('hex'),
+      { timeout: 15000 },
+    );
+  }
   await openEditor();
+  if (name === 'next') {
+    assert.equal(await h1.evaluate(() => window.__tenaoshiHydrated), true);
+    await checkRevision(h1, target);
+  }
   if (['react', 'vue', 'svelte', 'solid'].includes(name)) {
     const layer = page.locator('.layer-select').filter({ hasText: projects[0].name }).first();
     await layer.scrollIntoViewIfNeeded();
@@ -127,6 +149,7 @@ export async function verifyDashboard(project, page, url, editor) {
   await expect(field).toHaveValue(replacement);
   await button('Apply text').click();
   await expect(h1).toHaveText(replacement, { timeout: 15000 });
+  if (name === 'next') await checkRevision(h1, target);
   if (project.mixed) {
     await expect(h1).toHaveAttribute('data-tenaoshi-selected');
     await expect(field).toHaveValue(replacement);
@@ -203,6 +226,74 @@ export async function verifyDashboard(project, page, url, editor) {
     await expect(h1).toHaveText(title);
     assert.deepEqual(sources(project), original);
     console.log(name, 'PASS: header insertion and Undo', markup);
+  }
+  if (name === 'next' && !project.pageStylesheet) {
+    await openEditor();
+    await h1.click();
+    await expect(field).toHaveValue(title);
+    await page.getByRole('combobox', { name: 'Edit styles in', exact: true }).click();
+    await page.getByRole('option', { name: 'New class in style.css', exact: true }).click();
+    const width = page.getByRole('textbox', { name: 'Width', exact: true });
+    await width.fill('157');
+    await width.press('Enter');
+    await expect(h1).toHaveCSS('width', '157px', { timeout: 15000 });
+    await expect.poll(() => read(join(app, css))).toContain('width: 157px;');
+    const className = await h1.getAttribute('class');
+    assert.match(className, /^[a-z][a-z0-9-]*$/);
+    assert.equal(read(target), original[key].replace('<h1>', '<h1 className="' + className + '">'));
+    assert.equal(
+      read(join(app, css)),
+      original[css].replace('@media', '.' + className + ' {\n  width: 157px;\n}\n@media'),
+    );
+    await undo.click();
+    await expect(h1).not.toHaveCSS('width', '157px', { timeout: 15000 });
+    assert.deepEqual(sources(project), original);
+    console.log(name, 'PASS: authored CSS width and class, refresh and Undo');
+    const documentStart = await h1.evaluate(() => performance.timeOrigin);
+    await button('Preview').click();
+    await frame.getByRole('link', { name: 'Details', exact: true }).click();
+    const details = frame.locator('main h1');
+    await expect(details).toHaveText('Details');
+    assert.equal(await details.evaluate(() => performance.timeOrigin), documentStart);
+    await button('Select').click();
+    const file = join(src, 'details/page.jsx');
+    const source = read(file);
+    await checkRevision(details, file);
+    await details.click();
+    await expect(field).toHaveValue('Details');
+    await field.fill('More details');
+    await button('Apply text').click();
+    await expect(details).toHaveText('More details', { timeout: 15000 });
+    assert.equal(read(file), source.replace('>Details<', '>More details<'));
+    await checkRevision(details, file);
+    await undo.click();
+    await expect(details).toHaveText('Details', { timeout: 15000 });
+    await checkRevision(details, file);
+    assert.deepEqual(sources(project), original);
+    console.log(name, 'PASS: client navigation to a Server Component, revision and Undo');
+
+    await details.click();
+    await page.getByLabel('Writeback mode').selectOption('staged');
+    await expect(field).toHaveValue('Details');
+    await field.fill('Draft');
+    await button('Apply text').click();
+    await button('Review changes').click();
+    const dialog = page.getByRole('dialog', { name: 'Source changes' });
+    await expect(dialog.getByRole('button', { name: 'Apply changes', exact: true })).toBeEnabled();
+    const external = source.replace('>Details<', '>External<');
+    try {
+      writeFileSync(file, external);
+      await expect(
+        dialog.getByText('Source changed during review.', { exact: false }),
+      ).toBeVisible();
+      await expect(dialog.getByRole('button', { name: 'Apply changes', exact: true })).toHaveCount(
+        0,
+      );
+      assert.equal(read(file), external);
+    } finally {
+      writeFileSync(file, source);
+    }
+    console.log(name, 'PASS: external change blocked approval');
   }
   if (name === 'astro-react') {
     await openEditor();
