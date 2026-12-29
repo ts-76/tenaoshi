@@ -81,19 +81,32 @@ jobs:
         with:
           name: ${{ needs.verify-release.outputs.artifact }}
           path: ${{ runner.temp }}
-      - name: Publish the reviewed archive and check registry integrity
+      - name: Publish the reviewed archive
         env:
           DIGEST: ${{ needs.verify-release.outputs.digest }}
-          VERSION: ${{ needs.verify-release.outputs.version }}
         run: |
           cd "$RUNNER_TEMP"
           file="$RUNNER_TEMP/package.tgz"
           echo "$DIGEST  $file" | sha512sum -c -
           npm publish "$file" --ignore-scripts --access public --provenance --registry=https://registry.npmjs.org/
-          expected="sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)"
-          for attempt in 1 2 3 4 5; do
-            if test "$(npm view "tenaoshi@$VERSION" dist.integrity --registry=https://registry.npmjs.org/)" = "$expected"; then exit 0; fi
-            sleep 5
-          done
-          echo "::error::Published bytes could not be confirmed. Check npm before retrying."
-          exit 1
+
+  verify-published:
+    needs: [verify-release, publish-npm]
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 13
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24.22.1'
+          package-manager-cache: false
+      - name: Wait for npm and verify the approved archive
+        env:
+          PACKAGE: tenaoshi
+          VERSION: ${{ needs.verify-release.outputs.version }}
+          DIGEST: ${{ needs.verify-release.outputs.digest }}
+        run: node .github/verify-published.mjs
