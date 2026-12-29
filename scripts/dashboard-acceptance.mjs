@@ -31,7 +31,11 @@ import { verifyDashboard } from './dashboard/verify.mjs';
 
 import { checkComponentStyles, componentStylesFixture } from './dashboard/component-styles.mjs';
 import { dynamicClassesFixture, checkDynamicClasses } from './dashboard/dynamic-classes.mjs';
-import { dynamicStylesFixture, checkDynamicStyles } from './dashboard/dynamic-styles.mjs';
+import {
+  dimensionFixture,
+  dynamicStylesFixture,
+  checkDynamicStyles,
+} from './dashboard/dynamic-styles.mjs';
 import {
   constRowsFixture,
   rowsFixture,
@@ -70,6 +74,7 @@ const dynamic = new Map([
   ['--rows', { fixture: rowsFixture, check: checkRows }],
   ['--dynamic', { fixture: dynamicFixture, check: checkDynamic }],
   ['--dynamic-classes', { fixture: dynamicClassesFixture, check: checkDynamicClasses }],
+  ['--dimensions', { fixture: dimensionFixture, check: checkDynamicStyles }],
   ['--dynamic-styles', { fixture: dynamicStylesFixture, check: checkDynamicStyles }],
 ]).get(mode);
 const modern = mode === '--compat-vite8';
