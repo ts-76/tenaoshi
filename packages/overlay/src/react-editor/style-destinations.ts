@@ -113,6 +113,17 @@ export function componentScope(options: ScopeOption[], choice?: string) {
 
 export const ruleKey = (rule: InspectorRule) =>
   JSON.stringify([rule.file, rule.selector, rule.media]);
+// Declaration traces retain the Vite query and scoped selector from CSSOM.
+// Neither the authored class nor the component file alone identifies a block.
+export function matchesTraceRule(rule: InspectorRule, row: InspectorRule) {
+  if (!rule.componentStyle) return ruleKey(rule) === ruleKey(row);
+  return (
+    rule.componentId === row.file &&
+    rule.compiled?.selector === row.selector &&
+    rule.compiled.media === row.media
+  );
+}
+
 export const stylexKey = (source: StylexStyleSource) =>
   JSON.stringify(['stylex', source.variable, source.key]);
 
