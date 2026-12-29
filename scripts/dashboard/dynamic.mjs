@@ -53,6 +53,27 @@ export async function checkDynamic(project, page, url, editor) {
   await heading.click();
   await expect(field).toHaveValue('Board');
   await expect(page.locator('.selection-summary details')).toContainText('Style');
+  if (mixed) {
+    const mode = page.getByLabel('Writeback mode');
+    for (const value of ['instant', 'staged']) {
+      await mode.selectOption(value);
+      await heading.dblclick();
+      await expect(
+        page
+          .locator('.canvas-error')
+          .getByText('Edit the fixed text in Properties.', { exact: true }),
+      ).toBeVisible();
+      await expect(heading).not.toHaveAttribute('contenteditable', /.+/);
+      await field.focus();
+      await field.blur();
+      await expect(field).toHaveValue('Board');
+      await expect(heading).toHaveText('Board 1');
+      await expect(button('Undo')).toBeDisabled();
+      await expect(button('Review changes')).toHaveCount(0);
+      assert.equal(read(), original);
+    }
+    await mode.selectOption('instant');
+  }
   await field.fill('Plan');
   await button('Apply text').click();
   await expect(heading).toHaveText(mixed ? 'Plan 1' : 'Plan');
@@ -74,6 +95,19 @@ export async function checkDynamic(project, page, url, editor) {
     await expect(field).toHaveCount(0);
   }
   await expect(button('Undo')).toBeDisabled();
+  if (mixed) {
+    const toggle = frame.locator('header button');
+    await toggle.click();
+    await expect(field).toHaveValue('Toggle');
+    await toggle.dblclick();
+    await expect(toggle).toHaveAttribute('contenteditable', 'plaintext-only');
+    await toggle.fill('Switch');
+    await toggle.blur();
+    await expect.poll(read).toBe(original.replace('Toggle', 'Switch'));
+    await button('Undo').click();
+    await expect.poll(read).toBe(original);
+    await expect(toggle).toHaveText('Toggle');
+  }
   if (name === 'vue') {
     const row = frame.locator('[data-row-key="b"]');
     const first = frame.locator('[data-row-key="a"]');

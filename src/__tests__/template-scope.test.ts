@@ -605,6 +605,14 @@ test.each([
     const text = f.op(file, '<h1', { type: 'text', value: 'Plan' });
     const caps = f.service.inspectStyleSources(file, text).capabilities!;
     expect(caps.literalText).toBe(literal);
+    if (literal) {
+      expect(caps.mixedText).toBe(true);
+      const canvas = f.op(file, '<h1', { type: 'text', value: 'Plan 1', wholeLiteral: false });
+      expect((await f.service.preview([canvas])).success).toBe(false);
+      expect((await f.service.execute('canvas', [canvas])).error).toContain('Properties');
+      expect(f.read()).toBe(source);
+      expect(f.history.getState().stack).toHaveLength(0);
+    }
     expect(caps.blocked.text).toBeUndefined();
     expect(caps.blocked.style).toBeTruthy();
     const denied = await f.service.execute('style', [
