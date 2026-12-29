@@ -42,7 +42,7 @@ Run `pnpm exec tenaoshi doctor` in the installed app. Before installation, run
 The check reads the manifest and standard config files without evaluating
 project code, installing skills, starting a server or writing files.
 
-- `configured` (exit 0) means the declared packages resolve and a static Vite or Astro plugin list calls the imported `tenaoshiSourceStamping()`. Run the first edit to verify the live app.
+- `configured` (exit 0) means Tenaoshi and the dev server resolve and a static Vite or Astro plugin list starts with one direct `tenaoshiSourceStamping()` call. Run the first edit to verify the live app.
 - `missing` means you should check the app directory, installed dependencies or plugin setup as indicated.
 - `unsupported` means no supported project was detected here. Check the app directory inside a workspace. Next.js needs the App Router.
 - `review` means the CLI needs a manual check. Inspect aliased or wrapped plugins, options, custom configs and Next.js settings before changing them.
@@ -139,6 +139,18 @@ export default defineConfig({
 });
 ```
 
+Keep your existing imports and options. Configure Vue, Svelte, Solid and static HTML manually.
+
+| App      | Example framework import                                | `plugins`                              |
+| -------- | ------------------------------------------------------- | -------------------------------------- |
+| React    | `import react from '@vitejs/plugin-react'`              | `[tenaoshiSourceStamping(), react()]`  |
+| Vue      | `import vue from '@vitejs/plugin-vue'`                  | `[tenaoshiSourceStamping(), vue()]`    |
+| Svelte 5 | `import { svelte } from '@sveltejs/vite-plugin-svelte'` | `[tenaoshiSourceStamping(), svelte()]` |
+| Solid    | `import solid from 'vite-plugin-solid'`                 | `[tenaoshiSourceStamping(), solid()]`  |
+| HTML     | —                                                       | `[tenaoshiSourceStamping()]`           |
+
+The React sample uses Vite’s built-in JSX transform and needs no `react()` call. For mixed React and Solid, put `/** @jsxImportSource solid-js */` or `/** @jsxImportSource react */` at the top of each JSX or TSX file. Set a default in `tenaoshi.config.json` with `{"jsxFramework":"solid"}` or `{"jsxFramework":"react"}`. A file directive takes priority. A root tsconfig alone cannot authorize Solid edits in a mixed project.
+
 In Astro, add it to `vite.plugins` in `astro.config.mjs`.
 
 ```js
@@ -149,6 +161,8 @@ export default defineConfig({
   vite: { plugins: [tenaoshiSourceStamping()] },
 });
 ```
+
+Run `pnpm exec tenaoshi doctor`. For `review`, check the active config for a single registration at the start of the array and verify the JSX settings in mixed projects. After startup, edit a static heading, check its source and preview, then undo. See [dashboard coverage](DASHBOARD.md#current-coverage).
 
 Start the development server and open the URL printed after `[Tenaoshi] Editor:`. The usual Vite address is `http://127.0.0.1:5173/__tenaoshi/`. In the default local setup, the editor uses a loopback IP and the preview uses `localhost` so they have separate browser origins. The plugin runs during development. Add the generated `tenaoshi-components.json` index to `.gitignore` if you want to keep it local.
 

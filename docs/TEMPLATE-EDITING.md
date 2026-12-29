@@ -50,7 +50,7 @@ container in the same file. Undo restores the original source, including whitesp
 | ------ | ------------------------------------------------------------------------------------------------------------ |
 | Vue    | A static subtree in an HTML template, including SFCs with script setup, scoped CSS and dynamic siblings      |
 | Svelte | A static subtree in Svelte 5 markup, including components with script, style and sibling control blocks      |
-| Astro  | One static root without frontmatter or expressions                                                           |
+| Astro  | A static subtree separate from frontmatter, expressions, slots, scripts and Islands                          |
 | HTML   | One root in a fragment or a simple document body. The optional head can contain a UTF-8 charset and a title. |
 
 Use explicit closing tags, quoted static attributes and a single tree.
@@ -65,11 +65,11 @@ such as `p`, `button`, headings or `span`. For example:
 </main>
 ```
 
-Vue and Svelte use the largest static subtree around the selected target.
+Vue, Svelte and Astro use the largest static subtree around the selected target.
 The path to that tree must follow native elements with static attributes.
 Moves must stay inside the same tree. The root of a static subtree can
 receive new children but cannot itself be removed or moved. A dynamic
-sibling outside this tree is preserved. Astro and HTML require the entire
+sibling outside this tree is preserved. HTML requires the entire
 editable template to fit the subset.
 
 Inside the tree, unknown tags, comments, directives,

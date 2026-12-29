@@ -46,13 +46,14 @@ In **Layers**, hover a row or press Tab to reach its lock and eye buttons. Click
 
 If a layer moves deeper than the Layers panel can display, **Hide** clears so you can see it again. **Lock** stays with the same DOM element. Use **Unlock nested layer** above the tree to release it. Reloading or replacing the element clears both settings, even when a new row has the same source.
 
-| Source                                  | Authored classes and literal text | Insert frames, reorder and reparent |
-| --------------------------------------- | --------------------------------- | ----------------------------------- |
-| React JSX/TSX                           | Yes                               | Yes                                 |
-| Vue, Svelte, Astro                      | Yes                               | Static structure only               |
-| Plain HTML without a detected framework | Yes                               | Static structure only               |
+| Source                                  | Authored classes and literal text | Insert frames, reorder and reparent               |
+| --------------------------------------- | --------------------------------- | ------------------------------------------------- |
+| React JSX/TSX                           | Yes                               | Yes                                               |
+| Solid JSX/TSX                           | Static `class` and literal text   | Refused. Only in-flow text insertion is supported |
+| Vue, Svelte, Astro                      | Static parts                      | Static subtrees only                              |
+| Plain HTML without a detected framework | Static parts                      | Simple static structure only                      |
 
-For static Vue, Svelte, Astro and HTML templates, select a container in Layers and use Frame or Text → **Insert inside**. You can delete children, reorder siblings and move children between containers in one file. This requires one explicitly closed static tree without scripts, loops or conditional blocks. See [supported markup and examples](docs/TEMPLATE-EDITING.md#static-structure-editing).
+Vue, Svelte and Astro allow static subtrees alongside scripts and loops. Select an explicitly closed container in Layers and use Frame or Text → **Insert inside**. Move or delete children within the same static tree. HTML requires a simple document. See [supported markup](docs/TEMPLATE-EDITING.md#static-structure-editing) and [dashboard checks](docs/DASHBOARD.md#current-coverage).
 
 Templates also support drag and resize with eligible Tailwind classes. Use `Shift+A` to add flex auto layout to eligible layers. **Hug** sizes a layer to its contents and **Fill** uses available space where the layout supports it.
 

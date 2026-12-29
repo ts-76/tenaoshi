@@ -38,7 +38,7 @@ pnpm dlx tenaoshi playground
 
 導入済みのアプリで `pnpm exec tenaoshi doctor` を実行します。導入前は、ビルド済みの Tenaoshi リポジトリから `node dist/cli.js doctor ../my-app` を実行し、パスを対象アプリに合わせます。診断はプロジェクトのコードを実行せず、スキルの導入、サーバーの起動、ファイルの書き込みも行いません。
 
-- `configured` は、依存パッケージを解決でき、Vite または Astro の標準的な設定で `tenaoshiSourceStamping()` の呼び出しを確認できた状態です。実際の動作は初回編集で確認します。
+- `configured` は、Tenaoshi と開発サーバーを解決でき、Vite または Astro の静的な配列の先頭に `tenaoshiSourceStamping()` が一度だけ直接書かれている状態です。実際の動作は初回編集で確認します。
 - `missing` の場合は、案内に従って実行場所、依存パッケージ、プラグインの設定を確認します。
 - `unsupported` は対応する構成を検出できなかった場合です。ワークスペース内ではアプリのディレクトリを指定してください。Next.js は App Router が必要です。
 - `review` は手動確認が必要な場合です。独自の設定やラッパー、オプション付きの呼び出し、Next.js の設定を確認してください。すでに動作するアプリでプラグインを重複して追加しないようにします。
@@ -94,6 +94,18 @@ export default defineConfig({
 });
 ```
 
+既存の import とオプションは残します。Vue・Svelte・Solid・静的 HTML は手動で設定します。
+
+| 構成     | フレームワーク側の例                                    | `plugins`                              |
+| -------- | ------------------------------------------------------- | -------------------------------------- |
+| React    | `import react from '@vitejs/plugin-react'`              | `[tenaoshiSourceStamping(), react()]`  |
+| Vue      | `import vue from '@vitejs/plugin-vue'`                  | `[tenaoshiSourceStamping(), vue()]`    |
+| Svelte 5 | `import { svelte } from '@sveltejs/vite-plugin-svelte'` | `[tenaoshiSourceStamping(), svelte()]` |
+| Solid    | `import solid from 'vite-plugin-solid'`                 | `[tenaoshiSourceStamping(), solid()]`  |
+| HTML     | —                                                       | `[tenaoshiSourceStamping()]`           |
+
+React のサンプルは Vite 標準の JSX 変換を使うため、`react()` は不要です。React と Solid が混在する場合は、各 JSX・TSX ファイルの先頭に `/** @jsxImportSource solid-js */` または `/** @jsxImportSource react */` を置きます。`tenaoshi.config.json` の `{"jsxFramework":"solid"}` または `{"jsxFramework":"react"}` で既定値も指定できます。ファイル先頭の指定を優先します。混在時にルートの tsconfig だけで Solid と推定したファイルは編集を拒否します。
+
 Astro では `astro.config.mjs` の `vite.plugins` に追加します。
 
 ```js
@@ -105,7 +117,23 @@ export default defineConfig({
 });
 ```
 
+`pnpm exec tenaoshi doctor` で登録を確認します。`review` の場合は実際に使われる設定を開き、対象の配列の先頭に一度だけ登録されていることを確認してください。混在時は JSX の指定も確認します。起動後、静的な見出しを選んでテキストを変更し、原本とプレビューへの反映、Undo による復元を確認します。[共通サンプルの検証範囲](DASHBOARD.md#current-coverage)
+
 `pnpm run dev` で起動して表示された編集用 URL を開きます。別プロセスで開く場合は、アプリを起動したまま別のターミナルで `pnpm exec tenaoshi 4321` を実行します。4321 はアプリのポートに合わせます。どちらもソース位置の特定にプラグインを使います。[CLI と MCP の詳細（英語）](INSTALL.md#separate-editor-process)
+
+### 共通サンプルでの確認範囲
+
+`○` は Chromium で原本と表示を確認した操作、`△` は静的な部分に限る操作、`拒否` は保存を中止して原本を保護する操作です。`⚠️` は記載した構成でのブラウザー操作が未検証の項目です。
+
+| 構成        | 位置・選択              | テキスト | クラス・スタイル                        | 構造                             | 更新・Undo |
+| ----------- | ----------------------- | -------- | --------------------------------------- | -------------------------------- | ---------- |
+| React       | ○                       | ○        | ○ 挿入時の `className` と CSS           | ○ テキスト挿入                   | ○          |
+| Vue・Svelte | ○                       | △        | △ 保存処理のテストで確認。画面操作は ⚠️ | △ 静的な範囲への挿入             | ○          |
+| Astro       | ○ ページと React Island | △        | △ ページの保存処理で確認。画面操作は ⚠️ | △ ページへの挿入                 | ○          |
+| Solid       | ○ JSX・TSX              | △        | ○ `class` 生成と CSS の幅変更           | △ 通常フローへのテキスト挿入のみ | ○          |
+| 静的 HTML   | ○                       | △        | △ 保存処理のテストで確認。画面操作は ⚠️ | 表とスクリプトを含む例では拒否   | ○ テキスト |
+
+Vue・Svelte・React・Solid の一覧を 1 件に絞っても、繰り返しから生成された行の個別削除は拒否します。Solid の `classList` や関数で決まるクラスも直接変更できません。Astro の Island は `@astrojs/react` と `client:load` の組み合わせで確認しました。Nuxt・SvelteKit・Next.js は別の起動手順を使うため、この表の対象外です。
 
 ## エージェント用スキル
 
