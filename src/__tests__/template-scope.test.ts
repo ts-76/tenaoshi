@@ -786,3 +786,70 @@ test.each(['List.js', 'List.ts'])(
     expect(f.read()).toBe(source);
   },
 );
+
+test.each(['vue', 'svelte'])('%s binds one literal to a checked single-use slot', async (ext) => {
+  const file = 'App.' + ext,
+    child = 'Card.' + ext;
+  const vue = ext === 'vue';
+  const markup = '<Card><p>Same</p></Card><Card><p class="target">Same</p></Card>';
+  const parent =
+    '<script' +
+    (vue ? ' setup' : '') +
+    '>import Card from "./' +
+    child +
+    '";</script>' +
+    (vue ? '<template>' + markup + '</template>' : markup);
+  const slot = vue ? '<slot />' : '{@render children()}';
+  const template = vue
+    ? '<template><article><slot /></article></template>'
+    : '<script>let {children}=$props();</script><div>{@render children()}</div>';
+  const f = project(file, parent);
+  f.add(child, template);
+  const op = f.op(file, '<p class', {
+    type: 'text',
+    value: 'Updated',
+    childDigest: contentDigest(template),
+  });
+  expect(f.service.inspectStyleSources(file, op).capabilities?.childDigest).toBe(
+    contentDigest(template),
+  );
+  expect((await f.service.execute('unreviewed', [op])).success).toBe(false);
+  const draft = f.service.beginStaged();
+  f.service.captureStaged(draft, [op]);
+  const { reviewed } = f.service.reviewStaged(draft, [op]);
+  expect(reviewed).toBeDefined();
+  for (const replacement of [
+    slot + slot,
+    vue ? '<slot>Fallback</slot>' : '{@render children(1)}',
+    vue ? '<slot :item="value" />' : '{#if ok}{@render children()}{/if}',
+  ]) {
+    f.add(child, template.replace(slot, replacement));
+    expect(f.service.inspectStyleSources(file, op).capabilities?.blocked.text).toContain(
+      'single default slot',
+    );
+    expect((await f.service.execute('drift', [op], reviewed)).success).toBe(false);
+    expect(f.read()).toBe(parent);
+    expect(f.history.getState().stack).toHaveLength(0);
+  }
+  f.add(child, template);
+  expect((await f.service.execute('approved', [op], reviewed)).success).toBe(true);
+  expect(f.read()).toBe(parent.replace('target">Same', 'target">Updated'));
+  expect(f.read(child)).toBe(template);
+  expect((await f.service.restoreHistory('undo', f.history, 'undo')).success).toBe(true);
+  expect(f.read()).toBe(parent);
+});
+test.each([
+  ['Card.vue', '<template><slot><p>Fallback</p></slot></template>'],
+  ['App.vue', '<template><Card v-slot="props"><p>Same</p></Card></template>'],
+  [
+    'Card.svelte',
+    '<script>let { children }=$props();</script>{#if children}{@render children()}{:else}<p>Fallback</p>{/if}',
+  ],
+  ['App.svelte', '<Card>{#snippet children(value)}<p>Same</p>{/snippet}</Card>'],
+])('refuses fallback and parameterized content in %s', async (file, source) => {
+  const f = project(file, source);
+  const op = f.op(file, '<p>', { type: 'text', value: 'New' });
+  expect(f.service.inspectStyleSources(file, op).capabilities?.blocked.text).toBeTruthy();
+  expect((await f.service.execute('blocked', [op])).success).toBe(false);
+  expect(f.read()).toBe(source);
+});
