@@ -62,25 +62,9 @@ function replace(expected: InitFile, bytes: Buffer | undefined, mode = expected.
   }
 }
 
-export async function applyInitFiles(
-  changes: { before: InitFile; bytes: Buffer }[],
-  verify: () => void,
-  install: () => Promise<void>,
-) {
+export function writeInitFiles(changes: { before: InitFile; bytes: Buffer }[], verify: () => void) {
   const written: { before: InitFile; after: InitFile }[] = [];
-  try {
-    verify();
-    for (const { before, bytes } of changes) {
-      if (before.exists && before.bytes.equals(bytes)) continue;
-      replace(before, bytes);
-      written.push({ before, after: readInitFile(before.path) });
-    }
-    await install();
-    for (const { after } of written) {
-      if (!unchangedInitFile(after))
-        throw new Error('Project file changed during installation: ' + after.path);
-    }
-  } catch (error) {
+  function rollback(error: unknown): never {
     const preserved: string[] = [];
     for (const { before, after } of written.reverse()) {
       try {
@@ -95,5 +79,41 @@ export async function applyInitFiles(
         ? message + '\nReview files left in place: ' + preserved.join(', ')
         : message,
     );
+  }
+
+  function check() {
+    for (const { after } of written) {
+      if (!unchangedInitFile(after))
+        throw new Error('Project file changed during installation: ' + after.path);
+    }
+  }
+  try {
+    verify();
+    for (const { before } of changes)
+      if (!unchangedInitFile(before)) throw new Error('Project file changed: ' + before.path);
+    for (const { before, bytes } of changes) {
+      if (before.exists && before.bytes.equals(bytes)) continue;
+      replace(before, bytes);
+      written.push({ before, after: readInitFile(before.path) });
+    }
+
+    check();
+    return { check, rollback };
+  } catch (error) {
+    return rollback(error);
+  }
+}
+
+export async function applyInitFiles(
+  changes: { before: InitFile; bytes: Buffer }[],
+  verify: () => void,
+  install: () => Promise<void>,
+) {
+  const transaction = writeInitFiles(changes, verify);
+  try {
+    await install();
+    transaction.check();
+  } catch (error) {
+    transaction.rollback(error);
   }
 }
