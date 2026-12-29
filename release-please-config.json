@@ -1,0 +1,13 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bootstrap-sha": "86d1185a76ce546651c46adc6b23b2f587716381",
+  "packages": {
+    ".": {
+      "release-type": "node",
+      "skip-changelog": true,
+      "package-name": "tenaoshi",
+      "include-component-in-tag": false,
+      "include-v-in-tag": true
+    }
+  }
+}
