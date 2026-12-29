@@ -14,7 +14,13 @@ export {
   stampHTMLTemplate,
   formattingWhitespace,
 } from './utils.js';
-export { createRowWriter, inlineJsonRow, type RowReader } from './keyed-row.js';
+export {
+  literalArrayRow,
+  templateConstRow,
+  createRowWriter,
+  inlineJsonRow,
+  type RowReader,
+} from './keyed-row.js';
 export { indexSourceLines } from './source-lines.js';
 export { detectProjectMeta, detectProjectAdapters, type ProjectAdapters } from './detect.js';
 export {

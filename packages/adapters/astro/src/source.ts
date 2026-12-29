@@ -1,5 +1,11 @@
 import { createRequire } from 'node:module';
-import { indexSourceLines, inlineJsonRow, createRowWriter, type RowReader } from '@tenaoshi/core';
+import {
+  indexSourceLines,
+  templateConstRow,
+  inlineJsonRow,
+  createRowWriter,
+  type RowReader,
+} from '@tenaoshi/core';
 import type { ParseResult } from '@astrojs/compiler';
 
 const require = createRequire(import.meta.url);
@@ -165,11 +171,14 @@ export const astroRow: RowReader = (code, line, column, key) => {
     if (list?.tag !== 'ul' || list.start >= offset || list.end <= offset) continue;
     const source = code.slice(list.start, list.end);
     const match =
-      /^<ul>\s*\{(\[.*\])\.map\(row\s*=>\s*(<li data-row-key=\{row\.id\}>\{row\.text\}<\/li>)\)\}\s*<\/ul>$/.exec(
+      /^<ul>\s*\{(\[.*\]|[A-Za-z_]\w*)\.map\(row\s*=>\s*(<li data-row-key=\{row\.id\}>\{row\.text\}<\/li>)\)\}\s*<\/ul>$/.exec(
         source,
       );
-    if (match && list.start + source.indexOf(match[2]) === offset)
+    if (!match || list.start + source.indexOf(match[2]) !== offset) continue;
+    if (match[1].startsWith('['))
       return inlineJsonRow(match[1], list.start + source.indexOf('['), key);
+    const front = /^---([ \t]*\r?\n[\s\S]*?\n)---(?:\r?\n|$)/.exec(code);
+    if (front) return templateConstRow(code, 3, 3 + front[1].length, match[1], key);
   }
 };
 export const editAstroRow = createRowWriter(

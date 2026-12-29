@@ -6,6 +6,7 @@ import {
   independentClassTokens,
   createRowWriter,
   formattingWhitespace,
+  templateConstRow,
   inlineJsonRow,
   mergeInlineStyle,
 } from '@tenaoshi/core';
@@ -320,8 +321,7 @@ export function listVueElements(code: string): { line: number; column: number }[
   return result;
 }
 
-// A deliberately small data language: the array is the v-for expression
-// itself. No scope lookup, script execution, aliases or runtime ordering.
+// Only accept the exact key and text projection of the same row.
 export function vueRow(code: string, line: number, column: number, key: string) {
   if (typeof key !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(key)) return;
   const { descriptor, errors } = parse(code);
@@ -368,15 +368,22 @@ export function vueRow(code: string, line: number, column: number, key: string) 
         bindings.add(prop.arg.content);
       else return;
     }
-    if (
-      !array ||
-      !bindings.has('key') ||
-      !bindings.has('data-row-key') ||
-      code[array.start.offset - 1] !== "'"
-    )
-      return;
+    if (!array || !bindings.has('key') || !bindings.has('data-row-key')) return;
     const prefix = /^row\s+in\s+/.exec(array.source)?.[0];
     if (!prefix || array.source.length > 32768) return;
+    const name = array.source.slice(prefix.length);
+    if (/^[A-Za-z_]\w*$/.test(name)) {
+      const setup = descriptor.scriptSetup;
+      if (
+        !setup ||
+        descriptor.script ||
+        setup.src ||
+        (setup.lang && !['js', 'ts'].includes(setup.lang))
+      )
+        return;
+      return templateConstRow(code, setup.loc.start.offset, setup.loc.end.offset, name, key);
+    }
+    if (code[array.start.offset - 1] !== "'") return;
     return inlineJsonRow(
       array.source.slice(prefix.length),
       array.start.offset + prefix.length,

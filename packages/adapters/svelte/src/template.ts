@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import {
   independentClassTokens,
   createRowWriter,
+  templateConstRow,
   inlineJsonRow,
   formattingWhitespace,
   indexSourceLines,
@@ -188,10 +189,11 @@ function rowMember(
 }
 
 // Only a single keyed leaf under static native ancestors has an unambiguous
-// correspondence with this inline array. Never follow variables or run expressions.
+// correspondence with the array. Never run expressions.
 export function svelteRow(code: string, line: number, column: number, key: string) {
   const offset = indexSourceLines(code).offsetAt(line, column);
-  let { nodes } = parseTemplate(code).fragment;
+  const root = parseTemplate(code);
+  let { nodes } = root.fragment;
   while (true) {
     const node = nodes.find((child) => child.start <= offset && offset < child.end);
     if (node?.type === 'RegularElement') {
@@ -211,7 +213,7 @@ export function svelteRow(code: string, line: number, column: number, key: strin
     }
     if (
       node?.type !== 'EachBlock' ||
-      node.expression.type !== 'ArrayExpression' ||
+      !['ArrayExpression', 'Identifier'].includes(node.expression.type) ||
       node.context?.type !== 'Identifier' ||
       node.context.name !== 'row' ||
       !node.key ||
@@ -243,6 +245,19 @@ export function svelteRow(code: string, line: number, column: number, key: strin
       !rowMember(text.expression, 'text')
     )
       return;
+    if (node.expression.type === 'Identifier') {
+      const script = root.instance?.content;
+      if (
+        root.module ||
+        !script ||
+        !('start' in script) ||
+        !('end' in script) ||
+        typeof script.start !== 'number' ||
+        typeof script.end !== 'number'
+      )
+        return;
+      return templateConstRow(code, script.start, script.end, node.expression.name, key);
+    }
     // Svelte supplies offsets on ESTree expressions, which the base types omit.
     if (!('start' in node.expression) || !('end' in node.expression)) return;
     const { start, end } = node.expression;
