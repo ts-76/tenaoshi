@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { accessSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { accessSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
@@ -43,16 +43,25 @@ try {
   for (const project of projects.flatMap((app) =>
     app.name === 'next'
       ? [app, { ...app, pageStylesheet: true }]
-      : ['vue', 'svelte'].includes(app.name)
-        ? [app, { ...app, mixed: true }]
-        : [app],
+      : app.name === 'solid'
+        ? [app, { ...app, tsx: true }]
+        : ['vue', 'svelte'].includes(app.name)
+          ? [app, { ...app, mixed: true }]
+          : [app],
   )) {
     controller.signal.throwIfAborted();
     const label = project.pageStylesheet
       ? 'next (page CSS only)'
-      : project.name + (project.mixed ? ' (same component)' : '');
+      : project.tsx
+        ? 'solid (TSX)'
+        : project.name + (project.mixed ? ' (same component)' : '');
     console.log('Checking dashboard:', label);
     try {
+      if (project.tsx) {
+        const target = join(project.src, 'Overview.tsx');
+        renameSync(project.target, target);
+        project.target = target;
+      }
       if (project.pageStylesheet) usePageStylesheet(project);
       if (project.mixed) project.target = useMixedComponent(project);
       await withServers(project, controller.signal, async (url, editor) => {

@@ -165,12 +165,8 @@ export async function verifyDashboard(project, page, url, editor) {
       await expect(header).toHaveCSS('isolation', 'isolate');
     }
     const after = sources(project);
-    const jsx = target.endsWith('.jsx');
-    // Solid currently shares the JSX writer. Report which spelling it emitted.
-    const attribute =
-      name === 'solid' && after[key].includes('<span class="overview-span">')
-        ? 'class'
-        : 'className';
+    const jsx = /\.[jt]sx$/.test(target);
+    const attribute = name === 'solid' ? 'class' : 'className';
     const markup = jsx
       ? '<span ' + attribute + '="overview-span">New text</span>'
       : '<span>New text</span>';
@@ -187,6 +183,21 @@ export async function verifyDashboard(project, page, url, editor) {
       );
     }
     assert.deepEqual(after, expected);
+    if (name === 'solid') {
+      await expect(child).toHaveAttribute('data-tenaoshi-selected');
+      await expect(child).toHaveCSS('width', '120px');
+      const width = page.getByRole('textbox', { name: 'Width', exact: true });
+      await width.fill('157');
+      await width.press('Enter');
+      const resized = { ...after, [css]: after[css].replace('width: 120px;', 'width: 157px;') };
+      await expect.poll(() => sources(project)[css]).toBe(resized[css]);
+      await expect(child).toHaveCSS('width', '157px');
+      assert.deepEqual(sources(project), resized);
+      await undo.click();
+      await expect(child).toHaveCSS('width', '120px');
+      assert.deepEqual(sources(project), after);
+      console.log(name, 'PASS: width change in stylesheet and Undo');
+    }
     await undo.click();
     await expect(child).toHaveCount(0, { timeout: 15000 });
     await expect(h1).toHaveText(title);
