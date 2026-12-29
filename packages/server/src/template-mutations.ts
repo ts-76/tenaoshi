@@ -57,7 +57,7 @@ export interface TemplateWriter {
   structurePath: StructurePath;
   repeated(code: string, line: number, column: number): boolean;
   list(code: string): { line: number; column: number }[];
-  readClass(code: string, line: number, column: number): string | null;
+  readClass(code: string, line: number, column: number, reserved?: Set<string>): string | null;
   setClass(code: string, line: number, column: number, classes: string): string;
   readStyle(code: string, line: number, column: number): string | null;
   editStyle(
@@ -83,7 +83,7 @@ export const templateWriters: Record<Exclude<SourceSyntax, 'jsx'>, TemplateWrite
     structurePath: vueStructurePath,
     repeated: repeatedVueElement,
     list: listVueElements,
-    readClass: (code, line, column) => readVueClass(code, vueId(line, column)),
+    readClass: (code, line, column, reserved) => readVueClass(code, vueId(line, column), reserved),
     setClass: (code, line, column, classes) =>
       updateVueSFCClass(code, vueId(line, column), classes),
     readStyle: (code, line, column) => readVueStyle(code, vueId(line, column)),
@@ -120,8 +120,8 @@ export const templateWriters: Record<Exclude<SourceSyntax, 'jsx'>, TemplateWrite
     structurePath: (code, offset) => htmlSource(code).structurePath(code, offset),
     repeated: () => false,
     list: listAstroElements,
-    readClass: readAstroClassAt,
-    setClass: setAstroClassAt,
+    readClass: (code, line, column) => readAstroClassAt(code, line, column, undefined, true),
+    setClass: (code, line, column, classes) => setAstroClassAt(code, line, column, classes, true),
     readStyle: readAstroStyleAt,
     editStyle: editAstroStyleAt,
     setText: (code, line, column, text) => setAstroTextAt(code, line, column, text, true),

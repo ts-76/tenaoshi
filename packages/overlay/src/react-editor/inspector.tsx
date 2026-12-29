@@ -905,7 +905,7 @@ function UnavailableEdits({ snapshot, footer = false }: { snapshot: Snapshot; fo
     insert: 'Insert',
     delete: 'Delete',
     move: 'Move',
-  };
+  } satisfies Record<keyof typeof blocked, string>;
   return (
     <details className={footer ? 'inspector-section panel-message' : 'panel-message'}>
       <summary>{t('Unavailable edits')}</summary>

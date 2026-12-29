@@ -1268,7 +1268,7 @@ export function inspectJsxClasses(
         repeated = repeatedJsxElement(path, attribute);
         try {
           classLiteral(getStaticAttribute(path.node, attribute, path.scope));
-          classEditable = attribute !== 'class' || solidStaticClass(path.node);
+          classEditable = attribute !== 'class' || solidStaticClass(path.node, true, usedClasses);
         } catch {
           // A property-specific edit may still target a static part of an expression.
         }
@@ -1938,14 +1938,20 @@ export function transformJSXBatch(
       pseudoState: op.pseudoState ?? op.change.pseudoState,
       authoringRepresentation: op.authoringRepresentation ?? op.change.authoringRepresentation,
     };
+    const fixedClassEdit =
+      attribute === 'class' &&
+      (change.type === 'append-class' ||
+        (change.type === 'style' && change.authoringRepresentation === 'tailwind') ||
+        (change.authoringRepresentation !== 'inline' &&
+          ['class', 'multi-class'].includes(change.type)));
     if (
       attribute === 'class' &&
       change.type !== 'text' &&
       change.type !== 'insert' &&
-      !solidStaticClass(targets[index].openingElement)
+      !solidStaticClass(targets[index].openingElement, fixedClassEdit)
     )
       throw new Error(
-        'UNSUPPORTED_OPERATION: Solid JSX requires a static class without classList or spreads.',
+        'UNSUPPORTED_OPERATION: Solid JSX requires a static class independent of classList and spreads.',
       );
     const variants = mutationVariants(change, [...theme.breakpoints.keys()]);
     if (variants.length && !['class', 'multi-class', 'style', 'layout'].includes(change.type)) {
@@ -2181,6 +2187,8 @@ export function transformJSXBatch(
           }
         }
     }
+    if (fixedClassEdit && !solidStaticClass(targets[index].openingElement, true))
+      throw new Error('UNSUPPORTED_OPERATION: Preserve the dynamic Solid classList in source.');
   });
   // Preserve specific placement errors, but never print a mutation of a shared row.
   if (referencesRepeated || targets.some((node) => repeated.has(node)))

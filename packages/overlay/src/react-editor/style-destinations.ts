@@ -317,7 +317,13 @@ const shorthands: Record<string, string[]> = {
 export const newRuleKey = (file: string) => JSON.stringify(['new-rule', file]);
 const isModule = (file: string) => /\.module\.(css|scss)$/i.test(file);
 
+function classAppendRestriction(context: DestinationContext) {
+  const capabilities = context.sources?.capabilities;
+  return capabilities?.canAppendToExpression ? undefined : capabilities?.blocked.class;
+}
+
 function newRuleFiles(context: DestinationContext) {
+  if (classAppendRestriction(context)) return { candidates: [], global: undefined };
   const imports = context.sources?.stylesheets ?? [];
   const matched = [
     ...new Set(
@@ -380,6 +386,8 @@ export function unresolvedDestination(context: DestinationContext, property?: st
   if (context.preferred === 'auto' && property && context.mixedRoutes?.has(property))
     return mixedStyleReason;
   if (context.preferred !== 'auto') return 'Choose an available editing source.';
+  const reason = classAppendRestriction(context);
+  if (reason) return reason;
   return newRuleOptions(context).length
     ? 'Choose a stylesheet for the new class.'
     : "Import a stylesheet to edit this layer's styles.";

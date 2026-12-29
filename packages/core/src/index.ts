@@ -5,6 +5,7 @@
 
 export * from './types.js';
 export * from './mutation-scope.js';
+export { classBindingKeys, independentClassTokens } from './dynamic-classes.js';
 export * from './tailwind-tokens.js';
 export { loadTailwindTheme, tailwindPackage } from './tailwind-theme.js';
 export {

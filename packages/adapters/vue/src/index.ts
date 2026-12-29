@@ -2,6 +2,8 @@
 import { createRequire } from 'node:module';
 import type { parse as parseSFC } from '@vue/compiler-sfc';
 import {
+  classBindingKeys,
+  independentClassTokens,
   createRowWriter,
   formattingWhitespace,
   inlineJsonRow,
@@ -102,17 +104,31 @@ function replace(code: string, start: number, end: number, text: string) {
     throw new Error('INVALID_OUTPUT: The edit produced an invalid SFC.');
   return result;
 }
-function staticAttribute(node: any, name: string) {
-  if (
-    node.props.some(
-      (p: any) =>
-        p.type === 7 && p.name === 'bind' && (!p.arg || !p.arg.isStatic || p.arg.content === name),
-    )
-  )
-    throw new Error('UNSUPPORTED_OPERATION: Preserve the dynamic Vue binding in source.');
+function staticAttribute(node: any, name: string, reserved?: Set<string>, next?: string) {
   const attrs = node.props.filter((p: any) => p.type === 6 && p.name === name);
   if (attrs.length > 1)
     throw new Error('UNSUPPORTED_OPERATION: Duplicate attributes are ambiguous.');
+  const bindings = node.props.filter(
+    (p: any) => p.type === 7 && p.name === 'bind' && (!p.arg?.isStatic || p.arg.content === name),
+  );
+  if (bindings.length) {
+    const binding = bindings[0];
+    const keys =
+      name === 'class' &&
+      node.tagType === 0 &&
+      bindings.length === 1 &&
+      binding.arg?.isStatic &&
+      binding.arg.content === 'class' &&
+      binding.modifiers.length === 0 &&
+      binding.exp?.type === 4
+        ? classBindingKeys(binding.exp.content)
+        : undefined;
+    if (
+      !independentClassTokens(attrs[0]?.value?.content, keys, reserved) ||
+      (next !== undefined && !independentClassTokens(next, keys))
+    )
+      throw new Error('UNSUPPORTED_OPERATION: Preserve the dynamic Vue binding in source.');
+  }
   return attrs[0];
 }
 function attribute(
@@ -127,6 +143,7 @@ function attribute(
   const previous = attr?.value?.content ?? '';
   const next = edit(previous);
   if (next === previous) return code;
+  if (name === 'class' && next !== null) staticAttribute(node, name, undefined, next);
   if (next === null)
     return attr
       ? replace(
@@ -197,10 +214,10 @@ export function updateVueSFCText(
 }
 
 /** The static class of the node at `id`, or null when no such node exists. */
-export function readVueClass(code: string, id: string): string | null {
+export function readVueClass(code: string, id: string, reserved?: Set<string>): string | null {
   const node = target(code, id);
   if (node === null) return null;
-  return node.props.find((p: any) => p.type === 6 && p.name === 'class')?.value?.content ?? '';
+  return staticAttribute(node, 'class', reserved)?.value?.content ?? '';
 }
 
 /** Every template element in document order, with the one-based position of its opening tag. */

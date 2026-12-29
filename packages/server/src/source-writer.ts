@@ -95,8 +95,9 @@ export function sourceWriterFor(file: string, solid = false): SourceWriter {
           throw error;
         styleRestriction = error.message.slice('UNSUPPORTED_OPERATION: '.length);
       }
+      const reserved = new Set<string>();
       try {
-        const value = writer.readClass(code, line, column);
+        const value = writer.readClass(code, line, column, reserved);
         literal = value ?? '';
         if (value !== null) {
           writer.setClass(code, line, column, literal);
@@ -114,7 +115,8 @@ export function sourceWriterFor(file: string, solid = false): SourceWriter {
       } catch {
         // Dynamic text can still have an editable class.
       }
-      const usedClasses = new Set(literal.split(/\s+/).filter(Boolean));
+      const staticClasses = new Set(literal.split(/\s+/).filter(Boolean));
+      const usedClasses = new Set([...staticClasses, ...reserved]);
       const tag =
         code
           .split(/\r?\n/)
@@ -135,7 +137,7 @@ export function sourceWriterFor(file: string, solid = false): SourceWriter {
         literalText,
         mixedText,
         styleRestriction,
-        staticClasses: [...usedClasses],
+        staticClasses: [...staticClasses],
         usedClasses,
         tag,
         component: '',
@@ -196,6 +198,7 @@ export function sourceCapabilities(
   return {
     scope: 'single',
     blocked,
+    ...(blocked.class && jsx && !solid && { canAppendToExpression: true as const }),
     ...(info.mixedText && { mixedText: true }),
     ...(info.textEditable && info.literalText !== undefined && { literalText: info.literalText }),
   };

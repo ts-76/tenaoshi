@@ -5,6 +5,7 @@
  */
 import { createRequire } from 'node:module';
 import {
+  independentClassTokens,
   createRowWriter,
   inlineJsonRow,
   formattingWhitespace,
@@ -226,21 +227,11 @@ function setAttribute(
   const current = staticAttribute(node, name);
   const previous = current?.value ?? '';
   const value = next(previous);
-  if (value === previous) return code;
   if (name === 'class') {
-    // A directive can remove its token even when the literal class contains it.
-    const before = new Set(previous.split(/\s+/));
-    const after = new Set(value?.split(/\s+/));
-    if (
-      node.attributes.some(
-        (item: any) =>
-          item.type === 'ClassDirective' && before.has(item.name) !== after.has(item.name),
-      )
-    )
-      throw new Error(
-        'UNSUPPORTED_OPERATION: Preserve the dynamic Svelte class directive in source.',
-      );
+    checkClassDirectives(node, previous);
+    if (value !== previous) checkClassDirectives(node, value ?? '');
   }
+  if (value === previous) return code;
   if (value === null)
     return current
       ? replace(
@@ -262,10 +253,32 @@ export function listSvelteElements(code: string): { line: number; column: number
   return elements(code).map((node) => positionAt(node.start));
 }
 
+function checkClassDirectives(
+  node: import('svelte/compiler').AST.RegularElement,
+  literal: string,
+  reserved?: Set<string>,
+) {
+  const keys = node.attributes.flatMap((item) =>
+    item.type === 'ClassDirective' ? [item.name] : [],
+  );
+  if (keys.length && !independentClassTokens(literal, keys, reserved))
+    throw new Error(
+      'UNSUPPORTED_OPERATION: Preserve the dynamic Svelte class directive in source.',
+    );
+}
+
 /** The static class of the element at line:column, or null when no such element exists. */
-export function readSvelteClassAt(code: string, line: number, column: number): string | null {
+export function readSvelteClassAt(
+  code: string,
+  line: number,
+  column: number,
+  reserved?: Set<string>,
+): string | null {
   const node = target(code, line, column);
-  return node ? (staticAttribute(node, 'class')?.value ?? '') : null;
+  if (!node) return null;
+  const literal = staticAttribute(node, 'class')?.value ?? '';
+  checkClassDirectives(node, literal, reserved);
+  return literal;
 }
 
 export function setSvelteClassAt(

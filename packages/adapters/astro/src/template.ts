@@ -4,7 +4,13 @@
  * exactly at line:column; its attributes are scanned with quotes and `{}`
  * expressions respected. Anything dynamic or ambiguous is refused, not guessed.
  */
-import { formattingWhitespace, indexSourceLines, mergeInlineStyle } from '@tenaoshi/core';
+import {
+  classBindingKeys,
+  independentClassTokens,
+  formattingWhitespace,
+  indexSourceLines,
+  mergeInlineStyle,
+} from '@tenaoshi/core';
 
 interface Attribute {
   name: string;
@@ -134,15 +140,34 @@ function target(code: string, line: number, column: number): Tag | null {
   return tagStarts(code).includes(start) ? readTag(code, start) : null;
 }
 
-function staticAttribute(tag: Tag, name: string): Attribute | null {
+function staticAttribute(
+  tag: Tag,
+  name: string,
+  binding?: { code: string; reserved?: Set<string>; next?: string },
+): Attribute | null {
   if (tag.spread)
     throw new Error(`UNSUPPORTED_OPERATION: ${name} may come from a spread attribute.`);
-  if (tag.attributes.some((item) => item.name.startsWith(name + ':'))) {
-    throw new Error(
-      `UNSUPPORTED_OPERATION: Preserve the dynamic Astro ${name} directive in source.`,
-    );
-  }
   const matches = tag.attributes.filter((item) => item.name === name);
+  const directives = tag.attributes.filter((item) => item.name.startsWith(name + ':'));
+  if (directives.length) {
+    const directive = directives[0];
+    const raw = binding?.code.slice(directive.start, directive.end);
+    const keys =
+      name === 'class' &&
+      directives.length === 1 &&
+      raw?.startsWith('class:list={') &&
+      raw.endsWith('}') &&
+      tag.attributes.every((attr) => attr === directive || !attr.dynamic)
+        ? classBindingKeys(raw.slice('class:list={'.length, -1))
+        : undefined;
+    if (
+      !independentClassTokens(matches[0]?.value ?? undefined, keys, binding?.reserved) ||
+      (binding?.next !== undefined && !independentClassTokens(binding.next, keys))
+    )
+      throw new Error(
+        `UNSUPPORTED_OPERATION: Preserve the dynamic Astro ${name} directive in source.`,
+      );
+  }
   if (matches.length > 1)
     throw new Error('UNSUPPORTED_OPERATION: Duplicate attributes are ambiguous.');
   if (matches[0]?.dynamic)
@@ -162,13 +187,15 @@ function setAttribute(
   column: number,
   name: string,
   next: (current: string) => string | null,
+  templateClass = false,
 ): string {
   const tag = target(code, line, column);
   if (!tag) throw new Error(`NODE_NOT_FOUND: No template element exists at ${line}:${column}.`);
-  const current = staticAttribute(tag, name);
+  const current = staticAttribute(tag, name, templateClass ? { code } : undefined);
   const previous = current?.value ?? '';
   const value = next(previous);
   if (value === previous) return code;
+  if (templateClass && value !== null) staticAttribute(tag, name, { code, next: value });
   if (value === null)
     return current
       ? checked(code, code.slice(0, current.start).trimEnd() + code.slice(current.end))
@@ -186,9 +213,17 @@ export function listAstroElements(code: string): { line: number; column: number 
 }
 
 /** The static class of the element at line:column, or null when no such element exists. */
-export function readAstroClassAt(code: string, line: number, column: number): string | null {
+export function readAstroClassAt(
+  code: string,
+  line: number,
+  column: number,
+  reserved?: Set<string>,
+  html = false,
+): string | null {
   const tag = target(code, line, column);
-  return tag ? (staticAttribute(tag, 'class')?.value ?? '') : null;
+  return tag
+    ? (staticAttribute(tag, 'class', html ? undefined : { code, reserved })?.value ?? '')
+    : null;
 }
 
 export function setAstroClassAt(
@@ -196,8 +231,9 @@ export function setAstroClassAt(
   line: number,
   column: number,
   classes: string,
+  html = false,
 ): string {
-  return setAttribute(code, line, column, 'class', () => classes);
+  return setAttribute(code, line, column, 'class', () => classes, !html);
 }
 
 export function readAstroStyleAt(code: string, line: number, column: number): string | null {
