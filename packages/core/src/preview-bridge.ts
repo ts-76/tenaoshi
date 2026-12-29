@@ -461,10 +461,16 @@ export function tenaoshiBridge(
       typeof el.className === 'string' ? el.className : el.getAttribute('class') || ''
     ).trim();
   }
+  // An Astro island may replace its server markup during hydration.
+  function pendingIsland(el) {
+    return el && el.closest && el.closest('astro-island[ssr]');
+  }
+
   function serializeDOMNode(el, depth) {
     if (!el || el.nodeType !== 1) return null;
     clearCopiedHide(el);
-    if (SKIP_TAGS[el.tagName]) return null;
+    if (SKIP_TAGS[el.tagName] || (el.tagName === 'ASTRO-ISLAND' && el.hasAttribute('ssr')))
+      return null;
     if (el.hasAttribute('data-tenaoshi-bridge')) return null;
     if (el.id === '__tenaoshi_styles__') return null;
     var id = getElId(el);
@@ -1051,6 +1057,7 @@ export function tenaoshiBridge(
       );
       return;
     }
+    if (pendingIsland(el)) return;
     if (type === 'tenaoshi:element-selected') rememberSlot(el);
     var r = el.getBoundingClientRect();
     var cs = window.getComputedStyle(el);
@@ -1187,6 +1194,7 @@ export function tenaoshiBridge(
   }
 
   function selectPointerElement(target, isShift) {
+    if (pendingIsland(target)) return;
     if (!isShift) {
       var old = document.querySelectorAll('[__TENAOSHI_SELECTED_ATTR__]');
       for (var i = 0; i < old.length; i++) {
@@ -2836,7 +2844,7 @@ export function tenaoshiBridge(
         ? elementInstances.find(e.data.instanceId)
         : resolveElementById(e.data.id);
       var isShift = e.data.isShift;
-      if (el) {
+      if (el && !pendingIsland(el)) {
         if (!isShift) {
           var old = document.querySelectorAll('[__TENAOSHI_SELECTED_ATTR__]');
           for (var i = 0; i < old.length; i++) {
@@ -3046,6 +3054,7 @@ export function tenaoshiBridge(
           record.type !== 'attributes' ||
           record.attributeName === '__TENAOSHI_SOURCE_ATTR__' ||
           record.attributeName === 'class' ||
+          record.attributeName === 'ssr' ||
           record.attributeName === 'data-gl-name'
         )
           treeDirty = true;
