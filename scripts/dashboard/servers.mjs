@@ -44,9 +44,9 @@ async function stop(child) {
   }
 }
 
-export async function withServers({ app, name, cli, turbo, production }, signal, check) {
+export async function withServers({ app, name, cli, turbo, production, base }, signal, check) {
   const children = [];
-  async function start(entry, args, port) {
+  async function start(entry, args, port, path = '/') {
     signal.throwIfAborted();
     const child = spawn(process.execPath, [entry, ...args], {
       cwd: app,
@@ -79,7 +79,7 @@ export async function withServers({ app, name, cli, turbo, production }, signal,
         signal.throwIfAborted();
         if (child.exitCode !== null || child.signalCode) throw new Error(entry + ' exited early');
         try {
-          const response = await fetch(origin(port), {
+          const response = await fetch(origin(port) + path, {
             signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
           });
           await response.body?.cancel();
@@ -117,6 +117,7 @@ export async function withServers({ app, name, cli, turbo, production }, signal,
       join(app, 'node_modules', entry),
       [...flags, '--port', String(port)],
       port,
+      base,
     );
     if (name === 'next') {
       const bundler = turbo ? 'Turbopack' : 'webpack';

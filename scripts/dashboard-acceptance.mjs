@@ -23,16 +23,29 @@ import { verifyDashboard } from './dashboard/verify.mjs';
 import { dynamicFixture, checkDynamic } from './dashboard/dynamic.mjs';
 import { installPacked, upstreamFixture, checkUpstream } from './dashboard/upstream.mjs';
 import { islandFixture, checkIslands } from './dashboard/islands.mjs';
+import { configureRoutes, checkRoutes } from './dashboard/roots.mjs';
 const requested = process.argv.slice(2);
 const upstream = requested[0] === '--upstream';
-const dynamic = upstream || requested[0] === '--dynamic';
-if (dynamic) requested.shift();
+const routes = ['--base', '--layout'].includes(requested[0]) ? requested[0] : undefined;
+const dynamic = requested[0] === '--dynamic';
+const scenario = upstream || dynamic || routes;
+if (scenario) requested.shift();
+const routedNames = ['next', 'nuxt', 'sveltekit', 'solidstart'];
 const names = requested.length
   ? [...new Set(requested)]
-  : dynamic
-    ? ['vue', 'svelte', 'solid', 'astro']
-    : Object.keys(setups);
-if (names.some((name) => !Object.hasOwn(setups, name))) {
+  : routes
+    ? routedNames
+    : scenario
+      ? ['vue', 'svelte', 'solid', 'astro']
+      : Object.keys(setups);
+if (
+  names.some(
+    (name) =>
+      !Object.hasOwn(setups, name) ||
+      (routes && !routedNames.includes(name)) ||
+      ((dynamic || upstream) && !['vue', 'svelte', 'solid', 'astro'].includes(name)),
+  )
+) {
   throw new Error('Expected one or more of ' + Object.keys(setups).join(', '));
 }
 for (const file of ['cli.js', 'vite-plugin.js', 'next-loader.cjs'])
@@ -62,7 +75,7 @@ try {
   );
   browser = await chromium.launch({ handleSIGINT: false, handleSIGTERM: false });
   for (const project of projects.flatMap((app) =>
-    dynamic
+    scenario
       ? [app]
       : app.name === 'next'
         ? [app, { ...app, turbo: true }, { ...app, pageStylesheet: true }]
@@ -98,10 +111,11 @@ try {
       if (project.pageStylesheet) usePageStylesheet(project);
       if (project.mixed) project.target = useMixedComponent(project);
       if (project.island) islandFixture(project);
-      if (upstream) upstreamFixture(project, root);
+      if (routes) configureRoutes(project, routes);
+      else if (upstream) upstreamFixture(project, root);
       else if (dynamic) dynamicFixture(project);
       else if (!project.cli) verifySetup(project);
-      if (!dynamic && (!project.cli || project.name === 'solidstart')) verifyProduction(project);
+      if (!scenario && (!project.cli || project.name === 'solidstart')) verifyProduction(project);
       await withServers(project, controller.signal, async (url, editor) => {
         const page = await browser.newPage({
           locale: 'en-US',
@@ -109,20 +123,22 @@ try {
         });
         try {
           await (
-            project.island
-              ? checkIslands
-              : upstream
-                ? checkUpstream
-                : dynamic
-                  ? checkDynamic
-                  : verifyDashboard
+            routes
+              ? checkRoutes
+              : project.island
+                ? checkIslands
+                : upstream
+                  ? checkUpstream
+                  : dynamic
+                    ? checkDynamic
+                    : verifyDashboard
           )(project, page, url, editor);
         } finally {
           await page.close();
         }
       });
       if (project.turbo) verifyNextProduction(project);
-      if (project.srcDir === 'app' || project.name === 'sveltekit')
+      if (!scenario && (project.srcDir === 'app' || project.name === 'sveltekit'))
         await verifySsrProduction(project, browser, controller.signal);
     } catch (error) {
       console.error('FAIL:', label, error);
