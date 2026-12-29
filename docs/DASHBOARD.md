@@ -10,7 +10,7 @@ vp run test:dashboard
 ```
 
 Pass one or more names from the table to limit the run, e.g. `vp run test:dashboard vue nuxt`.
-CI runs one job per name, including `astro-react`, `next`, `nuxt` and `sveltekit`.
+CI runs one job per name, including `astro-react`, `next`, `nuxt`, `sveltekit` and `solidstart`.
 Use the job name with `vp run test:dashboard` to reproduce a failure.
 The browser shards and packed consumer checks run independently.
 
@@ -37,6 +37,7 @@ on all six source formats. Its transform checks do not run the six framework dev
 | `astro` 7.5.1                                         | Heading                  | Static     | Transaction tests              | Static insertion     | Yes                                   | Both edits      |
 | `astro-react` 7.5.1, integration 7.1.11, React 19.3.1 | Host and hydrated button | Both files | Host transaction tests         | Host only            | Host and Island                       | All three edits |
 | `solid` 1.9.21, plugin 2.11.17                        | Heading and shared row   | Static     | Generated `class` + width edit | In-flow text only    | JSX and TSX                           | All three edits |
+| `solidstart` 2.2.6, Solid 1.9.21, Vite 8.4.6          | Board and details route  | Static     | Generated `class` + width edit | In-flow text only    | SSR and client navigation             | All edits       |
 | `html`                                                | Heading                  | Static     | Transaction tests              | Refused on this page | Text                                  | Text            |
 | `next` 16.5.1 App Router, React 19.3.1                | Client and Server        | Both       | Generated `className` + width  | Insert span          | webpack and Turbopack                 | All edits       |
 | `nuxt` 4.7.1, Vue 3.5.48, Vite 8.4.6, Nitro 2.14.0    | Three roots              | Static     | Browser unverified             | Static insertion     | SSR, hydration and routing            | Both edits      |
@@ -61,11 +62,52 @@ A `configured` diagnosis alone says nothing about editability.
 
 ## Separate editor and SSR
 
-Run `vp run test:dashboard next nuxt sveltekit`. The CLI runs at the app root and proxies a local preview on a separate origin. See the [setup guide](INSTALL.md#nuxt-and-sveltekit) for the hooks.
+Run `vp run test:dashboard next nuxt sveltekit solidstart`. The CLI runs at the app root and proxies a local preview on a separate origin. See the [setup guide](INSTALL.md#nuxt-and-sveltekit) for the hooks.
 
 - **Next.js** runs the same dashboard with `--webpack` and `--turbopack`. The runner checks both bundler banners, the Client Component and the Server Component reached through `Link`, original coordinates and digests, CSS, Undo and an external change during review. It builds both routes with Turbopack and checks their production HTML. A separate webpack pass checks a stylesheet imported only by the page.
 - **Nuxt** uses the Vite builder and Nitro with default `app/`, explicit `src/` and `.`. Each variant keeps a duplicate `Overview.vue` at the root, waits for `app:mounted` and checks the exact source after editing and Undo. The separate details page must open without a document reload.
 - **SvelteKit** uses `@sveltejs/vite-plugin-svelte` 6.2.4. A layout and two pages render identical headings. The runner checks which file changes, verifies one bridge, edits each page's text, CSS width and static children, and checks selection clearing on navigation. Server-only paths and generated directories are also covered in `src/__tests__/host-roots.test.ts`.
+
+### SolidStart 2.2.6
+
+After the build and Chromium setup above, run `vp run test:dashboard solidstart`.
+The [fixture](../scripts/dashboard/apps/solidstart) uses Node.js 24, `solid-js` 1.9.21,
+`@solidjs/router` 1.0.3, Vite 8.4.6 and `vite-plugin-solid` 2.11.17.
+The runner copies the shared Solid components into `src/board/` so `App.jsx` and
+SolidStart's `app.jsx` remain distinct on case-insensitive filesystems. It starts
+`vite --host 127.0.0.1 --strictPort --port <port>` and the built Tenaoshi CLI
+with `<port> --no-skills` in the same directory.
+
+The built-in `solid-start-dev-server` runs the SSR entry in Vite's server
+environment, using `srvx` 0.12.8 and an H3 2.1.2 handler. This configuration
+needs no extra server integration. Two details matter for the editor.
+
+1. The SSR response bypasses Vite's `transformIndexHtml`. The CLI injects one
+   bridge. In the isolated iframe, `/__tenaoshi_proxy__/` caused the client to
+   discard the SSR route because it differed from `data-start-url="/"`.
+   Serving `/` on the preview origin preserves the route. The [layout](../scripts/dashboard/apps/solidstart/src/app.jsx)
+   signals hydration and navigation in development.
+2. The [Vite plugin](../scripts/dashboard/apps/solidstart/vite.config.mjs)
+   runs before SolidStart's route export filtering and Solid compilation.
+   Direct components arrive as JSX. File routes arrive with
+   `?pick=default&pick=$css&lang.jsx` or its `lang.tsx` equivalent. The plugin verifies the file bytes
+   before stamping the page. Only the client receives the HMR listener.
+   Other export queries, changed inputs and ambiguous JSX are rejected.
+
+On `/`, the runner changes `プロジェクト概要` to `更新したプロジェクト概要`
+in `src/board/Overview.jsx`, inserts a span with `class="overview-span"` and
+resizes it from 120px to 157px in `src/board/style.css`. On `/details`,
+only `src/routes/details.jsx` changes from `Details` to `More details`.
+Each Undo must restore all files. The text checks also require an unchanged
+browser document and a matching source digest. Deleting a filtered repeated
+row must leave files and history unchanged. The production check scans
+both the client and SSR bundles for editing code.
+
+The runner repeats the browser checks with `Overview.tsx` and `details.tsx`.
+The app entry points remain JSX. Coverage is limited to the default
+`src/routes/` tree and local SSR. SolidStart 1, other
+router versions, custom roots, deployment adapters and server functions
+are unverified.
 
 ## Original baseline
 
@@ -92,7 +134,7 @@ Each row exercises all three checks below.
 ## Shared rows
 
 The current runner also selects a nested project name in Layers in React,
-Vue, Svelte and Solid. In Preview it filters the list to one project, then
+Vue, Svelte, Solid and SolidStart. In Preview it filters the list to one project, then
 switches back to Select and checks the shared-source warning and Delete
 protection. It requires unchanged files and a disabled Undo button before
 selecting the static heading.

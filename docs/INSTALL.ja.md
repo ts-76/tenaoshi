@@ -89,6 +89,14 @@ Turbopack では `pnpm exec next dev --turbopack`（サンプルでは `pnpm run
 
 静的な見出しを編集して Undo した後、プレビューでリンクを開き、選択モードに戻して保存先を確認してください。Vue・Svelte と同じ[静的テンプレートの制約](TEMPLATE-EDITING.md)があります。
 
+## SolidStart 2.2.6
+
+Solid 1.9.21、`@solidjs/router` 1.0.3、Vite 8.4.6 のローカル SSR 構成で確認しました。[Vite 設定](../scripts/dashboard/apps/solidstart/vite.config.mjs) の `solidStart()` の前に `tenaoshiSourceStamping({ editor: false })` を追加します。Solid 用プラグインは SolidStart が読み込みます。[entry-server.jsx](../scripts/dashboard/apps/solidstart/src/entry-server.jsx) の開発用 HTML 属性と [app.jsx](../scripts/dashboard/apps/solidstart/src/app.jsx) の初期化・遷移用フックを既存のレイアウトに組み込んでください。
+
+`pnpm exec tenaoshi doctor` の案内を確認し、アプリのルートから別々のターミナルで `pnpm exec vite` と `pnpm exec tenaoshi <app-port>` を起動します。実際のポートを指定し、CLI が表示する編集用 URL を開きます。
+
+[共通サンプル](DASHBOARD.md#solidstart-226) は `vp run test:dashboard solidstart` で再現できます。標準の `src/routes/` を使い、初回画面の見出しと遷移先のページを JSX と TSX の両方で確認しました。アプリの起点は JSX のままです。SolidStart 1、独自ルート、サーバー関数、デプロイ先別の設定は未検証です。
+
 ## 既存のアプリに導入する
 
 未導入の場合はアプリのルートで `pnpm add -D tenaoshi` を実行します。Vite では `vite.config.ts` の既存のプラグインより前に `tenaoshiSourceStamping()` を追加します。
@@ -140,12 +148,13 @@ export default defineConfig({
 | Vue・Svelte                                      | ○                         | △        | △ 保存処理のテストで確認。画面操作は ⚠️ | △ 静的な範囲への挿入             | ○          |
 | Astro                                            | ○ ページと React Island   | △        | △ ページの保存処理で確認。画面操作は ⚠️ | △ ページへの挿入                 | ○          |
 | Solid                                            | ○ JSX・TSX                | △        | ○ `class` 生成と CSS の幅変更           | △ 通常フローへのテキスト挿入のみ | ○          |
+| SolidStart 2.2.6・Solid 1.9.21・Vite 8.4.6       | ○ 初回・遷移後の JSX・TSX | △        | ○ 初回画面の `class` 生成と CSS 幅変更  | △ 通常フローへのテキスト挿入のみ | ○          |
 | 静的 HTML                                        | ○                         | △        | △ 保存処理のテストで確認。画面操作は ⚠️ | 表とスクリプトを含む例では拒否   | ○ テキスト |
 | Next.js 16.5.1 App Router（webpack・Turbopack）  | ○ Client・Server          | ○        | ○ クラス生成と CSS 幅変更               | ○ テキスト挿入                   | ○          |
 | Nuxt 4.7.1・Vue 3.5.48・Vite 8.4.6・Nitro 2.14.0 | ○ `app/`・`src/`・直下    | △        | ⚠️ 画面操作は未検証                     | △ 静的な範囲への挿入             | ○          |
 | SvelteKit 2.70.4・Svelte 5.57.2・Vite 7.3.8      | ○ 共有レイアウトと2ページ | △        | △ 通常の CSS の幅変更                   | △ 静的な範囲への挿入             | ○          |
 
-Vue・Svelte・React・Solid の一覧を 1 件に絞っても、繰り返しから生成された行の個別削除は拒否します。Solid の `classList` や関数で決まるクラスも直接変更できません。Astro の Island は `@astrojs/react` と `client:load` の組み合わせで確認しました。Nuxt・SvelteKit・Next.js はエディターを別プロセスで起動し、クライアント遷移後も確認しています。
+Vue・Svelte・React・Solid・SolidStart の一覧を 1 件に絞っても、繰り返しから生成された行の個別削除は拒否します。Solid の `classList` や関数で決まるクラスも直接変更できません。Astro の Island は `@astrojs/react` と `client:load` の組み合わせで確認しました。Nuxt・SvelteKit・Next.js・SolidStart はエディターを別プロセスで起動し、クライアント遷移後も確認しています。
 
 ## エージェント用スキル
 

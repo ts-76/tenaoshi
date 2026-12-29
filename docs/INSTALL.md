@@ -134,6 +134,21 @@ Install `tenaoshi` as a development dependency in the app. Preserve your existin
 
 Select a static heading, edit it and undo. Follow a link in Preview, switch back to Select and check the source file before editing again. See the [versioned Chromium coverage](DASHBOARD.md#current-coverage). The same [static template limits](TEMPLATE-EDITING.md) apply as in Vue and Svelte.
 
+## SolidStart 2.2.6
+
+For a local Vite 8.4.6 SSR app with Solid 1.9.21 and `@solidjs/router` 1.0.3, put
+`tenaoshiSourceStamping({ editor: false })` before `solidStart()` in the
+[Vite config](../scripts/dashboard/apps/solidstart/vite.config.mjs). SolidStart
+already loads the Solid plugin. Merge the development-only HTML attribute
+from [entry-server.jsx](../scripts/dashboard/apps/solidstart/src/entry-server.jsx)
+and the matching [router hooks](../scripts/dashboard/apps/solidstart/src/app.jsx)
+into your existing layout.
+
+Check `pnpm exec tenaoshi doctor`, then run `pnpm exec vite` and
+`pnpm exec tenaoshi <app-port>` in separate terminals at the app root.
+Open the CLI's editor URL. [Verified operations and limits](DASHBOARD.md#solidstart-226)
+cover static JSX and TSX headings on the initial page and a client-side route.
+
 ## Add to an existing app
 
 If needed, run `pnpm add -D tenaoshi` in the app directory. Add `tenaoshiSourceStamping()` before the existing framework plugins.
