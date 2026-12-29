@@ -1,0 +1,10 @@
+{
+  "name": "studio-solid",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "solid-js": "1.9.21",
+    "vite": "6.4.6",
+    "vite-plugin-solid": "2.11.17"
+  }
+}
