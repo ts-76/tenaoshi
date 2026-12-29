@@ -1,25 +1,16 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import { Plugin } from 'vite';
-import * as path from 'path';
 import {
   loadConfigFromDisk,
   detectProjectAdapters,
-  selectSourceAdapter,
-  adapterWriteRefusal,
-  sourceSyntax,
   type ProjectAdapters,
   DEFAULT_CONFIG,
   buildBridgeScript,
-  stampHTMLTemplate as stampTemplate,
   type TenaoshiConfig,
 } from '@tenaoshi/core';
 import { TenaoshiServer } from '@tenaoshi/server';
-import { stampJSX } from './stamp-jsx.js';
-
-function normalizePath(filePath: string, rootDir: string): string {
-  const relativePath = path.relative(rootDir, filePath);
-  return relativePath.replace(/\\/g, '/');
-}
+import { stampSource } from './stamp-source.js';
+import { injectPageBridge, injectAstroBridge } from './bridge-output.js';
 
 export { buildBridgeScript } from '@tenaoshi/core';
 
@@ -42,28 +33,8 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
     DEFAULT_CONFIG.snapThresholdPx,
   );
 
-  const stampHTMLTemplate = (code: string, filepath: string) =>
-    stampTemplate(code, filepath, tenaoshiConfig.sourceAttribute, true);
-
-  /**
-   * Stamp the authored elements of a page, but not <html>, <head> or <body>. Scripts add
-   * elements to those at runtime; with a stamp there, each such element would look like
-   * an authored one and the editor could not tell the user that it has no source.
-   */
-  function stampPage(html: string, filepath: string): string {
-    const stamped = stampHTMLTemplate(html, filepath);
-    const end = (pattern: RegExp) => {
-      const match = pattern.exec(stamped);
-      return match ? match.index + match[0].length : 0;
-    };
-    const scaffold = end(/<body\b[^>]*>/i) || end(/<\/head\s*>/i) || end(/<html\b[^>]*>/i);
-    const sourceAttribute = tenaoshiConfig.sourceAttribute.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const stamp = new RegExp(
-      ` ${sourceAttribute}="[^"]*:\\d+:\\d+"(?: ${sourceAttribute}-revision="[a-f0-9]{64}")?`,
-      'g',
-    );
-    return stamped.slice(0, scaffold).replace(stamp, '') + stamped.slice(scaffold);
-  }
+  const stamp = (code: string, file: string, target: 'page' | 'module') =>
+    stampSource(code, file, { rootDir, project, config: tenaoshiConfig }, target);
 
   return {
     name: 'vite-plugin-tenaoshi-source-stamping',
@@ -211,10 +182,6 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
       });
     },
 
-    /**
-     * Inject the development bridge. Layout is persisted in authored source.
-     * This runs entirely in the browser with no Node.js imports.
-     */
     /** Vite runs this when the dev server closes; stop the editor's watchers with it. */
     async closeBundle() {
       const stop = stopEditor;
@@ -228,22 +195,8 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
       handler(html: string, ctx?: { filename?: string }) {
         if (!isDev) return html;
         // Stamp before the bridge goes in: the bridge script would move every later line.
-        const page =
-          !project.frameworks.length &&
-          ctx?.filename &&
-          selectSourceAdapter(ctx.filename, html, project).adapter === 'html'
-            ? stampPage(html, normalizePath(ctx.filename, rootDir))
-            : html;
-        // A replacer function inserts the script literally; a replacement string would expand `$'` and `$&`.
-        const head = /<head(\s[^>]*)?>/i;
-        if (!project.frameworks.length && !head.test(page)) {
-          // A fragment can omit head. Keep the doctype before any injected script.
-          return page.replace(
-            /^\s*(?:<!doctype\s+html>\s*)?(?:<html(?:\s[^>]*)?>)?/i,
-            (prefix) => prefix + '<script>' + bridgeScript + '</script>',
-          );
-        }
-        return page.replace(head, (tag) => `${tag}<script>${bridgeScript}</script>`);
+        const page = ctx?.filename ? (stamp(html, ctx.filename, 'page')?.code ?? html) : html;
+        return injectPageBridge(page, bridgeScript, !project.frameworks.length);
       },
     },
 
@@ -266,17 +219,20 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
           return null;
         }
 
-        const syntax = sourceSyntax(cleanId);
-        if (!syntax || (syntax === 'jsx' && !/\.[jt]sx$/.test(cleanId))) return null;
-        if (syntax === 'html' && project.frameworks.length) return null;
-        const selection = selectSourceAdapter(cleanId, code, project, tenaoshiConfig.jsxFramework);
-        if (adapterWriteRefusal(selection, project)) return null;
+        if (!/\.(?:[jt]sx|vue|svelte|astro|html)$/i.test(cleanId)) return null;
+        const result = stamp(code, cleanId, 'module');
+        if (!result) return null;
+        const { syntax, projectFile, map } = result;
+        let output = result.code;
+        if (syntax === 'jsx') output += hmrInjection;
+        if (syntax === 'astro') output = injectAstroBridge(output, projectFile, bridgeScript);
+        return { code: output, map };
+      },
+    },
+  };
+}
 
-        if (syntax === 'jsx') {
-          const result = stampJSX(code, cleanId, tenaoshiConfig.sourceAttribute);
-
-          // Only return the stamped code — bridge is injected via transformIndexHtml
-          const hmrInjection = `
+const hmrInjection = `
   if (import.meta.hot && window !== window.top) {
     const __tenaoshiAfterUpdate = function() {
       if (window.__tenaoshi_refresh_pending__) return;
@@ -301,37 +257,3 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
     });
   }
   `;
-          return {
-            code: result.code + hmrInjection,
-            map: result.map,
-          };
-        }
-
-        // For HTML, Vue, Svelte, and Astro templates, stamp them using stampHTMLTemplate
-        const relativePath = normalizePath(cleanId, rootDir);
-        let stampedCode = stampHTMLTemplate(code, relativePath);
-        // Astro renders its pages itself and never calls transformIndexHtml, so the bridge goes
-        // into the page or layout that has the <head>. It is added after stamping: the stamps
-        // hold positions in the file on disk. `is:inline` keeps Astro from processing the script.
-        if (syntax === 'astro') {
-          const script = `<script is:inline>${bridgeScript}</script>`;
-          const head = /<head(\s[^>]*)?>/;
-          if (head.test(stampedCode)) {
-            stampedCode = stampedCode.replace(head, (tag) => tag + script);
-          } else if (
-            relativePath.startsWith('src/pages/') &&
-            /^\s*<[a-z][a-z0-9]*(?:\s|>)/.test(code)
-          ) {
-            // Astro supplies the document shell for a standalone native root.
-            // Never prepend markup to frontmatter or inject into reused components.
-            stampedCode = script + stampedCode;
-          }
-        }
-        return {
-          code: stampedCode,
-          map: null,
-        };
-      },
-    },
-  };
-}
