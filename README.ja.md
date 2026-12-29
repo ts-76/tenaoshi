@@ -19,7 +19,8 @@ pnpm add -D tenaoshi
 ```
 
 - **Vite・Astro** では [プラグインを追加](docs/INSTALL.ja.md#既存のアプリに導入する)して開発サーバーを起動し、ターミナルの `[Tenaoshi] Editor:` に続く URL を開きます。
-- **Next.js App Router** では [webpack とプレビューの設定](docs/INSTALL.ja.md#nextjs-app-router)を追加し、開発サーバーとエディターを別々に起動します。
+- **Next.js App Router** では [Turbopack または webpack とプレビューの設定](docs/INSTALL.ja.md#nextjs-app-router)を追加し、開発サーバーとエディターを別々に起動します。
+- **Nuxt・SvelteKit** では [Vite と初期化の設定](docs/INSTALL.ja.md#nuxt-と-sveltekit)を追加し、エディターを別に起動します。
 
 [React サンプルで試す](docs/INSTALL.ja.md#最初の編集)と、ボタンの幅を 180px から 240px に変更し、CSS に保存されるところまで確認できます。
 

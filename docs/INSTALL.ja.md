@@ -74,11 +74,20 @@ pnpm run dev
 
 ### 既存の Next.js アプリ
 
-未導入の場合はアプリのルートで `pnpm add -D tenaoshi` を実行します。[webpack のルール](../examples/next-app/next.config.js) を既存の設定に追加し、[ルートレイアウト](../examples/next-app/app/layout.jsx) の開発時の属性と [PreviewReady](../examples/next-app/app/preview-ready.jsx) を一緒に導入します。React が画面を初期化してから編集を有効にするため、属性だけを追加すると編集画面は待機したままになります。
+未導入の場合はアプリのルートで `pnpm add -D tenaoshi` を実行します。[Turbopack または webpack の開発用ルール](../examples/next-app/next.config.js) を既存の設定に追加し、[ルートレイアウト](../examples/next-app/app/layout.jsx) の開発時の属性と [PreviewReady](../examples/next-app/app/preview-ready.jsx) を一緒に導入します。React が画面を初期化してから編集を有効にするため、属性だけを追加すると編集画面は待機したままになります。
 
-`pnpm exec next dev --webpack` で起動し、別のターミナルで `pnpm exec tenaoshi 3000` を実行します。3000 は実際のアプリのポートに合わせてください。Vite プラグインは不要です。Turbopack と本番ビルドは対象外です。ローダーは元ファイルと一致する JSX の HTML 要素に位置とハッシュを付けます。コンポーネントの呼び出しには付けません。位置や内容を検証できない場合は保存せず、再読み込みして要素を選び直してください。
+Turbopack では `pnpm exec next dev --turbopack`（サンプルでは `pnpm run dev:turbo`）を実行し、起動ログの `Turbopack` 表示を確認します。webpack の場合は `pnpm exec next dev --webpack`（サンプルでは `pnpm run dev`）を使います。別のターミナルで `pnpm exec tenaoshi 3000` を実行します。3000 は実際のアプリのポートに合わせてください。Vite プラグインは不要です。ルールは開発時だけ有効にします。別のローダーが先に JSX を変換する場合や、Turbopack が例の条件指定に対応していない場合は webpack の手順を使ってください。ローダーは元ファイルと一致する JSX の HTML 要素に位置とハッシュを付けます。コンポーネントの呼び出しには付けません。位置や内容を検証できない場合は保存せず、再読み込みして要素を選び直してください。
 
 要素を追加する場合は、コンポーネントから保存先の CSS を直接 import してください。静的な App Router のページだけが CSS を読み込む構成でも、相対 import と再エクスポートをたどって選択中のコンポーネントと 1 つの通常の CSS ファイルを確認できれば、そのファイルに保存できます。候補が曖昧な場合は挿入を中止します。`_next/static` 以下の生成ファイルには保存しません。
+
+## Nuxt と SvelteKit
+
+アプリのルートで `pnpm add -D tenaoshi` を実行し、既存の設定を残してプラグインを一度だけ追加します。`pnpm exec tenaoshi doctor` の案内に従って設定を確認し、`pnpm run dev` で起動します。別のターミナルで同じルートから `pnpm exec tenaoshi <app-port>` を実行し、表示された編集用 URL を開きます。`<app-port>` は実際のアプリのポートです。ローカルでエディターとプレビューのオリジンを分け、アプリ本来のパスで開く構成を確認しています。
+
+- **Nuxt** では [nuxt.config.mjs](../scripts/dashboard/apps/nuxt/nuxt.config.mjs) の例に沿って、`vite.plugins` の先頭に `tenaoshiSourceStamping({ editor: false, projectRoot: fileURLToPath(new URL('.', import.meta.url)) })` を追加します。`fileURLToPath` は `node:url`、`tenaoshiSourceStamping` は `tenaoshi/vite-plugin` から読み込みます。`projectRoot` は Vite のルートを含む CLI 起点の絶対パスです。`srcDir` はそのまま使えます。開発時だけ `app.head.htmlAttrs` に `data-tenaoshi-defer` を追加し、`<srcDir>/plugins/` に [マウント完了を通知するプラグイン](../scripts/dashboard/apps/nuxt/app/plugins/tenaoshi.client.js) を配置します。Nitro の設定変更は不要です。
+- **SvelteKit** では [Vite 設定](../scripts/dashboard/apps/sveltekit/vite.config.mjs) の `sveltekit()` より前に `tenaoshiSourceStamping({ editor: false })` を追加します。[app.html](../scripts/dashboard/apps/sveltekit/src/app.html) の `data-tenaoshi-defer` 属性と、[ルートレイアウト](../scripts/dashboard/apps/sveltekit/src/routes/+layout.svelte) の import と開発用フックを組み合わせます。初回は Hydration 後に編集を開始し、画面遷移時は前の選択を解除してレイヤーを更新します。デプロイ用アダプターは変更しません。生成物、`+server`、`*.server.*`、`lib/server/` は編集対象外です。
+
+静的な見出しを編集して Undo した後、プレビューでリンクを開き、選択モードに戻して保存先を確認してください。Vue・Svelte と同じ[静的テンプレートの制約](TEMPLATE-EDITING.md)があります。
 
 ## 既存のアプリに導入する
 
@@ -125,15 +134,18 @@ export default defineConfig({
 
 `○` は Chromium で原本と表示を確認した操作、`△` は静的な部分に限る操作、`拒否` は保存を中止して原本を保護する操作です。`⚠️` は記載した構成でのブラウザー操作が未検証の項目です。
 
-| 構成        | 位置・選択              | テキスト | クラス・スタイル                        | 構造                             | 更新・Undo |
-| ----------- | ----------------------- | -------- | --------------------------------------- | -------------------------------- | ---------- |
-| React       | ○                       | ○        | ○ 挿入時の `className` と CSS           | ○ テキスト挿入                   | ○          |
-| Vue・Svelte | ○                       | △        | △ 保存処理のテストで確認。画面操作は ⚠️ | △ 静的な範囲への挿入             | ○          |
-| Astro       | ○ ページと React Island | △        | △ ページの保存処理で確認。画面操作は ⚠️ | △ ページへの挿入                 | ○          |
-| Solid       | ○ JSX・TSX              | △        | ○ `class` 生成と CSS の幅変更           | △ 通常フローへのテキスト挿入のみ | ○          |
-| 静的 HTML   | ○                       | △        | △ 保存処理のテストで確認。画面操作は ⚠️ | 表とスクリプトを含む例では拒否   | ○ テキスト |
+| 構成                                             | 位置・選択                | テキスト | クラス・スタイル                        | 構造                             | 更新・Undo |
+| ------------------------------------------------ | ------------------------- | -------- | --------------------------------------- | -------------------------------- | ---------- |
+| React                                            | ○                         | ○        | ○ 挿入時の `className` と CSS           | ○ テキスト挿入                   | ○          |
+| Vue・Svelte                                      | ○                         | △        | △ 保存処理のテストで確認。画面操作は ⚠️ | △ 静的な範囲への挿入             | ○          |
+| Astro                                            | ○ ページと React Island   | △        | △ ページの保存処理で確認。画面操作は ⚠️ | △ ページへの挿入                 | ○          |
+| Solid                                            | ○ JSX・TSX                | △        | ○ `class` 生成と CSS の幅変更           | △ 通常フローへのテキスト挿入のみ | ○          |
+| 静的 HTML                                        | ○                         | △        | △ 保存処理のテストで確認。画面操作は ⚠️ | 表とスクリプトを含む例では拒否   | ○ テキスト |
+| Next.js 16.5.1 App Router（webpack・Turbopack）  | ○ Client・Server          | ○        | ○ クラス生成と CSS 幅変更               | ○ テキスト挿入                   | ○          |
+| Nuxt 4.7.1・Vue 3.5.48・Vite 8.4.6・Nitro 2.14.0 | ○ `app/`・`src/`・直下    | △        | ⚠️ 画面操作は未検証                     | △ 静的な範囲への挿入             | ○          |
+| SvelteKit 2.70.4・Svelte 5.57.2・Vite 7.3.8      | ○ 共有レイアウトと2ページ | △        | △ 通常の CSS の幅変更                   | △ 静的な範囲への挿入             | ○          |
 
-Vue・Svelte・React・Solid の一覧を 1 件に絞っても、繰り返しから生成された行の個別削除は拒否します。Solid の `classList` や関数で決まるクラスも直接変更できません。Astro の Island は `@astrojs/react` と `client:load` の組み合わせで確認しました。Nuxt・SvelteKit・Next.js は別の起動手順を使うため、この表の対象外です。
+Vue・Svelte・React・Solid の一覧を 1 件に絞っても、繰り返しから生成された行の個別削除は拒否します。Solid の `classList` や関数で決まるクラスも直接変更できません。Astro の Island は `@astrojs/react` と `client:load` の組み合わせで確認しました。Nuxt・SvelteKit・Next.js はエディターを別プロセスで起動し、クライアント遷移後も確認しています。
 
 ## エージェント用スキル
 

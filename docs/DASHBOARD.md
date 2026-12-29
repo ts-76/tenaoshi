@@ -10,8 +10,8 @@ vp run test:dashboard
 ```
 
 Pass one or more names from the table to limit the run, e.g. `vp run test:dashboard vue nuxt`.
-CI runs one job per Vite or Astro setup, including `astro-react`. Use the job name with
-`vp run test:dashboard` to reproduce a failure. The other hosts remain opt-in.
+CI runs one job per name, including `astro-react`, `next`, `nuxt` and `sveltekit`.
+Use the job name with `vp run test:dashboard` to reproduce a failure.
 The browser shards and packed consumer checks run independently.
 
 Each run creates a temporary pnpm workspace with its own [frozen lockfile](../scripts/dashboard/pnpm-lock.yaml).
@@ -23,8 +23,8 @@ configuration reports its name and makes the command fail even if later configur
 
 ## Current coverage
 
-These checks use the built checkout through `tenaoshi/vite-plugin`. The standalone Vite CI fixtures use
-6.4.6. Chromium runs in English at 1560 × 960. Each CI configuration checks `doctor` and
+These checks use the built checkout through `tenaoshi/vite-plugin` or `tenaoshi/next-loader`. The standalone Vite CI fixtures use
+6.4.6. Chromium runs in English at 1560 × 960. Each standalone Vite or Astro configuration checks `doctor` and
 scans production HTML, CSS and JS for editor markers before starting the development server.
 `vp run test:consumer` separately installs a packed tarball and exercises the public plugin
 on all six source formats. Its transform checks do not run the six framework dev servers.
@@ -38,6 +38,9 @@ on all six source formats. Its transform checks do not run the six framework dev
 | `astro-react` 7.5.1, integration 7.1.11, React 19.3.1 | Host and hydrated button | Both files | Host transaction tests         | Host only            | Host and Island                       | All three edits |
 | `solid` 1.9.21, plugin 2.11.17                        | Heading and shared row   | Static     | Generated `class` + width edit | In-flow text only    | JSX and TSX                           | All three edits |
 | `html`                                                | Heading                  | Static     | Transaction tests              | Refused on this page | Text                                  | Text            |
+| `next` 16.5.1 App Router, React 19.3.1                | Client and Server        | Both       | Generated `className` + width  | Insert span          | webpack and Turbopack                 | All edits       |
+| `nuxt` 4.7.1, Vue 3.5.48, Vite 8.4.6, Nitro 2.14.0    | Three roots              | Static     | Browser unverified             | Static insertion     | SSR, hydration and routing            | Both edits      |
+| `sveltekit` 2.70.4, Svelte 5.57.2, Vite 7.3.8         | Layout and two pages     | Static     | Plain CSS width                | Static insertion     | SSR, hydration and routing            | All edits       |
 
 “Transaction tests” exercise source writes and restoration separately from the browser.
 The dashboard has no browser style-save assertion for those cells. See [template tests](TEMPLATE-EDITING.md).
@@ -56,10 +59,18 @@ A `configured` diagnosis alone says nothing about editability.
 - Run `vp run test:dashboard html`. The table and script allow a heading edit but rule out
   structural changes on this page. The runner checks the refusal, files and disabled Undo.
 
+## Separate editor and SSR
+
+Run `vp run test:dashboard next nuxt sveltekit`. The CLI runs at the app root and proxies a local preview on a separate origin. See the [setup guide](INSTALL.md#nuxt-and-sveltekit) for the hooks.
+
+- **Next.js** runs the same dashboard with `--webpack` and `--turbopack`. The runner checks both bundler banners, the Client Component and the Server Component reached through `Link`, original coordinates and digests, CSS, Undo and an external change during review. It builds both routes with Turbopack and checks their production HTML. A separate webpack pass checks a stylesheet imported only by the page.
+- **Nuxt** uses the Vite builder and Nitro with default `app/`, explicit `src/` and `.`. Each variant keeps a duplicate `Overview.vue` at the root, waits for `app:mounted` and checks the exact source after editing and Undo. The separate details page must open without a document reload.
+- **SvelteKit** uses `@sveltejs/vite-plugin-svelte` 6.2.4. A layout and two pages render identical headings. The runner checks which file changes, verifies one bridge, edits each page's text, CSS width and static children, and checks selection clearing on navigation. Server-only paths and generated directories are also covered in `src/__tests__/host-roots.test.ts`.
+
 ## Original baseline
 
 Tenaoshi built from `6be7157` on macOS, Node.js 24.24.0, pnpm 12.25.1 and Playwright 1.65.1 with Chromium.
-The results describe the checked-in [fixture configurations](../scripts/dashboard/apps).
+These historical results describe the fixtures at that revision. The current [fixtures](../scripts/dashboard/apps) also cover the SSR variants above.
 Each row exercises all three checks below.
 
 | Name      | Development setup                             | Filter and search | Heading save and Undo | Insert in header and Undo |
@@ -100,5 +111,5 @@ reordering, moving and deletion in these mixed components are covered by
 ## Limits
 
 - The baseline uses separate Vue, Svelte and Astro headers. HTML keeps its table and script in the same document, outside the [static structure subset](TEMPLATE-EDITING.md#static-structure-editing).
-- Next.js uses the [webpack example](../examples/next-app) and directly imports the stylesheet from the header component in the baseline. The runner now repeats the checks with only the page importing CSS, navigating to a second route and back before each edit. Nuxt aligns the Vite and CLI roots with `srcDir: '.'`. Next.js, Nuxt and SvelteKit use the separate editor CLI.
-- Individual repeated-row edits are refused for detected loops. Custom render helpers, other source roots, Turbopack, production output of the separate CLI hosts and browsers other than Chromium are unverified by this comparison.
+- The SSR fixtures use local development servers with the default URL base. Custom router bases, alternative server engines, custom private directories and deployment adapters are unverified. Nuxt and SvelteKit production builds are outside these checks.
+- Individual repeated-row edits are refused for detected loops. Custom render helpers, other source roots and browsers other than Chromium are unverified by this comparison.

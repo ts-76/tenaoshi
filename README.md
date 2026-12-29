@@ -19,7 +19,8 @@ pnpm add -D tenaoshi
 ```
 
 - **Vite or Astro** — [Add the plugin](docs/INSTALL.md#add-to-an-existing-app), start the dev server and open the URL printed after `[Tenaoshi] Editor:`.
-- **Next.js App Router** — [Configure webpack and preview readiness](docs/INSTALL.md#nextjs-app-router), then run the dev server and editor separately.
+- **Next.js App Router** — [Configure Turbopack or webpack and preview readiness](docs/INSTALL.md#nextjs-app-router), then run the dev server and editor separately.
+- **Nuxt or SvelteKit** — [Configure Vite and hydration hooks](docs/INSTALL.md#nuxt-and-sveltekit), then start the editor separately.
 
 [Try the React sample](docs/INSTALL.md#try-a-first-edit) to change a button’s width from 180px to 240px and verify that only the CSS changes.
 
