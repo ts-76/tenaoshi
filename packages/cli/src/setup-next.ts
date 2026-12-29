@@ -6,6 +6,7 @@ const ready = `'use client';
 import { useEffect } from 'react';
 export default function TenaoshiPreviewReady() {
   useEffect(() => {
+    if (process.env.NODE_ENV !== 'development') return;
     Object.assign(window, { __tenaoshiHydrated: true });
     window.dispatchEvent(new Event('tenaoshi:hydrated'));
   }, []);
