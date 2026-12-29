@@ -49,7 +49,7 @@ the template and stylesheet before applying. Select the new rule, change Width t
 315px and check that only the stylesheet changes. The [test](../scripts/dashboard/template-styles.mjs)
 checks selection, computed width, the authored class and the exact files after both
 saves and both Undo steps. Generated scoping classes stay out of the source.
-These checks cover external CSS. See [component styles](#component-styles) for scoped rules and [template limits](TEMPLATE-EDITING.md) for editing constraints. Island styles remain unverified.
+These checks cover external CSS. See [component styles](#component-styles) for scoped rules and [template limits](TEMPLATE-EDITING.md) for editing constraints. See [Islands](#islands) for separate child style checks.
 Preview checks wait for the live DOM to reflect saved source, including hosts that reload the page.
 A `configured` diagnosis alone says nothing about editability.
 
@@ -253,9 +253,21 @@ In either the Vue or Svelte fixture, reverse the displayed order, hide Alpha and
 
 Use native static ancestors. In Vue, keep exactly the three directives shown above. In Svelte, use one `li`, `span` or `p` with only the key attribute and the text expression shown. Omit the index and fallback block.
 
-Both examples require compact canonical JSON with fields `id`, then `text`. IDs must be unique and match `[A-Za-z0-9_-]{1,64}`. Use nonempty trimmed text without `<`, `>`, `&` or single quotes. The visible key and text must match the source. A single reviewed edit cannot be rebased onto changed data. Arrays referenced by a variable, duplicate keys and computed values are refused. Individual data edits in Astro and React `map` and Solid `For` remain unsupported. Filtering a shared row down to one result never authorizes deletion.
+Run `vp run test:dashboard --dynamic vue svelte` for these examples and `vp run test:dashboard --rows` for React, Astro and Solid, respectively, below. The fixtures reverse the visual order and hide Alpha with CSS. They never rewrite the source array to change the display. Keep the exact list and callback shape. For Solid, import `{ For }` directly from `solid-js`.
+
+```text
+<ul>{[{"id":"a","text":"Alpha"},{"id":"b","text":"Beta"}].map(row => <li key={row.id} data-row-key={row.id}>{row.text}</li>)}</ul>
+
+<ul>{[{"id":"a","text":"Alpha"},{"id":"b","text":"Beta"}].map(row => <li data-row-key={row.id}>{row.text}</li>)}</ul>
+
+<ul><For each={[{"id":"a","text":"Alpha"},{"id":"b","text":"Beta"}]}>{row => <li data-row-key={row.id}>{row.text}</li>}</For></ul>
+```
+
+All five examples require compact canonical JSON with fields `id`, then `text`. IDs must be unique and match `[A-Za-z0-9_-]{1,64}`. Use nonempty trimmed text without `<`, `>`, `&` or single quotes. The visible key and text must match the source. A single reviewed edit cannot be rebased onto changed data. Arrays referenced by a variable, duplicate keys and computed values are refused. Filtering a shared row down to one result never authorizes deletion.
 
 ## Public starters
+
+See [multi-page application checks](PROJECT-CHECKS.md) for larger examples, including a protected Astro slot and a Solid route without source information when automatic code splitting is enabled.
 
 `vp run test:dashboard --upstream` installs a packed checkout in a disposable consumer and runs [pinned sources](../scripts/dashboard/upstream.mjs) with the dashboard's locked framework dependencies and plugin order. Network access, curl and tar are required. Sources are fetched into a temporary directory. These are MIT-licensed public examples, with the following adaptations.
 
@@ -272,7 +284,9 @@ The runner checks the SHA-512 of the create-vite archive, uses `solid-js/web` fo
 
 Run `vp run test:dashboard astro-react astro-vue astro-svelte astro-solid`. Astro 7.5.1 and React 19.3.1 use @astrojs/react 7.1.11 with `client:load`. Vue 3.5.48, Svelte 5.57.2 and Solid 1.9.21 use @astrojs/vue 7.1.7, @astrojs/svelte 9.1.7 and @astrojs/solid-js 7.1.6 respectively.
 
-For each of the latter three, the page and two children share a label. Only the page and `client:load` child appear initially. Scrolling to the `client:visible` child lets it hydrate. Each file, line and column, text save, re-selection and Undo is checked separately. Cross-boundary drag is refused. React with delayed hydration, other directives and Island styling remain unverified.
+For each of the latter three, the page and two children share a label. Only the page and `client:load` child appear initially. Scrolling to the `client:visible` child lets it hydrate. Each file, line and column, text save, re-selection and Undo is checked separately. Cross-boundary drag is refused. The text suite does not cover delayed React hydration.
+
+Run `vp run test:dashboard --island-styles` in Chromium for both `client:load` and `client:visible` with all four integrations above. All eight child cases passed. The parent and children share a class with ambiguous declarations. After hydration, select one child, review its new class and 240px rule in islands.css, then reselect and edit only that rule to 315px. The check covers the other elements' computed widths, both Undo steps, unavailable ambiguous destinations, pre-hydration exclusion from Layers and refused cross-boundary moves. Other directives and scoped Island CSS remain unverified.
 
 ## Routes and production
 

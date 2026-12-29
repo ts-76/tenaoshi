@@ -45,7 +45,9 @@ can have editable text even though structural changes are unavailable.
 The editor warns about shared rows even when a filter leaves one visible
 result. The writer checks Vue `v-for`, Svelte `each` bodies, common JSX
 iteration patterns (including `.map()` and `<For>`) and elements inside Astro
-expressions before saving. Change the data or shared template in source.
+expressions before saving. For [five exact keyed list shapes](DASHBOARD.md#one-row),
+Staged mode can change one verified string in the inline array. Otherwise
+change the data or shared template in source.
 Custom rendering helpers and reuse across component instances cannot always
 be inferred from one source file. A static class restriction concerns the
 whole attribute. Existing property-specific edits still require a proven
