@@ -27,6 +27,7 @@ function framework(project: Project) {
   )
     return 'Next.js';
   if (deps['@sveltejs/kit']) return 'SvelteKit';
+  if (deps['@solidjs/start']) return 'SolidStart';
   if (deps.nuxt) return 'Nuxt';
   if (deps.astro) return 'Astro';
   if (deps.vite || deps['vite-plus']) return 'Vite';
@@ -215,7 +216,7 @@ export async function init(directory: string, version: string) {
     print(`[Tenaoshi] ${result.status}: ${result.message}`);
     if (app !== directory) print('Start from ' + app + '.');
     const exec = manager === 'npm' ? 'npx' : manager + ' exec';
-    if (label === 'Nuxt' || label === 'SvelteKit')
+    if (label === 'Nuxt' || label === 'SvelteKit' || label === 'SolidStart')
       print(
         'Start the app in development mode, then run ' +
           exec +

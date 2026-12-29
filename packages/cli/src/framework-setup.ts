@@ -4,6 +4,7 @@ import { lstatSync, realpathSync } from 'node:fs';
 import { stripVTControlCharacters } from 'node:util';
 import { readProjectManifest } from '@tenaoshi/core';
 import { readInitFile, type InitFile } from './init-files.js';
+import { solidStartSetup } from './setup-solidstart.js';
 import { kitSetup } from './setup-kit.js';
 import { nuxtSetup } from './setup-nuxt.js';
 import { nextSetup } from './setup-next.js';
@@ -81,9 +82,12 @@ export function frameworkPlan(directory: string) {
     ['next', nextSetup] as const,
     ['nuxt', nuxtSetup] as const,
     ['@sveltejs/kit', kitSetup] as const,
+    ['@solidjs/start', solidStartSetup] as const,
   ].filter(([name]) => deps[name]);
   if (!targets.length) return;
   requireStatic(targets.length === 1);
+  if (targets[0][0] === '@solidjs/start')
+    requireStatic(/^[~^]?2\./.test(String(deps['@solidjs/start'])));
   targets[0][1](files);
   const { inputs, changes } = files;
   const hash = createHash('sha256')
