@@ -74,6 +74,73 @@ function elements(code: string, repeatedStarts?: Set<number>): any[] {
   return found.sort((a, b) => a.start - b.start);
 }
 
+export function svelteSlotOwner(
+  code: string,
+  line: number,
+  column: number,
+): string | null | undefined {
+  const root = parseTemplate(code);
+  const start = indexSourceLines(code).offsetAt(line, column);
+  let owner: string | null | undefined;
+  function visit(node: any, parent: string | null | undefined, plain: boolean) {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const child of node) visit(child, parent, plain);
+      return;
+    }
+    if (node.type === 'RegularElement' && node.start === start) {
+      if (parent === undefined) return;
+      const script = root.instance?.content;
+      owner = null;
+      if (
+        !plain ||
+        !parent ||
+        root.module ||
+        !script ||
+        node.attributes.some((a: any) => a.type !== 'Attribute' || a.name === 'slot') ||
+        node.fragment.nodes.length !== 1 ||
+        node.fragment.nodes[0].type !== 'Text'
+      )
+        return;
+      const [binding] = script.body;
+      if (
+        script.body.length === 1 &&
+        binding.type === 'ImportDeclaration' &&
+        binding.specifiers.length === 1 &&
+        binding.specifiers[0].type === 'ImportDefaultSpecifier' &&
+        binding.specifiers[0].local.name === parent &&
+        typeof binding.source.value === 'string' &&
+        /^\.\/[\w-]+\.svelte$/.test(binding.source.value)
+      )
+        owner = binding.source.value;
+      return;
+    }
+    if (node.type === 'IfBlock' && /\{@render\s+children/.test(code.slice(node.start, node.end)))
+      parent = null;
+    if (node.type === 'Component')
+      parent = parent === undefined && !node.attributes.length ? node.name : null;
+    else if (['SlotElement', 'SnippetBlock', 'SvelteComponent', 'SvelteSelf'].includes(node.type))
+      parent = null;
+    else if (node.type !== 'Fragment') {
+      if (parent !== undefined) parent = null;
+      plain &&=
+        node.type === 'RegularElement' && node.attributes.every((a: any) => a.type === 'Attribute');
+    }
+    for (const [key, child] of Object.entries(node))
+      if (!['attributes', 'expression', 'test', 'metadata'].includes(key))
+        visit(child, parent, plain);
+  }
+  visit(root.fragment, undefined, true);
+  return owner;
+}
+
+export function singleSvelteSlot(code: string) {
+  parseTemplate(code);
+  return /^\s*<script>\s*let\s*\{\s*children\s*\}\s*=\s*\$props\(\)\s*;?\s*<\/script>\s*<(article|section|div|main)>\s*\{@render\s+children\(\)\}\s*<\/\1>\s*$/.test(
+    code,
+  );
+}
+
 export function repeatedSvelteElement(code: string, line: number, column: number) {
   const starts = new Set<number>();
   elements(code, starts);

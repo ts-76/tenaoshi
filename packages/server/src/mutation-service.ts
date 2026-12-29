@@ -5,6 +5,7 @@ import {
   motionPresets,
   writeTailwindMotion,
 } from './tailwind-motion.js';
+import { templateWriters } from './template-mutations.js';
 import { verifyExternalWidthRule } from './dynamic-color.js';
 import { astroSlotPage, singleAstroSlot } from '@tenaoshi/adapter-astro';
 import {
@@ -124,7 +125,7 @@ export interface MutationOperation extends Pick<
   column: number;
   hash?: string;
   historyLabel?: string;
-  change: JSXMutation['change'] & { astroLayoutDigest?: string };
+  change: JSXMutation['change'] & { astroLayoutDigest?: string; childDigest?: string };
 }
 
 // Allow literal classes and plain stylesheet insertion. Positioned layers
@@ -421,6 +422,7 @@ export class MutationService {
         else if (
           strict ||
           op.change.row ||
+          op.change.childDigest ||
           op.change.astroLayoutDigest ||
           op.change.value?.astroSlot
         )
@@ -1229,19 +1231,47 @@ export class MutationService {
           !refusal && writer.syntax === 'astro' && info.repeated && info.textEditable
             ? this.astroSlot(canonical, code, line, column)
             : undefined;
-        const capabilities = refusal
+        let capabilities = refusal
           ? blockedSource(refusal)
           : sourceCapabilities(
               writer,
               slot ? { ...info, repeated: false } : info,
               selection.adapter === 'solid',
             );
+        const child = writer.syntax !== 'jsx' && templateWriters[writer.syntax].slot;
+        const owner = child ? child.owner(code, line, column) : undefined;
+        if (!refusal && child && owner !== undefined) {
+          capabilities = blockedSource(
+            'Cannot verify a single default slot. Edit the caller in source.',
+            'shared',
+          );
+          if (owner && !info.repeated && info.textEditable && !info.mixedText) {
+            try {
+              const file = path.resolve(path.dirname(canonical), owner);
+              const result = this.inspectSource(file, /\.(vue|svelte)$/, (text) => ({
+                valid: child.single(text),
+              }));
+              if (result.valid && result.file === file && file !== canonical) {
+                capabilities = blockedSource(
+                  'Only the caller’s fixed text is editable here.',
+                  'single',
+                );
+                delete capabilities.blocked.text;
+                capabilities.childDigest = result.digest;
+                capabilities.literalText = info.literalText;
+              }
+            } catch {
+              // A missing or unverifiable child must keep its caller read-only.
+            }
+          }
+        }
         if (slot) {
           capabilities.astroSlot = slot;
           capabilities.blocked.style = capabilities.blocked.class =
             'Only a dedicated external CSS width is editable for this slot.';
         }
         if (
+          owner === undefined &&
           writer.readRow &&
           capabilities.scope === 'shared' &&
           rowKey &&
@@ -1793,20 +1823,26 @@ export class MutationService {
         }
       }
       const theme = this.options.theme?.() ?? loadTailwindTheme(this.projectRoot);
-      const slotText = edits.find((edit) => edit.change.astroLayoutDigest !== undefined);
+      const slotText = edits.find(
+        (edit) =>
+          edit.change.astroLayoutDigest !== undefined || edit.change.childDigest !== undefined,
+      );
       if (slotText) {
         if (
           operations.length !== 1 ||
           slotText.change.type !== 'text' ||
-          !slotText.change.astroLayoutDigest
+          !(slotText.change.astroLayoutDigest || slotText.change.childDigest)
         )
           throw new Error('UNSUPPORTED_OPERATION: Review the slot text separately.');
         const verify = () => {
           const current = this.inspectStyleSources(buffer.file, slotText);
-          if (current.capabilities?.astroSlot?.layoutDigest !== slotText.change.astroLayoutDigest)
+          if (
+            current.capabilities?.astroSlot?.layoutDigest !== slotText.change.astroLayoutDigest ||
+            current.capabilities?.childDigest !== slotText.change.childDigest
+          )
             throw new SourceError(
               'STALE_DIGEST',
-              'The page layout changed. Select the layer again.',
+              'The slot source changed. Select the layer again.',
             );
         };
         verify();
@@ -2008,6 +2044,8 @@ export class MutationService {
         (!reviewed || operations.length !== 1 || !keyedRowFile.test(operations[0].filePath))
       )
         throw new Error('UNSUPPORTED_OPERATION: Review and approve one keyed row at a time.');
+      if (!reviewed && operations.some((op) => op.change.childDigest !== undefined))
+        throw new Error('UNSUPPORTED_OPERATION: Review the caller text before applying it.');
       if (!reviewed && operations.some((op) => op.change.cvaTarget))
         throw new SourceError(
           'STALE_DIGEST',

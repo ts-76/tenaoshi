@@ -144,6 +144,7 @@ export interface SourceCapabilities {
   /** Only an existing external width can bypass the dynamic inline color restriction. */
   dynamicColor?: true;
   /** Restrict default slot edits to a checked layout and the page's direct CSS import. */
+  childDigest?: string;
   astroSlot?: { layoutDigest: string; stylesheet?: string };
   row?: { key: string; text: string };
   blocked: Partial<Record<SourceAction, string>>;

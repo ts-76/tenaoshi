@@ -64,6 +64,7 @@ export interface StagedEdit {
         type: 'text';
         value: string;
         wholeLiteral?: boolean;
+        childDigest?: string;
         astroLayoutDigest?: string;
         row?: { key: string; text: string };
       };

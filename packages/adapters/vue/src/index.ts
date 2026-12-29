@@ -81,6 +81,72 @@ export function vueStructurePath(code: string, offset: number) {
   }
 }
 
+// Undefined denotes ordinary markup. Null denotes a slot boundary whose
+// render count or binding cannot be verified.
+export function vueSlotOwner(
+  code: string,
+  line: number,
+  column: number,
+): string | null | undefined {
+  const { descriptor, errors } = parse(code);
+  const { template, scriptSetup } = descriptor;
+  if (!template?.ast || errors.length) return null;
+  let nodes = template.ast.children;
+  let parent: string | null | undefined;
+  let plain = true;
+  while (true) {
+    const node = nodes.find((child) => {
+      const { start, end } = child.loc;
+      return (
+        (start.line < line || (start.line === line && start.column <= column)) &&
+        (end.line > line || (end.line === line && end.column > column))
+      );
+    });
+    if (!node || node.type !== 1) return parent === undefined ? undefined : null;
+    if (node.loc.start.line === line && node.loc.start.column === column) {
+      if (parent === undefined) return;
+      if (
+        !parent ||
+        !plain ||
+        node.tagType !== 0 ||
+        node.props.some((p) => p.type !== 6 || p.name === 'slot') ||
+        node.children.length !== 1 ||
+        node.children[0].type !== 2 ||
+        descriptor.script ||
+        !scriptSetup ||
+        scriptSetup.src ||
+        template.src
+      )
+        return null;
+      const binding = /^\s*import\s+([A-Z]\w*)\s+from\s*(['"])(\.\/[\w-]+\.vue)\2\s*;?\s*$/.exec(
+        scriptSetup.content,
+      );
+      return binding?.[1] === parent ? binding[3] : null;
+    }
+    if (node.tagType === 1 || node.tagType === 2) {
+      parent = parent === undefined && node.tagType === 1 && !node.props.length ? node.tag : null;
+    } else if (parent !== undefined) parent = null;
+    plain &&= node.props.every((p) => p.type === 6);
+    nodes = node.children;
+  }
+}
+
+export function singleVueSlot(code: string) {
+  const { descriptor, errors } = parse(code);
+  if (
+    errors.length ||
+    !descriptor.template?.ast ||
+    descriptor.script ||
+    descriptor.scriptSetup ||
+    descriptor.template.src ||
+    descriptor.template.lang
+  )
+    return false;
+  return /^\s*<template>\s*<(article|section|div|main)>\s*<slot\s*\/>\s*<\/\1>\s*<\/template>\s*$/.test(
+    code,
+  );
+}
+
 export function repeatedVueElement(code: string, line: number, column: number) {
   let shared = false;
   target(code, `vue:${line}:${column}`, (repeated) => {

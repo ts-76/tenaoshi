@@ -13,6 +13,8 @@ import {
   type TailwindTheme,
 } from '@tenaoshi/core';
 import {
+  vueSlotOwner,
+  singleVueSlot,
   vueRow,
   editVueRow,
   listVueElements,
@@ -38,6 +40,8 @@ import {
   setAstroTextAt,
 } from '@tenaoshi/adapter-astro';
 import {
+  svelteSlotOwner,
+  singleSvelteSlot,
   svelteRow,
   editSvelteRow,
   listSvelteElements,
@@ -55,6 +59,7 @@ type Edit = Pick<JSXMutation, 'line' | 'column' | 'change'>;
 /** How one template language finds an element by the position of its opening tag and rewrites it. */
 export interface TemplateWriter {
   label: string;
+  slot?: { owner: typeof vueSlotOwner; single: typeof singleVueSlot };
   row?: { read: RowReader; edit: ReturnType<typeof createRowWriter> };
   structurePath: StructurePath;
   repeated(code: string, line: number, column: number): boolean;
@@ -81,6 +86,7 @@ const vueId = (line: number, column: number) => `vue:${line}:${column}`;
 export const templateWriters: Record<Exclude<SourceSyntax, 'jsx'>, TemplateWriter> = {
   vue: {
     label: 'Vue',
+    slot: { owner: vueSlotOwner, single: singleVueSlot },
     row: { read: vueRow, edit: editVueRow },
     structurePath: vueStructurePath,
     repeated: repeatedVueElement,
@@ -95,6 +101,7 @@ export const templateWriters: Record<Exclude<SourceSyntax, 'jsx'>, TemplateWrite
   },
   svelte: {
     label: 'Svelte',
+    slot: { owner: svelteSlotOwner, single: singleSvelteSlot },
     row: { read: svelteRow, edit: editSvelteRow },
     structurePath: svelteStructurePath,
     repeated: repeatedSvelteElement,
@@ -242,17 +249,17 @@ export function transformTemplateBatch(
     }
     if (checkHTML && !checkHTML(line, column))
       throw new Error('UNSUPPORTED_OPERATION: ' + htmlRepairReason);
+    const verifiedText =
+      change.type === 'text' && verifiedSlot?.line === line && verifiedSlot.column === column;
+    if (writer.slot?.owner(source, line, column) !== undefined && (!verifiedText || change.row))
+      throw new Error('UNSUPPORTED_OPERATION: Verify the default slot before editing its text.');
     if (change.row !== undefined) {
       if (!writer.row || change.type !== 'text' || !change.row || edits.length !== 1)
         throw new Error('UNSUPPORTED_OPERATION: Review one keyed row at a time.');
       code = writer.row.edit(code, line, column, change.row.key, change.row.text, change.value);
       continue;
     }
-    const pageText =
-      syntax === 'astro' &&
-      change.type === 'text' &&
-      verifiedSlot?.line === line &&
-      verifiedSlot.column === column;
+    const pageText = syntax === 'astro' && verifiedText;
     if (!pageText && writer.repeated(source, line, column))
       throw new Error('UNSUPPORTED_OPERATION: ' + sharedSourceReason);
     // A dynamic style can override the proposed utility or external rule.

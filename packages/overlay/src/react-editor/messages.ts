@@ -2,6 +2,12 @@ import { projectHealthJapanese } from './project-health-messages.js';
 
 export const japanese: Readonly<Record<string, string>> = {
   'Use Staged mode to review one keyed row.': 'ステージモードでキーに対応する1件を確認できます。',
+  'Cannot verify a single default slot. Edit the caller in source.':
+    'スロットの表示先を特定できません。呼び出し元をソースで編集してください。',
+  'Only the caller’s fixed text is editable here.':
+    'ここでは呼び出し元の固定文言だけを編集できます。',
+  'Use Staged mode and reselect the slot text.':
+    'ステージモードでスロットの文言を選択し直してください。',
   Class: 'クラス',
   Style: 'スタイル',
   Move: '移動',

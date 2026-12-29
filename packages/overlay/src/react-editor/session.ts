@@ -3718,7 +3718,10 @@ export function createEditorSession(
     if (!wholeLiteral && restrictions?.mixedText)
       throw new Error(translate('Edit the fixed text in Properties.'));
     const astroLayoutDigest = restrictions?.astroSlot?.layoutDigest;
-    if (astroLayoutDigest && target.sharedInstances !== 1)
+    const childDigest = restrictions?.childDigest;
+    if (childDigest && (!snapshot.stagedMode || target.text !== restrictions?.literalText))
+      throw new Error(translate('Use Staged mode and reselect the slot text.'));
+    if ((childDigest || astroLayoutDigest) && target.sharedInstances !== 1)
       throw new Error('Select a layer with its own source to stage edits.');
     const row = restrictions?.row;
     if (
@@ -3752,7 +3755,13 @@ export function createEditorSession(
     try {
       await editProperties(
         target,
-        { type: 'text', value, wholeLiteral, ...(astroLayoutDigest && { astroLayoutDigest }) },
+        {
+          type: 'text',
+          value,
+          wholeLiteral,
+          ...(childDigest && { childDigest }),
+          ...(astroLayoutDigest && { astroLayoutDigest }),
+        },
         () => {
           const selection = snapshot.selection;
           if (selection?.instanceId === target.instanceId)

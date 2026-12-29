@@ -4,6 +4,8 @@
  */
 
 export {
+  svelteSlotOwner,
+  singleSvelteSlot,
   svelteRow,
   editSvelteRow,
   repeatedSvelteElement,
