@@ -42,6 +42,38 @@ function target(code: string, id: string, onMatch?: (repeated: boolean) => void)
   if (matches.length === 0) return null;
   return matches[0];
 }
+/** Stop at directives, components and slots. Never treat descendants of a
+ * conditional or repeated component as an independent static subtree. */
+export function vueStructurePath(code: string, offset: number) {
+  const { descriptor, errors } = parse(code);
+  const template = descriptor.template;
+  if (
+    errors.length ||
+    !template?.ast ||
+    template.src ||
+    (template.lang && template.lang !== 'html')
+  )
+    return [];
+  const path: { start: number; end: number; tag: string }[] = [];
+  let children = template.ast.children;
+  while (true) {
+    const node = children.find(
+      (child) => child.loc.start.offset <= offset && offset < child.loc.end.offset,
+    );
+    if (
+      !node ||
+      node.type !== 1 ||
+      node.tagType !== 0 ||
+      node.props.some((prop) => prop.type !== 6 || prop.name === 'data-source')
+    )
+      return [];
+    const { start, end } = node.loc;
+    path.push({ start: start.offset, end: end.offset, tag: node.tag });
+    if (offset === start.offset) return path;
+    children = node.children;
+  }
+}
+
 export function repeatedVueElement(code: string, line: number, column: number) {
   let shared = false;
   target(code, `vue:${line}:${column}`, (repeated) => {

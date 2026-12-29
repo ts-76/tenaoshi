@@ -40,12 +40,6 @@ function ranges(code: string, format: string, list: (s: string) => Point[], regi
   if (region) {
     offset = region.start;
     limit = region.end;
-  } else if (format === 'Vue') {
-    const open = /^\s*<template>/.exec(code);
-    const end = /<\/template>\s*$/.exec(code);
-    if (!open || !end) refuse();
-    offset = open[0].length;
-    limit = end.index;
   }
   if (format === 'HTML') {
     // Keep the document shell immutable. Only parse the explicitly delimited body.

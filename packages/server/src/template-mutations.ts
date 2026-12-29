@@ -11,6 +11,7 @@ import {
 } from '@tenaoshi/core';
 import {
   listVueElements,
+  vueStructurePath,
   repeatedVueElement,
   readVueClass,
   readVueStyle,
@@ -61,6 +62,7 @@ const vueId = (line: number, column: number) => `vue:${line}:${column}`;
 export const templateWriters: Record<Exclude<SourceSyntax, 'jsx'>, TemplateWriter> = {
   vue: {
     label: 'Vue',
+    structurePath: vueStructurePath,
     repeated: repeatedVueElement,
     list: listVueElements,
     readClass: (code, line, column) => readVueClass(code, vueId(line, column)),
