@@ -1,0 +1,224 @@
+import { afterEach, beforeEach, expect, test } from 'vite-plus/test';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import {
+  buildComponentTree,
+  detectProjectAdapters,
+  detectProjectMeta,
+  scanSourceFile,
+  selectSourceAdapter,
+} from '@tenaoshi/core';
+import { HistoryStore } from '../../packages/server/src/history-manager.js';
+import {
+  MutationService,
+  contentDigest,
+  type MutationOperation,
+} from '../../packages/server/src/mutation-service.js';
+import { tenaoshiSourceStamping } from '../../packages/vite-plugin/src/index.js';
+
+let root: string;
+beforeEach(() => {
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tenaoshi-adapters-')));
+});
+afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+function write(file: string, code: string) {
+  const absolute = path.join(root, file);
+  fs.writeFileSync(absolute, code);
+  return absolute;
+}
+function dependencies(...names: string[]) {
+  write(
+    'package.json',
+    JSON.stringify({ devDependencies: Object.fromEntries(names.map((name) => [name, '*'])) }),
+  );
+}
+async function plugin() {
+  const vite: any = tenaoshiSourceStamping({ editor: false });
+  await vite.configResolved({ command: 'serve', root });
+  return vite;
+}
+
+test.each([
+  ['react', 'react', 'none'],
+  ['next', 'react', 'next'],
+  ['vue', 'vue', 'none'],
+  ['nuxt', 'vue', 'nuxt'],
+  ['svelte', 'svelte', 'none'],
+  ['@sveltejs/kit', 'svelte', 'none'],
+  ['astro', 'astro', 'astro'],
+  ['vite', 'unknown', 'none'],
+])('preserves the public project summary for %s', (dep, framework, metaFramework) => {
+  dependencies(dep);
+  expect(detectProjectMeta(root)).toEqual({ framework, metaFramework, srcDir: root });
+});
+
+test('distinguishes hosts, declared tools and component files in the same project', async () => {
+  dependencies('@sveltejs/kit', 'vite');
+  expect(detectProjectAdapters(root)).toMatchObject({
+    frameworks: ['svelte'],
+    metaFramework: 'sveltekit',
+    buildTools: ['vite'],
+  });
+  dependencies('next', 'webpack');
+  expect(detectProjectAdapters(root)).toMatchObject({
+    frameworks: ['react'],
+    metaFramework: 'next',
+    buildTools: ['webpack'],
+  });
+  dependencies('astro', 'vue', 'react', 'solid-js', 'vite');
+  const project = detectProjectAdapters(root);
+  expect(project.metaFramework).toBe('astro');
+  const vite = await plugin();
+  for (const [ext, code] of [
+    ['vue', '<template><p>Hello</p></template>'],
+    ['astro', '---\nconst a = 1;\n---\n<p>Hello</p>'],
+    ['svelte', '<p>Hello</p>'],
+  ]) {
+    const file = write('Card.' + ext, code);
+    expect(selectSourceAdapter(file, code, project, 'react')).toEqual({
+      adapter: ext,
+      reason: 'extension',
+    });
+    expect(scanSourceFile(file)[0].elements[0].tagName).toBe('p');
+    expect(buildComponentTree(code, file)[0].name).toBe('p');
+    expect(vite.transform.handler(code, file).code).toContain('data-source=');
+  }
+  expect(selectSourceAdapter('Card.css', '', project)).toEqual({
+    adapter: null,
+    reason: 'unknown-extension',
+  });
+});
+
+const jsx = 'export const Card = () => <p>Hello</p>;';
+const react = '/** @jsxImportSource react */\n' + jsx;
+const solid = '/** @jsxImportSource solid-js */\n' + jsx;
+
+test('resolves conflicting JSX by directive, explicit setting, JSONC config, then dependencies', async () => {
+  dependencies('solid-js');
+  expect(selectSourceAdapter('A.tsx', jsx, detectProjectAdapters(root))).toEqual({
+    adapter: 'solid',
+    reason: 'dependency',
+  });
+  dependencies('react', 'solid-js');
+  const mixed = detectProjectAdapters(root);
+  const ambiguous = { adapter: null, reason: 'ambiguous-jsx' };
+  expect(selectSourceAdapter('A.jsx', jsx, mixed)).toEqual(ambiguous);
+  expect(
+    selectSourceAdapter('A.tsx', 'const s = "/** @jsxImportSource react */";' + jsx, mixed),
+  ).toEqual(ambiguous);
+  expect(selectSourceAdapter('A.tsx', '/** @jsxImportSource solid-js */\n' + react, mixed)).toEqual(
+    ambiguous,
+  );
+  expect(
+    selectSourceAdapter('A.tsx', 'const a = <p>{/** @jsxImportSource react */}</p>', mixed),
+  ).toEqual(ambiguous);
+  expect(
+    selectSourceAdapter('A.tsx', react.replace('export', '"use client"; export'), mixed),
+  ).toEqual({ adapter: 'react', reason: 'pragma' });
+  write('tsconfig.app.json', '{ // app\n "compilerOptions":{"jsxImportSource":"solid-js",}, }');
+  const project = detectProjectAdapters(root);
+  expect(selectSourceAdapter('A.tsx', jsx, project)).toEqual({
+    adapter: 'solid',
+    reason: 'config',
+  });
+  expect(selectSourceAdapter('A.tsx', jsx, project, 'react')).toEqual({
+    adapter: 'react',
+    reason: 'explicit',
+  });
+  expect(selectSourceAdapter('A.tsx', solid, project, 'react')).toEqual({
+    adapter: 'solid',
+    reason: 'pragma',
+  });
+  const file = path.join(root, 'A.tsx');
+  const vite = await plugin();
+  expect(vite.transform.handler(jsx, file)).toBeNull();
+  expect(vite.transform.handler(react, file).code).toContain('data-source=');
+  write('tenaoshi.config.json', '{"jsxFramework":"react"}');
+  expect((await plugin()).transform.handler(jsx, file).code).toContain('data-source=');
+  write('jsconfig.json', '{"compilerOptions":{"jsxImportSource":"react"}}');
+  expect(selectSourceAdapter(file, jsx, detectProjectAdapters(root))).toEqual(ambiguous);
+});
+
+function edit(filePath: string, source: string): MutationOperation {
+  const prefix = source.slice(0, source.indexOf('<p>')).split('\n');
+  return {
+    filePath,
+    operationId: filePath,
+    line: prefix.length,
+    column: prefix.at(-1)!.length + 1,
+    expectedDigest: contentDigest(source),
+    change: { type: 'text', value: 'Edited' },
+  };
+}
+
+test('rechecks a stale preview and refuses the whole mixed batch without writing history', async () => {
+  dependencies('react');
+  const file = write('Card.tsx', jsx);
+  const vue = '<template><p>Hello</p></template>';
+  const other = write('Card.vue', vue);
+  const history = new HistoryStore();
+  const service = new MutationService(root, {
+    onPersist: (diffs) => history.push({ description: 'Edit', diffs }),
+  });
+  const batch = [edit(other, vue), edit(file, jsx)];
+  expect(await service.preview(batch)).toMatchObject({ success: true });
+  dependencies('solid-js', 'react');
+  expect((await plugin()).transform.handler(jsx, file)).toBeNull();
+  expect(await service.execute('mixed', batch)).toMatchObject({
+    success: false,
+    error: expect.stringContaining('Ambiguous JSX'),
+  });
+  expect(fs.readFileSync(file, 'utf8')).toBe(jsx);
+  expect(fs.readFileSync(other, 'utf8')).toBe(vue);
+  expect(history.review().stack).toHaveLength(0);
+  write('Card.tsx', react);
+  expect(await service.execute('resolved', [edit(other, vue), edit(file, react)])).toMatchObject({
+    success: true,
+  });
+  expect(fs.readFileSync(file, 'utf8')).toBe(react.replace('Hello', 'Edited'));
+  expect(fs.readFileSync(other, 'utf8')).toBe(vue.replace('Hello', 'Edited'));
+  expect((await service.restoreHistory('undo', history, 'undo')).success).toBe(true);
+  expect(fs.readFileSync(file, 'utf8')).toBe(react);
+  expect(fs.readFileSync(other, 'utf8')).toBe(vue);
+});
+
+test.each([
+  [solid, 'Solid JSX'],
+  ['/** @jsxImportSource preact */\n' + jsx, 'Unsupported JSX'],
+  [
+    '<div id="app"><p>Loading</p></div><script type="module" src="/entry.js"></script>',
+    'mounts an application',
+  ],
+])('direct saves cannot bypass selection for %s', async (code, reason) => {
+  const file = write(code.startsWith('<') ? 'index.html' : 'Card.jsx', code);
+  const service = new MutationService(root, { jsxFramework: 'react' });
+  expect(await service.execute('save', [edit(file, code)])).toMatchObject({
+    success: false,
+    error: expect.stringContaining(reason),
+  });
+  expect(fs.readFileSync(file, 'utf8')).toBe(code);
+});
+
+test('distinguishes static pages and unknown app shells for both Vite hooks', async () => {
+  const html = '<main><p>Welcome</p></main><script>const s = "<div id=root>";</script>';
+  const filename = write('index.html', html);
+  const vite = await plugin();
+  expect(vite.transformIndexHtml.handler(html, { filename })).toContain('data-source="index.html:');
+  const form = '<form><input id="search"></form><script type="module" src="/search.js"></script>';
+  expect(vite.transformIndexHtml.handler(form, { filename })).toContain('data-source="index.html:');
+  dependencies('another-ui', 'vite');
+  const unknown = await plugin();
+  for (const shell of [
+    '<html><head><script type="module" src="/main.js"></script></head><body><div id="container"></div></body></html>',
+    '<div id="root"></div><script type="module" src="/src/main.tsx"></script>',
+    '<body><script type="module" src="/app.js"></script></body>',
+    '<my-app></my-app><script type="module" src="/app.js"></script>',
+  ]) {
+    const page = unknown.transformIndexHtml.handler(shell, { filename });
+    expect(page).toContain('__tenaoshi_initialized__');
+    expect(page).not.toContain('data-source="index.html:');
+    expect(unknown.transform.handler(shell, filename)).toBeNull();
+  }
+});
