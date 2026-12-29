@@ -12,6 +12,8 @@ export const japanese: Readonly<Record<string, string>> = {
     '同じテンプレート内で終了タグがある静的な要素を選択してください。コンポーネント、バインド、制御構文はソースで編集してください。',
   'Edit the fixed text in Properties.': 'プロパティで固定テキストを編集してください。',
   'Select one literal text segment.': '固定テキストをひとつ選択してください。',
+  'Review the current draft before editing another component rule or its markup.':
+    '同じファイルの別の CSS ルールやマークアップを編集する前に、下書きをレビューしてください。',
   'Choose a property already declared in this component style.':
     'コンポーネント内のスタイルですでに指定されているプロパティを選択してください。',
   'With a dynamic color, only an existing external CSS width is editable.':
