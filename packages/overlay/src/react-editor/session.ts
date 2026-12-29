@@ -246,6 +246,8 @@ export function createEditorSession(
     {
       finish(data?: InspectorResponse & Partial<ErrorReply>): void;
       channel: 'preview' | 'server';
+      retryStyleRead?: () => void;
+      droppedDuringLoad?: boolean;
     }
   >();
   const landingQueries = new Map<string, (placement?: CanvasPlacement) => void>();
@@ -687,9 +689,14 @@ export function createEditorSession(
     });
   }
 
-  function readInspector(channel: 'preview' | 'server', message: object, signal?: AbortSignal) {
+  function readInspector(
+    channel: 'preview' | 'server',
+    message: object,
+    signal?: AbortSignal,
+    options?: { retryStyleRead: true },
+  ) {
     return new Promise<InspectorResponse>((resolve, reject) => {
-      const requestId = crypto.randomUUID();
+      let requestId = crypto.randomUUID();
       const abort = () => finish({ error: 'Style inspection was canceled.' });
       const timer = setTimeout(() => finish(), 3000);
       function finish(data?: InspectorResponse & Partial<ErrorReply>) {
@@ -712,7 +719,20 @@ export function createEditorSession(
         return;
       }
       signal?.addEventListener('abort', abort, { once: true });
-      inspectorReads.set(requestId, { channel, finish });
+      // The bridge can be ready before the iframe load event. Re-read only
+      // interrupted style lookups, once, with the original deadline and signal.
+      function retryStyleRead() {
+        inspectorReads.delete(requestId);
+        requestId = crypto.randomUUID();
+        inspectorReads.set(requestId, { channel, finish });
+        sendToPreview({ ...message, requestId });
+      }
+      inspectorReads.set(requestId, {
+        channel,
+        finish,
+        retryStyleRead:
+          channel === 'preview' && options?.retryStyleRead ? retryStyleRead : undefined,
+      });
       (channel === 'preview' ? sendToPreview : send)({ ...message, requestId });
     });
   }
@@ -1345,12 +1365,17 @@ export function createEditorSession(
       }
       if (!upstreamListening) return;
       if (data.documentId !== snapshot.previewDocumentId) acceptDocument(data);
-      else if (
-        snapshot.previewReady &&
-        healthySince !== undefined &&
-        Date.now() - healthySince >= recoveryStableAfter
-      )
-        previewAttempts = 0;
+      else {
+        for (const request of inspectorReads.values()) {
+          if (request.droppedDuringLoad) request.retryStyleRead?.();
+        }
+        if (
+          snapshot.previewReady &&
+          healthySince !== undefined &&
+          Date.now() - healthySince >= recoveryStableAfter
+        )
+          previewAttempts = 0;
+      }
       return;
     }
     if (!snapshot.previewDocumentId || data.documentId !== snapshot.previewDocumentId) return;
@@ -1359,6 +1384,10 @@ export function createEditorSession(
       return;
     }
     if (verifyingLoad) {
+      if (data.type === 'tenaoshi:inspector-rules-result') {
+        const request = inspectorReads.get(data.requestId);
+        if (request?.retryStyleRead) request.droppedDuringLoad = true;
+      }
       if (data.type === 'tenaoshi:dom-tree' && data.rendered) renderDuringLoad = true;
       return;
     }
@@ -2127,6 +2156,7 @@ export function createEditorSession(
       'preview',
       { type: 'tenaoshi:inspector-rules', instanceId, viewport },
       signal,
+      { retryStyleRead: true },
     );
     return {
       rules: Array.isArray(rules) ? rules.slice(0, 60) : [],
