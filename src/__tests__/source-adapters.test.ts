@@ -404,3 +404,131 @@ test.each(['jsx', 'tsx'])(
     expect(history.review().stack).toHaveLength(0);
   },
 );
+
+function solidStructure(code: string, ext = 'tsx') {
+  dependencies('solid-js', 'vite-plugin-solid');
+  const file = write('Card.' + ext, code);
+  const styles = write('style.css', 'h1 { color: red; }\n');
+  const history = new HistoryStore();
+  const service = new MutationService(root, {
+    onPersist: (diffs) => history.push({ description: 'Structure', diffs }),
+  });
+  const column = (marker: string) => {
+    const offset = code.indexOf(marker);
+    expect(offset).toBeGreaterThanOrEqual(0);
+    return offset + 1;
+  };
+  return {
+    file,
+    history,
+    service,
+    read: () => fs.readFileSync(file, 'utf8'),
+    css: () => fs.readFileSync(styles, 'utf8'),
+    ref: (marker: string) => file + ':1:' + column(marker),
+    op: (marker: string, change: MutationOperation['change']) => ({
+      filePath: file,
+      operationId: marker,
+      expectedDigest: contentDigest(code),
+      line: 1,
+      column: column(marker),
+      change,
+    }),
+  };
+}
+
+const frame = {
+  type: 'insert',
+  elementType: 'frame',
+  styleTarget: { kind: 'stylesheet', file: 'style.css' },
+} as const;
+
+test.each(['jsx', 'tsx'])(
+  'edits and restores one static Solid %s region beside a signal',
+  async (ext) => {
+    const first = '<span>First</span>';
+    const second = '<span>Second</span>';
+    const code =
+      'const Card = () => <main>{count()}<section><div>' +
+      first +
+      second +
+      '</div><aside></aside></section></main>';
+    const f = solidStructure(code, ext);
+    const css = f.css();
+    const cases: [string, MutationOperation['change'], string][] = [
+      ['<aside', frame, code.replace('</aside>', '<div class="card-div"></div></aside>')],
+      [
+        first,
+        { type: 'reorder-sibling', siblingId: f.ref(second), position: 'after' },
+        code.replace(first + second, second + first),
+      ],
+      [
+        first,
+        { type: 'reparent', parentId: f.ref('<aside') },
+        code.replace(first, '').replace('</aside>', first + '</aside>'),
+      ],
+      [first, { type: 'delete' }, code.replace(first, '')],
+    ];
+    for (const [marker, change, expected] of cases) {
+      const op = f.op(marker, change);
+      const blocked = f.service.inspectStyleSources(f.file, op).capabilities!.blocked;
+      expect(
+        blocked[change.type === 'insert' ? 'insert' : change.type === 'delete' ? 'delete' : 'move'],
+      ).toBeUndefined();
+      const saved = await f.service.execute(change.type, [op]);
+      expect(saved.success, saved.error).toBe(true);
+      expect(f.read()).toBe(expected);
+      if (change === frame) expect(f.css()).toContain('.card-div {');
+      else expect(f.css()).toBe(css);
+      expect(
+        (await f.service.restoreHistory('undo-' + change.type, f.history, 'undo')).success,
+      ).toBe(true);
+      expect(f.read()).toBe(code);
+      expect(f.css()).toBe(css);
+    }
+  },
+);
+
+test.each([
+  '<Show when={ready()}><aside><b>Child</b></aside></Show>',
+  '<For each={rows()}>{() => <aside><b>Child</b></aside>}</For>',
+  '<Panel><aside><b>Child</b></aside></Panel>',
+  '<aside classList={{ active: active() }}><b>Child</b></aside>',
+  '<aside><b>Child</b>{count()}</aside>',
+  '<aside><b>Child</b><Panel /></aside>',
+  '<aside><b>Child</b><p title={signal()}>Text</p></aside>',
+])('refuses Solid structure edits across %s without changing files or history', async (dynamic) => {
+  const code =
+    'const Card = () => <main><section><span>Keep</span></section>' + dynamic + '</main>';
+  const f = solidStructure(code);
+  const css = f.css();
+  const operations = [
+    f.op('<aside', frame),
+    f.op('<aside', { type: 'delete' }),
+    f.op('<b>', { type: 'delete' }),
+    f.op('<span>', { type: 'reparent', parentId: f.ref('<aside') }),
+    f.op('<span>', { type: 'reparent', parentId: f.ref('<b>') }),
+  ];
+  for (const [index, op] of operations.entries()) {
+    const blocked = f.service.inspectStyleSources(f.file, op).capabilities!.blocked;
+    if (op.change.type === 'insert' || op.change.type === 'delete')
+      expect(blocked[op.change.type]).toBeTruthy();
+    const saved = await f.service.execute('unsafe-' + index, [op]);
+    expect(saved.success).toBe(false);
+    expect(saved.error).toContain('UNSUPPORTED_OPERATION');
+    expect(f.read()).toBe(code);
+    expect(f.css()).toBe(css);
+    expect(f.history.getState().stack).toHaveLength(0);
+  }
+});
+
+test('keeps same-file Solid moves within the selected static region', async () => {
+  const code =
+    'const Card = () => <main><section><p>A</p></section><Panel /><aside><div>B</div></aside></main>';
+  const f = solidStructure(code);
+  const move = f.op('<p>', { type: 'reparent', parentId: f.ref('<aside') });
+  expect(f.service.inspectStyleSources(f.file, move).capabilities!.blocked.move).toBeUndefined();
+  const saved = await f.service.execute('outside', [move]);
+  expect(saved.error).toContain('one static subtree');
+  expect(f.read()).toBe(code);
+  expect(f.history.getState().stack).toHaveLength(0);
+});
