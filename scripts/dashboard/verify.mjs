@@ -5,6 +5,7 @@ import { join, relative, resolve } from 'node:path';
 import { expect } from 'playwright/test';
 import { verifyTemplateStyles } from './template-styles.mjs';
 import { verifyKitRoutes } from './kit-routes.mjs';
+import { verifyRouteStructure } from './route-structure.mjs';
 import { verifyTemplateStructure } from './template-structure.mjs';
 import { verifySolidStructure } from './solid-structure.mjs';
 import { projects } from './shared/projects.js';
@@ -300,7 +301,7 @@ export async function verifyDashboard(project, page, url, editor, { compat = fal
     assert.deepEqual(sources(project), original);
     console.log(name, 'PASS: header insertion and Undo', markup);
   }
-  if (['vue', 'svelte', 'astro', 'astro-react', 'html'].includes(name)) {
+  if (['vue', 'svelte', 'astro', 'astro-react', 'html', 'nuxt'].includes(name)) {
     await openEditor();
     await verifyTemplateStructure({
       page,
@@ -402,6 +403,15 @@ export async function verifyDashboard(project, page, url, editor, { compat = fal
       assert.equal(await details.evaluate(() => performance.timeOrigin), documentStart);
     console.log(name, 'PASS: client navigation, revision and Undo');
     if (name === 'nuxt') {
+      await verifyRouteStructure({
+        page,
+        parent: frame.locator('main'),
+        undo,
+        original,
+        key: relative(app, file),
+        readSources: () => sources(project),
+      });
+      await checkRevision(details, file);
       await verifyTemplateStyles({
         page,
         button,

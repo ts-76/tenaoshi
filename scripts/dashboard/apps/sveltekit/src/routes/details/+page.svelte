@@ -2,4 +2,4 @@
   import '../route.css';
 </script>
 
-<section id="details"><h2 class="route-title">Same label</h2></section>
+<section id="details"><div class="route-group"><span>Studio</span></div><h2 class="route-title">Same label</h2></section>
