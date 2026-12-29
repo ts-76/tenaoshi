@@ -72,3 +72,22 @@ export function usePageStylesheet({ src }) {
   if (!code.startsWith("'use client';\n")) throw new Error('Missing Next client boundary');
   writeFileSync(page, code.replace("'use client';\n", "'use client';\n" + css));
 }
+
+// Inline the real header in the temporary app after the baseline server stops.
+export function useMixedComponent({ src, target, name }) {
+  const path = join(src, 'App.' + name);
+  const source = readFileSync(path, 'utf8');
+  const header = readFileSync(target, 'utf8').match(/<header[\s\S]*?<\/header>/)?.[0];
+  if (!header || !source.includes('<Overview />')) throw new Error('Missing dashboard header');
+  const style = name === 'vue' ? '<style scoped>' : '<style>';
+  writeFileSync(
+    path,
+    source
+      .replace(/^ *import Overview from .*\n/m, '')
+      .replace('<Overview />', header.replace('<header ', '<header class="overview" ')) +
+      '\n' +
+      style +
+      'header { isolation: isolate; }</style>\n',
+  );
+  return path;
+}

@@ -110,6 +110,7 @@ export async function verifyDashboard(project, page, url, editor) {
     assert.deepEqual(sources(project), original);
     console.log(name, 'PASS: repeated-row warning and Delete protection');
   }
+  if (project.mixed) await expect(header).toHaveCSS('isolation', 'isolate');
   const stamp = await h1.getAttribute('data-source');
   const match = stamp?.match(/^(.+?):(\d+):(\d+)(?::[a-f0-9]{8})?$/);
   assert.ok(match, 'Missing heading source position: ' + stamp);
@@ -126,6 +127,11 @@ export async function verifyDashboard(project, page, url, editor) {
   await expect(field).toHaveValue(replacement);
   await button('Apply text').click();
   await expect(h1).toHaveText(replacement, { timeout: 15000 });
+  if (project.mixed) {
+    await expect(h1).toHaveAttribute('data-tenaoshi-selected');
+    await expect(field).toHaveValue(replacement);
+    await expect(header).toHaveCSS('isolation', 'isolate');
+  }
   assert.deepEqual(sources(project), {
     ...original,
     [key]: original[key].replace(title, replacement),
@@ -136,7 +142,8 @@ export async function verifyDashboard(project, page, url, editor) {
   console.log(name, 'PASS: heading source, save, preview and Undo');
 
   await openEditor();
-  await page.locator('.layer-select[title="header"]').click();
+  const headerLabel = project.mixed ? 'overview' : 'header';
+  await page.locator('.layer-select[title="' + headerLabel + '"]').click();
   await expect(header).toHaveAttribute('data-tenaoshi-selected');
   await button('Text').click();
   const child = header.locator(':scope > span');
@@ -153,6 +160,10 @@ export async function verifyDashboard(project, page, url, editor) {
     console.log(name, 'PASS: complex HTML insertion refused without a write');
   } else {
     await expect(child).toHaveText('New text', { timeout: 15000 });
+    if (project.mixed) {
+      await expect(child).toHaveAttribute('data-tenaoshi-selected');
+      await expect(header).toHaveCSS('isolation', 'isolate');
+    }
     const after = sources(project);
     const jsx = target.endsWith('.jsx');
     // Solid currently shares the JSX writer. Report which spelling it emitted.

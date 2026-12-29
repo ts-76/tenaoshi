@@ -3,7 +3,13 @@ import { accessSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { prepare, repo, setups, usePageStylesheet } from './dashboard/fixtures.mjs';
+import {
+  prepare,
+  repo,
+  setups,
+  useMixedComponent,
+  usePageStylesheet,
+} from './dashboard/fixtures.mjs';
 import { withServers } from './dashboard/servers.mjs';
 import { verifyDashboard } from './dashboard/verify.mjs';
 
@@ -35,13 +41,20 @@ try {
   symlinkSync(repo, join(root, 'node_modules/tenaoshi'), 'junction');
   browser = await chromium.launch({ handleSIGINT: false, handleSIGTERM: false });
   for (const project of projects.flatMap((app) =>
-    app.name === 'next' ? [app, { ...app, pageStylesheet: true }] : [app],
+    app.name === 'next'
+      ? [app, { ...app, pageStylesheet: true }]
+      : ['vue', 'svelte'].includes(app.name)
+        ? [app, { ...app, mixed: true }]
+        : [app],
   )) {
     controller.signal.throwIfAborted();
-    const label = project.pageStylesheet ? 'next (page CSS only)' : project.name;
+    const label = project.pageStylesheet
+      ? 'next (page CSS only)'
+      : project.name + (project.mixed ? ' (same component)' : '');
     console.log('Checking dashboard:', label);
     try {
       if (project.pageStylesheet) usePageStylesheet(project);
+      if (project.mixed) project.target = useMixedComponent(project);
       await withServers(project, controller.signal, async (url, editor) => {
         const page = await browser.newPage({
           locale: 'en-US',
