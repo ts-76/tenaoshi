@@ -772,3 +772,17 @@ test.each(mapped)('%s refuses ambiguous data, unmatched keys and deletion', asyn
   expect(f.read()).toBe(code);
   expect(f.history.getState().stack).toHaveLength(0);
 });
+
+test.each(['List.js', 'List.ts'])(
+  '%s does not offer or preview an unsavable keyed edit',
+  async (file) => {
+    const source = mapped[0][1];
+    const f = project(file, source);
+    const op = f.op(file, '<li', rowChange);
+    expect
+      .soft(f.service.inspectStyleSources(file, op, undefined, 'b').capabilities?.row)
+      .toBeUndefined();
+    expect((await f.service.preview([op])).success).toBe(false);
+    expect(f.read()).toBe(source);
+  },
+);
