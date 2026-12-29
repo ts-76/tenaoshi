@@ -23,13 +23,15 @@ export const setups = {
   sveltekit: { ui: 'svelte', extension: 'svelte', cli: true },
 };
 
-export function prepare(root, names) {
+export function prepare(root, names, vite8 = false) {
   for (const file of ['package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml']) {
     cpSync(join(fixtures, file), join(root, file));
   }
   return names.map((name) => {
     const { ui, extension, cli } = setups[name];
-    const app = join(root, 'apps', name);
+    const folder =
+      vite8 && ['react', 'vue', 'svelte', 'solid'].includes(name) ? name + '-vite8' : name;
+    const app = join(root, 'apps', folder);
     const src = join(app, name === 'next' ? 'app' : 'src');
     const shared = join(fixtures, 'shared');
     cpSync(join(fixtures, 'apps', name), app, {
@@ -37,6 +39,8 @@ export function prepare(root, names) {
       filter: (file) =>
         !/(?:^|[\\/])(?:node_modules|\.[^\\/]+|tenaoshi-components\.json)$/.test(file),
     });
+    if (folder !== name)
+      cpSync(join(fixtures, 'apps', folder, 'package.json'), join(app, 'package.json'));
     if (setups[name].island) return { name, app, src, island: setups[name].island };
     if (name === 'nuxt') return { name, app, cli };
     // Keep the shared App.jsx distinct from SolidStart's app.jsx on macOS.

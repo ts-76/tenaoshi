@@ -42,20 +42,26 @@ if (manual && requested.length !== 2) throw new Error('Pass --manual followed by
 const upstream = requested[0] === '--upstream';
 const routes = ['--base', '--layout'].includes(requested[0]) ? requested[0] : undefined;
 const dynamic = requested[0] === '--dynamic';
-const scenario = manual || upstream || dynamic || routes;
+const modern = requested[0] === '--compat-vite8';
+const compat = modern || requested[0] === '--compat';
+const scenario = compat || manual || upstream || dynamic || routes;
 if (scenario) requested.shift();
 const routedNames = ['next', 'nuxt', 'sveltekit', 'solidstart'];
+const matrix = ['react', 'vue', 'svelte', 'astro', 'solid', ...routedNames];
 const names = requested.length
   ? [...new Set(requested)]
-  : routes
-    ? routedNames
-    : scenario
-      ? ['vue', 'svelte', 'solid', 'astro']
-      : Object.keys(setups);
+  : compat
+    ? matrix
+    : routes
+      ? routedNames
+      : scenario
+        ? ['vue', 'svelte', 'solid', 'astro']
+        : Object.keys(setups);
 if (
   names.some(
     (name) =>
       !Object.hasOwn(setups, name) ||
+      (compat && !matrix.includes(name)) ||
       (routes && !routedNames.includes(name)) ||
       ((dynamic || upstream) && !['vue', 'svelte', 'solid', 'astro'].includes(name)),
   )
@@ -75,7 +81,8 @@ function interrupt() {
 process.on('SIGINT', interrupt);
 process.on('SIGTERM', interrupt);
 try {
-  const projects = prepare(root, names);
+  const projects = prepare(root, names, modern);
+  console.log('Installing frozen dashboard dependencies on', process.version, names);
   execFileSync('vp', ['install', '--frozen-lockfile'], {
     cwd: root,
     stdio: 'inherit',
@@ -127,17 +134,21 @@ async function runChecks(projects) {
   });
   console.log('Dashboard runtime:', process.version, engine, browser.version());
   for (const project of projects.flatMap((app) =>
-    scenario
-      ? [app]
-      : app.name === 'next'
-        ? [app, { ...app, turbo: true }, { ...app, pageStylesheet: true }]
-        : app.name === 'nuxt'
-          ? ['app', 'src/', '.'].map((srcDir) => ({ ...app, srcDir }))
-          : ['solid', 'solidstart'].includes(app.name)
-            ? [app, { ...app, tsx: true }]
-            : ['vue', 'svelte'].includes(app.name)
-              ? [app, { ...app, mixed: true }]
-              : [app],
+    compat && app.name === 'next'
+      ? [app, { ...app, turbo: true }]
+      : compat && app.name === 'nuxt'
+        ? [{ ...app, srcDir: 'app' }]
+        : scenario
+          ? [app]
+          : app.name === 'next'
+            ? [app, { ...app, turbo: true }, { ...app, pageStylesheet: true }]
+            : app.name === 'nuxt'
+              ? ['app', 'src/', '.'].map((srcDir) => ({ ...app, srcDir }))
+              : ['solid', 'solidstart'].includes(app.name)
+                ? [app, { ...app, tsx: true }]
+                : ['vue', 'svelte'].includes(app.name)
+                  ? [app, { ...app, mixed: true }]
+                  : [app],
   )) {
     controller.signal.throwIfAborted();
     const label = project.srcDir
@@ -150,6 +161,7 @@ async function runChecks(projects) {
             ? project.name + ' (TSX)'
             : project.name + (project.mixed ? ' (same component)' : '');
     console.log('Checking dashboard:', label);
+    let phase = 'setup';
     try {
       if (project.srcDir) useNuxtRoot(project);
       if (project.tsx) {
@@ -168,7 +180,9 @@ async function runChecks(projects) {
       else if (dynamic) dynamicFixture(project);
       else if (!project.cli) verifySetup(project);
       if (!scenario && (!project.cli || project.name === 'solidstart')) verifyProduction(project);
+      phase = 'server startup';
       await withServers(project, controller.signal, async (url, editor) => {
+        phase = 'browser';
         const page = await browser.newPage({
           locale: 'en-US',
           viewport: { width: 1560, height: 960 },
@@ -184,16 +198,17 @@ async function runChecks(projects) {
                   : dynamic
                     ? checkDynamic
                     : verifyDashboard
-          )(project, page, url, editor);
+          )(project, page, url, editor, { compat });
         } finally {
           await page.close();
         }
       });
-      if (project.turbo) verifyNextProduction(project);
+      phase = 'production';
+      if (project.turbo && !compat) verifyNextProduction(project);
       if (!scenario && (project.srcDir === 'app' || project.name === 'sveltekit'))
         await verifySsrProduction(project, browser, controller.signal);
     } catch (error) {
-      console.error('FAIL:', label, error);
+      console.error('FAIL:', label, phase, error);
       if (project.name === 'next') prepare(root, ['next']);
       process.exitCode = 1;
     }

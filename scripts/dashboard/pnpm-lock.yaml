@@ -287,6 +287,18 @@ importers:
         specifier: 6.4.6
         version: 6.4.6(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(yaml@2.9.1)
 
+  apps/react-vite8:
+    dependencies:
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: 19.3.1
+        version: 19.3.1(react@19.3.1)
+      vite:
+        specifier: 8.4.6
+        version: 8.4.6(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
+
   apps/solid:
     dependencies:
       solid-js:
@@ -298,6 +310,18 @@ importers:
       vite-plugin-solid:
         specifier: 2.11.17
         version: 2.11.17(solid-js@1.9.21)(supports-color@10.2.2)(vite@6.4.6(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(yaml@2.9.1))
+
+  apps/solid-vite8:
+    dependencies:
+      solid-js:
+        specifier: 1.9.21
+        version: 1.9.21
+      vite:
+        specifier: 8.4.6
+        version: 8.4.6(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
+      vite-plugin-solid:
+        specifier: 2.11.17
+        version: 2.11.17(solid-js@1.9.21)(supports-color@10.2.2)(vite@8.4.6(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
 
   apps/solidstart:
     dependencies:
@@ -326,6 +350,18 @@ importers:
         specifier: 6.4.6
         version: 6.4.6(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(yaml@2.9.1)
 
+  apps/svelte-vite8:
+    dependencies:
+      '@sveltejs/vite-plugin-svelte':
+        specifier: 7.4.0
+        version: 7.4.0(svelte@5.57.2)(vite@8.4.6(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
+      svelte:
+        specifier: 5.57.2
+        version: 5.57.2
+      vite:
+        specifier: 8.4.6
+        version: 8.4.6(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
+
   apps/sveltekit:
     dependencies:
       '@sveltejs/adapter-node':
@@ -352,6 +388,18 @@ importers:
       vite:
         specifier: 6.4.6
         version: 6.4.6(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(yaml@2.9.1)
+      vue:
+        specifier: 3.5.48
+        version: 3.5.48(typescript@6.0.3)
+
+  apps/vue-vite8:
+    dependencies:
+      '@vitejs/plugin-vue':
+        specifier: 6.1.2
+        version: 6.1.2(vite@8.4.6(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3))
+      vite:
+        specifier: 8.4.6
+        version: 8.4.6(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
       vue:
         specifier: 3.5.48
         version: 3.5.48(typescript@6.0.3)

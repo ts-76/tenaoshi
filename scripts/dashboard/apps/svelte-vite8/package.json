@@ -1,0 +1,10 @@
+{
+  "name": "studio-svelte-vite8",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.4.0",
+    "svelte": "5.57.2",
+    "vite": "8.4.6"
+  }
+}

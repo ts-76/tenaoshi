@@ -54,7 +54,7 @@ async function filterProjects(page, url) {
   await expect(rows.locator('b')).toHaveText(['ウェブサイト改修']);
 }
 
-export async function verifyDashboard(project, page, url, editor) {
+export async function verifyDashboard(project, page, url, editor, { compat = false } = {}) {
   const { name, app, target, src } = project;
   const original = sources(project);
   const key = relative(app, target);
@@ -214,6 +214,10 @@ export async function verifyDashboard(project, page, url, editor) {
     assert.equal(await h1.evaluate(() => performance.timeOrigin), initialDocument);
   }
   console.log(name, 'PASS: heading source, save, preview and Undo');
+  if (compat) {
+    assert.deepEqual(errors, []);
+    return;
+  }
 
   await openEditor();
   if (['vue', 'svelte', 'astro', 'astro-react', 'html'].includes(name)) {
