@@ -121,22 +121,25 @@ export function exportProject(
 export function restoreProject(plan: TokenPlan, content: string): DesignSystemProject {
   if (content.length > 512 * 1024) invalid();
   const project = JSON.parse(content) as DesignSystemProject;
-  // Scanned keys include their literal. Keep links when possible and recover portable
-  // scalars on another project. Never infer a new merge group or external reference.
-  const keys = new Set(plan.entries.map((e) => e.key));
-  const groups = [project?.tokens];
+  if (Array.isArray(project?.tokens)) project.tokens = recoverSavedTokens(plan, project.tokens);
   if (project?.version === 2 && Array.isArray(project.brands?.others))
-    for (const group of project.brands.others) groups.push(group?.tokens);
-  for (const tokens of groups)
-    if (Array.isArray(tokens))
-      for (const row of tokens) {
-        if (row?.level !== 'primitive') continue;
-        for (const mode of ['light', 'dark'] as const) {
-          const value = row[mode];
-          if (key(value) && !keys.has(value) && customEntry('custom:' + value, row.name))
-            row[mode] = 'custom:' + value;
-        }
-      }
+    for (const group of project.brands.others)
+      if (Array.isArray(group?.tokens)) group.tokens = recoverSavedTokens(plan, group.tokens);
   validateProject(plan, project);
   return project;
+}
+
+// Only restore persisted primitives. New selections must still resolve against the current scan.
+export function recoverSavedTokens(plan: TokenPlan, tokens: DraftToken[]): DraftToken[] {
+  const keys = new Set(plan.entries.map((e) => e.key));
+  return tokens.map((row) => {
+    if (row?.level !== 'primitive') return row;
+    const restored = { ...row };
+    for (const mode of ['light', 'dark'] as const) {
+      const value = row[mode];
+      if (key(value) && !keys.has(value) && customEntry('custom:' + value, row.name))
+        restored[mode] = 'custom:' + value;
+    }
+    return restored;
+  });
 }

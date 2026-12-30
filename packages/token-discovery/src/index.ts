@@ -58,6 +58,7 @@ export { expand as resolveTokenRows } from './export.js';
 export {
   exportProject,
   restoreProject,
+  recoverSavedTokens,
   type BrandSet,
   type DesignSystemProject,
 } from './project.js';

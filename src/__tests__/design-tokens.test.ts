@@ -376,9 +376,9 @@ test('dashboard separates usage from coverage and refreshes after partial or sta
   });
   f.write('a.css', '.card {padding:7px}');
   const stale = f.store.tokenDashboard();
-  expect(stale.summary.audit).toBeNull();
-  expect(stale.summary.error).toMatch(/Missing scale/);
-  expect(stale.organizer.draft).toEqual(draft);
+  expect(stale.summary.audit).not.toBeNull();
+  expect(stale.summary.error).toBeNull();
+  expect(stale.organizer.draft).toEqual([{ ...draft[0], light: 'custom:spacing:8px' }]);
 });
 
 test('extracts selected JSX instances with local props and children, fencing review and Undo', async () => {
@@ -587,10 +587,13 @@ test('dashboard records only changed complete metrics and persists across restar
   expect(f.read('card.css')).toBe(css);
   expect(JSON.stringify(restored.history)).not.toContain('card.css');
   f.write('card.css', '.card {padding:9px}');
-  expect(f.store.tokenDashboard(true).history).toEqual(restored.history);
+  const drifted = f.store.tokenDashboard(true);
+  expect(drifted.history.slice(0, 4)).toEqual(restored.history);
+  expect(drifted.history[4]).toMatchObject({ health: 0, tokens: 1, findings: 1 });
+  expect(f.store.tokenDashboard(true).history).toEqual(drifted.history);
   f.write('card.css', css);
   f.write('bad.css', 'a{');
-  expect(f.store.tokenDashboard(true).history).toEqual(restored.history);
+  expect(f.store.tokenDashboard(true).history).toEqual(drifted.history);
   expect(fixture().store.tokenDashboard().history).toEqual([]);
 });
 test('history retains the newest 100 samples without blocking the dashboard when locked', () => {
@@ -797,4 +800,29 @@ test('component adoption records independent changes, preserves unavailable samp
   expect(history[4].adoption).toBeNull();
   expect(JSON.stringify(history)).not.toContain('Button');
   expect(f.restart().tokenDashboard().history).toEqual(history);
+});
+
+test('saved typography remains auditable and exportable after adopting plain CSS variables', () => {
+  const f = fixture();
+  const rule = 'font-size:16px;font-weight:600;line-height:1.5';
+  f.write('a.css', '.a{' + rule + '}.b{' + rule + '}');
+  const initial = f.store.organizeTokens();
+  const tokens = suggestTokenDraft(initial.plan);
+  const type = tokens.find((row) => row.light.startsWith('typography:'))!;
+  expect(type).toBeDefined();
+  const saved = f.store.saveTokenDraft(initial.revision, tokens);
+  const css = f.store.exportTokenDraft(saved.revision, 'css').files[0].content;
+  f.write('theme.css', css);
+  const refs = ['font-size', 'font-weight', 'line-height']
+    .map((prop) => prop + ':var(' + type.name + '-' + prop + ')')
+    .join(';');
+  f.write('a.css', '.a{' + refs + '}.b{' + refs + '}');
+  const store = f.restart();
+  const { summary, organizer } = store.tokenDashboard(true);
+  expect(summary.error).toBeNull();
+  expect(summary.audit?.coverage.covered).toBe(6);
+  expect(store.exportTokenDraft(organizer.revision, 'css').files[0].content).toBe(css);
+  expect(() =>
+    store.saveTokenDraft(organizer.revision, [{ ...type, light: 'font-size:99px' }]),
+  ).toThrow(/Missing scale/);
 });

@@ -50,6 +50,7 @@ import {
   refactorTokens,
   type TokenRefactor,
   restoreProject,
+  recoverSavedTokens,
   planTokenMigration,
   type TokenFormat,
   validateTokenDraft,
@@ -691,7 +692,10 @@ export class AnnotationStore {
     try {
       this.change((state) => {
         if (
-          !isDeepStrictEqual(state.tokenDraft ?? [], organizer.draft) ||
+          !isDeepStrictEqual(
+            recoverSavedTokens(organizer.plan, state.tokenDraft ?? []),
+            organizer.draft,
+          ) ||
           !isDeepStrictEqual(state.tokenHistory ?? [], history)
         )
           throw Error('History changed.');
@@ -1086,7 +1090,16 @@ export class AnnotationStore {
       limited: status.limited || result.limited,
     };
     const state = this.load();
-    const draft = state.tokenDraft ?? [];
+    const draft = recoverSavedTokens(plan, state.tokenDraft ?? []);
+    const brands = state.tokenBrands
+      ? {
+          ...state.tokenBrands,
+          others: state.tokenBrands.others.map((brand) => ({
+            ...brand,
+            tokens: recoverSavedTokens(plan, brand.tokens),
+          })),
+        }
+      : null;
     const proposal = state.tokenProposal ?? null;
     return {
       plan,
@@ -1094,16 +1107,10 @@ export class AnnotationStore {
       versions: state.tokenVersions ?? [],
       workspaceProject: state.designWorkspace?.project ?? null,
       proposal,
-      brands: state.tokenBrands ?? null,
+      brands,
       policy: state.tokenPolicy ?? null,
       revision: contentDigest(
-        JSON.stringify([
-          plan,
-          draft,
-          proposal,
-          state.tokenPolicy ?? null,
-          state.tokenBrands ?? null,
-        ]),
+        JSON.stringify([plan, draft, proposal, state.tokenPolicy ?? null, brands]),
       ),
     };
   }
@@ -1274,10 +1281,10 @@ export class AnnotationStore {
         revision: contentDigest(
           JSON.stringify([
             current.plan,
-            state.tokenDraft ?? [],
+            propose ? current.draft : (state.tokenDraft ?? []),
             state.tokenProposal ?? null,
             state.tokenPolicy ?? null,
-            state.tokenBrands ?? null,
+            propose ? current.brands : (state.tokenBrands ?? null),
           ]),
         ),
       };

@@ -231,7 +231,7 @@ export function customEntry(key: string, name: string): ScaleEntry | undefined {
     suggested: name,
   };
 }
-// Only explicitly authored overrides survive removal of a scanned value.
+// New selections must resolve against the scan. Saved drafts recover portable literals on load.
 export function draftEntries(plan: TokenPlan, tokens: DraftToken[]) {
   const entries = new Map(plan.entries.map((e) => [e.key, e]));
   for (const token of tokens) {
