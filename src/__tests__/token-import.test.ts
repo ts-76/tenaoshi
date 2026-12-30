@@ -103,3 +103,26 @@ test('import limits bound file size, traversal and draft growth', () => {
   expect(result.tokens).toHaveLength(200);
   expect(result.warnings[0]).toContain('limit');
 });
+
+test('round trips explicit dimension categories independently of token names', () => {
+  const draft: DraftToken[] = [
+    {
+      id: 'pill',
+      name: '--pill',
+      level: 'primitive',
+      light: 'custom:radius:8px',
+      dark: 'custom:radius:12px',
+    },
+    { id: 'body', name: '--body', level: 'primitive', light: 'custom:font-size:16px' },
+  ];
+  const [light, dark] = exportTokens(plan, draft, 'dtcg');
+  const result = importTokens(plan, [], 'dtcg', light.content, dark.content);
+  expect(result.warnings).toEqual([]);
+  expect(result.tokens).toEqual(
+    expect.arrayContaining(
+      draft.map(({ name, light, dark }) =>
+        expect.objectContaining({ name, light, ...(dark ? { dark } : {}) }),
+      ),
+    ),
+  );
+});

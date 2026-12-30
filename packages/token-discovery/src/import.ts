@@ -13,7 +13,12 @@ type Add = (path: string, name: string, mode: Mode, cell: Cell | undefined) => v
 function object(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
-function scalar(name: string, raw: unknown, type?: unknown): Cell | undefined {
+function scalar(
+  name: string,
+  raw: unknown,
+  type?: unknown,
+  explicit?: TokenCategory,
+): Cell | undefined {
   if (typeof raw !== 'string' && typeof raw !== 'number') return;
   const value = String(raw).trim();
   if (!value || value.length > 128) return;
@@ -24,7 +29,8 @@ function scalar(name: string, raw: unknown, type?: unknown): Cell | undefined {
   if (type === 'color' || /\s/.test(value)) return;
   const n = name.replace(/^--(?:tn-source-)?/, '');
   const category: TokenCategory =
-    type === 'fontWeight' || /(^|-)(font-?weight|weight)(-|$)/i.test(n)
+    explicit ??
+    (type === 'fontWeight' || /(^|-)(font-?weight|weight)(-|$)/i.test(n)
       ? 'font-weight'
       : type === 'number' || /(^|-)(line-?height|leading)(-|$)/i.test(n)
         ? 'line-height'
@@ -32,18 +38,31 @@ function scalar(name: string, raw: unknown, type?: unknown): Cell | undefined {
           ? 'radius'
           : /(^|-)(font-?size|text)(-|$)/i.test(n)
             ? 'font-size'
-            : 'spacing';
+            : 'spacing');
   const normalized = values(category, value)[0];
   if (normalized) return { key: 'custom:' + category + ':' + normalized };
 }
-function dtcgValue(name: string, v: unknown, type: unknown) {
+function dtcgValue(name: string, v: unknown, type: unknown, extensions: unknown) {
+  const category =
+    object(extensions) && (type === 'dimension' || type === 'string')
+      ? extensions['dev.tenaoshi.category']
+      : undefined;
+  if (
+    category !== undefined &&
+    category !== 'radius' &&
+    category !== 'font-size' &&
+    category !== 'line-height' &&
+    category !== 'spacing' &&
+    category !== 'font-weight'
+  )
+    return;
   if (typeof v === 'string') {
     const alias = /^\{([^{}]+)\}$/.exec(v);
     if (alias) return { ref: alias[1] };
   }
   if (object(v)) {
     if (typeof v.value === 'number' && (v.unit === 'px' || v.unit === 'rem'))
-      return scalar(name, v.value + v.unit, type);
+      return scalar(name, v.value + v.unit, type, category);
     const { components: c, colorSpace, alpha = 1 } = v;
     if (
       !Array.isArray(c) ||
@@ -59,7 +78,7 @@ function dtcgValue(name: string, v: unknown, type: unknown) {
     if (colorSpace === 'oklch') return scalar(name, 'oklch(' + c.join(' ') + ' / ' + alpha + ')');
     return;
   }
-  return scalar(name, v, type);
+  return scalar(name, v, type, category);
 }
 function dtcg(
   group: Record<string, unknown>,
@@ -80,7 +99,7 @@ function dtcg(
       continue;
     }
     const name = key.startsWith('--') ? key : '--' + next.filter((k) => k !== '$root').join('-');
-    add(next.join('.'), name, mode, dtcgValue(name, item.$value, kind));
+    add(next.join('.'), name, mode, dtcgValue(name, item.$value, kind, item.$extensions));
   }
 }
 function tailwind(config: Record<string, unknown>, add: Add) {

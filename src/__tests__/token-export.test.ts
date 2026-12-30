@@ -54,7 +54,11 @@ test('uses per-mode DTCG scalar types, paths and precise OKLCH values', () => {
     $type: 'color',
     $value: { colorSpace: 'oklch', components: [0.5, 0.5, 30], alpha: 0.5 },
   });
-  expect(light.primitive['--relative']).toEqual({ $type: 'string', $value: '2em' });
+  expect(light.primitive['--relative']).toEqual({
+    $type: 'string',
+    $value: '2em',
+    $extensions: { 'dev.tenaoshi.category': 'spacing' },
+  });
   expect(light.primitive['--body-font-weight']).toEqual({ $type: 'fontWeight', $value: 600 });
   expect(dark.primitive['--body-font-weight']).toBeUndefined();
   expect(dark.primitive['--gap'].$value).toEqual({ value: 1, unit: 'rem' });

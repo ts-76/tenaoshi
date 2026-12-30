@@ -155,6 +155,9 @@ function dtcg(rows: Row[], mode: Mode) {
     const group = (groups[row.level] ??= {});
     group[row.name] = {
       ...token,
+      ...(token.$type === 'dimension' || token.$type === 'string'
+        ? { $extensions: { 'dev.tenaoshi.category': row.category } }
+        : {}),
       $value: cell.ref ? '{' + levels.get(cell.ref) + '.' + cell.ref + '}' : token.$value,
     };
   }
