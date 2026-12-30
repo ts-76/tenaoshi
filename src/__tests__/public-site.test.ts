@@ -110,3 +110,15 @@ test('do not expose unknown axes, unlisted choices, private variables or unsafe 
     );
   }
 });
+
+test('renders an entry for every public component binding', () => {
+  const docs = componentCatalog([
+    {
+      file: 'UI.tsx',
+      code: 'export function Button(p:{tone:string}){return <button/>} export {Button as PrimaryButton}',
+    },
+  ]);
+  const [{ content }] = publicDesignSystemSite(plan, tokens, docs);
+  expect(content).toContain('>PrimaryButton</a>');
+  expect(content).toContain('>Button</a>');
+});

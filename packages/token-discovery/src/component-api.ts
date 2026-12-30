@@ -1,7 +1,7 @@
 import * as t from '@babel/types';
-import type { ComponentCatalog, ComponentDoc } from './components.js';
+import type { ComponentCatalog, ComponentDoc, ComponentUse } from './components.js';
 
-type Site = Pick<ComponentDoc, 'file' | 'line' | 'column'>;
+type Site = ComponentUse;
 export type ComponentApiIssue = Site & {
   kind: 'unknown-prop' | 'invalid-variant' | 'missing-prop' | 'prop-name' | 'variant-name';
   prop: string;
@@ -191,6 +191,7 @@ export function checkApi(
     }
   }
   const issue = (item: ComponentApiIssue) => {
+    if (site.binding !== undefined) item.binding = site.binding;
     if (api.diagnostics.length < 50) api.diagnostics.push(item);
     else api.limited = true;
   };

@@ -1,4 +1,4 @@
-import type { ComponentCatalog } from './components.js';
+import type { ComponentCatalog, ComponentDoc, ComponentUse } from './components.js';
 
 type Prop = {
   name: string;
@@ -79,6 +79,14 @@ export function validateComponentSnapshot(input: unknown): ComponentSnapshot {
   return snapshot;
 }
 
+export function publicBindings(doc: ComponentDoc) {
+  return doc.exportName ? [doc.exportName, ...(doc.exportAliases ?? [])] : [];
+}
+
+export function usesBinding(doc: ComponentDoc, site: ComponentUse, name: string) {
+  return (site.binding === undefined ? doc.exportName : site.binding) === name;
+}
+
 /** Keep public module bindings, never usage counts, diagnostics or source text.
  * null means the catalog cannot establish the complete prop contract. */
 export function componentSnapshot(catalog: ComponentCatalog): ComponentSnapshot {
@@ -99,7 +107,7 @@ export function componentSnapshot(catalog: ComponentCatalog): ComponentSnapshot 
           ? []
           : null;
     props?.sort((a, b) => a.name.localeCompare(b.name));
-    for (const component of [doc.exportName, ...(doc.exportAliases ?? [])])
+    for (const component of publicBindings(doc))
       components.push({ file: doc.file, component, props });
   }
   components.sort((a, b) => key(a).localeCompare(key(b)));

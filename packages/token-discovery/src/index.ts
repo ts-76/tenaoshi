@@ -93,6 +93,7 @@ export {
   componentCatalog,
   componentMarkdown,
   type ComponentDoc,
+  type ComponentUse,
   type ComponentCatalog,
 } from './components.js';
 import { tokenBaseline, tokenHealth } from './drift.js';

@@ -1,5 +1,9 @@
 import { categoryOf, values } from './values.js';
-import { componentSnapshot, type ComponentSnapshot } from './component-compatibility.js';
+import {
+  componentSnapshot,
+  publicBindings,
+  type ComponentSnapshot,
+} from './component-compatibility.js';
 import { css, expand, type TokenFile } from './export.js';
 import type { TokenPlan, DraftToken } from './organize.js';
 import type { ComponentCatalog, ComponentDoc } from './components.js';
@@ -393,7 +397,9 @@ export function publicDesignSystemSite(
   const rows = expand(plan, tokens);
   const definitions = new Map(rows.map((row) => [row.name, row]));
   const exported = new Map(
-    catalog.components.map((doc) => [JSON.stringify([doc.file, doc.exportName]), doc]),
+    catalog.components.flatMap((doc) =>
+      publicBindings(doc).map((name) => [JSON.stringify([doc.file, name]), doc] as const),
+    ),
   );
   const cards = componentSnapshot(catalog)
     .components.sort((a, b) => a.component.localeCompare(b.component))

@@ -1,6 +1,7 @@
 import { parse } from '@babel/parser';
 import traverse from '@babel/traverse';
 import * as t from '@babel/types';
+import { publicBindings, usesBinding } from './component-compatibility.js';
 import { catalogWithOwners } from './components.js';
 
 type Source = { file: string; css: string };
@@ -114,12 +115,13 @@ export function migrateComponentProps(
   if (catalog.skipped || catalog.limited)
     throw Error('Component migration requires a complete scan.');
   const doc = catalog.components.find(
-    (d) => d.file === rule.file && d.exportName === rule.component,
+    (d) => d.file === rule.file && publicBindings(d).includes(rule.component),
   );
   if (!doc) throw Error('Component export not found.');
   if (!doc.root) return { files: [], count: 0 };
   const targets = new Map<string, Set<string>>();
   for (const site of doc.uses) {
+    if (!usesBinding(doc, site, rule.component)) continue;
     const group = targets.get(site.file) ?? new Set<string>();
     group.add(site.line + ':' + site.column);
     targets.set(site.file, group);

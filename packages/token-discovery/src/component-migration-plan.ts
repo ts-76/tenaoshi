@@ -1,5 +1,7 @@
 import {
   componentCompatibility,
+  publicBindings,
+  usesBinding,
   componentSnapshot,
   type ComponentBreak,
 } from './component-compatibility.js';
@@ -41,7 +43,11 @@ export function planComponentUpgrades(baseline: unknown, catalog: ComponentCatal
   const current = componentSnapshot(catalog);
   const { changes, uncheckedProps } = componentCompatibility(baseline, current);
   const key = (file: string, name: string) => JSON.stringify([file, name]);
-  const docs = new Map(catalog.components.map((doc) => [key(doc.file, doc.exportName ?? ''), doc]));
+  const docs = new Map(
+    catalog.components.flatMap((doc) =>
+      publicBindings(doc).map((name) => [key(doc.file, name), doc] as const),
+    ),
+  );
   const contracts = new Map(
     current.components.map((entry) => [key(entry.file, entry.component), entry]),
   );
@@ -59,12 +65,14 @@ export function planComponentUpgrades(baseline: unknown, catalog: ComponentCatal
     const doc = docs.get(id);
     const target = contracts.get(id)?.props?.find((prop) => prop.name === change.prop);
     const sites =
-      doc?.api?.diagnostics.filter((issue) => matches(change, issue)).map(location) ?? [];
+      doc?.api?.diagnostics
+        .filter((issue) => usesBinding(doc, issue, change.component) && matches(change, issue))
+        .map(location) ?? [];
     if (doc && !callers.has(id))
       callers.set(id, {
         file: change.file,
         component: change.component,
-        sites: doc.uses.map(location),
+        sites: doc.uses.filter((site) => usesBinding(doc, site, change.component)).map(location),
       });
     return {
       ...change,

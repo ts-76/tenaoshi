@@ -146,3 +146,60 @@ test('a variant-only rule and a prop-only rule can run independently', () => {
   });
   expect(renamed.files[0].css).toContain('tone="danger" text={dynamic}');
 });
+
+test('prop edits follow only the selected public binding across memo, aliases and local calls', () => {
+  const definition = source(
+    button.file,
+    `import {memo} from 'react';
+export function Button(p: Props){return <button {...p}/>}
+export const StaticButton=memo(Button);
+export {Button as PrimaryButton};
+const local=<><Button tone="danger"/><StaticButton tone="danger"/></>;`,
+  );
+  const page = source(
+    'Page.tsx',
+    `import {Button,StaticButton,PrimaryButton as Primary} from './ui/Button';
+import * as UI from './ui/Button';
+const page=<><Button tone="danger"/><StaticButton tone="danger"/><Primary tone="danger"/><UI.PrimaryButton tone="danger"/></>;`,
+  );
+  for (const [component, tags] of [
+    ['StaticButton', ['StaticButton']],
+    ['Button', ['Button']],
+    ['PrimaryButton', ['Primary', 'UI.PrimaryButton']],
+  ] as const) {
+    const result = migrateComponentProps([definition, page], { ...rule, component });
+    const updated = [definition, page].map(({ file, css }) => ({
+      file,
+      css: result.files.find((f) => f.file === file)?.css ?? css,
+    }));
+    expect(result.count).toBe(4);
+    expect(updated).toEqual(
+      [definition, page].map(({ file, css }) => ({
+        file,
+        css: tags.reduce<string>(
+          (s, tag) => s.replace('<' + tag + ' tone="danger"', '<' + tag + ' intent="critical"'),
+          css,
+        ),
+      })),
+    );
+    expect(migrateComponentProps(updated, { ...rule, component }).count).toBe(0);
+  }
+});
+
+test('a default memo wrapper never targets local uses of its private implementation', () => {
+  const definition = source(
+    button.file,
+    `import {memo} from 'react';
+function Button(p: Props){return <button {...p}/>}
+export default memo(Button);
+const local=<Button tone="danger"/>;`,
+  );
+  const page = source(
+    'Page.tsx',
+    `import PublicButton from './ui/Button'; const page=<PublicButton tone="danger"/>;`,
+  );
+  expect(migrateComponentProps([definition, page], { ...rule, component: 'default' })).toEqual({
+    count: 2,
+    files: [{ ...page, count: 2, css: page.css.replace('tone="danger"', 'intent="critical"') }],
+  });
+});

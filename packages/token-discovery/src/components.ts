@@ -8,6 +8,10 @@ import * as t from '@babel/types';
 import type { DiscoverySource } from './index.js';
 
 type Location = { file: string; line: number; column: number };
+export type ComponentUse = Location & {
+  /** Absent for the primary export, null for a private local binding. */
+  binding?: string | null;
+};
 type Field = {
   property: string;
   prop?: string;
@@ -26,7 +30,7 @@ export type ComponentDoc = Location & {
   fields: Field[];
   tag: string;
   root?: { line: number; column: number };
-  uses: Location[];
+  uses: ComponentUse[];
   duplicates: string[];
 };
 export type ComponentCatalog = { components: ComponentDoc[]; skipped: number; limited: boolean };
@@ -253,7 +257,7 @@ export function catalogWithOwners(
   const exports = new Map<string, string>();
   const memoBindings = new Map<string, string>();
   const bodies = new Map<string, ComponentDoc[]>();
-  const uses: { site: Location; name: string; from?: string }[] = [];
+  const uses: { site: ComponentUse; name: string; from?: string }[] = [];
   let skipped = 0,
     limited = false;
   const key = (file: string, name: string) => JSON.stringify([file, name]);
@@ -402,7 +406,12 @@ export function catalogWithOwners(
             )
               register(decl.id.name, init, named ? decl.id.name : undefined);
           }
-        if (def && t.isIdentifier(node)) exports.set(key(file, 'default'), node.name);
+        if (def && t.isIdentifier(node)) {
+          // A default memo expression has no local wrapper binding.
+          const wrapped = node !== stmt.declaration;
+          if (wrapped) memoBindings.set(key(file, 'default'), node.name);
+          exports.set(key(file, 'default'), wrapped ? 'default' : node.name);
+        }
         if (named && !stmt.source && stmt.exportKind !== 'type')
           for (const s of stmt.specifiers)
             if (
@@ -508,12 +517,18 @@ export function catalogWithOwners(
       skipped++;
     }
   }
+  // Local calls follow their declaration, not an arbitrary alias or memo wrapper.
+  const localExports = new Map<string, string | null>();
   for (const [encoded, local] of exports) {
     const [file, exportName] = JSON.parse(encoded);
     const doc = docs.get(key(file, memoBindings.get(key(file, local)) ?? local));
     if (!doc || isTemplate(file)) continue;
+    const bindingKey = key(file, local);
+    const previous = localExports.get(bindingKey);
+    if (previous === undefined || exportName === local) localExports.set(bindingKey, exportName);
+    else if (previous !== local) localExports.set(bindingKey, null);
     if (!doc.exportName) doc.exportName = exportName;
-    else if (exportName === local) {
+    else if (exportName === doc.name) {
       (doc.exportAliases ??= []).push(doc.exportName);
       doc.exportName = exportName;
     } else (doc.exportAliases ??= []).push(exportName);
@@ -526,7 +541,11 @@ export function catalogWithOwners(
     const doc = local
       ? docs.get(key(file, memoBindings.get(key(file, local)) ?? local))
       : undefined;
-    doc?.uses.push(site);
+    if (doc) {
+      const binding = from === undefined ? (localExports.get(key(file, name)) ?? null) : name;
+      if (doc.exportName && binding !== doc.exportName) site.binding = binding;
+      doc.uses.push(site);
+    }
     const owner = owners.get(site);
     if (owner && doc) {
       const targets = links.get(owner) ?? new Map<ComponentDoc, number>();

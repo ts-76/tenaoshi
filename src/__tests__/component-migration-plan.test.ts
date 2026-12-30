@@ -51,3 +51,27 @@ test('removed exports need manual review and stale or incomplete catalogs fail c
     /complete scan/,
   );
 });
+
+test('separates prop diagnostics and callers by public alias and memo binding', () => {
+  const scan = (fields: string) =>
+    componentCatalog([
+      {
+        file: 'UI.tsx',
+        code: `import React from 'react'; export function Button(p:{${fields}}){return <button/>} export {Button as PrimaryButton};export const StaticButton=React.memo(Button)`,
+      },
+      {
+        file: 'App.tsx',
+        code: `import {Button, PrimaryButton as P,StaticButton} from './UI';
+const direct=<Button old="a"/>;
+const alias=<P old="b"/>;
+const wrapped=<StaticButton old="c"/>;`,
+      },
+    ]);
+  const current = JSON.parse(JSON.stringify(scan('next?:string')));
+  const plan = planComponentUpgrades(componentSnapshot(scan('old:string')), current);
+  for (const [index, name] of ['Button', 'PrimaryButton', 'StaticButton'].entries()) {
+    const sites = [{ file: 'App.tsx', line: index + 2, column: expect.any(Number) }];
+    expect(plan.tasks.find((t) => t.component === name)?.sites).toEqual(sites);
+    expect(plan.callers.find((c) => c.component === name)?.sites).toEqual(sites);
+  }
+});
