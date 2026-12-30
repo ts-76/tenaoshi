@@ -38,6 +38,8 @@ export function DesignRegistry({
   const [name, setName] = useState('');
   const [selection, select] = useState('');
   const [from, setFrom] = useState('');
+  // The browser opens details before dispatching toggle. Keep inputs locked until loading starts.
+  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState('');
@@ -140,6 +142,7 @@ export function DesignRegistry({
       className="design-registry"
       onToggle={(e) => {
         if (e.target !== e.currentTarget) return;
+        setOpen(e.currentTarget.open);
         if (!e.currentTarget.open) {
           setEntries([]);
           reset();
@@ -147,7 +150,7 @@ export function DesignRegistry({
       }}
     >
       <summary>{t('Design system registry')}</summary>
-      <fieldset disabled={busy}>
+      <fieldset disabled={!open || busy}>
         <p>{t('Stored in this browser for this workspace, including brands and policies.')}</p>
         <div className="organize-tools">
           <label>
