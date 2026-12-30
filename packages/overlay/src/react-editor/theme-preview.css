@@ -1,0 +1,22 @@
+.token-dialog.token-dialog:has(.theme-preview [aria-pressed='true']) {
+  width: min(480px, calc(100% - 24px));
+  margin: 12px 12px auto auto;
+}
+.token-dialog:has(.theme-preview [aria-pressed='true'])::backdrop {
+  background: transparent;
+}
+.token-workspace.token-dialog:has(.theme-preview [aria-pressed='true']) .staged-dialog-body {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'heading' 'content' 'actions';
+}
+.token-workspace:has(.theme-preview [aria-pressed='true']) .workspace-nav {
+  display: none;
+}
+.theme-preview:has([aria-pressed='true']) {
+  position: sticky;
+  inset-block-start: -12px;
+  background: var(--editor-panel);
+  z-index: 2;
+  padding-block: 8px;
+}

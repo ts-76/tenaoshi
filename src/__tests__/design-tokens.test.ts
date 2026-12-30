@@ -1,3 +1,6 @@
+import { buildTheme, suggestTokenDraft } from '../../packages/token-discovery/src/index.js';
+import { componentLibrary, insertComponent } from '../../packages/server/src/component-library.js';
+import { ProjectPaths } from '../../packages/server/src/project-paths.js';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,6 +21,8 @@ function fixture() {
   const store = new AnnotationStore(root, mutations);
   return {
     store,
+    root,
+    restart: () => new AnnotationStore(root, mutations),
     write: (file: string, text: string) => writeFileSync(join(root, file), text),
     read: (file: string) => readFileSync(join(root, file), 'utf8'),
     undo: () => mutations.restoreHistory('undo', history, 'undo'),
@@ -227,4 +232,569 @@ test('rejects previously valid migration IDs after escaped registration', async 
   f.write('app.css', registration + css);
   expect(f.store.designTokens().migrations.map((m) => m.value)).toEqual(['8px']);
   expect(f.read('app.css')).toBe(registration + css);
+});
+
+test('discovers repeated CSS without definitions and reports unreadable sheets', () => {
+  const f = fixture();
+  const css = '.button{padding:16px}';
+  f.write('a.css', css);
+  f.write('b.module.css', '.card{gap:16px}');
+  f.write('broken.css', '.broken {');
+  f.write('ignored.tsx', 'const styles = ".other {margin:16px}"');
+  f.write('.hidden.css', '.hidden{gap:16px}');
+  const result = f.store.discoverTokens();
+  expect(result.skipped).toBe(1);
+  expect(result.candidates).toHaveLength(1);
+  expect(result.candidates[0].sites.map((site) => site.file).sort()).toEqual([
+    'a.css',
+    'b.module.css',
+  ]);
+  expect(f.read('a.css')).toBe(css);
+});
+
+test('collects mixed discovery sources and keeps duplicate removal restricted to CSS', () => {
+  const f = fixture();
+  f.write('theme.scss', '$size: 12px; .label {font-size:12px;font-size:12px}');
+  f.write('Label.tsx', 'const el = <Label style={{fontSize:12}}/>');
+  f.write('Page.jsx', '<main className="text-[12px]"/>');
+  const { candidates } = f.store.discoverTokens();
+  expect(candidates[0].sites).toHaveLength(4);
+  expect(candidates[0].definitions[0].property).toBe('$size');
+  expect(f.store.cssDuplicates().items).toEqual([]);
+});
+
+test('reviews a saved draft against all sources and undoes the entire selection together', async () => {
+  const f = fixture();
+  const theme = '﻿:root { --base: 8px; }\r\n';
+  const a = '.a { padding: 8px !important; margin:8px 8px }';
+  const b = '.b { gap:8px }';
+  f.write('theme.css', theme);
+  f.write('a.css', a);
+  f.write('b.css', b);
+  const { revision } = f.store.saveTokenDraft(f.store.organizeTokens().revision, [
+    { id: 'p', level: 'primitive', name: '--base', light: 'spacing:8px' },
+    { id: 's', level: 'semantic', name: '--inset', light: 'p' },
+  ]);
+  const { snapshot, sites } = f.store.scanTokenMigration(revision);
+  expect(sites).toHaveLength(2);
+  const input = {
+    revision,
+    snapshot,
+    destination: 'theme.css',
+    choices: sites.map((_, i): [number, number] => [i, 1]),
+  };
+  const preview = await f.store.migrateDraft(input);
+  expect(preview.files).toHaveLength(3);
+  expect(f.read('a.css')).toBe(a);
+  const apply = { ...input, review: preview.review! };
+  await expect(f.store.migrateDraft({ ...apply, choices: [[0, 0]] })).rejects.toThrow(/changed/);
+  await expect(f.store.migrateDraft({ ...input, destination: '../other.css' })).rejects.toThrow(
+    /selection/,
+  );
+  f.write('b.css', b + '/* edited */');
+  await expect(f.store.migrateDraft(apply)).rejects.toThrow(/changed/);
+  expect(f.read('theme.css')).toBe(theme);
+  f.write('b.css', b);
+  await f.store.migrateDraft(apply);
+  expect(f.read('a.css')).toBe(a.replace('8px', 'var(--inset, 8px)'));
+  expect(f.read('b.css')).toBe(b.replace('8px', 'var(--inset, 8px)'));
+  expect(f.read('theme.css')).toContain(theme + '\r\n:root');
+  expect(f.read('theme.css')).toContain('--inset: var(--base);');
+  expect(f.store.scanTokenMigration(f.store.organizeTokens().revision).sites).toHaveLength(0);
+  expect((await f.undo()).success).toBe(true);
+  expect(f.read('a.css')).toBe(a);
+  expect(f.read('b.css')).toBe(b);
+  expect(f.read('theme.css')).toBe(theme);
+});
+
+test('reviews coverage across CSS, JSX and SCSS, then restores the exact files', async () => {
+  const f = fixture();
+  const originals = {
+    'theme.css': '.box {padding:8px}',
+    'Panel.tsx': 'export const Panel=()=> <div style={{margin:8}} className="p-[8px]" />;',
+    'a.scss': '// note\n.a {gap:8px;}',
+  };
+  for (const [file, content] of Object.entries(originals)) f.write(file, content);
+  const { revision } = f.store.saveTokenDraft(f.store.organizeTokens().revision, [
+    { id: 'p', level: 'primitive', name: '--inset', light: 'spacing:8px' },
+  ]);
+  const before = f.store.auditTokenDraft(revision);
+  expect(before.coverage).toEqual({ total: 4, covered: 0, percent: 0 });
+  const { snapshot, sites } = f.store.scanTokenMigration(revision);
+  const input = {
+    revision,
+    snapshot,
+    destination: 'theme.css',
+    choices: sites.map((_, i): [number, number] => [i, 0]),
+  };
+  const preview = await f.store.migrateDraft(input);
+  expect(preview.coverage).toEqual({
+    before: before.coverage,
+    after: { covered: 4, total: 4, percent: 100 },
+  });
+  await f.store.migrateDraft({ ...input, review: preview.review! });
+  expect(f.store.auditTokenDraft(f.store.organizeTokens().revision).coverage).toEqual(
+    preview.coverage!.after,
+  );
+  expect(f.read('Panel.tsx')).toContain('p-[var(--inset,8px)]');
+  expect((await f.undo()).success).toBe(true);
+  for (const [file, content] of Object.entries(originals)) expect(f.read(file)).toBe(content);
+});
+
+test('dashboard separates usage from coverage and refreshes after partial or stale scans', () => {
+  const f = fixture();
+  f.write(
+    'a.css',
+    '.card { padding:8px; margin:var(--other); gap:var(--inset) } :root{--inset:8px}',
+  );
+  f.write('b.css', '.b { padding:8px }');
+  const initial = f.store.tokenDashboard();
+  expect(initial.summary).toMatchObject({
+    sources: 2,
+    usage: { covered: 2, total: 4 },
+    audit: null,
+    error: null,
+  });
+  const draft = [{ id: 'a', name: '--inset', level: 'primitive' as const, light: 'spacing:8px' }];
+  const proposal = f.store.saveTokenDraft(initial.organizer.revision, draft, true);
+  expect(f.store.tokenDashboard().summary.audit).toBeNull();
+  f.store.saveTokenDraft(proposal.revision, draft);
+  const current = f.store.tokenDashboard();
+  expect(current.summary.audit).toMatchObject({
+    health: 50,
+    graph: [{ name: '--inset', sites: [{ file: 'a.css', line: 1 }] }],
+    coverage: { covered: 1, total: 4, percent: 25 },
+    findings: 3,
+    issues: { literal: 2, unknown: 1 },
+    migrations: 2,
+    hotspots: [{ file: 'a.css' }, { file: 'b.css' }],
+  });
+  f.write('b.css', '.broken {');
+  expect(f.store.tokenDashboard().summary).toMatchObject({
+    skipped: 1,
+    audit: { migrations: null, health: null },
+  });
+  f.write('a.css', '.card {padding:7px}');
+  const stale = f.store.tokenDashboard();
+  expect(stale.summary.audit).toBeNull();
+  expect(stale.summary.error).toMatch(/Missing scale/);
+  expect(stale.organizer.draft).toEqual(draft);
+});
+
+test('extracts selected JSX instances with local props and children, fencing review and Undo', async () => {
+  const f = fixture();
+  const source =
+    'export function Form({save,label}: Props){return <><button className="cta" style={{padding:8}} onClick={save}>{label}</button><button className="cta" style={{padding:8}}>Cancel</button><button className="cta" style={{padding:8}} /></>}';
+  f.write('Form.tsx', source);
+  f.write(
+    'Other.jsx',
+    'export const Other=()=> <button className="cta" style={{padding:8}}>Other</button>',
+  );
+  const { revision } = f.store.saveTokenDraft(f.store.organizeTokens().revision, [
+    { id: 'p', level: 'primitive', name: '--inset', light: 'spacing:8px' },
+  ]);
+  const { snapshot, components } = f.store.auditTokenDraft(revision);
+  const indices = components[0].sites.flatMap((s, i) => (s.file === 'Form.tsx' ? [i] : []));
+  const other = components[0].sites.findIndex((s) => s.file === 'Other.jsx');
+  const input = {
+    revision,
+    snapshot,
+    group: 0,
+    indices: indices.slice(0, 2),
+    name: 'ActionButton',
+  };
+  await expect(f.store.extractCandidate({ ...input, name: 'Form' })).rejects.toThrow(
+    /already used/,
+  );
+  await expect(
+    f.store.extractCandidate({ ...input, indices: [indices[0], other] }),
+  ).rejects.toThrow(/one file/);
+  await expect(
+    f.store.extractCandidate({ ...input, indices: [indices[0], indices[0]] }),
+  ).rejects.toThrow(/at least two/);
+  const { review, files } = await f.store.extractCandidate(input);
+  expect(files?.[0].file).toBe('Form.tsx');
+  expect(f.read('Form.tsx')).toBe(source);
+  await expect(f.store.extractCandidate({ ...input, review, indices })).rejects.toThrow(
+    /Review again/,
+  );
+  f.write('Form.tsx', source + ' // changed');
+  await expect(f.store.extractCandidate({ ...input, review })).rejects.toThrow(/changed/);
+  f.write('Form.tsx', source);
+  await f.store.extractCandidate({ ...input, review });
+  const updated = f.read('Form.tsx');
+  expect(updated).toContain(
+    '<ActionButton onClick={save}>{label}</ActionButton><ActionButton>Cancel</ActionButton><button className="cta"',
+  );
+  expect(updated).toContain(
+    'function ActionButton(props: import("react").ComponentPropsWithoutRef<"button">)',
+  );
+  expect(updated).toContain('<button className="cta" style={{padding:8}} {...props} />');
+  expect((await f.undo()).success).toBe(true);
+  expect(f.read('Form.tsx')).toBe(source);
+});
+test('rejects refs and unnamed variants and preserves JSX without TypeScript syntax', async () => {
+  const f = fixture();
+  f.write(
+    'app.jsx',
+    'export const App=()=> <><span className="tag" ref={r}/><span className="tag"/><span className="tag"/></>',
+  );
+  f.write('s.css', 'a{gap:8px}');
+  const { revision } = f.store.saveTokenDraft(f.store.organizeTokens().revision, [
+    { id: 'a', level: 'primitive', name: '--space', light: 'spacing:8px' },
+  ]);
+  const { snapshot } = f.store.auditTokenDraft(revision);
+  const input = { snapshot, revision, group: 0, name: 'Tag', indices: [0, 1] };
+  await expect(f.store.extractCandidate(input)).rejects.toThrow(/attributes/);
+  const valid = { ...input, indices: [1, 2] };
+  const { review } = await f.store.extractCandidate(valid);
+  await f.store.extractCandidate({ ...valid, review });
+  expect(f.read('app.jsx')).toContain('function Tag(props)');
+  f.write(
+    'app.jsx',
+    'export const App=()=> <><span style={{color:"red",gap:8,padding:4}}/><span style={{color:"blue",gap:8,padding:4}}/></>',
+  );
+  const current = f.store.organizeTokens();
+  await expect(
+    f.store.extractCandidate({
+      ...input,
+      revision: current.revision,
+      snapshot: f.store.auditTokenDraft(current.revision).snapshot,
+    }),
+  ).rejects.toThrow(/identical/);
+});
+
+test('extracts named numeric variants, preserving handlers, repeated values and review identity', async () => {
+  const f = fixture();
+  const code =
+    'export function Buttons({save}:Props){return <><button className="cta" style={{padding:8,gap:4}} onClick={save}>Save</button><button className="cta" style={{padding:16,gap:4}} disabled>Next</button><button className="cta" style={{padding:8,gap:4}} /></>}';
+  f.write('Buttons.tsx', code);
+  const { revision } = f.store.saveTokenDraft(f.store.organizeTokens().revision, [
+    { id: 'p', name: '--space', level: 'primitive', light: 'spacing:8px' },
+  ]);
+  const { components, snapshot } = f.store.auditTokenDraft(revision);
+  const group = components.findIndex((c) => c.variantIndex === 1);
+  const input = {
+    revision,
+    snapshot,
+    group,
+    indices: [1, 2, 0],
+    name: 'Button',
+    variants: { prop: 'size' as const, labels: ['lg', 'sm'] },
+  };
+  for (const labels of [['lg', 'lg'], ['x'], ['bad"', 'ok']])
+    await expect(
+      f.store.extractCandidate({ ...input, variants: { prop: 'size', labels } }),
+    ).rejects.toThrow(/distinct/);
+  await expect(f.store.extractCandidate({ ...input, indices: [0, 2] })).rejects.toThrow(/distinct/);
+  const { review } = await f.store.extractCandidate(input);
+  expect(f.read('Buttons.tsx')).toBe(code);
+  await expect(
+    f.store.extractCandidate({
+      ...input,
+      review,
+      variants: { prop: 'variant', labels: ['lg', 'sm'] },
+    }),
+  ).rejects.toThrow(/Review again/);
+  await f.store.extractCandidate({ ...input, review });
+  const result = f.read('Buttons.tsx');
+  expect(result).toContain(
+    '<Button size="sm" onClick={save}>Save</Button><Button size="lg" disabled>Next</Button><Button size="sm" />',
+  );
+  expect(result).toContain('size: "lg" | "sm"');
+  expect(result).toContain('"lg": 16,');
+  expect(result).toContain('"sm": 8,');
+  expect(result).toContain('padding:variants[size],gap:4');
+  expect((await f.undo()).success).toBe(true);
+  expect(f.read('Buttons.tsx')).toBe(code);
+});
+test('class variants keep JSX syntax, reject conflicting props and preserve decoded strings', async () => {
+  const f = fixture();
+  f.write(
+    'Card.jsx',
+    'export const Cards=()=> <><div className="a&amp;b" style={{padding:8,gap:4}} tone="alert"/><div className="c" style={{padding:8,gap:4}} /></>',
+  );
+  const { revision } = f.store.saveTokenDraft(f.store.organizeTokens().revision, [
+    { id: 'p', name: '--space', level: 'primitive', light: 'spacing:8px' },
+  ]);
+  const { snapshot } = f.store.auditTokenDraft(revision);
+  const input = {
+    revision,
+    snapshot,
+    group: 0,
+    indices: [0, 1],
+    name: 'Card',
+    variants: { prop: 'variant' as const, labels: ['compact', 'regular'] },
+  };
+  await expect(
+    f.store.extractCandidate({ ...input, variants: { ...input.variants, prop: 'tone' } }),
+  ).rejects.toThrow(/already in use/);
+  const { review } = await f.store.extractCandidate(input);
+  await f.store.extractCandidate({ ...input, review });
+  const code = f.read('Card.jsx');
+  expect(code).toContain('function Card({ variant, ...props })');
+  expect(code).toContain('className={variants[variant]}');
+  expect(code).toContain('"compact": "a&b"');
+  expect(code).not.toContain('as const');
+});
+
+test('dashboard records only changed complete metrics and persists across restart and source undo', async () => {
+  const f = fixture();
+  const css = '.card {padding:8px}';
+  f.write('card.css', css);
+  expect(f.store.tokenDashboard().history).toEqual([]);
+  const initial = f.store.tokenDashboard(true);
+  expect(initial.history).toMatchObject([
+    { tokens: 0, covered: null, findings: null, total: 1, variables: 0 },
+  ]);
+  expect(f.store.tokenDashboard(true).history).toEqual(initial.history);
+  const draft = [{ id: 'p', name: '--inset', level: 'primitive' as const, light: 'spacing:8px' }];
+  const proposal = f.store.saveTokenDraft(initial.organizer.revision, draft, true);
+  expect(f.store.tokenDashboard(true).history).toEqual(initial.history);
+  const { revision } = f.store.saveTokenDraft(proposal.revision, draft);
+  const saved = f.store.tokenDashboard(true);
+  expect(saved.history[1]).toMatchObject({
+    health: 50,
+    tokens: 1,
+    covered: 0,
+    findings: 1,
+    total: 1,
+  });
+  expect(saved.organizer.revision).toBe(revision);
+  expect(f.restart().tokenDashboard().history).toEqual(saved.history);
+  const { snapshot } = f.store.scanTokenMigration(revision);
+  const input = {
+    revision,
+    snapshot,
+    destination: 'card.css',
+    choices: [[0, 0] as [number, number]],
+  };
+  const { review } = await f.store.migrateDraft(input);
+  await f.store.migrateDraft({ ...input, review });
+  const migrated = f.store.tokenDashboard(true);
+  expect(migrated.history[2]).toMatchObject({
+    health: 100,
+    tokens: 1,
+    covered: 1,
+    total: 1,
+    variables: 1,
+    findings: 0,
+  });
+  expect((await f.undo()).success).toBe(true);
+  const restored = f.store.tokenDashboard(true);
+  expect(restored.history).toHaveLength(4);
+  expect(restored.history[3]).toMatchObject({ tokens: 1, covered: 0, total: 1, findings: 1 });
+  expect(f.read('card.css')).toBe(css);
+  expect(JSON.stringify(restored.history)).not.toContain('card.css');
+  f.write('card.css', '.card {padding:9px}');
+  expect(f.store.tokenDashboard(true).history).toEqual(restored.history);
+  f.write('card.css', css);
+  f.write('bad.css', 'a{');
+  expect(f.store.tokenDashboard(true).history).toEqual(restored.history);
+  expect(fixture().store.tokenDashboard().history).toEqual([]);
+});
+test('history retains the newest 100 samples without blocking the dashboard when locked', () => {
+  const f = fixture();
+  for (let i = 0; i < 102; i++) {
+    f.write('s.css', '.a{' + 'margin:1px;'.repeat(i + 1) + '}');
+    f.store.tokenDashboard(true);
+  }
+  const entries = f.store.tokenDashboard().history;
+  expect(entries).toHaveLength(100);
+  expect(entries[0].total).toBe(3);
+  expect(entries[99].total).toBe(102);
+  f.write('.tenaoshi-annotations.json.lock', String(process.pid));
+  f.write('s.css', '.other{margin:2px}');
+  const result = f.store.tokenDashboard(true);
+  expect(result.historyError).toBe(true);
+  expect(result.history).toEqual(entries);
+  expect(result.summary.usage.total).toBe(1);
+});
+
+test('reviews two axes as a reusable sibling, inserts with explicit props and undoes both edits', async () => {
+  const f = fixture();
+  const code =
+    '"use client";\nexport const Demo=()=> <>' +
+    ['red', 'blue']
+      .flatMap((c) =>
+        [8, 16].map(
+          (x) => '<button style={{color:"' + c + '",padding:' + x + ',gap:4}}>Go</button>',
+        ),
+      )
+      .join('') +
+    '</>';
+  f.write('Demo.tsx', code);
+  const { revision } = f.store.saveTokenDraft(f.store.organizeTokens().revision, [
+    { id: 'a', name: '--inset', level: 'primitive', light: 'spacing:8px' },
+  ]);
+  const { components, snapshot } = f.store.auditTokenDraft(revision);
+  const input = {
+    revision,
+    snapshot,
+    group: components.findIndex((c) => c.secondIndex === 1),
+    indices: [0, 1, 2, 3],
+    name: 'Choice',
+    separate: true,
+    variants: { prop: 'tone' as const, labels: ['danger', 'info'] },
+    second: { prop: 'size' as const, labels: ['sm', 'lg'] },
+  };
+  await expect(f.store.extractCandidate({ ...input, second: input.variants })).rejects.toThrow(
+    /distinct/,
+  );
+  await expect(f.store.extractCandidate({ ...input, second: undefined })).rejects.toThrow(
+    /identical/,
+  );
+  const { files, review } = await f.store.extractCandidate(input);
+  expect(files).toHaveLength(2);
+  expect(() => f.read('Choice.tsx')).toThrow();
+  f.write('Choice.tsx', '// existing');
+  await expect(f.store.extractCandidate({ ...input, review })).rejects.toThrow();
+  expect(f.read('Choice.tsx')).toBe('// existing');
+  rmSync(join(f.root, 'Choice.tsx'));
+  await f.store.extractCandidate({ ...input, review });
+  expect(f.read('Demo.tsx')).toContain('"use client";\nimport { Choice } from "./Choice";');
+  expect(f.read('Demo.tsx')).toContain('<Choice tone="info" size="lg">Go</Choice>');
+  expect(f.read('Choice.tsx')).toContain('color:variants[tone],padding:options[size],gap:4');
+  const paths = new ProjectPaths(f.root);
+  const choice = componentLibrary(paths, 'Page.tsx').components.find((c) => c.name === 'Choice')!;
+  expect(choice.reason).toBeUndefined();
+  const added = insertComponent(paths, 'Page.tsx', '<main/>', { line: 1, column: 1 }, choice);
+  expect(added.content).toContain('<Choice tone="danger" size="sm" />');
+  expect((await f.undo()).success).toBe(true);
+  expect(f.read('Demo.tsx')).toBe(code);
+  expect(f.read('Choice.tsx')).toBe('');
+});
+
+test('dashboard compares only an explicit project baseline and retains history on invalid data', () => {
+  const f = fixture();
+  f.write('a.css', '.a{padding:8px}');
+  f.store.saveTokenDraft(f.store.organizeTokens().revision, [
+    { id: 's', name: '--space', level: 'primitive', light: 'spacing:8px' },
+  ]);
+  const first = f.store.tokenDashboard(true);
+  expect(first.drift).toBeNull();
+  f.write('token-baseline.json', JSON.stringify(first.summary.audit!.baseline));
+  f.write('a.css', '.a{padding:8px;gap:11px}');
+  const next = f.store.tokenDashboard(true);
+  expect(next.drift).toMatchObject({ added: [{ property: 'gap' }], unchanged: 1, regressed: true });
+  f.write('token-baseline.json', '{}');
+  expect(f.store.tokenDashboard(true)).toMatchObject({
+    baselineError: true,
+    history: next.history,
+    drift: null,
+  });
+});
+
+test('setup survives restart and opens export and migration without touching sources', () => {
+  const f = fixture();
+  const css = '.a{gap:8px;color:#888;background:white}.b{gap:8px}';
+  f.write('app.css', css);
+  const initial = f.store.organizeTokens();
+  const tokens = buildTheme(initial.plan, suggestTokenDraft(initial.plan), '#365acf');
+  const { revision } = f.store.saveTokenDraft(initial.revision, tokens);
+  const reopened = f.restart();
+  expect(reopened.organizeTokens().draft).toEqual(tokens);
+  expect(reopened.tokenDashboard().summary.accessibility.findings).toHaveLength(1);
+  expect(reopened.exportTokenDraft(revision, 'css').files[0].content).toContain(
+    '--brand-action: #365acf',
+  );
+  expect(reopened.scanTokenMigration(revision).sites.length).toBeGreaterThanOrEqual(2);
+  expect(f.read('app.css')).toBe(css);
+});
+
+test('saved governance participates in revision checks, audit and export after restart', () => {
+  const f = fixture();
+  const css = ':root{--old:red;--new:blue}.x{color:var(--old)}';
+  f.write('theme.css', css);
+  const tokens = [
+    { id: 'old', name: '--old', level: 'primitive' as const, light: 'color:#ff0000' },
+    { id: 'next', name: '--new', level: 'primitive' as const, light: 'color:#0000ff' },
+  ];
+  const before = f.store.saveTokenDraft(f.store.organizeTokens().revision, tokens);
+  const policy = {
+    naming: 'kebab-case' as const,
+    deprecated: { '--old': '--new' },
+    exceptions: [],
+  };
+  const { revision } = f.store.saveTokenDraft(before.revision, tokens, false, policy);
+  expect(revision).not.toBe(before.revision);
+  const store = f.restart();
+  expect(store.organizeTokens()).toMatchObject({ revision, policy });
+  expect(store.auditTokenDraft(revision).governance?.violations).toMatchObject([
+    { issue: 'deprecated', token: '--old' },
+  ]);
+  expect(JSON.parse(store.exportTokenDraft(revision, 'audit').files[0].content).policy).toEqual(
+    policy,
+  );
+  expect(() => store.saveTokenDraft(before.revision, tokens, false, null)).toThrow(/changed/);
+  expect(() => store.saveTokenDraft(revision, [tokens[0]])).toThrow(/policy/);
+  expect(store.organizeTokens().revision).toBe(revision);
+  store.saveTokenDraft(revision, tokens, false, null);
+  expect(store.organizeTokens().policy).toBeNull();
+  expect(f.read('theme.css')).toBe(css);
+});
+
+test('all brands survive restart and participate in revision checks while CSS uses the active draft', () => {
+  const f = fixture();
+  const first = f.store.organizeTokens();
+  const tokens = buildTheme(first.plan, [], '#365acf');
+  const brands = {
+    active: 'Primary',
+    others: [{ name: 'Ocean', tokens: buildTheme(first.plan, [], '#00aabb'), policy: null }],
+  };
+  const saved = f.store.saveTokenDraft(first.revision, tokens, false, null, brands);
+  const store = f.restart();
+  expect(store.organizeTokens()).toMatchObject({ brands, revision: saved.revision });
+  const css = store.exportTokenDraft(saved.revision, 'css').files[0].content;
+  expect(css).toContain('#365acf');
+  expect(css).not.toContain('#00aabb');
+  const site = store.exportTokenDraft(saved.revision, 'site').files[0].content;
+  expect(site).toContain('Primary');
+  expect(site).not.toContain('#00aabb');
+  const renamed = { ...brands, active: 'Base' };
+  const next = store.saveTokenDraft(saved.revision, tokens, false, null, renamed);
+  expect(next.revision).not.toBe(saved.revision);
+  expect(() => store.saveTokenDraft(saved.revision, tokens)).toThrow(/changed/);
+  expect(() =>
+    store.saveTokenDraft(next.revision, tokens, false, null, { ...brands, active: 'Ocean' }),
+  ).toThrow(/Duplicate/);
+  store.saveTokenDraft(next.revision, tokens);
+  expect(f.restart().organizeTokens().brands).toEqual(renamed);
+});
+
+test('saved versions survive restart, reject outdated heads and retain the newest 50', () => {
+  const f = fixture();
+  const first = f.store.organizeTokens();
+  const tokens = buildTheme(first.plan, [], '#365acf');
+  const { revision } = f.store.saveTokenDraft(first.revision, tokens);
+  expect(() => f.store.saveTokenVersion(first.revision, '1.0.0', null)).toThrow();
+  f.store.saveTokenVersion(revision, '1.0.0', null);
+  expect(() => f.store.saveTokenVersion(revision, '1.0.1', null)).toThrow();
+  expect(() => f.store.saveTokenVersion(revision, '1.0.0', '1.0.0')).toThrow();
+  for (let i = 1; i <= 50; i++) f.store.saveTokenVersion(revision, '1.0.' + i, '1.0.' + (i - 1));
+  const restored = f.restart().organizeTokens();
+  expect(restored.versions).toHaveLength(50);
+  expect(restored.versions[0].version).toBe('1.0.1');
+  expect(restored.versions.at(-1)).toMatchObject({ version: '1.0.50', project: { tokens } });
+  expect(restored.revision).toBe(revision);
+});
+
+test('component adoption records independent changes, preserves unavailable samples and survives restart', () => {
+  const f = fixture();
+  const use = '<Button/>';
+  const candidate = '<button className="cta"/>';
+  f.write('Button.tsx', 'export const Button=()=> <button className="cta"/>');
+  const refresh = (body: string) => {
+    f.write('Page.tsx', 'import {Button} from "./Button"; const Page=()=> <>' + body + '</>');
+    return f.store.tokenDashboard(true).history;
+  };
+  expect(refresh(candidate)[0].adoption).toEqual({ uses: 0, candidates: 1 });
+  expect(refresh(use + candidate)[1].adoption).toEqual({ uses: 1, candidates: 1 });
+  expect(refresh(use + candidate)).toHaveLength(2);
+  expect(refresh(use)[2].adoption).toEqual({ uses: 1, candidates: 0 });
+  expect(refresh(use + use)[3].adoption).toEqual({ uses: 2, candidates: 0 });
+  const history = refresh('');
+  expect(history[4].adoption).toBeNull();
+  expect(JSON.stringify(history)).not.toContain('Button');
+  expect(f.restart().tokenDashboard().history).toEqual(history);
 });

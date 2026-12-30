@@ -1205,6 +1205,12 @@ async function runAcceptance() {
   await board.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center' }));
   const outgoing = [];
   const inspect = (request) => {
+    // The inspector rechecks the selected class on viewport changes.
+    if (
+      request.url().endsWith('/__tenaoshi/api/annotations') &&
+      request.postData() === JSON.stringify({ action: 'scan-class', name: 'chip' })
+    )
+      return;
     if (request.method() === 'POST' || request.url().includes('/__tenaoshi/mcp'))
       outgoing.push(request.url());
   };
@@ -1239,7 +1245,18 @@ async function runAcceptance() {
   diagnostics.step('board and selection downloads');
   const rounds = Number(process.env.TENAOSHI_CAPTURE_ROUNDS ?? 1);
   assert.ok(Number.isSafeInteger(rounds) && rounds >= 1 && rounds <= 20);
-  for (const target of Array.from({ length: rounds }, () => ['board', 'selection']).flat()) {
+  let keptBaseline = false;
+  for (const capture of [
+    ...Array.from({ length: rounds }, () => ['board', 'selection']).flat(),
+    'board',
+    'mobile',
+  ]) {
+    const target = capture === 'mobile' ? 'board' : capture;
+    if (capture === 'mobile') {
+      await viewport('iPhone 14');
+      assert.deepEqual(await dimensions(), [390, 844]);
+      await board.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center' }));
+    }
     // Headless Chromium can skip video frames when only the editor chrome
     // repaints outside the crop. Keep pixels inside both crops changing
     // until the real capture completes, without moving the selection.
@@ -1302,7 +1319,8 @@ async function runAcceptance() {
         const w = data.readUInt32BE(16),
           h = data.readUInt32BE(20);
         assert.ok((await dialog.getByRole('heading').innerText()).includes(w + ' × ' + h));
-        const expected = target === 'board' ? 1440 / 1024 : 180 / 50;
+        const expected =
+          capture === 'mobile' ? 390 / 844 : target === 'board' ? 1440 / 1024 : 180 / 50;
         assert.ok(Math.abs(w / h - expected) < 0.15);
         const blue = await dialog.locator('img').evaluate((img) => {
           const canvas = document.createElement('canvas');
@@ -1333,12 +1351,38 @@ async function runAcceptance() {
         );
       }
     }
+    if (target === 'selection') {
+      assert.equal(await dialog.locator('.board-regression').count(), 0);
+    } else if (capture === 'mobile') {
+      assert.equal(await dialog.getByRole('img', { name: 'Pixel differences' }).count(), 0);
+      await dialog.getByRole('button', { name: 'Keep as baseline' }).click();
+      await dialog.getByText('Board baselines · 2').click();
+      await dialog.getByText(/Last comparison ·/).waitFor();
+      await dialog.getByText('Awaiting comparison').waitFor();
+      await dialog.getByRole('button', { name: 'Clear baseline' }).click();
+      await dialog.getByText('Board baselines · 1').waitFor();
+      await dialog.getByRole('button', { name: 'Keep as baseline' }).click();
+      await dialog.getByRole('button', { name: 'Clear all baselines' }).click();
+      assert.equal(await dialog.getByText(/Board baselines/).count(), 0);
+      console.log('PASS: mobile and desktop baselines with independent comparison results');
+    } else if (!keptBaseline) {
+      await dialog.getByRole('button', { name: 'Keep as baseline' }).click();
+      await dialog.getByText(/Baseline kept in this tab/).waitFor();
+      keptBaseline = true;
+    } else {
+      await dialog.getByText(/Changed pixels ·/).waitFor();
+      await dialog.getByRole('img', { name: 'Pixel differences' }).waitFor();
+      await dialog.getByRole('button', { name: 'Clear baseline' }).waitFor();
+      console.log('PASS: local board baseline and automatic pixel comparison');
+    }
     await dialog.getByRole('button', { name: 'Close' }).click();
   }
   await timing.evaluate((t) => t.restore());
   await timing.dispose();
   page.off('request', inspect);
   assert.deepEqual(outgoing, []);
+  await viewport('Desktop');
+  await select('Static child');
   const originalCrop = await page.evaluateHandle(() => window.CropTarget);
   await page.evaluate(() => {
     window.CropTarget = undefined;

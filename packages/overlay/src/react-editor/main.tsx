@@ -38,6 +38,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useReducer,
   useSyncExternalStore,
   type CSSProperties,
   type Ref,
@@ -57,6 +58,7 @@ import { WorkspaceLayoutPicker } from './workspace-layout-picker.js';
 import { WhatsNew } from './whats-new.js';
 import { MenuGroup, MenuItem, PreviewPresses, ToolbarMenu } from './toolbar-menu.js';
 import { useFirstEditGuide } from './first-edit-guide.js';
+import { boardCaptureKey, boardExtent, updateBaselines } from './board-regression.js';
 import { LocalExport } from './local-export.js';
 import { captureBoard } from './preview-sharing.js';
 import { ProjectHealth } from './project-health.js';
@@ -566,10 +568,18 @@ function useBoardExport(
   scene: React.RefObject<HTMLDivElement | null>,
   width: number,
   height: number,
+  board: string,
+  boardName: string,
 ) {
+  const [baselines, dispatchBoard] = useReducer(updateBaselines, []);
   const [exporting, setExporting] = useState(false);
   const exportDialog = useRef<HTMLDialogElement>(null);
-  const [image, setImage] = useState<{ url: string; target: string }>();
+  const [image, setImage] = useState<{
+    url: string;
+    target: string;
+    boardKey?: string;
+    boardLabel?: string;
+  }>();
 
   const [exportError, setExportError] = useState('');
   async function savePng(selected: boolean) {
@@ -609,8 +619,8 @@ function useBoardExport(
         current.previewPath !== snapshot.previewPath ||
         current.previewSuffix !== snapshot.previewSuffix ||
         el !== frame.current ||
-        bounds.width !== box.width ||
-        bounds.height !== box.height ||
+        boardExtent(bounds.width) !== boardExtent(box.width) ||
+        boardExtent(bounds.height) !== boardExtent(box.height) ||
         (selected &&
           (current.selectedIds.length !== 1 ||
             current.selection?.instanceId !== snapshot.selection?.instanceId ||
@@ -619,7 +629,29 @@ function useBoardExport(
         el.clientHeight !== height
       )
         throw new Error('Preview changed. Capture again.');
-      setImage({ url, target: selected ? 'Selection' : 'Board' });
+      setImage({
+        url,
+        target: selected ? 'Selection' : 'Board',
+        boardLabel: selected
+          ? undefined
+          : [
+              boardName,
+              current.previewPath + (current.previewSuffix ?? ''),
+              width + ' × ' + height,
+              Math.round((bounds.width / width) * 100) + '%',
+            ].join(' · '),
+        boardKey: selected
+          ? undefined
+          : boardCaptureKey({
+              board,
+              path: current.previewPath,
+              suffix: current.previewSuffix,
+              width,
+              height,
+              displayWidth: bounds.width,
+              displayHeight: bounds.height,
+            }),
+      });
     } catch (e) {
       setExportError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -629,7 +661,16 @@ function useBoardExport(
       exportDialog.current?.showModal();
     }
   }
-  return { exportDialog, image, setImage, exportError, exporting, savePng };
+  return {
+    baselines,
+    dispatchBoard,
+    exportDialog,
+    image,
+    setImage,
+    exportError,
+    exporting,
+    savePng,
+  };
 }
 
 function useCanvas({
@@ -797,7 +838,23 @@ function useCanvas({
     setWidthError(false);
   }
 
-  const boardExport = useBoardExport(editor, snapshot, frame, scene, width, height);
+  const boardExport = useBoardExport(
+    editor,
+    snapshot,
+    frame,
+    scene,
+    width,
+    height,
+    JSON.stringify([
+      sizing.activeValue,
+      sizing.activePage?.path,
+      sizing.activePage?.scheme,
+      sizing.rotated,
+    ]),
+    sizing.activePage
+      ? [Number(sizing.activeValue) + 1, sizing.activePage.scheme].filter(Boolean).join(' · ')
+      : sizing.activeValue,
+  );
   const busy = snapshot.saving || snapshot.hasDraft || boardExport.exporting || !!snapshot.direct;
   useImperativeHandle(ref, () => ({
     openPage(path) {
@@ -1102,7 +1159,12 @@ function CanvasControls({ model }: { model: CanvasModel }) {
         onClose={() => setImage(undefined)}
       >
         {image ? (
-          <LocalExport {...image} close={() => exportDialog.current?.close()} />
+          <LocalExport
+            {...image}
+            baselines={model.baselines}
+            dispatchBoard={model.dispatchBoard}
+            close={() => exportDialog.current?.close()}
+          />
         ) : (
           <header>
             <p role="alert">{detailError(exportError)}</p>

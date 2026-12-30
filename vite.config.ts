@@ -10,6 +10,7 @@ const packages = [
   'core',
   'ast-writer',
   'server',
+  'token-discovery',
   'overlay',
   'babel-plugin',
   'vite-plugin',

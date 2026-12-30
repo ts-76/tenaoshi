@@ -109,7 +109,7 @@ const __dirname = __dirnameFunc(__filename);
 // which list more than the package.json files do), so each level compiles in parallel.
 
 const buildLevels = [
-  ['core', 'babel-plugin'],
+  ['core', 'babel-plugin', 'token-discovery'],
   ['ast-writer', 'adapters/vue', 'adapters/svelte', 'adapters/astro', 'overlay'],
   ['server'],
   ['vite-plugin'],

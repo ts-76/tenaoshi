@@ -1,0 +1,20 @@
+export const migrationPlannerJapanese = {
+  'Restore migration plan': '移行計画を復元',
+  'Restored migration plan': '移行計画を復元しました',
+  'Invalid migration plan.': '移行計画の JSON を確認してください。',
+  'New tasks': '追加',
+  'Changed tasks': '変更',
+  'Resolved tasks': '解消',
+  'Unverified tasks': '未確認',
+  'Migration plan': '移行計画',
+  'Download migration plan': '移行計画をダウンロード',
+  'Reviewed · {0}/{1}': '確認済み · {0}/{1}',
+  'Replace deprecated component': '非推奨の部品を置き換える',
+  'Review token coverage': 'トークン適用状況を確認する',
+  'Organize literal values': '直接指定の値を整理する',
+  'Review consolidation': '統合を検討する',
+  'Uncovered values · {0}': '未適用の値 · {0}',
+  'No migration tasks.': '移行タスクはありません。',
+  'Check component rules to build a plan.':
+    '移行計画を作成するには、コンポーネントのルールを確認してください。',
+};

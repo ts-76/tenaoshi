@@ -1,0 +1,107 @@
+.token-analysis {
+  overflow-wrap: anywhere;
+}
+.analysis-usage {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 14px;
+}
+.analysis-usage progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--color-accent);
+}
+.analysis-usage span,
+.token-analysis small {
+  display: block;
+  color: var(--editor-muted);
+}
+.analysis-sections,
+.analysis-row,
+.analysis-highlight {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.analysis-highlight {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.analysis-sections {
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.token-analysis button {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  padding: 6px 9px;
+  border: 1px solid var(--editor-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.token-analysis button[aria-pressed='true'] {
+  border-color: var(--color-accent);
+  background: var(--editor-hover);
+}
+.token-analysis button:hover,
+.token-analysis summary:hover {
+  background: var(--editor-hover);
+}
+.analysis-group {
+  border-inline-start: 3px solid var(--editor-border);
+  margin: 8px 0;
+  padding-inline-start: 6px;
+}
+.analysis-group:has(.analysis-row + .analysis-row) {
+  border-color: var(--color-accent);
+}
+.analysis-row {
+  border-bottom: 1px solid var(--editor-border);
+  align-items: baseline;
+}
+.analysis-row details {
+  flex: 1;
+  min-width: 0;
+}
+.token-analysis summary {
+  cursor: pointer;
+  padding: 10px 4px;
+}
+.token-analysis details p {
+  margin: 0 0 10px 20px;
+}
+.token-analysis .token-swatch,
+.token-analysis i {
+  display: inline-block;
+  vertical-align: middle;
+}
+.token-analysis i {
+  background: var(--color-accent);
+  height: 8px;
+}
+.token-dialog:has(.analysis-highlight) {
+  margin: 12px 12px auto auto;
+  width: min(360px, calc(100% - 24px));
+}
+.token-dialog:has(.analysis-highlight)::backdrop {
+  background: transparent;
+}
+
+.extract-group {
+  border: none;
+  padding: 0;
+  min-width: 0;
+  margin: 0;
+}
+.extract-group label:has(input[type='checkbox']) {
+  display: flex;
+  align-items: center;
+}
+.extract-group input[type='checkbox'] {
+  width: auto;
+}
+.extract-group button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

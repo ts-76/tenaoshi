@@ -261,3 +261,11 @@ test.each([
     expect(readFileSync(join(root, 'App.tsx'), 'utf8').includes('<Card />')).toBe(apply);
   }
 });
+
+test('leaves unknown props unavailable on wrappers that read props before spreading', () => {
+  const { insert } = setup(
+    app,
+    'export function Card(props){return <div className={props.user.name} {...props} />}',
+  );
+  expect(insert).toThrow(/unknown props/);
+});

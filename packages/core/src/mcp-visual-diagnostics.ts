@@ -1,5 +1,8 @@
 // Serialized into the preview bridge. Keep all runtime dependencies inside this function.
-export function measureSelectionVisuals(element: Element) {
+export function measureSelectionVisuals(
+  element: Element,
+  audit?: { pixel: CanvasRenderingContext2D | null },
+) {
   const styles = getComputedStyle(element);
   const rect = element.getBoundingClientRect();
   const visible = rect.width > 0 && rect.height > 0 && styles.visibility === 'visible';
@@ -7,14 +10,18 @@ export function measureSelectionVisuals(element: Element) {
   function contrast() {
     if (
       !visible ||
-      !Array.from(element.childNodes).some(
-        (node) => node.nodeType === Node.TEXT_NODE && node.nodeValue?.trim(),
-      )
+      (!audit &&
+        !Array.from(element.childNodes).some(
+          (node) => node.nodeType === Node.TEXT_NODE && node.nodeValue?.trim(),
+        ))
     )
       return null;
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 1;
-    const context = canvas.getContext('2d', { willReadFrequently: true });
+    let context = audit?.pixel;
+    if (!audit) {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      context = canvas.getContext('2d', { willReadFrequently: true });
+    }
     if (!context) return null;
     const pixel = context;
     function luminance(value: string) {
@@ -106,9 +113,13 @@ export function measureSelectionVisuals(element: Element) {
 
   return {
     contrastRatio: contrast(),
-    overflowX: visibleScrollOverflow(element.clientWidth, element.scrollWidth, styles.overflowX),
-    overflowY: visibleScrollOverflow(element.clientHeight, element.scrollHeight, styles.overflowY),
-    siblingOverlapArea: overlap(),
+    overflowX: audit
+      ? null
+      : visibleScrollOverflow(element.clientWidth, element.scrollWidth, styles.overflowX),
+    overflowY: audit
+      ? null
+      : visibleScrollOverflow(element.clientHeight, element.scrollHeight, styles.overflowY),
+    siblingOverlapArea: audit ? null : overlap(),
   };
 }
 
