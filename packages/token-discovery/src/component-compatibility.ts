@@ -99,7 +99,8 @@ export function componentSnapshot(catalog: ComponentCatalog): ComponentSnapshot 
           ? []
           : null;
     props?.sort((a, b) => a.name.localeCompare(b.name));
-    components.push({ file: doc.file, component: doc.exportName, props });
+    for (const component of [doc.exportName, ...(doc.exportAliases ?? [])])
+      components.push({ file: doc.file, component, props });
   }
   components.sort((a, b) => key(a).localeCompare(key(b)));
   return validateComponentSnapshot({ kind: 'tenaoshi-component-api', version: 1, components });

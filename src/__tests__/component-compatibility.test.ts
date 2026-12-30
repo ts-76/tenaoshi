@@ -101,3 +101,28 @@ test('dynamic usage does not mask a known declaration break and unknown contract
     componentCompatibility(old, scan('export function Button(p:External){return <button/>}')),
   ).toEqual({ changes: [], uncheckedProps: 1 });
 });
+
+test('tracks each public export of the same component', () => {
+  const code = 'export function Button(){return <button/>}';
+  expect(
+    compareComponentSnapshots(scan(code + ' export {Button as PrimaryButton}'), scan(code)),
+  ).toEqual([{ file: 'ui.tsx', component: 'PrimaryButton', reason: 'removed-export' }]);
+});
+test('keeps memoized components in the public API', () => {
+  const after = scan(
+    'import React from "react";export const Button=React.memo((p:{tone:string})=><button/>);',
+  );
+  expect(compareComponentSnapshots(button('tone:string'), after)).toEqual([]);
+});
+
+test('handles React memo globals and named imports while ignoring unrelated memo functions', () => {
+  const before = button('tone:string');
+  for (const source of [
+    'export const Button=React.memo((p:{tone:string})=><button/>);',
+    'import {memo as wrap} from "react";function Inner(p:{tone:string}){return <button/>}export const Button=wrap(Inner);',
+  ])
+    expect(compareComponentSnapshots(before, scan(source))).toEqual([]);
+  expect(
+    scan('import React from "other";export const Button=React.memo(()=><button/>);').components,
+  ).toEqual([]);
+});

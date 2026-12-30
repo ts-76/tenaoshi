@@ -19,6 +19,7 @@ export type ComponentDoc = Location & {
   dependencies?: { file: string; name: string; uses: number }[];
   adoption?: ComponentAdoption;
   exportName?: string;
+  exportAliases?: string[];
   forwardsChildren?: boolean;
   signature: string;
   example: string;
@@ -250,6 +251,7 @@ export function catalogWithOwners(
     for (const file of moduleFiles) files.add(file.replaceAll('\\', '/').replace(/^(?:\.\/)+/, ''));
   const docs = new Map<string, ComponentDoc>();
   const exports = new Map<string, string>();
+  const memoBindings = new Map<string, string>();
   const bodies = new Map<string, ComponentDoc[]>();
   const uses: { site: Location; name: string; from?: string }[] = [];
   let skipped = 0,
@@ -282,6 +284,42 @@ export function catalogWithOwners(
         continue;
       }
       const ast = parse(code, { sourceType: 'unambiguous', plugins: ['jsx', 'typescript'] });
+      const react = new Set<string>();
+      const memo = new Set<string>();
+      if (!ast.program.body.some((stmt) => Object.hasOwn(t.getBindingIdentifiers(stmt), 'React')))
+        react.add('React');
+      for (const stmt of ast.program.body) {
+        if (
+          !t.isImportDeclaration(stmt) ||
+          stmt.source.value !== 'react' ||
+          stmt.importKind === 'type'
+        )
+          continue;
+        for (const spec of stmt.specifiers) {
+          if (t.isImportDefaultSpecifier(spec) || t.isImportNamespaceSpecifier(spec))
+            react.add(spec.local.name);
+          if (
+            t.isImportSpecifier(spec) &&
+            spec.importKind !== 'type' &&
+            t.isIdentifier(spec.imported, { name: 'memo' })
+          )
+            memo.add(spec.local.name);
+        }
+      }
+      function unwrapMemo(node: t.Node | null | undefined) {
+        if (!t.isCallExpression(node)) return node;
+        const { callee } = node;
+        if (
+          (t.isIdentifier(callee) && memo.has(callee.name)) ||
+          (t.isMemberExpression(callee) &&
+            !callee.computed &&
+            t.isIdentifier(callee.property, { name: 'memo' }) &&
+            t.isIdentifier(callee.object) &&
+            react.has(callee.object.name))
+        )
+          return node.arguments[0];
+        return node;
+      }
       const declareApi = apiDeclarations(ast.program);
       const definitions = new WeakMap<t.Node, ComponentDoc>();
       const roots = new Map<string, ComponentDoc>();
@@ -334,7 +372,7 @@ export function catalogWithOwners(
       for (const stmt of ast.program.body) {
         const named = t.isExportNamedDeclaration(stmt),
           def = t.isExportDefaultDeclaration(stmt);
-        const node = named || def ? stmt.declaration : stmt;
+        const node = def ? unwrapMemo(stmt.declaration) : named ? stmt.declaration : stmt;
         if (
           def &&
           ((t.isFunctionDeclaration(node) && !node.id) ||
@@ -352,12 +390,18 @@ export function catalogWithOwners(
         if (t.isFunctionDeclaration(node) && node.id)
           register(node.id.name, node, def ? 'default' : named ? node.id.name : undefined);
         if (t.isVariableDeclaration(node))
-          for (const decl of node.declarations)
+          for (const decl of node.declarations) {
+            const init = unwrapMemo(decl.init);
+            if (init !== decl.init && t.isIdentifier(init) && t.isIdentifier(decl.id)) {
+              memoBindings.set(key(file, decl.id.name), init.name);
+              if (named) exports.set(key(file, decl.id.name), decl.id.name);
+            }
             if (
               t.isIdentifier(decl.id) &&
-              (t.isArrowFunctionExpression(decl.init) || t.isFunctionExpression(decl.init))
+              (t.isArrowFunctionExpression(init) || t.isFunctionExpression(init))
             )
-              register(decl.id.name, decl.init, named ? decl.id.name : undefined);
+              register(decl.id.name, init, named ? decl.id.name : undefined);
+          }
         if (def && t.isIdentifier(node)) exports.set(key(file, 'default'), node.name);
         if (named && !stmt.source && stmt.exportKind !== 'type')
           for (const s of stmt.specifiers)
@@ -466,16 +510,22 @@ export function catalogWithOwners(
   }
   for (const [encoded, local] of exports) {
     const [file, exportName] = JSON.parse(encoded);
-    const doc = docs.get(key(file, local));
-    if (doc && !isTemplate(file) && (!doc.exportName || exportName === local))
+    const doc = docs.get(key(file, memoBindings.get(key(file, local)) ?? local));
+    if (!doc || isTemplate(file)) continue;
+    if (!doc.exportName) doc.exportName = exportName;
+    else if (exportName === local) {
+      (doc.exportAliases ??= []).push(doc.exportName);
       doc.exportName = exportName;
+    } else (doc.exportAliases ??= []).push(exportName);
   }
   const links = new Map<ComponentDoc, Map<ComponentDoc, number>>();
   for (const { site, name, from } of uses) {
     const file = from === undefined ? site.file : resolveImport(site.file, from, files);
     if (!file) continue;
     const local = from === undefined ? name : exports.get(key(file, name));
-    const doc = local ? docs.get(key(file, local)) : undefined;
+    const doc = local
+      ? docs.get(key(file, memoBindings.get(key(file, local)) ?? local))
+      : undefined;
     doc?.uses.push(site);
     const owner = owners.get(site);
     if (owner && doc) {
