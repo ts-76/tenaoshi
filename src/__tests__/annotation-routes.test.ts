@@ -1702,9 +1702,14 @@ test('token proposals stay separate until editor save and reject stale or invali
   expect((await f.ui({ ...save, revision: saved.revision })).status).toBe(409);
   const changed = await read();
   expect((await f.ui(output)).status).toBe(409);
-  expect((await f.ui({ ...output, revision: changed.revision })).status).toBe(409);
+  const recovered = await f.ui({ ...output, revision: changed.revision });
+  expect(recovered.status).toBe(200);
+  expect(await recovered.json()).toMatchObject({
+    files: [{ name: 'tokens.css', content: expect.stringContaining('--brand: #ff0000') }],
+  });
+  // Recovery is for the saved value only. A new selection needs an existing scan key.
   expect((await f.ui({ ...save, revision: changed.revision })).status).toBe(409);
-  expect((await read()).draft).toEqual(tokens);
+  expect((await read()).draft).toEqual([{ ...tokens[0], light: 'custom:color:#ff0000' }]);
 });
 
 test('component adoption reports comparable uses and limits MCP output to counts', async () => {
