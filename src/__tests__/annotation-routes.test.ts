@@ -2184,6 +2184,50 @@ test('review, revalidate and undo both reference migrations from the editor', as
   expect(fs.readFileSync(f.filename, 'utf8')).toBe(jsx);
 });
 
+test('the editor offers each public prop migration target and edits only its callers', async () => {
+  const f = fixture();
+  fs.writeFileSync(
+    path.join(path.dirname(f.filename), 'Button.tsx'),
+    `import {memo} from 'react';
+export function Button(props){return <button {...props}/>}
+export {Button as PrimaryButton};
+export const StaticButton = memo(Button);`,
+  );
+  const original = `import {Button, PrimaryButton as Primary, StaticButton} from './Button';
+const view=<><Button tone="a"/><Primary tone="b"/><StaticButton tone="c"/></>`;
+  fs.writeFileSync(f.filename, original);
+  await f.ui({
+    action: 'save-token-draft',
+    revision: f.store.organizeTokens().revision,
+    tokens: [{ id: 'ink', name: '--ink', level: 'primitive', light: 'custom:color:#123456' }],
+  });
+  const revision = f.store.organizeTokens().revision;
+  const { snapshot, components } = await (
+    await f.ui({ action: 'reference-options', revision })
+  ).json();
+  const targets = ['Button', 'PrimaryButton', 'StaticButton'].map((component) => ({
+    file: 'Button.tsx',
+    component,
+  }));
+  expect(components).toEqual(expect.arrayContaining(targets));
+  for (const [index, target] of targets.entries()) {
+    const input = {
+      action: 'migrate-references',
+      revision,
+      snapshot,
+      selection: { kind: 'prop', ...target, from: 'tone', to: 'intent' },
+    };
+    const preview = await (await f.ui(input)).json();
+    expect(preview.count).toBe(1);
+    expect((await f.ui({ ...input, review: preview.review })).status).toBe(200);
+    const tag = ['Button', 'Primary', 'StaticButton'][index];
+    expect(fs.readFileSync(f.filename, 'utf8')).toBe(
+      original.replace('<' + tag + ' tone=', '<' + tag + ' intent='),
+    );
+    expect((await f.service.restoreHistory('undo-' + index, f.history, 'undo')).success).toBe(true);
+  }
+});
+
 test('prop migration rechecks directory imports before apply and keeps explicit paths', async () => {
   const f = fixture();
   const root = path.dirname(f.filename);

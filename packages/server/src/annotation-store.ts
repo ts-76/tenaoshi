@@ -3,6 +3,7 @@ import { tokenHistory } from './token-draft.js';
 import {
   createVersion,
   componentSnapshot as snapshotContracts,
+  publicBindings,
   parseComponentRules,
   planDesignMigration,
   designSystemReport,
@@ -931,8 +932,10 @@ export class AnnotationStore {
   referenceOptions(revision: string) {
     const { sources, variables, snapshot } = this.referenceSources(revision);
     const catalog = componentCatalog(sources);
-    const components = catalog.components.flatMap(({ file, exportName }) =>
-      exportName && /\.[jt]sx$/i.test(file) ? [{ file, component: exportName }] : [],
+    const components = catalog.components.flatMap((doc) =>
+      /\.[jt]sx$/i.test(doc.file)
+        ? publicBindings(doc).map((component) => ({ file: doc.file, component }))
+        : [],
     );
     return { variables, snapshot, components };
   }
