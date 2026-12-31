@@ -177,6 +177,19 @@ test('changing classList before review prevents rebasing an old Solid edit', () 
   expect(f.history.getState().stack).toHaveLength(0);
 });
 
+test('Undo can reuse a class while the generated root registry still lists it', () => {
+  const f = fixture('svelte', 'class:h1={on}');
+  const root = roots.at(-1)!;
+  const op = f.append('h1-2');
+  const suggested = () => f.service.inspectStyleSources(f.file, op).suggestedClass.className;
+  expect(suggested()).toBe('h1-2');
+  const stale = JSON.stringify({ buckets: [{ elements: [{ classNames: ['h1-2'] }] }] });
+  writeFileSync(join(root, 'tenaoshi-components.json'), stale);
+  expect(suggested()).toBe('h1-2');
+  writeFileSync(join(root, 'data.json'), stale);
+  expect(suggested()).toBe('h1-3');
+});
+
 test('new global classes avoid other routes and recheck the reviewed name on apply', async () => {
   const f = fixture('jsx', 'class="text-xl"');
   const root = roots.at(-1)!;
