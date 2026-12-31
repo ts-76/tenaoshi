@@ -941,3 +941,26 @@ test.each(['astro', 'jsx'])(
     }
   },
 );
+
+test('Solid can edit the escaped literal again without touching the signal or comment', async () => {
+  const file = 'List.jsx';
+  const source =
+    "import {createSignal} from 'solid-js';const [count]=createSignal(7);export default ()=><h1>Score {/*keep*/}{count()}</h1>";
+  const f = project(file, source);
+  const edit = (value: string, renderedText: string) =>
+    f.op(file, '<h1', { type: 'text', wholeLiteral: true, value, renderedText });
+  const first = edit('A & B', 'Score 7');
+  expect((await f.service.execute('first', [first])).success).toBe(true);
+  const escaped = f.read();
+  expect(escaped).toMatch(/<h1>\{['"]A & B['"]\} \{\/\*keep\*\/\}\{count\(\)\}/);
+  const second = edit('Total', 'A & B 7');
+  expect(f.service.inspectStyleSources(file, second).capabilities).toMatchObject({
+    literalText: 'A & B',
+    literalEdge: 'start',
+    mixedText: true,
+  });
+  expect((await f.service.execute('second', [second])).success).toBe(true);
+  expect(f.read()).toBe(escaped.replace('A & B', 'Total'));
+  expect((await f.service.restoreHistory('undo', f.history, 'undo')).success).toBe(true);
+  expect(f.read()).toBe(escaped);
+});
