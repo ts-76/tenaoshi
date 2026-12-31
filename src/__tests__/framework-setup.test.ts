@@ -109,15 +109,33 @@ test.each(['app', 'src/', '.'])(
   },
 );
 
+const kitFiles = {
+  'svelte.config.js': 'export default {kit:{adapter:adapter()}}',
+  'src/app.html':
+    '<html lang="ja"><head>%sveltekit.head%</head><body>%sveltekit.body%</body></html>',
+  'vite.config.ts':
+    "import {sveltekit} from '@sveltejs/kit/vite';export default {plugins:[sveltekit()]}",
+  'src/routes/+layout.svelte':
+    '<script>let { children } = $props();</script><div>{@render children()}</div>',
+};
+test.each(['index.js', 'index.ts'])(
+  'a SvelteKit directory hook %s blocks setup even after preview',
+  (index) => {
+    const f = fixture('@sveltejs/kit', kitFiles);
+    const plan = frameworkPlan(f.root)!;
+    const path = 'src/hooks.server/' + index;
+    const source = 'export const handle = ({event,resolve}) => resolve(event);';
+    f.write(path, source);
+    expect(setup(f.root, plan.hash).ok).toBe(false);
+    expect(setup(f.root).ok).toBe(false);
+    expect(f.read(path)).toBe(source);
+    expect(existsSync(join(f.root, 'src/hooks.server.js'))).toBe(false);
+    for (const [file, code] of Object.entries(kitFiles)) expect(f.read(file)).toBe(code);
+  },
+);
 test('SvelteKit sequences an existing hook and preserves the Svelte 5 layout', async () => {
   const f = await exercise('@sveltejs/kit', {
-    'svelte.config.js': 'export default {kit:{adapter:adapter()}}',
-    'src/app.html':
-      '<html lang="ja"><head>%sveltekit.head%</head><body>%sveltekit.body%</body></html>',
-    'vite.config.ts':
-      "import {sveltekit} from '@sveltejs/kit/vite';export default {plugins:[sveltekit()]}",
-    'src/routes/+layout.svelte':
-      '<script>let { children } = $props();</script><div>{@render children()}</div>',
+    ...kitFiles,
     'src/hooks.server.js': 'export const handle = async ({event,resolve}) => resolve(event);',
   });
   expect(f.read('src/hooks.server.js')).toContain(
