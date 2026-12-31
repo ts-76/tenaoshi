@@ -1325,22 +1325,24 @@ export class MutationService {
             'shared',
           );
           if (owner && !info.repeated && info.textEditable && !info.mixedText) {
-            try {
-              const file = path.resolve(path.dirname(canonical), owner);
-              const result = this.inspectSource(file, /\.(vue|svelte)$/, (text) => ({
-                valid: child.single(text),
-              }));
-              if (result.valid && result.file === file && file !== canonical) {
-                capabilities = blockedSource(
-                  'Only the caller’s fixed text is editable here.',
-                  'single',
-                );
-                delete capabilities.blocked.text;
-                capabilities.childDigest = result.digest;
-                capabilities.literalText = info.literalText;
+            let childDigest: string | undefined;
+            if (typeof owner === 'string') {
+              try {
+                const file = path.resolve(path.dirname(canonical), owner);
+                const result = this.inspectSource(file, /\.(vue|svelte)$/, (text) => ({
+                  valid: child.single(text),
+                }));
+                if (result.valid && result.file === file && file !== canonical)
+                  childDigest = result.digest;
+              } catch {
+                // A missing or unverifiable child must keep its caller read-only.
               }
-            } catch {
-              // A missing or unverifiable child must keep its caller read-only.
+            }
+            if (childDigest || (typeof owner === 'object' && owner.fixedText)) {
+              capabilities = blockedSource('Only the caller’s fixed text is editable here.');
+              delete capabilities.blocked.text;
+              if (childDigest) capabilities.childDigest = childDigest;
+              capabilities.literalText = info.literalText;
             }
           }
         }

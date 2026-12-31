@@ -251,9 +251,12 @@ export function transformTemplateBatch(
     }
     if (checkHTML && !checkHTML(line, column))
       throw new Error('UNSUPPORTED_OPERATION: ' + htmlRepairReason);
+    const owner = writer.slot?.owner(source, line, column);
     const verifiedText =
-      change.type === 'text' && verifiedSlot?.line === line && verifiedSlot.column === column;
-    if (writer.slot?.owner(source, line, column) !== undefined && (!verifiedText || change.row))
+      change.type === 'text' &&
+      ((typeof owner === 'object' && owner?.fixedText) ||
+        (verifiedSlot?.line === line && verifiedSlot.column === column));
+    if (owner !== undefined && (!verifiedText || change.row))
       throw new Error('UNSUPPORTED_OPERATION: Verify the default slot before editing its text.');
     if (change.row !== undefined) {
       if (!writer.row || change.type !== 'text' || !change.row || edits.length !== 1)

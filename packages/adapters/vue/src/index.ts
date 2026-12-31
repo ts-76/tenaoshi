@@ -83,17 +83,15 @@ export function vueStructurePath(code: string, offset: number) {
 }
 
 // Undefined denotes ordinary markup. Null denotes a slot boundary whose
-// render count or binding cannot be verified.
-export function vueSlotOwner(
-  code: string,
-  line: number,
-  column: number,
-): string | null | undefined {
+// render count or binding cannot be verified. Built-ins have no child file.
+type SlotOwner = string | { fixedText: true } | null | undefined;
+
+export function vueSlotOwner(code: string, line: number, column: number): SlotOwner {
   const { descriptor, errors } = parse(code);
   const { template, scriptSetup } = descriptor;
   if (!template?.ast || errors.length) return null;
   let nodes = template.ast.children;
-  let parent: string | null | undefined;
+  let parent: SlotOwner;
   let plain = true;
   while (true) {
     const node = nodes.find((child) => {
@@ -113,19 +111,23 @@ export function vueSlotOwner(
         node.props.some((p) => p.type !== 6 || p.name === 'slot') ||
         node.children.length !== 1 ||
         node.children[0].type !== 2 ||
-        descriptor.script ||
-        !scriptSetup ||
-        scriptSetup.src ||
         template.src
       )
         return null;
+      if (typeof parent === 'object') return parent;
+      if (descriptor.script || !scriptSetup || scriptSetup.src) return null;
       const binding = /^\s*import\s+([A-Z]\w*)\s+from\s*(['"])(\.\/[\w-]+\.vue)\2\s*;?\s*$/.exec(
         scriptSetup.content,
       );
       return binding?.[1] === parent ? binding[3] : null;
     }
     if (node.tagType === 1 || node.tagType === 2) {
-      parent = parent === undefined && node.tagType === 1 && !node.props.length ? node.tag : null;
+      if (parent !== undefined || node.tagType !== 1) return null;
+      if (node.tag === 'Transition' || node.tag === 'transition') {
+        if (node.children.length !== 1 || node.props.some((p) => p.type !== 6 || p.name !== 'name'))
+          return null;
+        parent = { fixedText: true };
+      } else parent = node.props.length ? null : node.tag;
     } else if (parent !== undefined) parent = null;
     plain &&= node.props.every((p) => p.type === 6);
     nodes = node.children;
