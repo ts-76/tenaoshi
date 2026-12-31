@@ -9,7 +9,7 @@ The [standalone package](../packages/token-discovery/README.md) has its own vers
 3. Confirm the actor, main SHA, version and SHA-512 in the run summary. Check the archive as described below. Approval of `npm-production` publishes the verified archive to latest. Self-review and administrator bypass must remain disabled. If main has advanced, verify a new run at the current revision.
 4. Check the registry, archive digest and provenance. After an uncertain upload, check npm first. If only verification failed, rerun only `verify-published`.
 
-Configure the package's npm trusted publisher for GitHub Actions, repository `ts-76/tenaoshi`, workflow `token-package.yml`, environment `npm-production`, direct publish only. No npm token is required in GitHub. The initial 0.1.0 release used the npm CLI and predates this workflow.
+Configure the package's npm trusted publisher for GitHub Actions, repository `ts-76/tenaoshi`, workflow `token-package.yml`, environment `npm-production`. Enable direct publishing and leave dist-tag management disabled. [npm always allows staged publishing](https://docs.npmjs.com/trusted-publishers/) for a trusted publisher. This workflow uses `npm publish` after environment approval. No npm token is required in GitHub. The initial 0.1.0 release used the npm CLI and predates this workflow.
 
 ## Verify the release archive
 
