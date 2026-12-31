@@ -1,3 +1,4 @@
+import selectorParser from 'postcss-selector-parser';
 import { parseExpression } from '@babel/parser';
 import type { StyleSources } from '@tenaoshi/core';
 import { inspectCssRule } from './css-rule-mutations.js';
@@ -24,6 +25,27 @@ export function onlyDynamicColor(expression?: string) {
   } catch {
     return false;
   }
+}
+
+// A class may be referenced by a class selector or an attribute selector,
+// including inside :is() or :not(). Other operators test the whole class
+// attribute, whose order and spacing can change when a token is toggled.
+export function usesDynamicClass(selector: string, names: string[]) {
+  const root = selectorParser().astSync(selector);
+  let matches = false;
+  root.walkClasses(({ value }) => {
+    if (names.includes(value)) matches = true;
+  });
+  root.walkAttributes(({ attribute, operator, value, insensitive }) => {
+    if (attribute.toLowerCase() !== 'class') return;
+    if (
+      operator !== '~=' ||
+      value === undefined ||
+      names.some((n) => (insensitive ? n.toLowerCase() === value.toLowerCase() : n === value))
+    )
+      matches = true;
+  });
+  return matches;
 }
 
 type ColorRef = { file: string; line: number; column: number; expectedDigest: string };

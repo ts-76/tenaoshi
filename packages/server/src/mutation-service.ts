@@ -7,7 +7,7 @@ import {
   writeTailwindMotion,
 } from './tailwind-motion.js';
 import { templateWriters } from './template-mutations.js';
-import { verifyExternalWidthRule } from './dynamic-color.js';
+import { usesDynamicClass, verifyExternalWidthRule } from './dynamic-color.js';
 import { astroSlotPage, singleAstroSlot } from '@tenaoshi/adapter-astro';
 import {
   componentFile,
@@ -1206,18 +1206,22 @@ export class MutationService {
   private inactiveConflicts(names: string[]) {
     const both = ['width', 'height'];
     const blocked = new Set<string>();
+    const candidate = (source: string) =>
+      source.includes('\\') ||
+      /\[\s*(?:[\w*-]*\|)?class\b/i.test(source) ||
+      (source.includes('[') && source.includes('/*')) ||
+      names.some((n) => source.includes('.' + n));
     const complete = this.visitAuthorFiles(
       /\.(?:css|scss|less|sass|vue|svelte|astro)$/i,
       (source, file) => {
-        if (!names.some((n) => source.includes('.' + n)) && !source.includes('\\')) return;
+        if (!candidate(source)) return;
         if (!file.endsWith('.css')) {
           if (/<style\b/i.test(source) || !componentFile.test(file))
             both.forEach((k) => blocked.add(k));
           return;
         }
         parseStylesheet(source, file).walkRules((rule) => {
-          if (!rule.selector.includes('\\') && !names.some((n) => rule.selector.includes('.' + n)))
-            return;
+          if (!candidate(rule.selector) || !usesDynamicClass(rule.selector, names)) return;
           rule.walkDecls(({ prop }) => {
             if (/^(?:all|(?:min-|max-)?(?:inline|block)-size)$/i.test(prop))
               both.forEach((k) => blocked.add(k));

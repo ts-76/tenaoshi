@@ -538,6 +538,9 @@ importers:
       postcss:
         specifier: ^8.5.34
         version: 8.5.34
+      postcss-selector-parser:
+        specifier: 6.1.6
+        version: 6.1.6
       semver:
         specifier: ^7.8.6
         version: 7.8.6
