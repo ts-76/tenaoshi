@@ -371,6 +371,15 @@ export function createStagedChanges(options: {
       affected.add(key);
     }
     const edits = [...next.values()].map((draft) => draft.edit);
+    // Apply rechecks a mixed literal against the current selection. Only one
+    // distinct target can meet that condition, even across different files.
+    if (
+      edits.filter(({ change }) => change.type === 'text' && change.renderedText !== undefined)
+        .length > 1
+    )
+      throw new Error(
+        'Select the first layer and apply its fixed text before editing another layer.',
+      );
     if (edits.length > MAX_STAGED_OPERATIONS) {
       throw new Error(
         `Review up to ${MAX_STAGED_OPERATIONS} staged edits before making more changes.`,

@@ -18,6 +18,8 @@ export const japanese: Readonly<Record<string, string>> = {
     'この要素は複数の行で共有されます。データまたは共通テンプレートをソースで編集してください。',
   'Choose explicitly closed static elements in one template. Edit components, bindings and control flow in source.':
     '同じテンプレート内で終了タグがある静的な要素を選択してください。コンポーネント、バインド、制御構文はソースで編集してください。',
+  'Select the first layer and apply its fixed text before editing another layer.':
+    '最初のレイヤーを選び直して固定文言を適用してから、別のレイヤーを編集してください。',
   'Edit the fixed text in Properties.': 'プロパティで固定テキストを編集してください。',
   'Select one literal text segment.': '固定テキストをひとつ選択してください。',
   'Review the current draft before editing another component rule or its markup.':

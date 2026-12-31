@@ -410,7 +410,7 @@ function TextRow(context: FieldContext) {
       )}
       {error && (
         <p role="alert" className="field-error">
-          {error}
+          {t(error)}
         </p>
       )}
     </div>
