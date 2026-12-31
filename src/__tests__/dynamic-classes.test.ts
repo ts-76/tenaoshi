@@ -1,5 +1,13 @@
 import { afterEach, expect, test } from 'vite-plus/test';
-import { mkdtempSync, realpathSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+  rmSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -188,6 +196,23 @@ test('Undo can reuse a class while the generated root registry still lists it', 
   expect(suggested()).toBe('h1-2');
   writeFileSync(join(root, 'data.json'), stale);
   expect(suggested()).toBe('h1-3');
+});
+
+test('only the generated root registry is exempt from the class scan size limit', () => {
+  const f = fixture('svelte', 'class:h1={on}');
+  const root = roots.at(-1)!;
+  const name = 'tenaoshi-components.json';
+  const inspect = () => f.service.inspectStyleSources(f.file, f.append('h1-2'));
+  writeFileSync(join(root, name), '{"buckets":[]}'.padEnd(16 * 1024 * 1024));
+  const generated = inspect();
+  expect(generated.suggestedClass.unverified).toBeUndefined();
+  expect(newRuleOptions(destination(generated))).toHaveLength(1);
+
+  mkdirSync(join(root, 'src'));
+  renameSync(join(root, name), join(root, 'src', name));
+  const authored = inspect();
+  expect(authored.suggestedClass.unverified).toBe(true);
+  expect(newRuleOptions(destination(authored))).toHaveLength(0);
 });
 
 test('new global classes avoid other routes and recheck the reviewed name on apply', async () => {
