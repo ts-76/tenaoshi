@@ -111,13 +111,20 @@ try {
     await page.locator('.selection-summary [data-cause="stale"]').waitFor({ state: 'detached' });
   }
 
+  // Every JSX save reloads the preview, possibly in the middle of a read.
+  const evaluate = (locator, read) =>
+    pollPreview(
+      () => locator.evaluate(read),
+      () => true,
+    );
+
   async function parity(label, saved, visible = async () => {}) {
     // Observe the edited frame before checking disk so a live-only effect is
     // represented in the comparison, even if a later Vite reload removes it.
     await visible();
-    const live = await main.evaluate(snapshot);
+    const live = await evaluate(main, snapshot);
     assert.equal(await pollPreview(saved, Boolean), true, label + ' must reach disk');
-    const environment = await main.evaluate(() => ({
+    const environment = await evaluate(main, () => ({
       viewport: { width: innerWidth, height: innerHeight },
       colorScheme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
       reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -196,7 +203,7 @@ try {
       await inline
         .and(frame.locator('[class^="tenaoshi-layer-"]:not([style*="width:"])'))
         .waitFor();
-      assert.equal(await inline.evaluate((el) => getComputedStyle(el).width), '140px');
+      assert.equal(await evaluate(inline, (el) => getComputedStyle(el).width), '140px');
     },
   );
   await undo('inline migration');
