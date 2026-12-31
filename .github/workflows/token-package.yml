@@ -119,7 +119,8 @@ jobs:
           file="$RUNNER_TEMP/token-discovery.tgz"
           echo "$DIGEST  $file" | sha512sum -c -
           test "$(tar -xOf "$file" package/package.json | jq -r '.name + "@" + .version')" = "@tenaoshi/design-system@$VERSION"
-          npm publish "$file" --tag latest --ignore-scripts --access public --provenance --registry=https://registry.npmjs.org/
+          # Let npm reject an older version if latest advanced during approval.
+          npm publish "$file" --ignore-scripts --access public --provenance --registry=https://registry.npmjs.org/
 
   verify-published:
     needs: [verify, publish-npm]
