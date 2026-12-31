@@ -164,3 +164,43 @@ test('incompatible component edits leave the reviewed draft and preview untouche
   draft.stageMany([{ edit: css() }]);
   expect(draft.getSnapshot().count).toBe(3);
 });
+
+test('a second mixed text target cannot displace the first reviewed draft', async () => {
+  const seen: StagedEdit[][] = [];
+  const draft = createStagedChanges({
+    postToPreview() {},
+    capture() {},
+    release() {},
+    async apply() {},
+    async requestPreview(edits) {
+      seen.push(edits);
+      return { success: true, files: [], reviewId: 'one' };
+    },
+  });
+  draft.setMode('staged');
+  const first: StagedEdit = {
+    file: 'Score.astro',
+    line: 2,
+    column: 3,
+    expectedDigest: 'base',
+    change: { type: 'text', wholeLiteral: true, value: 'Total', renderedText: 'Score 7' },
+  };
+  draft.stageMany([{ edit: first }]);
+  for (const file of [first.file, 'Elsewhere.astro']) {
+    expect(() =>
+      draft.stageMany([
+        {
+          edit: {
+            ...first,
+            file,
+            line: 3,
+            change: { type: 'text', wholeLiteral: true, value: 'units', renderedText: '7 points' },
+          },
+        },
+      ]),
+    ).toThrow(/fixed text/);
+  }
+  expect(draft.getSnapshot().count).toBe(1);
+  await draft.review();
+  expect(seen).toEqual([[first]]);
+});
