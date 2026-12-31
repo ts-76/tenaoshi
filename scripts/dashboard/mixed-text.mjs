@@ -45,9 +45,31 @@ export async function checkMixed({ name, target }, page, url, editor) {
     await field.click();
     await field.fill(replacement);
     await button('Apply text').click();
+    if (tag === 'h1') {
+      const other = frame.locator('header p');
+      await other.click();
+      await expectLayerSelection(page, other);
+      await expect(field).toHaveValue('points');
+      await field.fill('Unexpected');
+      await button('Apply text').click();
+      await expect(
+        page
+          .getByText(
+            'Select the first layer and apply its fixed text before editing another layer.',
+          )
+          .first(),
+      ).toBeVisible();
+      // Rejected text stays in the field until the user cancels it.
+      await expect(field).toHaveValue('Unexpected');
+      await field.press('Escape');
+      await expect(field).toHaveValue('points');
+      await node.click();
+      await expectLayerSelection(page, node);
+    }
     await button('Review changes').click();
     const diff = page.getByRole('dialog', { name: 'Source changes' }).locator('pre');
     await expect(diff).toContainText(replacement);
+    await expect(diff).not.toContainText('Unexpected');
     assert.equal(read(), before);
     await button('Apply changes').click();
     await expect(button('Review changes')).toHaveCount(0);
@@ -64,6 +86,32 @@ export async function checkMixed({ name, target }, page, url, editor) {
     }
     await button('Undo').click();
     await revision(before);
+    assert.equal(read(), before);
+  }
+  if (name === 'solid') {
+    const heading = frame.locator('header h1');
+    for (const [value, expected] of [
+      ['A & B', 'Score'],
+      ['Again', 'A & B'],
+    ]) {
+      await heading.click();
+      await expectLayerSelection(page, heading);
+      await expect(field).toHaveValue(expected);
+      await field.fill(value);
+      await button('Apply text').click();
+      await button('Review changes').click();
+      await button('Apply changes').click();
+      await expect(button('Review changes')).toHaveCount(0);
+      await expect(heading).toHaveText(value + ' 7');
+      await expect(heading).toHaveAttribute(
+        'data-source-revision',
+        createHash('sha256').update(read()).digest('hex'),
+      );
+    }
+    await button('Undo').click();
+    await expect(heading).toHaveText('A & B 7');
+    await button('Undo').click();
+    await expect(heading).toHaveText('Score 7');
     assert.equal(read(), before);
   }
   const ambiguous = frame.locator('header span');
