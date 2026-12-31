@@ -101,6 +101,7 @@ export function frameworkPlan(directory: string) {
     .digest('hex');
   return {
     hash,
+    entry: deps.next ? 'tenaoshi/next-loader' : 'tenaoshi/vite-plugin',
     changes,
     inputs: [...inputs.values()],
     message: changes.length

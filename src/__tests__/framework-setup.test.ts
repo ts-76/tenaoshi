@@ -33,6 +33,10 @@ function fixture(dep: string, files: Record<string, string>) {
 
 async function exercise(dep: string, files: Record<string, string>) {
   const f = fixture(dep, files);
+  f.write(
+    'node_modules/tenaoshi/' + (dep === 'next' ? 'next-loader' : 'vite-plugin') + '.js',
+    'throw Error("must only resolve")',
+  );
   const plan = frameworkPlan(f.root)!;
   const before = () => {
     for (const [file, src] of Object.entries(files)) expect(f.read(file)).toBe(src);

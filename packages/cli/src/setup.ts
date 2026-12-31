@@ -1,12 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   lstatSync,
+  statSync,
   readFileSync,
   realpathSync,
   renameSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { frameworkPlan } from './framework-setup.js';
@@ -96,7 +98,7 @@ export function setup(directory: string, approval?: string) {
       };
     }
     if (framework) {
-      const { message, hash, changes, inputs } = framework;
+      const { message, hash, changes, inputs, entry } = framework;
       if (!changes.length) return { ok: !approval, message };
       if (!approval)
         return {
@@ -105,6 +107,17 @@ export function setup(directory: string, approval?: string) {
         };
       if (approval !== hash)
         return { ok: false, message: 'Files changed. Run tenaoshi setup again.' };
+      // init can still install this dependency. Standalone setup only writes files.
+      try {
+        const resolve = createRequire(join(realpathSync(directory), 'package.json')).resolve;
+        if (!statSync(resolve(entry)).isFile()) throw new Error();
+      } catch {
+        return {
+          ok: false,
+          message:
+            'Cannot resolve ' + entry + '. Run tenaoshi init in the app before applying setup.',
+        };
+      }
       writeInitFiles(changes, () => {
         if (!inputs.every(unchangedInitFile) || frameworkPlan(directory)?.hash !== approval)
           throw Error('Setup changed.');
