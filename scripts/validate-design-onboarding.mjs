@@ -166,17 +166,18 @@ async function trial(width, css) {
       .first();
     await choice.waitFor();
     await inspect('migrate');
-    await visibleAction('変更を確認');
-    await expect(btn('変更を確認', dialog)).toBeDisabled();
+    const apply = btn('変更を適用', dialog);
+    const replacement = 'var(--space-inset-default, ' + (css === regular ? '16px' : '11px') + ')';
+    await visibleAction('変更を適用');
+    await expect(apply).toBeDisabled();
     await choice.selectOption({ label: '--space-inset-default' });
-    await click('変更を確認', dialog);
+    await expect(dialog.locator('.source-diff-file pre')).toContainText(replacement);
+    await expect(apply).toBeEnabled();
     await visibleAction('変更を適用');
     assert.equal(await readFile(file, 'utf8'), css);
     await click('変更を適用', dialog);
     await dialog.waitFor({ state: 'hidden' });
-    await expect
-      .poll(() => readFile(file, 'utf8'))
-      .toContain('var(--space-inset-default, ' + (css === regular ? '16px' : '11px') + ')');
+    await expect.poll(() => readFile(file, 'utf8')).toContain(replacement);
     await click('ツール');
     await click('デザインシステム');
     await dialog.getByText(/登録済みトークンの参照 .*うち 1 箇所/).waitFor();
