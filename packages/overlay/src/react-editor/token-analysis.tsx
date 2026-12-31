@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { TokenAnalysis } from '@tenaoshi/token-discovery';
+import type { TokenAnalysis } from '@tenaoshi/design-system';
 import type { EditorSession } from './session.js';
 import { Locations } from './token-discovery.js';
 import { useMessages } from './language.js';

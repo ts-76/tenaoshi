@@ -2,7 +2,7 @@ import {
   componentAdoption,
   type ComponentCatalog,
   type ComponentDoc,
-} from '@tenaoshi/token-discovery';
+} from '@tenaoshi/design-system';
 import { useState } from 'react';
 import type { EditorConfig } from '../editor-html.js';
 import type { SourcePreviewFile } from '@tenaoshi/core';

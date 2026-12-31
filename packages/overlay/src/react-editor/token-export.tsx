@@ -9,9 +9,9 @@ import {
   type TokenPolicy,
   type AuditRules,
   figmaSyncPlan,
-} from '@tenaoshi/token-discovery';
+} from '@tenaoshi/design-system';
 import { useEffect, useRef, useState } from 'react';
-import type { TokenFile, TokenFormat } from '@tenaoshi/token-discovery';
+import type { TokenFile, TokenFormat } from '@tenaoshi/design-system';
 import { Button } from '@astryxdesign/core/Button';
 import type { EditorConfig } from '../editor-html.js';
 import { detailError, useMessages } from './language.js';

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Candidate, Occurrence, TokenCategory } from '@tenaoshi/token-discovery';
+import type { Candidate, Occurrence, TokenCategory } from '@tenaoshi/design-system';
 import { useMessages } from './language.js';
 
 export type Discovery = { candidates: Candidate[]; limited: boolean; skipped: number };

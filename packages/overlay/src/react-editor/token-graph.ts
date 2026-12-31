@@ -1,1 +1,1 @@
-export { tokenImpact, type Branch } from '@tenaoshi/token-discovery';
+export { tokenImpact, type Branch } from '@tenaoshi/design-system';

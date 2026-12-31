@@ -472,7 +472,7 @@ importers:
         specifier: ^7.8.6
         version: 7.8.6
     devDependencies:
-      '@tenaoshi/token-discovery':
+      '@tenaoshi/design-system':
         specifier: workspace:^
         version: link:../token-discovery
       '@types/semver':
@@ -520,7 +520,7 @@ importers:
       '@tenaoshi/overlay':
         specifier: workspace:^
         version: link:../overlay
-      '@tenaoshi/token-discovery':
+      '@tenaoshi/design-system':
         specifier: workspace:^
         version: link:../token-discovery
       chokidar:

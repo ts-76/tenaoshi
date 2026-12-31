@@ -11,7 +11,7 @@ import {
   type MultiAxisConsolidation,
   type ComponentCatalog,
   type StandardizationCandidate,
-} from '@tenaoshi/token-discovery';
+} from '@tenaoshi/design-system';
 import { useMessages } from './language.js';
 
 type Prop = NonNullable<StandardizationCandidate['propDifferences'][number]['left']>;

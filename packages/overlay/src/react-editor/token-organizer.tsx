@@ -1,6 +1,6 @@
 import { TokenScaffold } from './token-scaffold.js';
 import type { EditorConfig } from '../editor-html.js';
-import type { DesignSystemVersion } from '@tenaoshi/token-discovery';
+import type { DesignSystemVersion } from '@tenaoshi/design-system';
 import { TokenVersions } from './token-versions.js';
 import { BrandComparison } from './brand-comparison.js';
 import { TokenRefactorPanel } from './token-refactor.js';
@@ -9,13 +9,13 @@ import { TokenProject } from './token-project.js';
 import { FigmaReconcile } from './figma-reconcile.js';
 import { ThemePreview } from './theme-preview.js';
 import type { EditorSession } from './session.js';
-import type { BrandSet, TokenPolicy } from '@tenaoshi/token-discovery';
+import type { BrandSet, TokenPolicy } from '@tenaoshi/design-system';
 import { TokenDiff } from './token-diff.js';
 import { TokenExplorer } from './token-explorer.js';
 import { TokenSetup, ValueEditor } from './token-setup.js';
-import { draftEntries } from '@tenaoshi/token-discovery';
+import { draftEntries } from '@tenaoshi/design-system';
 import { useRef, useState } from 'react';
-import type { DraftToken, ScaleEntry, ScaleKind, TokenPlan } from '@tenaoshi/token-discovery';
+import type { DraftToken, ScaleEntry, ScaleKind, TokenPlan } from '@tenaoshi/design-system';
 import { useMessages } from './language.js';
 import './token-organizer.css';
 

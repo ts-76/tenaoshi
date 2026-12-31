@@ -14,7 +14,7 @@ import { ComponentStandardization } from './component-standardization.js';
 import { ComponentGovernance } from './component-governance.js';
 import { ComponentApiPanel } from './component-api.js';
 import { AdoptionSummary, ComponentAdoptionPanel } from './component-adoption.js';
-import { storybookFile } from '@tenaoshi/token-discovery';
+import { storybookFile } from '@tenaoshi/design-system';
 import type { EditorSession } from './session.js';
 import {
   useImperativeHandle,
@@ -24,7 +24,7 @@ import {
   useState,
   type CSSProperties,
 } from 'react';
-import type { ComponentCatalog, ComponentDoc, TokenDashboard } from '@tenaoshi/token-discovery';
+import type { ComponentCatalog, ComponentDoc, TokenDashboard } from '@tenaoshi/design-system';
 import type { EditorConfig } from '../editor-html.js';
 import { download } from './token-export.js';
 import { detailError, useMessages } from './language.js';

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { TokenSnapshot } from '@tenaoshi/token-discovery';
+import type { TokenSnapshot } from '@tenaoshi/design-system';
 import { useMessages, useLanguage } from './language.js';
 
 const labels = {

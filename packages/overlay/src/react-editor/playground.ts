@@ -1,4 +1,4 @@
-import type { ComponentDoc, TokenDashboard } from '@tenaoshi/token-discovery';
+import type { ComponentDoc, TokenDashboard } from '@tenaoshi/design-system';
 
 export function playground(doc: ComponentDoc, edits: Map<string, string | null>) {
   const props = doc.api?.props ?? [];

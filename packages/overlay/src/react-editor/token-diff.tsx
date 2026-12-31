@@ -1,4 +1,4 @@
-import { diffProjects, type ProjectSnapshot } from '@tenaoshi/token-discovery';
+import { diffProjects, type ProjectSnapshot } from '@tenaoshi/design-system';
 import { useMessages } from './language.js';
 
 const labels = {

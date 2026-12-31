@@ -5,7 +5,7 @@ import {
   type DraftToken,
   type ProjectSnapshot,
   type TokenPlan,
-} from '@tenaoshi/token-discovery';
+} from '@tenaoshi/design-system';
 import { detailError, useMessages } from './language.js';
 import { TokenDiff } from './token-diff.js';
 

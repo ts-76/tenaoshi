@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { scaffoldDesignSystem } from '@tenaoshi/token-discovery';
+import { scaffoldDesignSystem } from '@tenaoshi/design-system';
 import { useMessages } from './language.js';
 import { downloadArchive } from './token-export.js';
 

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { TokenRefactor } from '@tenaoshi/token-discovery';
+import type { TokenRefactor } from '@tenaoshi/design-system';
 import type { SourcePreviewFile } from '@tenaoshi/core';
 import { SourceDiff } from './staged-controls.js';
 import { useMessages, detailError } from './language.js';

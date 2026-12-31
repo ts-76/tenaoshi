@@ -1,4 +1,4 @@
-import type { ComponentDoc } from '@tenaoshi/token-discovery';
+import type { ComponentDoc } from '@tenaoshi/design-system';
 import { useMessages } from './language.js';
 
 const labels = {

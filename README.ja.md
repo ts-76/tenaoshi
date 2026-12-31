@@ -318,6 +318,8 @@ Dashboard を開いたときや更新時に、集計値が変わっていれば�
 
 #### CI で適用率をチェックする
 
+エディタを使わずに作業する場合は、`pnpm add -D @tenaoshi/design-system` で独立パッケージをインストールします。
+
 [独立CLI](packages/token-discovery/README.md#design-system-cli) からも、トークンの検出、分析、整理、書き出しができます。`pnpm exec tenaoshi-design init src --out design-system.json` で繰り返し使われている値から下書きを作り、確認後に `pnpm exec tenaoshi-design export src --project design-system.json --format site --out public-docs` で公開用サイトを生成します。
 
 `pnpm exec tenaoshi-design migrate src --vars replacements.json --jsx` で CSS と JSX・TSX の静的なインラインスタイルを、`pnpm exec tenaoshi-design migrate src --props props.json` でコンポーネントの利用箇所にある Props 名と Variant を移行できます。どちらも差分を標準出力に書き出します。[置換設定と適用手順](packages/token-discovery/README.md#review-a-source-migration)を確認してください。

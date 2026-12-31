@@ -56,7 +56,7 @@ import {
   type TokenFormat,
   validateTokenDraft,
   type DraftToken,
-} from '@tenaoshi/token-discovery';
+} from '@tenaoshi/design-system';
 import { projectCss } from './project-css.js';
 import { searchComponents, searchTokens } from './mcp-search.js';
 import { commandPaletteCatalog } from './command-palette-catalog.js';
