@@ -28,11 +28,20 @@ export function solidLiteral(node: t.JSXElement, scope: NodePath['scope']) {
       !(t.isJSXExpressionContainer(c) && t.isJSXEmptyExpression(c.expression)),
   );
   if (parts.length !== 2) return;
-  const index = parts.findIndex((c) => t.isJSXText(c));
-  const text = parts[index],
-    other = parts[1 - index];
+  // mutateText uses a quoted JSX expression to preserve special characters.
+  const index = parts.findIndex(
+    (c) => t.isJSXExpressionContainer(c) && t.isCallExpression(c.expression),
+  );
+  if (index < 0) return;
+  const other = parts[index],
+    text = parts[1 - index];
+  const literalText = t.isJSXText(text)
+    ? text.value.trim()
+    : t.isJSXExpressionContainer(text) && t.isStringLiteral(text.expression)
+      ? text.expression.value.trim()
+      : undefined;
   if (
-    !t.isJSXText(text) ||
+    !literalText ||
     !t.isJSXExpressionContainer(other) ||
     !t.isCallExpression(other.expression) ||
     other.expression.arguments.length ||
@@ -59,8 +68,8 @@ export function solidLiteral(node: t.JSXElement, scope: NodePath['scope']) {
   )
     return;
   return {
-    literalText: text.value.trim(),
-    literalEdge: index === 0 ? ('start' as const) : ('end' as const),
+    literalText,
+    literalEdge: index === 1 ? ('start' as const) : ('end' as const),
     mixedText: true,
   };
 }
