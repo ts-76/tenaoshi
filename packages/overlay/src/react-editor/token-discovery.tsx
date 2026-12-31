@@ -9,6 +9,7 @@ import type {
   TriagedCandidate,
 } from '@tenaoshi/design-system';
 import { useMessages } from './language.js';
+import type { TokenPick } from './token-picks.js';
 
 export type Discovery = {
   candidates: TriagedCandidate[];
@@ -72,6 +73,24 @@ const validName = /^--[A-Za-z_][\w-]{0,61}$/;
 
 function Reason({ item }: { item: TriagedCandidate }) {
   const t = useMessages();
+  if ((item.action === 'create' || item.action === 'merge') && item.replaceable !== undefined) {
+    if (!item.replaceable)
+      return (
+        <small>
+          {t('No use can be replaced automatically. Save the draft and edit the source yourself.')}
+        </small>
+      );
+    if (item.replaceable < item.sites.length)
+      return (
+        <small>
+          {t(
+            '{0} of {1} uses can be replaced automatically. The rest need manual editing.',
+            item.replaceable,
+            item.sites.length,
+          )}
+        </small>
+      );
+  }
   if (item.action !== item.recommended) return <small>{t('Changed by you')}</small>;
   const variable = item.variable ?? item.definitions[0]?.property ?? '';
   const text = {
@@ -294,7 +313,7 @@ function GroupCheckbox({
   );
 }
 
-export type TokenSelection = { additions: TokenAddition[]; variables: string[] };
+export type TokenSelection = { additions: TokenAddition[]; reused: TokenPick[] };
 
 export function DiscoveryList({
   discovery,
@@ -318,7 +337,8 @@ export function DiscoveryList({
   const [category, setCategory] = useState('');
   const [query, setQuery] = useState('');
   const [names, setNames] = useState<Record<string, string>>({});
-  // Changing how something looks is always opt-in. Other recommendations start selected.
+  // Changing how something looks is always opt-in, and so is a token that replaces nothing.
+  // Other recommendations start selected.
   const [checks, setChecks] = useState<Record<string, boolean>>({});
   const [expanded, setExpanded] = useState<Partial<Record<TriageAction, boolean>>>({
     reuse: true,
@@ -353,7 +373,9 @@ export function DiscoveryList({
   const checkKey = (key: string, action: TriageAction) => action + ' ' + key;
   const available = (item: TriagedCandidate) => selectable.has(item.action) && !item.drafted;
   const checked = (item: TriagedCandidate) =>
-    available(item) && (checks[checkKey(item.key, item.action)] ?? item.action !== 'merge');
+    available(item) &&
+    (checks[checkKey(item.key, item.action)] ??
+      (item.action !== 'merge' && (item.action !== 'create' || item.replaceable !== 0)));
   function check(items: TriagedCandidate[], value: boolean) {
     const next = { ...checks };
     for (const item of items) if (available(item)) next[checkKey(item.key, item.action)] = value;
@@ -398,8 +420,14 @@ export function DiscoveryList({
             ]
           : [],
     ),
-    variables: selected.flatMap((item) => (item.action === 'reuse' ? [item.variable!] : [])),
+    reused: selected.flatMap((item) =>
+      item.action === 'reuse' ? [{ key: item.key, name: item.variable! }] : [],
+    ),
   };
+  // Saving first and then finding nothing to replace would look like a failure.
+  const manual =
+    selected.length > 0 &&
+    selected.every((item) => item.action !== 'reuse' && item.replaceable === 0);
   const all = candidates.filter(available);
   return (
     <div className="discovery">
@@ -573,6 +601,11 @@ export function DiscoveryList({
           {invalid && (
             <small role="alert">{t('Use a different name starting with -- for each token.')}</small>
           )}
+          {manual && (
+            <small>
+              {t('These values need manual editing. Save them as a draft to use the tokens.')}
+            </small>
+          )}
           <Button
             size="sm"
             variant="secondary"
@@ -584,7 +617,7 @@ export function DiscoveryList({
             size="sm"
             variant="primary"
             label={t('Review replacements')}
-            isDisabled={disabled || invalid || !selected.length}
+            isDisabled={disabled || invalid || manual || !selected.length}
             onClick={() => proceed(selection)}
           />
         </div>

@@ -1,7 +1,6 @@
 import { CoverageBar } from './token-audit.js';
 import { useEffect, useRef, useState } from 'react';
 import {
-  tokenSuitsProperty,
   type Coverage,
   type MigrationPatch,
   type planTokenMigration,
@@ -12,6 +11,7 @@ import type { EditorConfig } from '../editor-html.js';
 import type { ImpactContext } from './page-impact.js';
 import { CssComparison } from './css-comparison.js';
 import { SourceDiff } from './staged-controls.js';
+import { startingSelection, type TokenPick } from './token-picks.js';
 import { detailError, useMessages } from './language.js';
 
 type Scan = Omit<ReturnType<typeof planTokenMigration>, 'preview'> & { snapshot: string };
@@ -91,23 +91,6 @@ async function post(config: EditorConfig, body: object, signal?: AbortSignal) {
   if (!response.ok) throw new Error(result.error || 'Token migration failed.');
   return result;
 }
-/** Start from the tokens the user already picked, so that nothing has to be picked twice. */
-function startingSelection({ sites, targets }: Scan, chosen?: string[]) {
-  const categories = new Map(targets.map((row) => [row.name, row.category]));
-  const picked = new Set(chosen);
-  return new Map(
-    sites.flatMap(({ options, property }, i): [number, number][] => {
-      const suited = options.filter(
-        (name) =>
-          (!chosen || picked.has(name)) &&
-          tokenSuitsProperty(name, categories.get(name) ?? '', property),
-      );
-      // Several matches need a decision. A use with another purpose stays as it is.
-      return suited.length === 1 ? [[i, options.indexOf(suited[0])]] : [];
-    }),
-  );
-}
-
 /** Replaces literals with saved tokens and with existing `variables` that need no draft. */
 export function LiteralMigration({
   config,
@@ -122,8 +105,8 @@ export function LiteralMigration({
   config: EditorConfig;
   revision: string;
   variables?: string[];
-  /** Tokens picked on the previous screen. Without them, every saved token applies. */
-  chosen?: string[];
+  /** Values picked on the previous screen. Without them, every saved token applies. */
+  chosen?: TokenPick[];
   context: ImpactContext;
   disabled: boolean;
   pending: (busy: boolean) => void;

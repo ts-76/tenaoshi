@@ -41,6 +41,22 @@
   font: inherit;
   resize: vertical;
 }
+/* A mark that takes no space. A count would move Undo away from under the pointer. */
+.agent-trigger {
+  position: relative;
+}
+.agent-trigger[data-waiting='true']::after {
+  position: absolute;
+  inset: 2px 2px auto auto;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: 50%;
+  background: var(--color-text-blue);
+  content: '';
+}
+.element-tools > button {
+  font-size: 12px;
+}
 .agent-trigger svg {
   color: var(--color-accent);
 }

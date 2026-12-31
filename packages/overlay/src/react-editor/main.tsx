@@ -1692,7 +1692,12 @@ function useAnnotationPanel(
   const capturing = useRef(false);
   const pendingAnnotationJump = useRef<string | undefined>(undefined);
   const [watchingSource, setWatchingSource] = useState(false);
-  const annotations = useAnnotations(config, rightTab === 'annotations' || watchingSource, editor);
+  const [agentHubOpen, setAgentHubOpen] = useState(false);
+  const annotations = useAnnotations(
+    config,
+    rightTab === 'annotations' || watchingSource || agentHubOpen,
+    editor,
+  );
   function showAnnotationPanel() {
     setRightTab('annotations');
     if (compact) setCompactPanel('properties');
@@ -1821,6 +1826,7 @@ function useAnnotationPanel(
 
   return {
     askAgent,
+    setAgentHubOpen,
     rightTab,
     setRightTab,
     placing,
@@ -2034,6 +2040,7 @@ function EditorHeader({ model }: { model: EditorWorkspace }) {
     previewProblem,
     firstEdit,
     showAnnotationPanel,
+    setAgentHubOpen,
     askAgent,
     selection,
     togglePanel,
@@ -2143,6 +2150,7 @@ function EditorHeader({ model }: { model: EditorWorkspace }) {
             openDesign={(page) => designTokens.current?.open(page)}
             designDisabled={designToolsBlocked(snapshot)}
             openAnnotations={showAnnotationPanel}
+            onOpenChange={setAgentHubOpen}
             waiting={
               new Set(
                 annotations.annotations

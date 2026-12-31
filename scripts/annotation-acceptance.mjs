@@ -2881,7 +2881,9 @@ async function runAcceptance() {
   assert.ok(await page.getByRole('button', { name: 'Annotate layer', exact: true }).isDisabled());
   await captureAcceptance(page, 'proposal-applied');
   runDiagnostics.step('Undo proposal and verify restored files');
-  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  const undoButton = page.getByRole('button', { name: 'Undo', exact: true });
+  const undoPosition = await undoButton.boundingBox();
+  await undoButton.click();
   await heading.waitFor();
   assert.equal(await readFile(filename, 'utf8'), original);
 
@@ -2891,6 +2893,9 @@ async function runAcceptance() {
     await page.getByRole('button', { name: 'Annotation 2, Done', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Review changes', exact: true }).waitFor();
   }
+  await page.locator('.agent-trigger[data-waiting="true"]').waitFor();
+  // A second click at the same place must not hit Redo.
+  assert.deepEqual(await undoButton.boundingBox(), undoPosition);
   await captureAcceptance(page, 'proposal-undone');
   console.log('PASS: static JSX order, text and CSS comparison, close, apply and Undo');
   if (visualAcceptance) {
@@ -2898,6 +2903,14 @@ async function runAcceptance() {
     return;
   }
   runDiagnostics.step('remaining proposal and sharing regressions');
+  // A fresh editor finds the waiting proposal without opening Annotations first.
+  await page.reload();
+  await heading.waitFor();
+  await page.getByRole('button', { name: 'Work with AI', exact: true }).click();
+  const agentHub = page.getByRole('dialog', { name: 'Work with AI', exact: true });
+  await agentHub.getByText('1 annotation proposals to review', { exact: true }).waitFor();
+  await agentHub.getByRole('button', { name: 'Review', exact: true }).click();
+  await page.getByRole('button', { name: 'Annotation 2, Done', exact: true }).waitFor();
   const extra = join(root, 'Whitespace.tsx');
   const jsx = `const view = <p style={{background:'${'x'.repeat(161)}',background:'red','--label':'visible','--label':' ','--label':'" "','--label':''}} />`;
   await writeFile(extra, jsx);

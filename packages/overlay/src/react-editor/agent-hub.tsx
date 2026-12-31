@@ -114,6 +114,7 @@ export function AgentHub({
   openDesign,
   designDisabled,
   openAnnotations,
+  onOpenChange,
   waiting,
 }: {
   ref?: Ref<AgentHubHandle>;
@@ -124,6 +125,8 @@ export function AgentHub({
   openDesign: (page: WorkspacePage) => void;
   designDisabled: boolean;
   openAnnotations: () => void;
+  /** Load the annotations while the results are on screen. */
+  onOpenChange: (open: boolean) => void;
   /** Annotation requests with a proposal that nobody reviewed yet. */
   waiting: number;
 }) {
@@ -136,6 +139,7 @@ export function AgentHub({
   function show() {
     dialog.current?.showModal();
     setOpen(true);
+    onOpenChange(true);
   }
   useImperativeHandle(ref, () => ({ open: show }));
   function leave(next: () => void) {
@@ -182,18 +186,23 @@ export function AgentHub({
         className="toolbar-menu-trigger agent-trigger"
         aria-haspopup="dialog"
         aria-label={t('Work with AI')}
-        title={t('Connect and ask AI')}
+        title={
+          waiting > 0 ? t('{0} annotation proposals to review', waiting) : t('Connect and ask AI')
+        }
+        data-waiting={waiting > 0}
         onClick={show}
       >
         <Icon icon={Sparkles} size="sm" />
         <span className="toolbar-menu-text">{t('AI')}</span>
-        {waiting > 0 && <span className="staged-count">{waiting}</span>}
       </button>
       <dialog
         ref={dialog}
         className="staged-dialog agent-hub"
         aria-label={t('Work with AI')}
-        onClose={() => setOpen(false)}
+        onClose={() => {
+          setOpen(false);
+          onOpenChange(false);
+        }}
       >
         <div className="staged-dialog-body">
           <header>

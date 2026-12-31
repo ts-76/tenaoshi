@@ -2,9 +2,12 @@ import { expect, test } from 'vite-plus/test';
 import {
   addTriagedTokens,
   organizeTokens,
+  planTokenMigration,
   tokenSuitsProperty,
   triageTokens,
+  variableTokens,
 } from '../../packages/token-discovery/src/index.js';
+import { startingSelection } from '../../packages/overlay/src/react-editor/token-picks.js';
 
 function scan(css: string, options?: Parameters<typeof triageTokens>[1]) {
   const sources = [{ file: 'app.css', css }];
@@ -174,4 +177,38 @@ test('matches a variable name to the property it describes', () => {
   expect(tokenSuitsProperty('--gap', 'spacing', 'column-gap')).toBe(true);
   expect(tokenSuitsProperty('--gap', 'spacing', 'padding')).toBe(false);
   expect(tokenSuitsProperty('--brand', 'color', 'background')).toBe(true);
+});
+
+test('reports how many uses a new token can replace', () => {
+  const sources = [
+    { file: 'app.css', css: '.a{padding:12px 16px;gap:8px}.b{padding:12px 16px;margin:8px 0}' },
+    { file: 'Card.vue', css: '<style>.c{font-size:18px}.d{font-size:18px}</style>' },
+  ];
+  const { candidates } = triageTokens(sources);
+  const find = (key: string) => candidates.find((item) => item.key === key);
+  // Combined values still deserve a token, but only a person can edit them.
+  expect(find('spacing:12px')).toMatchObject({ action: 'create', replaceable: 0 });
+  expect(find('spacing:16px')).toMatchObject({ action: 'create', replaceable: 0 });
+  expect(find('spacing:8px')).toMatchObject({ action: 'create', replaceable: 1 });
+  // Vue styles are readable, but the migration does not write them.
+  expect(find('font-size:18px')?.replaceable ?? 0).toBe(0);
+});
+
+test('replaces only the picked values when several share a token', () => {
+  const { sources, plan, find } = scan(
+    ':root{--gap:20px}.a{padding:12px;margin:13px;gap:20px}.b{padding:12px;margin:20px}',
+  );
+  const { target } = find('spacing:13px')!;
+  const draft = addTriagedTokens(plan, [], [{ key: 'spacing:13px', name: '', target }]);
+  const migration = planTokenMigration(sources, plan, [
+    ...draft,
+    ...variableTokens(plan, ['--gap']),
+  ]);
+  const replaced = (chosen?: { key: string; name: string }[]) =>
+    [...startingSelection(migration, chosen).keys()].map((i) => migration.sites[i].before);
+  expect(replaced([{ key: 'spacing:13px', name: target!.name }])).toEqual(['13px']);
+  expect(replaced([{ key: 'spacing:12px', name: target!.name }])).toEqual(['12px', '12px']);
+  // The variable is meant for gaps, so the margin with the same value stays.
+  expect(replaced([{ key: 'spacing:20px', name: '--gap' }])).toEqual(['20px']);
+  expect(replaced()).toEqual(['12px', '13px', '20px', '12px']);
 });

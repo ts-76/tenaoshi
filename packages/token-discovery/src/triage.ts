@@ -1,4 +1,5 @@
 import type { Candidate, CssSource, TokenCategory } from './index.js';
+import { scalar } from './export.js';
 import { planTokenMigration } from './migration.js';
 import {
   namedScale,
@@ -41,6 +42,8 @@ export type TriagedCandidate = Candidate & {
   variable?: string;
   /** Number of sites that can reference the variable and suit its name. */
   suited: number;
+  /** Uses that a token could replace automatically. Missing after an incomplete scan. */
+  replaceable?: number;
   target?: TriageTarget;
   /** Neighboring multiples of four pixels that the project already uses. */
   steps?: { value: string; count: number; variable?: string }[];
@@ -167,6 +170,24 @@ function reusableVariables(sources: CssSource[], plan: TokenPlan) {
       if (tokenSuitsProperty(name, usable.get(name)!, property))
         suited.set(name, (suited.get(name) ?? 0) + 1);
   return { variables: new Map([...names].filter(([, name]) => usable.has(name))), suited };
+}
+
+/** Uses that a new token can replace, by the same rules as the migration itself. */
+function replaceableUses(sources: CssSource[], plan: TokenPlan, keys: string[]) {
+  if (plan.skipped || plan.limited) return;
+  const uses = new Map<string, number>();
+  const known = new Set(
+    plan.entries.filter((entry) => scalar.test(entry.value)).map((entry) => entry.key),
+  );
+  const probes = keys
+    .filter((key) => known.has(key))
+    .map((light, i): DraftToken => {
+      return { id: 'probe' + i, name: '--tenaoshi-probe-' + i, level: 'primitive', light };
+    });
+  if (probes.length)
+    for (const { key } of planTokenMigration(sources, plan, probes).sites)
+      uses.set(key, (uses.get(key) ?? 0) + 1);
+  return uses;
 }
 
 /** Tokens for existing variables. They describe the source and need no saved draft. */
@@ -333,6 +354,11 @@ export function triage(
   // Recommended tokens get the plain names before alternatives.
   for (const row of rows) if (row.action === 'create') nameFor(row.item);
 
+  const replaceable = replaceableUses(
+    sources,
+    plan,
+    rows.filter(({ item }) => !item.utility).map(({ item }) => keyOf(item)),
+  );
   return rows.map(({ item, target, action, reason }) => {
     const key = keyOf(item);
     const variable = variables.get(key);
@@ -357,6 +383,7 @@ export function triage(
       name: item.utility ? '' : nameFor(item),
       ...(variable ? { variable } : {}),
       suited: (variable && suited.get(variable)) || 0,
+      ...(replaceable ? { replaceable: replaceable.get(key) ?? 0 } : {}),
       ...(target
         ? {
             target: {

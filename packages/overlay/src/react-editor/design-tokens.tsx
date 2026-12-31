@@ -19,6 +19,7 @@ import {
 import { AnalysisPanel } from './token-analysis.js';
 import type { TokenAnalysis } from '@tenaoshi/design-system';
 import { DiscoveryList, type Discovery, type TokenSelection } from './token-discovery.js';
+import type { TokenPick } from './token-picks.js';
 import { AgentBar, useAgentActivity, type AgentTask } from './agent-link.js';
 import { PageImpact, type ImpactContext } from './page-impact.js';
 import { useMessages, detailError } from './language.js';
@@ -518,7 +519,7 @@ function useTokenReview(config: EditorConfig, disabled: boolean) {
     (!dirty || window.confirm(t('Discard unsaved token changes?')));
   const [analysis, setAnalysis] = useState<TokenAnalysis>();
   const [discovery, setDiscovery] = useState<Discovery>();
-  const [picked, setPicked] = useState<{ variables?: string[]; chosen: string[] }>();
+  const [picked, setPicked] = useState<{ variables?: string[]; chosen: TokenPick[] }>();
   const [duplicates, setDuplicates] = useState<Duplicates>();
 
   const [token, setToken] = useState<Token>();
@@ -667,7 +668,8 @@ function useTokenReview(config: EditorConfig, disabled: boolean) {
     void updateDiscovery(() => post({ action: 'discover-tokens' }));
   }
   /** Save the picked tokens and carry the same picks over to the source review. */
-  function saveSelection({ additions, variables }: TokenSelection, review: boolean) {
+  function saveSelection({ additions, reused }: TokenSelection, review: boolean) {
+    const variables = reused.length ? reused.map(({ name }) => name) : undefined;
     void updateDiscovery(async () => {
       if (additions.length) {
         const current: Organizer = await post({ action: 'organize-tokens' });
@@ -688,17 +690,20 @@ function useTokenReview(config: EditorConfig, disabled: boolean) {
             draft.flatMap((row) => (row.level === 'primitive' ? [[row.light, row.name]] : [])),
           );
           setPicked({
-            variables: variables.length ? variables : undefined,
+            variables,
             chosen: [
-              ...variables,
-              ...additions.flatMap(({ key, target }) => names.get(target?.key ?? key) ?? []),
+              ...reused,
+              ...additions.flatMap(({ key, target }): TokenPick[] => {
+                const name = names.get(target?.key ?? key);
+                return name ? [{ key, name }] : [];
+              }),
             ],
           });
         }
         return next;
       }
       const next = await post({ action: 'discover-tokens' });
-      if (review && variables.length) setPicked({ variables, chosen: variables });
+      if (review && variables) setPicked({ variables, chosen: reused });
       return next;
     });
   }

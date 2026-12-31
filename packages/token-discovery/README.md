@@ -128,7 +128,7 @@ const report = analyzeTokens([
 console.log(report.usage.percent, report.spacing.base); // 33 8
 ```
 
-`triageTokens(sources, { plan, draft, choices })` returns the same candidates with one recommended next step in `action`: `reuse` an existing variable, `create` a token, `merge` into a nearby value, `decide` or `ignore`. `reason` explains the recommendation, and `actions` lists the available alternatives. One-off values appear only when they are close to a repeated value or an existing variable. Pass reviewed candidates to `addTriagedTokens(plan, draft, additions)` to get a validated draft. Neither function changes source files. Recommendations are heuristics, so review names, purposes and visual differences first.
+`triageTokens(sources, { plan, draft, choices })` returns the same candidates with one recommended next step in `action`: `reuse` an existing variable, `create` a token, `merge` into a nearby value, `decide` or `ignore`. `reason` explains the recommendation, and `actions` lists the available alternatives. `replaceable` counts the uses that `planTokenMigration` can rewrite. The rest, such as `padding: 12px 16px`, need manual edits. One-off values appear only when they are close to a repeated value or an existing variable. Pass reviewed candidates to `addTriagedTokens(plan, draft, additions)` to get a validated draft. Neither function changes source files. Recommendations are heuristics, so review names, purposes and visual differences first.
 
 `analyzeTokens` takes the same input and limits as `discoverTokens`. It includes single-use values. Check `limited` and `skipped` before comparing projects.
 
