@@ -1,0 +1,113 @@
+.agent-bar,
+.agent-request {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.agent-bar {
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--editor-border);
+  border-radius: 8px;
+}
+.agent-bar[data-arrived='true'] {
+  border-color: var(--color-accent);
+}
+.agent-bar > svg {
+  flex: none;
+  color: var(--color-accent);
+}
+.agent-bar > div,
+.agent-request > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+:is(.agent-bar, .agent-request) small {
+  display: block;
+  margin-top: 2px;
+  color: var(--editor-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.agent-manual {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--editor-border);
+  border-radius: 6px;
+  background: var(--editor-panel);
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+.agent-trigger svg {
+  color: var(--color-accent);
+}
+.agent-hub h3 {
+  margin: 16px 0 4px;
+  font-size: 13px;
+}
+.agent-hub section:first-child h3 {
+  margin-top: 0;
+}
+.agent-request {
+  padding: 10px 0;
+  border-top: 1px solid var(--editor-border);
+}
+.agent-setup {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--editor-border);
+  border-radius: 8px;
+}
+.agent-setup summary {
+  cursor: pointer;
+}
+.agent-setup summary span {
+  margin-inline-start: 8px;
+  color: var(--editor-muted);
+  font-size: 12px;
+}
+.agent-setup label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.agent-setup select {
+  padding: 6px 8px;
+  border: 1px solid var(--editor-border);
+  border-radius: 6px;
+  background: var(--editor-panel);
+  color: inherit;
+  font: inherit;
+}
+.agent-setup ol {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0 0;
+  padding-inline-start: 20px;
+  list-style: decimal;
+}
+.agent-command {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.agent-command code {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: var(--editor-hover);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+/* The command palette and the annotation panel still open the dialog. */
+@media (max-width: 360px) {
+  .workbench-header .agent-trigger {
+    display: none;
+  }
+}

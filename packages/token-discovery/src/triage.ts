@@ -23,7 +23,9 @@ export type TriageReason =
   | 'shape'
   | 'local'
   | 'coincidence';
-export type TriageChoice = { action: TriageAction };
+export type TriageChoice = { action: TriageAction; name?: string };
+/** A suggestion from a coding agent that the user has not reviewed yet. */
+export type TriageAdvice = TriageChoice & { key: string; reason: string };
 export type TriageTarget = { key: string; value: string; name: string; count: number };
 export type TriagedCandidate = Candidate & {
   key: string;
@@ -320,6 +322,13 @@ export function triage(
     used.add(name);
     names.set(key, name);
     return name;
+  }
+  for (const { item } of rows) {
+    const key = keyOf(item);
+    const name = choices[key]?.name;
+    if (!name || used.has(name) || item.utility) continue;
+    used.add(name);
+    names.set(key, name);
   }
   // Recommended tokens get the plain names before alternatives.
   for (const row of rows) if (row.action === 'create') nameFor(row.item);

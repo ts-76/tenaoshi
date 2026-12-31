@@ -361,6 +361,23 @@ async function runAcceptance() {
   await tokens.getByText('Changed by you').waitFor();
   await nextStep.selectOption(recommended);
   await tokens.getByText('Changed by you').waitFor({ state: 'hidden' });
+  // A suggestion arrives while the list is open and changes nothing until it is accepted.
+  const triaged = await tool('review_token_candidates', {});
+  const suggested = triaged.candidates.find(
+    (item) => item.category === 'spacing' && item.value === '7px',
+  );
+  const advised = recommended === 'ignore' ? 'decide' : 'ignore';
+  await tool('propose_token_choices', {
+    revision: triaged.revision,
+    choices: [{ key: suggested.key, action: advised, reason: 'Used for one caption' }],
+  });
+  await tokens.getByText('Used for one caption').waitFor();
+  assert.equal(await nextStep.inputValue(), recommended);
+  await tokens.getByRole('button', { name: 'Accept', exact: true }).click();
+  await tokens.getByText('Used for one caption').waitFor({ state: 'hidden' });
+  assert.equal(await nextStep.inputValue(), advised);
+  await nextStep.selectOption(recommended);
+  await tokens.getByText('Changed by you').waitFor({ state: 'hidden' });
   assert.equal(await tokens.getByRole('button', { name: 'Review change' }).count(), 0);
   await tokens.getByRole('button', { name: 'All tokens' }).click();
   await tokens.getByRole('button', { name: 'Analyze' }).click();
@@ -1751,8 +1768,12 @@ async function runAcceptance() {
   await page.route('**/*', migrationFixture);
   await migrationType.selectOption('literal');
   const choices = tokens.locator('.token-migration fieldset').filter({ hasText: 'choices.css' });
-  await choices.getByRole('checkbox').check();
   const inputs = choices.locator('select');
+  // Unambiguous matches start selected. The list stays closed until someone needs it.
+  await inputs.first().waitFor({ state: 'attached' });
+  assert.equal(await inputs.first().isVisible(), false);
+  await tokens.getByText('Choose what to replace · 1 of 2').click();
+  assert.ok(await choices.getByRole('checkbox').isChecked());
   assert.equal(await inputs.first().inputValue(), '0');
   assert.equal(await inputs.last().inputValue(), '-1');
   await choices.getByText('Compare 2 targets').click();
@@ -1771,8 +1792,6 @@ async function runAcceptance() {
     'PASS: choose ambiguous migration targets individually and inspect empty scan reasons',
   );
   await migrationType.selectOption('literal');
-  await tokens.getByLabel(/tokens.css · 0/).check();
-  await tokens.getByRole('button', { name: 'Review changes', exact: true }).click();
   await tokens.getByLabel('Diff for tokens.css').waitFor();
   assert.equal(await readFile(tokensFile, 'utf8'), tokenCss);
   const coverage = async (name) =>

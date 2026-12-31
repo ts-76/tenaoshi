@@ -122,7 +122,7 @@
 .discovery-group > summary:hover {
   background: var(--editor-hover);
 }
-.discovery-group > summary > span:first-child {
+.discovery-group > summary > span:has(strong) {
   flex: 1;
 }
 .discovery-group > summary > span:last-child {
@@ -182,10 +182,83 @@
 .discovery-locations p {
   margin: 0 0 10px;
 }
+.discovery-next[data-advice] {
+  border-color: var(--color-accent);
+}
+.discovery-next > svg,
+.discovery-advice > svg {
+  flex: none;
+  color: var(--color-accent);
+}
 .discovery-action {
   margin-inline-start: 24px;
-  padding: 10px 0 14px;
+  padding: 8px 0;
   border-top: 1px solid var(--editor-border);
+}
+.token-dialog .discovery-group > summary input {
+  width: auto;
+}
+.discovery-advice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--editor-hover);
+}
+.discovery-advice > span {
+  flex: 1;
+  min-width: 0;
+}
+.discovery-advice button,
+.discovery-submit > div button {
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+:is(.discovery-advice, .discovery-submit > div) button:enabled:hover {
+  background: var(--editor-hover);
+  text-decoration: underline;
+}
+:is(.discovery-advice, .discovery-submit > div) button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.discovery-submit {
+  position: sticky;
+  bottom: -12px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-inline: -16px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--editor-border);
+  background: var(--editor-panel);
+}
+.discovery-submit > div {
+  display: flex;
+  align-items: center;
+  flex: 1 1 16em;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.discovery-submit strong {
+  margin-inline-end: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.migration-sites {
+  margin-block: 8px 12px;
+}
+.migration-sites > summary {
+  padding: 8px 0;
+  cursor: pointer;
 }
 @media (max-width: 560px) {
   .discovery-item,
@@ -267,7 +340,7 @@
   .token-dialog .migration-submit,
   .token-dialog .token-setup button.token-setup-add {
     position: sticky;
-    bottom: 0;
+    bottom: -12px;
     z-index: 1;
     background-color: var(--editor-panel);
   }

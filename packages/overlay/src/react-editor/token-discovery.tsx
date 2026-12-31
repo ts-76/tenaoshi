@@ -1,9 +1,11 @@
+import { Sparkles } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import type {
   Occurrence,
   TokenCategory,
   TriageAction,
+  TriageAdvice,
   TriagedCandidate,
 } from '@tenaoshi/design-system';
 import { useMessages } from './language.js';
@@ -14,6 +16,9 @@ export type Discovery = {
   skipped: number;
   revision: string;
   draft: number;
+  proposal: boolean;
+  adviceAt: number | null;
+  advice: TriageAdvice[];
 };
 export type TokenAddition = {
   key: string;
@@ -62,6 +67,7 @@ const groups: { action: TriageAction; title: string; detail: string }[] = [
     detail: 'A token would add little for these values.',
   },
 ];
+const selectable = new Set<TriageAction>(['reuse', 'create', 'merge']);
 const validName = /^--[A-Za-z_][\w-]{0,61}$/;
 
 function Reason({ item }: { item: TriagedCandidate }) {
@@ -102,7 +108,54 @@ function Reason({ item }: { item: TriagedCandidate }) {
   return text ? <small>{text}</small> : null;
 }
 
+function useActionLabels() {
+  const t = useMessages();
+  return (action: TriageAction, item: TriagedCandidate) =>
+    ({
+      reuse: t('Use variable'),
+      create: t('Create token'),
+      merge: t('Align to {0}', item.target?.value ?? ''),
+      decide: t('Decide later'),
+      ignore: t('No action'),
+    })[action];
+}
+
+function Advice({
+  item,
+  advice,
+  disabled,
+  resolve,
+}: {
+  item: TriagedCandidate;
+  advice: TriageAdvice;
+  disabled: boolean;
+  resolve: (adopt: boolean) => void;
+}) {
+  const t = useMessages();
+  const actionLabel = useActionLabels();
+  return (
+    <div className="discovery-advice">
+      <Sparkles aria-hidden size={14} />
+      <span>
+        <strong>
+          {actionLabel(advice.action, item)}
+          {advice.name && ' · ' + advice.name}
+        </strong>
+        <small>{advice.reason}</small>
+      </span>
+      <button type="button" disabled={disabled} onClick={() => resolve(true)}>
+        {t('Accept')}
+      </button>
+      <button type="button" disabled={disabled} onClick={() => resolve(false)}>
+        {t('Dismiss')}
+      </button>
+    </div>
+  );
+}
+
 function DiscoveryRow({
+  advice,
+  resolve,
   item,
   label,
   name,
@@ -113,6 +166,8 @@ function DiscoveryRow({
   choose,
   disabled,
 }: {
+  advice?: TriageAdvice;
+  resolve: (adopt: boolean) => void;
   item: TriagedCandidate;
   label: string;
   name: string;
@@ -127,19 +182,12 @@ function DiscoveryRow({
   const [open, setOpen] = useState(false);
   const id = useId();
   const value = item.utility ? 'Tailwind · ' + item.value.slice(2) : item.value;
-  const selectable = item.action === 'create' || item.action === 'merge';
-  const actions: Record<TriageAction, string> = {
-    reuse: t('Use variable'),
-    create: t('Create token'),
-    merge: t('Align to {0}', item.target?.value ?? ''),
-    decide: t('Decide later'),
-    ignore: t('No action'),
-  };
+  const actionLabel = useActionLabels();
   return (
     <div className="discovery-item">
       <div className="discovery-row">
         <label className="discovery-value">
-          {selectable && (
+          {selectable.has(item.action) && (
             <input
               type="checkbox"
               checked={checked}
@@ -195,11 +243,12 @@ function DiscoveryRow({
         >
           {item.actions.map((action) => (
             <option key={action} value={action}>
-              {actions[action]}
+              {actionLabel(action, item)}
             </option>
           ))}
         </select>
       </div>
+      {advice && <Advice item={item} advice={advice} disabled={disabled} resolve={resolve} />}
       <div id={id} className="discovery-locations" hidden={!open}>
         {open && item.definitions.length > 0 && (
           <>
@@ -218,19 +267,50 @@ function DiscoveryRow({
   );
 }
 
+function GroupCheckbox({
+  label,
+  states,
+  disabled,
+  change,
+}: {
+  label: string;
+  states: boolean[];
+  disabled: boolean;
+  change: (checked: boolean) => void;
+}) {
+  const all = states.every(Boolean);
+  const some = states.some(Boolean);
+  return (
+    <input
+      type="checkbox"
+      aria-label={label}
+      ref={(element) => {
+        if (element) element.indeterminate = some && !all;
+      }}
+      checked={all}
+      disabled={disabled}
+      onChange={() => change(!all)}
+    />
+  );
+}
+
+export type TokenSelection = { additions: TokenAddition[]; variables: string[] };
+
 export function DiscoveryList({
   discovery,
   disabled,
   choose,
-  add,
-  reuse,
+  resolve,
+  save,
+  proceed,
   open,
 }: {
   discovery: Discovery;
   disabled: boolean;
-  choose: (key: string, action: TriageAction) => void;
-  add: (additions: TokenAddition[]) => void;
-  reuse: (variables: string[]) => void;
+  choose: (keys: string[], action: TriageAction) => void;
+  resolve: (keys: string[], adopt: boolean) => void;
+  save: (selection: TokenSelection) => void;
+  proceed: (selection: TokenSelection) => void;
   open: (page: 'organize' | 'Migrate') => void;
 }) {
   const t = useMessages();
@@ -238,12 +318,13 @@ export function DiscoveryList({
   const [category, setCategory] = useState('');
   const [query, setQuery] = useState('');
   const [names, setNames] = useState<Record<string, string>>({});
-  // New tokens start selected. Changing how something looks is always opt-in.
+  // Changing how something looks is always opt-in. Other recommendations start selected.
   const [checks, setChecks] = useState<Record<string, boolean>>({});
   const [expanded, setExpanded] = useState<Partial<Record<TriageAction, boolean>>>({
     reuse: true,
     create: true,
     merge: true,
+    decide: true,
   });
   const labels: Record<TokenCategory, string> = {
     color: t('Colors'),
@@ -266,75 +347,98 @@ export function DiscoveryList({
         item.sites.some(matches) ||
         item.definitions.some(matches)),
   );
+  const advice = new Map(discovery.advice.map((row) => [row.key, row]));
   const nameOf = (item: TriagedCandidate) => names[item.key] ?? item.name;
   // A choice made for one action does not carry over to another.
-  const checkKey = (item: TriagedCandidate) => item.action + ' ' + item.key;
+  const checkKey = (key: string, action: TriageAction) => action + ' ' + key;
+  const available = (item: TriagedCandidate) => selectable.has(item.action) && !item.drafted;
   const checked = (item: TriagedCandidate) =>
-    !item.drafted && (checks[checkKey(item)] ?? item.action === 'create');
+    available(item) && (checks[checkKey(item.key, item.action)] ?? item.action !== 'merge');
+  function check(items: TriagedCandidate[], value: boolean) {
+    const next = { ...checks };
+    for (const item of items) if (available(item)) next[checkKey(item.key, item.action)] = value;
+    setChecks(next);
+  }
+  function settle(keys: string[], adopt: boolean) {
+    if (adopt) {
+      const next = { ...checks };
+      const edited = { ...names };
+      for (const key of keys) {
+        const row = advice.get(key);
+        if (!row) continue;
+        // Accepting a suggestion also selects it.
+        next[checkKey(key, row.action)] = true;
+        if (row.name) delete edited[key];
+      }
+      setChecks(next);
+      setNames(edited);
+    }
+    resolve(keys, adopt);
+  }
   if (!candidates.length) return <p>{t('No token candidates found.')}</p>;
 
-  function addition(item: TriagedCandidate): TokenAddition {
-    if (item.action !== 'merge') return { key: item.key, name: nameOf(item) };
-    const target = item.target!;
-    return {
-      key: item.key,
-      name: '',
-      target: { key: target.key, name: names[target.key] ?? target.name },
-    };
-  }
-  function next(action: TriageAction, items: TriagedCandidate[]) {
-    if (action === 'reuse') {
-      return (
-        <Button
-          size="sm"
-          variant="primary"
-          label={t('Review replacements')}
-          isDisabled={disabled}
-          onClick={() => reuse(items.map((item) => item.variable!))}
-        />
-      );
-    }
-    if (action !== 'create' && action !== 'merge') return null;
-    const selected = items.filter(checked);
-    const chosen = selected.map(nameOf);
-    const invalid =
-      action === 'create' &&
-      (chosen.some((name) => !validName.test(name)) || new Set(chosen).size !== chosen.length);
-    return (
-      <>
-        <Button
-          size="sm"
-          variant="primary"
-          label={t('Add {0} to draft', selected.length)}
-          isDisabled={disabled || invalid || !selected.length}
-          onClick={() => add(selected.map(addition))}
-        />
-        <small role={invalid ? 'alert' : undefined}>
-          {invalid
-            ? t('Use a different name starting with -- for each token.')
-            : t('Source files stay unchanged until you apply them in Migrate.')}
-        </small>
-      </>
-    );
-  }
+  const selected = candidates.filter(checked);
+  const created = selected.filter((item) => item.action === 'create').map(nameOf);
+  const invalid =
+    created.some((name) => !validName.test(name)) || new Set(created).size !== created.length;
+  const selection: TokenSelection = {
+    additions: selected.flatMap((item): TokenAddition[] =>
+      item.action === 'create'
+        ? [{ key: item.key, name: nameOf(item) }]
+        : item.action === 'merge'
+          ? [
+              {
+                key: item.key,
+                name: '',
+                target: {
+                  key: item.target!.key,
+                  name: names[item.target!.key] ?? item.target!.name,
+                },
+              },
+            ]
+          : [],
+    ),
+    variables: selected.flatMap((item) => (item.action === 'reuse' ? [item.variable!] : [])),
+  };
+  const all = candidates.filter(available);
   return (
     <div className="discovery">
-      {discovery.draft > 0 && (
-        <div className="discovery-next" role="status">
+      {advice.size > 0 && (
+        <div className="discovery-next" data-advice role="status">
+          <Sparkles aria-hidden size={16} />
           <span>
-            {t('Draft · {0} tokens. Next, review the replacements in Migrate.', discovery.draft)}
+            {t('AI suggested {0} choices. Accepted ones are selected below.', advice.size)}
           </span>
           <Button
             size="sm"
             variant="secondary"
+            label={t('Dismiss all')}
+            isDisabled={disabled}
+            onClick={() => settle([...advice.keys()], false)}
+          />
+          <Button
+            size="sm"
+            variant="primary"
+            label={t('Accept all')}
+            isDisabled={disabled}
+            onClick={() => settle([...advice.keys()], true)}
+          />
+        </div>
+      )}
+      {discovery.draft > 0 && (
+        <div className="discovery-next">
+          <span>{t('Saved draft · {0} tokens', discovery.draft)}</span>
+          <Button
+            size="sm"
+            variant="ghost"
             label={t('Edit in Organize')}
             isDisabled={disabled}
             onClick={() => open('organize')}
           />
           <Button
             size="sm"
-            variant="primary"
-            label={t('Continue to Migrate')}
+            variant="ghost"
+            label={t('Review its replacements')}
             isDisabled={disabled}
             onClick={() => open('Migrate')}
           />
@@ -365,7 +469,11 @@ export function DiscoveryList({
       {groups.map(({ action, title, detail }) => {
         const items = filtered.filter((item) => item.action === action);
         if (!items.length) return null;
-        const footer = next(action, items);
+        const choices = items.filter(available);
+        // A variable already exists for combined values. Creating a second one would not help.
+        const undecided = items
+          .filter((item) => !item.drafted && item.reason !== 'compound')
+          .map((item) => item.key);
         return (
           <details
             key={action}
@@ -375,34 +483,112 @@ export function DiscoveryList({
           >
             <summary
               onClick={(e) => {
+                if ((e.target as HTMLElement).closest('input')) return;
                 e.preventDefault();
                 if (!term) setExpanded({ ...expanded, [action]: !expanded[action] });
               }}
             >
+              {choices.length > 0 && (
+                <GroupCheckbox
+                  label={t('Select all') + ' · ' + t(title)}
+                  states={choices.map(checked)}
+                  disabled={disabled}
+                  change={(value) => check(choices, value)}
+                />
+              )}
               <span>
                 <strong>{t(title)}</strong>
                 <small>{t(detail)}</small>
               </span>
-              <span>{t('{0} items', items.length)}</span>
+              <span>
+                {choices.length > 0
+                  ? t('{0} of {1} selected', choices.filter(checked).length, items.length)
+                  : t('{0} items', items.length)}
+              </span>
             </summary>
+            {action === 'decide' && undecided.length > 1 && (
+              <div className="discovery-action">
+                <span>{t('Apply to all {0}', undecided.length)}</span>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  label={t('Create token')}
+                  isDisabled={disabled}
+                  onClick={() => choose(undecided, 'create')}
+                />
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  label={t('No action')}
+                  isDisabled={disabled}
+                  onClick={() => choose(undecided, 'ignore')}
+                />
+              </div>
+            )}
             {items.map((item) => (
               <DiscoveryRow
                 key={item.key}
                 item={item}
+                advice={advice.get(item.key)}
+                resolve={(adopt) => settle([item.key], adopt)}
                 label={labels[item.category]}
                 name={nameOf(item)}
                 targetName={item.target && (names[item.target.key] ?? item.target.name)}
                 rename={(name) => setNames({ ...names, [item.key]: name })}
                 checked={checked(item)}
-                check={(value) => setChecks({ ...checks, [checkKey(item)]: value })}
-                choose={(value) => choose(item.key, value)}
+                check={(value) => check([item], value)}
+                choose={(value) => choose([item.key], value)}
                 disabled={disabled}
               />
             ))}
-            {footer && <div className="discovery-action">{footer}</div>}
           </details>
         );
       })}
+      {all.length > 0 && (
+        <div className="discovery-submit">
+          <div>
+            <strong>{t('{0} selected', selected.length)}</strong>
+            <button
+              type="button"
+              disabled={disabled || selected.length === all.length}
+              onClick={() => check(all, true)}
+            >
+              {t('Select all')}
+            </button>
+            <button
+              type="button"
+              disabled={disabled || !Object.keys(checks).length}
+              onClick={() => setChecks({})}
+            >
+              {t('Recommended only')}
+            </button>
+            <button
+              type="button"
+              disabled={disabled || !selected.length}
+              onClick={() => check(all, false)}
+            >
+              {t('Clear')}
+            </button>
+          </div>
+          {invalid && (
+            <small role="alert">{t('Use a different name starting with -- for each token.')}</small>
+          )}
+          <Button
+            size="sm"
+            variant="secondary"
+            label={t('Save draft only')}
+            isDisabled={disabled || invalid || !selection.additions.length}
+            onClick={() => save(selection)}
+          />
+          <Button
+            size="sm"
+            variant="primary"
+            label={t('Review replacements')}
+            isDisabled={disabled || invalid || !selected.length}
+            onClick={() => proceed(selection)}
+          />
+        </div>
+      )}
     </div>
   );
 }

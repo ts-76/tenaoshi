@@ -1387,22 +1387,95 @@ export const japanese: Readonly<Record<string, string>> = {
   'Next step': '対応',
   '{0} uses': '{0}か所',
   '{0} items': '{0}件',
-  'Review replacements': '置き換え箇所を確認',
-  'Add {0} to draft': '{0}件を下書きに追加',
+  'Review replacements': '置き換えの差分を確認',
   'Use a different name starting with -- for each token.':
     'トークンごとに、-- で始まる別々の名前を付けてください。',
-  'Source files stay unchanged until you apply them in Migrate.':
-    '「移行」で適用するまで、ソースは変わりません。',
-  'Draft · {0} tokens. Next, review the replacements in Migrate.':
-    '下書きは{0}件です。次は「移行」で置き換え箇所を確認します。',
   'Edit in Organize': '整理で編集',
-  'Continue to Migrate': '移行へ進む',
   'Back to candidates': '候補に戻る',
+  Clear: '選択を解除',
+  'Recommended only': 'おすすめに戻す',
+  '{0} selected': '{0}件を選択中',
+  '{0} of {1} selected': '{1}件中{0}件を選択',
+  'Apply to all {0}': '{0}件にまとめて適用',
+  'Save draft only': '下書きだけ保存',
+  'Review its replacements': '置き換え箇所を確認',
+  'Replacing {0} declarations in {1} files. Original values remain as fallbacks.':
+    '{1}ファイルの{0}か所を置き換えます。元の値もフォールバックとして残ります。',
+  'Choose what to replace · {0} of {1}': '置き換える箇所を選ぶ（{1}か所中{0}か所）',
+  'Preparing the diff…': '差分を作成中…',
+  Accept: '採用',
+  Dismiss: '見送る',
+  'Accept all': 'すべて採用',
+  'Dismiss all': 'すべて見送る',
+  'AI suggested {0} choices. Accepted ones are selected below.':
+    'AIから{0}件の提案があります。採用したものは、下の一覧で選択済みになります。',
+  AI: 'AI',
+  'Ask AI': 'AIに依頼',
+  'Connect AI': 'AIを接続',
+  'Connect and ask AI': 'AIの接続と依頼',
+  'Work with AI': 'AIに任せる',
+  'Your coding agent proposes changes. You review them here before they apply.':
+    '普段のコーディングエージェントが変更を提案します。適用する前に、ここで内容を確認できます。',
+  'Waiting for your review': '確認待ち',
+  Review: '確認',
+  '{0} annotation proposals to review': '注釈への変更案・{0}件',
+  '{0} token suggestions to review': 'トークンの提案・{0}件',
+  'A token draft to review': 'トークンの下書き案',
+  Connection: '接続',
+  'Checking…': '確認中…',
+  'Connected · last used {0}': '接続を確認済み・最終利用 {0}',
+  'Ready. No agent has connected since startup.':
+    '準備できています。起動後に接続したエージェントはまだありません。',
+  'Not connected': '未接続',
+  'Coding agent': '使っているエージェント',
+  'In a terminal, create a shared token. Restart your dev server from that terminal.':
+    'ターミナルで接続用のトークンを作り、同じターミナルから開発サーバーを起動し直します。',
+  'In the project folder, register Tenaoshi. Review the change and answer y.':
+    'プロジェクトのフォルダーで Tenaoshi を登録します。変更内容を確認して y と答えます。',
+  'Start the agent from a terminal with the same token, then ask it to check.':
+    '同じトークンを設定したターミナルからエージェントを起動し、接続の確認を頼みます。',
+  'Copy request': '依頼文をコピー',
+  'What to ask': '頼めること',
+  'Change the selected layer': '選択した要素を直す',
+  'Describe the change to {0}. You review the diff before it applies.':
+    '「{0}」をどう直したいかを書きます。適用前に差分を確認できます。',
+  'Select a layer on the canvas first.': '先にキャンバスで要素を選んでください。',
+  'Describe the change': '内容を書く',
+  'Explain the audit findings': '監査の指摘を説明してもらう',
+  'Compare the selected layers': '選択した要素を比べる',
+  'Explains why layers that should match look different. Select 2–20 layers first.':
+    'そろうはずの要素が違って見える原因を調べます。先に2〜20個の要素を選んでください。',
+  'Organize the design system': 'デザインシステムを整理する',
+  'Names tokens and suggests a decision for each open value.':
+    'トークンに名前を付け、迷う値をどう扱うか提案します。',
+  'Ask AI to decide and name': '判断と名付けをAIに任せる',
+  'Reads how each value is used, then suggests decisions and names here.':
+    '使われ方を調べて、残すかどうかと名前をこの画面に提案します。',
+  'Ask AI to add semantic tokens': '用途別のトークンをAIに提案してもらう',
+  'Adds roles such as text, surface and action to the saved draft for your review.':
+    '保存した下書きに、文字・背景・操作などの用途別トークンを加える案を作ります。',
+  'Ask AI to find components to combine': 'まとめられるコンポーネントを探してもらう',
+  'Compares similar components and proposes a plan. It does not edit files.':
+    '似たコンポーネントを比べて、進め方を提案します。ファイルは変更しません。',
+  'Ask AI to explain the findings': '指摘の原因と優先順位を説明してもらう',
+  'Groups the findings by cause and suggests what to fix first.':
+    '指摘を原因ごとにまとめ、先に直すべきものを提案します。',
+  'Ask AI to replace the remaining values': '残った値の置き換えをAIに任せる',
+  'Handles combined values such as “padding: 12px 14px” that this screen cannot replace.':
+    '「padding: 12px 14px」のように、この画面で置き換えられない指定を扱います。',
+  'Nothing changes until you accept it.': '採用するまで何も変わりません。',
+  'Connect a coding agent first. Setup takes three steps.':
+    '先にコーディングエージェントを接続してください。設定は3ステップです。',
+  'The agent is working. Results appear here.': 'エージェントが作業中です。結果はここに届きます。',
+  'Copied. Paste it into your coding agent. Results appear here.':
+    'コピーしました。エージェントに貼り付けると、結果がここに届きます。',
+  'AI proposed a token draft': 'AIからトークンの下書き案が届きました',
+  'AI suggested {0} token choices': 'AIから{0}件の提案が届きました',
+  'Review in Organize': '整理で確認',
+  'Review in Discover': '候補の画面で確認',
   'Review the token proposal in Organize first.':
     '先に「整理」でトークンの提案を確認してください。',
   'Source changed. Reopen Discover.': 'ソースが更新されました。候補を読み込み直してください。',
-  'Uses that suit the variable are selected. The value stays the same, and the original remains as a fallback.':
-    '変数の用途に合う箇所を選択しています。値は同じで、元の値もフォールバックとして残ります。',
   'Save a draft to use Audit, Migrate and Export.':
     '監査・移行・書き出しは、下書きを保存すると使えます。',
   'Find duplicate CSS': 'CSSの重複を検索',

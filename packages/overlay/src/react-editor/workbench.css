@@ -985,6 +985,7 @@ input.inspector-swatch:not(:disabled) {
   }
   .workbench-header .tool-divider,
   .workbench-header .toolbar-menu-text + svg,
+  .workbench-header .agent-trigger .toolbar-menu-text,
   .workbench-header .document-tab,
   .workbench-header .wordmark {
     display: none;

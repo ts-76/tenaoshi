@@ -5,7 +5,8 @@ import { MotionEditor } from './motion-editor.js';
 import { SvgEditor } from './svg-editor.js';
 import { GitReview } from './git-review.js';
 import { ImageAssets } from './image-assets.js';
-import { DesignTokens } from './design-tokens.js';
+import { DesignTokens, type DesignTokensHandle } from './design-tokens.js';
+import { AgentHub, type AgentHubHandle } from './agent-hub.js';
 import { PreviewAccess } from './preview-access.js';
 import {
   DetachedLivePreview,
@@ -100,6 +101,7 @@ import {
   Scaling,
   Search,
   Settings,
+  Sparkles,
   SlidersHorizontal,
   Undo2,
   Wrench,
@@ -1804,8 +1806,21 @@ function useAnnotationPanel(
     (snapshot.sourceReady || selection?.previewDigest)
       ? selection?.rect
       : null;
+  const askAgent = selectableRect
+    ? () => {
+        void composeAnnotation(
+          {
+            x: selectableRect.x + selectableRect.width / 2,
+            y: selectableRect.y + selectableRect.height / 2,
+          },
+          previewViewport,
+          selection,
+        );
+      }
+    : undefined;
 
   return {
+    askAgent,
     rightTab,
     setRightTab,
     placing,
@@ -1834,6 +1849,8 @@ function useEditorWorkspace({ editor, config }: { editor: EditorSession; config:
   const livePreview = useLivePreview(editor.previewUrl, snapshot);
   const palette = useRef<CommandPaletteHandle>(null);
   const stagedControls = useRef<StagedReviewHandle>(null);
+  const agentHub = useRef<AgentHubHandle>(null);
+  const designTokens = useRef<DesignTokensHandle>(null);
   const canvas = useRef<{ openPage(path: string): boolean }>(null);
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -1961,6 +1978,8 @@ function useEditorWorkspace({ editor, config }: { editor: EditorSession; config:
     livePreview,
     palette,
     stagedControls,
+    agentHub,
+    designTokens,
     canvas,
     compact,
     dock,
@@ -1998,6 +2017,8 @@ function EditorHeader({ model }: { model: EditorWorkspace }) {
     snapshot,
     palette,
     stagedControls,
+    agentHub,
+    designTokens,
     canvas,
     theme,
     setTheme,
@@ -2013,6 +2034,8 @@ function EditorHeader({ model }: { model: EditorWorkspace }) {
     previewProblem,
     firstEdit,
     showAnnotationPanel,
+    askAgent,
+    selection,
     togglePanel,
   } = model;
   const toolsTrigger = useRef<HTMLButtonElement>(null);
@@ -2038,6 +2061,7 @@ function EditorHeader({ model }: { model: EditorWorkspace }) {
           layout={layout}
           openPage={(path) => canvas.current?.openPage(path) ?? false}
           openReview={() => stagedControls.current?.openReview() ?? false}
+          openAgent={() => agentHub.current?.open()}
           setPreference={(setting) => {
             if (setting === 'layers' || setting === 'properties') togglePanel(setting);
             else if (setting === 'en' || setting === 'ja') setLanguage(setting);
@@ -2107,6 +2131,27 @@ function EditorHeader({ model }: { model: EditorWorkspace }) {
           guide={firstEdit.review}
         />
         <span className="tool-divider" aria-hidden="true" />
+        {config.annotationsUrl && (
+          <AgentHub
+            ref={agentHub}
+            config={config}
+            selected={
+              askAgent &&
+              ((selection?.text ?? '').trim().slice(0, 40) || selection?.tag || undefined)
+            }
+            ask={() => askAgent?.()}
+            openDesign={(page) => designTokens.current?.open(page)}
+            designDisabled={designToolsBlocked(snapshot)}
+            openAnnotations={showAnnotationPanel}
+            waiting={
+              new Set(
+                annotations.annotations
+                  .filter((note) => note.status === 'done' && note.hasProposal)
+                  .map((note) => note.batchId),
+              ).size
+            }
+          />
+        )}
         <ToolbarMenu ref={toolsTrigger} className="tools-menu" label={t('Tools')} icon={Wrench}>
           <ProjectTools model={model} />
         </ToolbarMenu>
@@ -2205,10 +2250,9 @@ function EditorProperties({ model }: { model: EditorWorkspace }) {
     showProperties,
     selectTab,
     togglePlacing,
-    composeAnnotation,
     focusAnnotation,
-    selection,
-    selectableRect,
+    askAgent,
+    agentHub,
   } = model;
   return (
     <>
@@ -2276,6 +2320,16 @@ function EditorProperties({ model }: { model: EditorWorkspace }) {
             >
               <SelectionHeading snapshot={snapshot} />
               <div className="element-tools" role="group" aria-label={t('Element tools')}>
+                {askAgent && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    label={t('Ask AI')}
+                    icon={<Icon icon={Sparkles} size="sm" />}
+                    isDisabled={annotations.pending || !!annotations.composer}
+                    onClick={askAgent}
+                  />
+                )}
                 <MotionEditor editor={editor} snapshot={snapshot} />
                 <SvgEditor editor={editor} snapshot={snapshot} />
                 <ImageAssets config={config} editor={editor} snapshot={snapshot} />
@@ -2303,20 +2357,8 @@ function EditorProperties({ model }: { model: EditorWorkspace }) {
                 canPlace={snapshot.previewReady}
                 onPlace={togglePlacing}
                 onFocus={focusAnnotation}
-                onAddToSelection={
-                  selectableRect
-                    ? () => {
-                        void composeAnnotation(
-                          {
-                            x: selectableRect.x + selectableRect.width / 2,
-                            y: selectableRect.y + selectableRect.height / 2,
-                          },
-                          previewViewport,
-                          selection,
-                        );
-                      }
-                    : undefined
-                }
+                onAddToSelection={askAgent}
+                connect={() => agentHub.current?.open()}
               />
             </div>
             <AnnotationReview
@@ -2545,6 +2587,15 @@ function ComparisonBoards({ model }: { model: CanvasModel }) {
   );
 }
 
+function designToolsBlocked(snapshot: Snapshot) {
+  return (
+    snapshot.connection !== 'ready' ||
+    snapshot.saving ||
+    snapshot.hasDraft ||
+    !!snapshot.firstEditActive
+  );
+}
+
 function ProjectTools({ model }: { model: EditorWorkspace }) {
   const {
     config,
@@ -2574,12 +2625,9 @@ function ProjectTools({ model }: { model: EditorWorkspace }) {
             }}
             allow={editor.allowToken}
             config={config}
-            disabled={
-              snapshot.connection !== 'ready' ||
-              snapshot.saving ||
-              snapshot.hasDraft ||
-              !!snapshot.firstEditActive
-            }
+            ref={model.designTokens}
+            connect={() => model.agentHub.current?.open()}
+            disabled={designToolsBlocked(snapshot)}
           />
         )}
         <ProjectHealth editor={editor} snapshot={snapshot} sharing={sharingPreview} />

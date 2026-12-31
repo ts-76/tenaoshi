@@ -153,6 +153,8 @@ test('advertises the annotation tools over authenticated MCP', async () => {
     'list_design_versions',
     'compare_design_versions',
     'compare_design_brands',
+    'review_token_candidates',
+    'propose_token_choices',
     'propose_design_tokens',
     'search_components',
     'get_editor_context',
@@ -1134,6 +1136,7 @@ test('retrieving prompts validates batch IDs and never starts submitted requests
     'compare_styles',
     'fix_annotations',
     'inspect_selection',
+    'organize_design_system',
     'review_changes',
   ]);
   const get = (name: string, args: Record<string, string> = {}) =>
@@ -1534,12 +1537,13 @@ export const App = () => <>
   expect(fs.readFileSync(styleFile, 'utf8')).toBe(css);
 });
 
-test('only reports sharing and last authenticated tool use to the editor', async () => {
+test('only reports connection state, pending results and last tool use to the editor', async () => {
   const previewReads = new PreviewReads();
   const f = fixture({ previewReads });
   const get = (token: string) =>
     f.request(uiPath, { headers: { Authorization: 'Bearer ' + token } });
   const activity = async () => (await (await get(editorToken)).json()).activity;
+  const idle = { configured: true, advice: 0, adviceAt: null, proposal: false };
   expect((await get(mcpToken)).status).toBe(401);
   await f.rpc('tools/list');
   expect(
@@ -1556,10 +1560,10 @@ test('only reports sharing and last authenticated tool use to the editor', async
       })
     ).status,
   ).toBe(401);
-  expect(await activity()).toEqual({ sharing: 'off', lastToolAt: null });
+  expect(await activity()).toEqual({ sharing: 'off', lastToolAt: null, ...idle });
   await f.tool('search_design_tokens', { query: 'sensitive input' });
   const snapshot = await activity();
-  expect(snapshot).toEqual({ sharing: 'off', lastToolAt: expect.any(Number) });
+  expect(snapshot).toEqual({ sharing: 'off', lastToolAt: expect.any(Number), ...idle });
   type Client = Parameters<typeof previewReads.receive>[0];
   const a = {} as Client,
     b = {} as Client;
@@ -1572,7 +1576,7 @@ test('only reports sharing and last authenticated tool use to the editor', async
   previewReads.disconnect(b);
   expect(await activity()).toEqual(snapshot);
   f.restart();
-  expect(await activity()).toEqual({ sharing: 'off', lastToolAt: null });
+  expect(await activity()).toEqual({ sharing: 'off', lastToolAt: null, ...idle });
 });
 
 test('token proposals stay separate until editor save and reject stale or invalid writes', async () => {
@@ -2308,4 +2312,38 @@ test('versions capture reviewed public APIs and reject stale changes even with u
   const last = (await read()).versions.at(-1);
   expect(last.componentApiSkipped).toBe('incomplete');
   expect(last.componentApi).toBeUndefined();
+});
+
+test('an agent lists open token decisions and suggests choices for review', async () => {
+  const f = fixture();
+  const css = path.join(path.dirname(f.filename), 'theme.css');
+  const source = '.a{gap:14px;margin:2em}.b{gap:14px;margin:2em}';
+  fs.writeFileSync(css, source);
+  const listed = (await f.tool('review_token_candidates', { action: 'decide' })).result
+    .structuredContent;
+  expect(listed).toMatchObject({
+    total: 1,
+    candidates: [{ key: 'spacing:2em', reason: 'relative', uses: 2 }],
+  });
+  const choice = { key: 'spacing:2em', action: 'ignore', reason: '文字に合わせた余白です' };
+  const invalid = await f.tool('propose_token_choices', {
+    revision: listed.revision,
+    choices: [{ ...choice, action: 'merge' }],
+  });
+  expect(invalid.result.isError).toBe(true);
+  const proposed = await f.tool('propose_token_choices', {
+    revision: listed.revision,
+    choices: [choice],
+  });
+  expect(proposed.result.structuredContent).toEqual({ pending: 1 });
+  const found = await (await f.ui({ action: 'discover-tokens' })).json();
+  expect(found.advice).toEqual([choice]);
+  const adopted = await (
+    await f.ui({ action: 'resolve-advice', keys: ['spacing:2em'], adopt: true })
+  ).json();
+  expect(adopted.advice).toEqual([]);
+  expect(
+    adopted.candidates.find((item: { key: string }) => item.key === 'spacing:2em').action,
+  ).toBe('ignore');
+  expect(fs.readFileSync(css, 'utf8')).toBe(source);
 });

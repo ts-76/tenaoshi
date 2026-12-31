@@ -15,7 +15,13 @@ import {
 } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
-import { Check, MessageSquarePlus, MessagesSquare, SquareMousePointer } from 'lucide-react';
+import {
+  Check,
+  MessageSquarePlus,
+  MessagesSquare,
+  Sparkles,
+  SquareMousePointer,
+} from 'lucide-react';
 import type {
   Annotation,
   AnnotationAnchor,
@@ -29,6 +35,7 @@ import { SourceDiff } from './staged-controls.js';
 import './annotations.css';
 import type { DraftAnnotation } from './draft-storage.js';
 import type { EditorSession } from './session.js';
+import { copyText, inLanguage, type AgentActivity } from './agent-link.js';
 
 type Command =
   | {
@@ -53,7 +60,13 @@ type Command =
   | { action: 'review'; batchId: string }
   | { action: 'apply'; batchId: string; groups: string[] };
 
-type Activity = { sharing: 'off' | 'shared' | 'multiple'; lastToolAt: number | null };
+/** Save one note and hand it to the agent in a single step. */
+type AskCommand = {
+  action: 'ask';
+  note: Extract<Command, { action: 'create' | 'edit' }>;
+};
+
+type Activity = AgentActivity;
 type Reply = {
   activity?: Activity;
   annotations: Annotation[];
@@ -64,27 +77,13 @@ type Reply = {
   error?: string;
 };
 
-type AgentRequest = Extract<Command, { action: 'submit' | 'submit-inline' }>;
+type AgentRequest = Extract<Command, { action: 'submit' | 'submit-inline' }> | AskCommand;
 type Copy = { batchId: string; state: 'copied' | 'manual' };
 type Review = { batchId: string; groups: AnnotationReviewGroup[]; selected: string[] };
 
-function agentPrompt(batchId: string) {
-  return `Use the Tenaoshi MCP server to process annotation batch ${batchId}. Call begin_annotation_batch directly. Inspect only selected items and related styles using read_annotation_styles for JSX imports. Inspect templates directly. SCSS is inspection-only. If an edit requires SCSS, report needs_review and omit dependent changes. Group independent edits by annotationId, then return proposed changes to Tenaoshi for my review.`;
-}
-
-/** Safari accepts a clipboard write only when it starts in the click, so the text may still be on its way. */
-async function copyText(text: Promise<string> | string) {
-  if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
-    try {
-      const blob = Promise.resolve(text).then((value) => new Blob([value], { type: 'text/plain' }));
-      blob.catch(() => undefined);
-      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
-      return;
-    } catch {
-      // Fall back to a plain write below; it fails too if the text never arrived.
-    }
-  }
-  await navigator.clipboard.writeText(await text);
+function agentPrompt(batchId: string, language: Language) {
+  const prompt = `Use the Tenaoshi MCP server to process annotation batch ${batchId}. Call begin_annotation_batch directly. Inspect only selected items and related styles using read_annotation_styles for JSX imports. Inspect templates directly. SCSS is inspection-only. If an edit requires SCSS, report needs_review and omit dependent changes. Group independent edits by annotationId, then return proposed changes to Tenaoshi for my review.`;
+  return inLanguage(prompt, language);
 }
 
 const labels: Record<Annotation['status'], string> = {
@@ -97,6 +96,7 @@ const labels: Record<Annotation['status'], string> = {
 };
 
 export function useAnnotations(config: EditorConfig, visible: boolean, editor: EditorSession) {
+  const language = useLanguage();
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
   const [activity, setActivity] = useState<Activity>();
   const [loadError, setLoadError] = useState<string>();
@@ -180,63 +180,80 @@ export function useAnnotations(config: EditorConfig, visible: boolean, editor: E
     [url, config.token],
   );
 
-  const [error, run, pending] = useActionState(async (_: string | undefined, command: Command) => {
-    version.current++;
-    try {
-      const result = await request(command);
-      receive(result.annotations);
-      setLoadError(undefined);
-      if (command.action === 'create' || command.action === 'edit') {
-        setComposer(undefined);
-        if (command.action === 'create') {
-          const created = result.annotation;
-          if (created) {
-            setFocus(created.id);
-            setChecked((previous) => previous && new Set([...previous, created.id]));
-          }
-        }
-      } else if (command.action === 'submit') {
-        setChecked(null);
-        setLastQueuedBatch(result.batchId);
-        if (result.batchId) batchWaiter.current?.resolve(result.batchId);
-      } else if (command.action === 'scan-inline') {
-        setInlineScan(result.scan);
-      } else if (command.action === 'submit-inline') {
-        setScanOpen(false);
-        setLastQueuedBatch(result.batchId);
-        if (result.batchId) batchWaiter.current?.resolve(result.batchId);
-      } else if (command.action === 'review') {
-        const groups = result.groups ?? [];
-        setReview({
-          batchId: command.batchId,
-          groups,
-          selected: groups
-            .filter((group) => group.files.length && !group.error)
-            .map((group) => group.id),
-        });
-      } else if (
-        command.action === 'apply' ||
-        command.action === 'reject-css' ||
-        command.action === 'reject-jsx'
-      ) {
-        setReview(undefined);
-      } else if (command.action === 'delete' && command.id === focus) {
-        setFocus(undefined);
-        setComposer(undefined);
-      }
-    } catch (error) {
-      return error instanceof Error ? error.message : 'Could not update annotations.';
-    } finally {
-      // A request that did not return a batch has nothing to copy.
-      batchWaiter.current?.reject();
-      batchWaiter.current = undefined;
+  const [error, run, pending] = useActionState(
+    async (_: string | undefined, input: Command | AskCommand) => {
       version.current++;
-      dispatching.current = false;
-    }
-  }, undefined);
+      try {
+        let command: Command;
+        if (input.action === 'ask') {
+          // Save first, so that the note survives when queueing it fails.
+          const { annotation, annotations } = await request(input.note);
+          receive(annotations);
+          const id = annotation?.id ?? (input.note.action === 'edit' ? input.note.id : undefined);
+          setComposer(undefined);
+          if (!id) throw new Error('Could not update annotations.');
+          setFocus(id);
+          command = { action: 'submit', ids: [id] };
+        } else command = input;
+        const result = await request(command);
+        receive(result.annotations);
+        setLoadError(undefined);
+        if (command.action === 'create' || command.action === 'edit') {
+          setComposer(undefined);
+          if (command.action === 'create') {
+            const created = result.annotation;
+            if (created) {
+              setFocus(created.id);
+              setChecked((previous) => previous && new Set([...previous, created.id]));
+            }
+          }
+        } else if (command.action === 'submit') {
+          setChecked(null);
+          setLastQueuedBatch(result.batchId);
+          if (result.batchId) batchWaiter.current?.resolve(result.batchId);
+        } else if (command.action === 'scan-inline') {
+          setInlineScan(result.scan);
+        } else if (command.action === 'submit-inline') {
+          setScanOpen(false);
+          setLastQueuedBatch(result.batchId);
+          if (result.batchId) batchWaiter.current?.resolve(result.batchId);
+        } else if (command.action === 'review') {
+          const groups = result.groups ?? [];
+          setReview({
+            batchId: command.batchId,
+            groups,
+            selected: groups
+              .filter((group) => group.files.length && !group.error)
+              .map((group) => group.id),
+          });
+        } else if (
+          command.action === 'apply' ||
+          command.action === 'reject-css' ||
+          command.action === 'reject-jsx'
+        ) {
+          setReview(undefined);
+        } else if (command.action === 'delete' && command.id === focus) {
+          setFocus(undefined);
+          setComposer(undefined);
+        }
+      } catch (error) {
+        return error instanceof Error ? error.message : 'Could not update annotations.';
+      } finally {
+        // A request that did not return a batch has nothing to copy.
+        batchWaiter.current?.reject();
+        batchWaiter.current = undefined;
+        version.current++;
+        dispatching.current = false;
+      }
+    },
+    undefined,
+  );
 
+  // Keep looking for a result after the user leaves the panel.
+  const following =
+    visible || annotations.some(({ status }) => status === 'queued' || status === 'running');
   useEffect(() => {
-    if (!url || !visible || pending) return;
+    if (!url || !following || pending) return;
     const controller = new AbortController();
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
@@ -247,9 +264,7 @@ export function useAnnotations(config: EditorConfig, visible: boolean, editor: E
         if (active && current === version.current) {
           receive(result.annotations);
           const next = result.activity;
-          setActivity((old) =>
-            old?.sharing === next?.sharing && old?.lastToolAt === next?.lastToolAt ? old : next,
-          );
+          setActivity((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
           setLoadError(undefined);
         }
       } catch (error) {
@@ -265,7 +280,7 @@ export function useAnnotations(config: EditorConfig, visible: boolean, editor: E
       controller.abort();
       clearTimeout(timer);
     };
-  }, [url, visible, pending, request, receive]);
+  }, [url, following, pending, request, receive]);
 
   const drafts = annotations.filter((note) => note.status === 'draft').map((note) => note.id);
   const selected = checked ? drafts.filter((id) => checked.has(id)) : drafts;
@@ -279,7 +294,7 @@ export function useAnnotations(config: EditorConfig, visible: boolean, editor: E
     else next.add(id);
     setChecked(next);
   }
-  function send(command: Command) {
+  function send(command: Command | AskCommand) {
     if (dispatching.current) return;
     dispatching.current = true;
     startTransition(() => run(command));
@@ -294,7 +309,7 @@ export function useAnnotations(config: EditorConfig, visible: boolean, editor: E
       };
     });
     setCopy(undefined);
-    copyText(batch.then(agentPrompt)).then(
+    copyText(batch.then((batchId) => agentPrompt(batchId, language))).then(
       async () => setCopy({ batchId: await batch, state: 'copied' }),
       () =>
         batch.then(
@@ -306,7 +321,7 @@ export function useAnnotations(config: EditorConfig, visible: boolean, editor: E
   }
   async function copyAgain(batchId: string) {
     try {
-      await copyText(agentPrompt(batchId));
+      await copyText(agentPrompt(batchId, language));
       setCopy({ batchId, state: 'copied' });
     } catch {
       setCopy({ batchId, state: 'manual' });
@@ -370,7 +385,7 @@ export function useAnnotations(config: EditorConfig, visible: boolean, editor: E
 type Annotations = ReturnType<typeof useAnnotations>;
 
 /** The latest request still waiting for an agent: how its prompt reached the clipboard, or the prompt to copy. */
-function AgentActivity({ notes }: { notes: Annotations }) {
+function AgentHistory({ notes }: { notes: Annotations }) {
   const t = useMessages();
   const { activity, annotations } = notes;
   const batches = new Map<string, Annotation[]>();
@@ -438,6 +453,7 @@ function AgentActivity({ notes }: { notes: Annotations }) {
 
 function AgentHandoff({ notes, batchId }: { notes: Annotations; batchId: string }) {
   const t = useMessages();
+  const language = useLanguage();
 
   return (
     <div className="annotation-handoff">
@@ -449,7 +465,7 @@ function AgentHandoff({ notes, batchId }: { notes: Annotations; batchId: string 
       {notes.copy === 'manual' && (
         <textarea
           aria-label={t('Agent prompt')}
-          value={agentPrompt(batchId)}
+          value={agentPrompt(batchId, language)}
           readOnly
           rows={3}
           onFocus={(event) => event.currentTarget.select()}
@@ -608,23 +624,21 @@ function AnnotationForm({
     input.current?.focus({ preventScroll: true });
   }, [composer.id, composer.anchor]);
 
+  const note: AskCommand['note'] = composer.id
+    ? { action: 'edit', id: composer.id, text: composer.text }
+    : {
+        action: 'create',
+        anchor: composer.anchor,
+        text: composer.text,
+        sourceDigest: composer.sourceDigest,
+        draftId: composer.createId,
+      };
   return (
     <form
       className="annotation-composer"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!composer.text.trim()) return;
-        notes.send(
-          composer.id
-            ? { action: 'edit', id: composer.id, text: composer.text }
-            : {
-                action: 'create',
-                anchor: composer.anchor,
-                text: composer.text,
-                sourceDigest: composer.sourceDigest,
-                draftId: composer.createId,
-              },
-        );
+        if (composer.text.trim()) notes.send(note);
       }}
     >
       <label htmlFor="annotation-text">
@@ -653,7 +667,17 @@ function AnnotationForm({
           type="submit"
           label={composer.id ? t('Save') : t('Add annotation')}
           size="sm"
+          variant="secondary"
           isDisabled={pending || !composer.text.trim()}
+        />
+        <Button
+          type="button"
+          label={t('Ask AI')}
+          size="sm"
+          variant="primary"
+          icon={<Icon icon={Sparkles} size="sm" />}
+          isDisabled={pending || !composer.text.trim()}
+          onClick={() => notes.requestAgent({ action: 'ask', note })}
         />
       </div>
     </form>
@@ -667,7 +691,10 @@ export function AnnotationPanel({
   onPlace,
   onAddToSelection,
   onFocus,
+  connect,
 }: {
+  /** Open the steps that connect a coding agent. */
+  connect(): void;
   notes: Annotations;
   placing: boolean;
   canPlace: boolean;
@@ -716,7 +743,13 @@ export function AnnotationPanel({
           isDisabled={editingDisabled}
         />
       </div>
-      <AgentActivity notes={notes} />
+      {notes.activity?.configured === false && (
+        <div className="annotation-handoff">
+          <p>{t('Connect a coding agent first. Setup takes three steps.')}</p>
+          <Button label={t('Connect AI')} size="sm" variant="secondary" onClick={connect} />
+        </div>
+      )}
+      <AgentHistory notes={notes} />
       {notes.queuedBatchId && (
         <AgentHandoff key={notes.queuedBatchId} notes={notes} batchId={notes.queuedBatchId} />
       )}

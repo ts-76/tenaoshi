@@ -1,3 +1,4 @@
+import { candidateKey, registerTokenAdvice, triageAction, variableName } from './token-advice.js';
 import { registerDesignHistory } from './design-history-mcp.js';
 import { suggestTokenDraft, buildTheme } from '@tenaoshi/design-system';
 import {
@@ -21,10 +22,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import type { AnnotationBatch, AnnotationStore } from './annotation-store.js';
 
-const variableNames = z
-  .array(z.string().regex(/^--[A-Za-z_][\w-]{0,61}$/))
-  .min(1)
-  .max(200);
+const variableNames = z.array(variableName).min(1).max(200);
 const editorPath = '/__tenaoshi/api/annotations';
 const mcpPath = '/__tenaoshi/mcp';
 const variantAxis = z.strictObject({
@@ -283,8 +281,21 @@ const action = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('discover-tokens') }),
   z.strictObject({
     action: z.literal('save-triage'),
-    key: z.string().min(1).max(200),
-    choice: z.enum(['reuse', 'create', 'merge', 'decide', 'ignore']),
+    choices: z
+      .array(
+        z.strictObject({
+          key: candidateKey,
+          action: triageAction,
+          name: variableName.optional(),
+        }),
+      )
+      .min(1)
+      .max(200),
+  }),
+  z.strictObject({
+    action: z.literal('resolve-advice'),
+    keys: z.array(candidateKey).min(1).max(200),
+    adopt: z.boolean(),
   }),
   z.strictObject({ action: z.literal('scan-duplicates') }),
   z.strictObject({
@@ -360,6 +371,8 @@ export function createAnnotationRoutes(options: {
   store: AnnotationStore;
   editorToken: string;
   mcpToken: string;
+  /** False when the token is random, so that no client can know it. */
+  mcpConfigured?: boolean;
   editorOrigin?: string;
 }) {
   const { store, previewReads = new PreviewReads() } = options;
@@ -405,7 +418,12 @@ export function createAnnotationRoutes(options: {
   app.get(editorPath, (c) =>
     c.json({
       annotations: store.list(),
-      activity: { sharing: previewReads.sharingState, lastToolAt },
+      activity: {
+        sharing: previewReads.sharingState,
+        lastToolAt,
+        configured: options.mcpConfigured ?? true,
+        ...store.agentResults(),
+      },
     }),
   );
   app.post(
@@ -513,7 +531,9 @@ export function createAnnotationRoutes(options: {
           case 'discover-tokens':
             return c.json(store.discoverTokens());
           case 'save-triage':
-            return c.json(store.saveTriage(command.key, command.choice));
+            return c.json(store.saveTriage(command.choices));
+          case 'resolve-advice':
+            return c.json(store.resolveAdvice(command.keys, command.adopt));
           case 'scan-duplicates':
             return c.json(store.cssDuplicates());
           case 'remove-duplicate':
@@ -591,6 +611,7 @@ export function createAnnotationRoutes(options: {
             'Call begin_annotation_batch directly with the supplied ID. Use read_annotation_styles for JSX imports only. Inspect HTML, Vue, Svelte and Astro templates directly. Use read_annotation_source only for files needed for the edit. ' +
             'When CSS scope is unclear, use confirm_edit_scope before proposing a change. For manual confirmation, wait and report needs_review without changes on refusal. A form decline or cancellation records needs_review automatically. Continue with other annotations. ' +
             'SCSS is inspection-only. If an edit requires SCSS, report needs_review and omit all dependent changes. ' +
+            'For design system work start with review_token_candidates, suggest choices with propose_token_choices and complete drafts with propose_design_tokens. ' +
             'Return per-item results and proposed source contents with report_annotation_results so the user can review the diff in Tenaoshi.',
         },
       );
@@ -731,6 +752,7 @@ export function createAnnotationRoutes(options: {
         },
       );
       registerDesignHistory(server, store);
+      registerTokenAdvice(server, store);
       server.registerTool(
         'propose_design_tokens',
         {

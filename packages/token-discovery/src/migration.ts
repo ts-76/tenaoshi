@@ -263,6 +263,13 @@ export function planTokenMigration(sources: CssSource[], plan: TokenPlan, tokens
   }
 
   const destinations = [...sheets.keys()].filter((file) => /\.css$/i.test(file));
+  // New variables belong next to the ones that the project already defines globally.
+  const globals = new Map<string, number>();
+  for (const list of definitions.values())
+    for (const { file, selector } of list)
+      if (selector === ':root' || selector === light)
+        globals.set(file, (globals.get(file) ?? 0) + 1);
+  const home = [...globals].sort((a, b) => b[1] - a[1])[0]?.[0];
   function preview(choices: [number, number][], destination: string) {
     const selected = new Set<number>();
     const needed = new Set<string>();
@@ -332,6 +339,7 @@ export function planTokenMigration(sources: CssSource[], plan: TokenPlan, tokens
   }
   return {
     sites,
+    home,
     destinations,
     targets: rows.filter((row) => usable(row.name)),
     excluded,

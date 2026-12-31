@@ -845,7 +845,7 @@ test('applies an existing variable from Discover without saving a draft', async 
     choices: [[0, 0]] as [number, number][],
   };
   // The review belongs to this variable selection, not to the saved draft.
-  await expect(f.store.migrateDraft({ ...input, variables: undefined })).rejects.toThrow();
+  await expect(f.store.migrateDraft({ ...input, variables: ['--other'] })).rejects.toThrow();
   const { review } = await f.store.migrateDraft(input);
   expect(f.read('a.css')).toBe(css);
   await f.store.migrateDraft({ ...input, review });
@@ -857,12 +857,80 @@ test('applies an existing variable from Discover without saving a draft', async 
 test('saves a changed recommendation and clears it when it is restored', () => {
   const f = fixture();
   f.write('a.css', '.a{gap:14px}.b{gap:14px}');
-  expect(f.store.saveTriage('spacing:14px', 'ignore').candidates[0].action).toBe('ignore');
+  expect(f.store.saveTriage([{ key: 'spacing:14px', action: 'ignore' }]).candidates[0].action).toBe(
+    'ignore',
+  );
   expect(f.store.discoverTokens().candidates[0].action).toBe('ignore');
-  expect(f.store.saveTriage('spacing:14px', 'create').candidates[0]).toMatchObject({
+  expect(
+    f.store.saveTriage([{ key: 'spacing:14px', action: 'create' }]).candidates[0],
+  ).toMatchObject({
     action: 'create',
     recommended: 'create',
   });
-  expect(() => f.store.saveTriage('spacing:14px', 'reuse')).toThrow(/Reopen Discover/);
-  expect(() => f.store.saveTriage('spacing:15px', 'ignore')).toThrow(/Reopen Discover/);
+  expect(() => f.store.saveTriage([{ key: 'spacing:14px', action: 'reuse' }])).toThrow(
+    /Reopen Discover/,
+  );
+  expect(() => f.store.saveTriage([{ key: 'spacing:15px', action: 'ignore' }])).toThrow(
+    /Reopen Discover/,
+  );
+});
+
+test('keeps agent suggestions separate until the user adopts them', () => {
+  const f = fixture();
+  f.write('a.css', '.a{gap:14px;padding:12px;margin:2em}.b{gap:14px;padding:12px;margin:2em}');
+  const { revision, candidates } = f.store.discoverTokens();
+  const reason = 'Card spacing';
+  const suggestion = { key: 'spacing:2em', action: 'ignore' as const, reason };
+  expect(() => f.store.proposeTriage('0'.repeat(64), [suggestion])).toThrow(/changed/);
+  expect(() => f.store.proposeTriage(revision, [{ ...suggestion, action: 'reuse' }])).toThrow(
+    /Use: create/,
+  );
+  expect(() => f.store.proposeTriage(revision, [suggestion, suggestion])).toThrow(/one action/);
+  const named = {
+    key: 'spacing:12px',
+    action: 'create' as const,
+    name: '--space-card',
+    reason,
+  };
+  f.store.proposeTriage(revision, [suggestion, named]);
+  expect(f.store.agentResults()).toEqual({
+    advice: 2,
+    adviceAt: expect.any(Number),
+    proposal: false,
+  });
+  const pending = f.store.discoverTokens();
+  expect(pending.candidates).toEqual(candidates);
+  expect(pending.advice).toHaveLength(2);
+  const adopted = f.store.resolveAdvice(['spacing:12px'], true);
+  expect(adopted.candidates.find((c) => c.key === 'spacing:12px')).toMatchObject({
+    action: 'create',
+    name: '--space-card',
+  });
+  expect(adopted.advice.map((row) => row.key)).toEqual(['spacing:2em']);
+  const dismissed = f.store.resolveAdvice(['spacing:2em'], false);
+  expect(dismissed.advice).toEqual([]);
+  expect(dismissed.candidates.find((c) => c.key === 'spacing:2em')?.action).toBe('decide');
+  expect(f.read('a.css')).toContain('gap:14px');
+});
+
+test('reviews saved tokens and existing variables together', () => {
+  const f = fixture();
+  f.write('a.css', ':root{--surface:#fff}.a{background:#fff;gap:12px}.b{gap:12px}');
+  const { revision } = f.store.saveTokenDraft(f.store.organizeTokens().revision, [
+    { id: 'p', level: 'primitive', name: '--space-12', light: 'spacing:12px' },
+  ]);
+  const options = (names?: string[]) =>
+    f.store.scanTokenMigration(revision, names).sites.flatMap((site) => site.options);
+  expect(options()).toEqual(['--space-12', '--space-12']);
+  expect(options(['--surface'])).toEqual(['--surface', '--space-12', '--space-12']);
+});
+
+test('suggests the stylesheet that already defines global variables', () => {
+  const f = fixture();
+  f.write('a.css', '.a{gap:12px}');
+  f.write('theme.css', ':root{--surface:#fff}');
+  const { revision } = f.store.saveTokenDraft(f.store.organizeTokens().revision, [
+    { id: 'p', level: 'primitive', name: '--space-12', light: 'spacing:12px' },
+  ]);
+  expect(f.store.scanTokenMigration(revision).home).toBe('theme.css');
 });

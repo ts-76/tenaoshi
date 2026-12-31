@@ -112,6 +112,7 @@ export {
   tokenSuitsProperty,
   variableTokens,
   type TriageAction,
+  type TriageAdvice,
   type TriageChoice,
   type TriagedCandidate,
   type TriageReason,
