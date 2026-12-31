@@ -28,6 +28,11 @@ export function kitSetup(files: SetupFiles) {
   );
   const layout = 'src/routes/+layout.svelte';
   const src = read(layout);
+  // Kit resolves a bare file or directory index ahead of the sibling .js/.ts.
+  // Reading the absent path also includes it in approval revalidation.
+  const entry = 'src/hooks.server';
+  read(entry);
+  requireStatic(!inputs.get(entry)!.exists);
   const js = 'src/hooks.server.js';
   const ts = 'src/hooks.server.ts';
   read(js);
