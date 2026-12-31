@@ -10,10 +10,12 @@ import {
   renameSync,
   existsSync,
 } from 'node:fs';
+import { checkSetupTypes } from './setup-types.mjs';
 import { repo } from './fixtures.mjs';
 
 export function setupFixture(project) {
   const { app, name } = project;
+  if (name === 'sveltekit' || (name === 'next' && !project.turbo)) checkSetupTypes(project);
   const read = (file) => readFileSync(join(app, file), 'utf8');
   const write = (file, code) => writeFileSync(join(app, file), code);
   project.base = '/';
