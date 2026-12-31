@@ -75,13 +75,17 @@ export function kitSetup(files: SetupFiles) {
   }
   const markup = JSON.stringify(tags[0]);
   const stamped = JSON.stringify(tags[0].replace('>', ' data-tenaoshi-defer>'));
-  const annotation = path === ts ? ": import('@sveltejs/kit').Handle" : '';
+  const handleType = "import('@sveltejs/kit').Handle";
+  const declaration =
+    path === ts
+      ? 'const tenaoshiHandle: ' + handleType
+      : '/** @type {' + handleType + '} */\nconst tenaoshiHandle';
   next =
     "import { dev as tenaoshiDev } from '$app/environment';\n" +
     (existing ? "import { sequence as tenaoshiSequence } from '@sveltejs/kit/hooks';\n" : '') +
     next +
     `
-const tenaoshiHandle${annotation} = ({event,resolve}) => tenaoshiDev
+${declaration} = ({event,resolve}) => tenaoshiDev
   ? resolve(event,{transformPageChunk:({html})=>html.replace(${markup},${stamped})})
   : resolve(event);
 export const handle = ${existing ? 'tenaoshiSequence(tenaoshiOriginal, tenaoshiHandle)' : 'tenaoshiHandle'};
