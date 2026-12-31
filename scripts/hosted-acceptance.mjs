@@ -241,6 +241,11 @@ try {
   await page
     .getByRole('button', { name: 'Second hosted item', exact: true, pressed: true })
     .waitFor();
+  // Wait for source inspection to finish before checking the rendered layer count.
+  await page
+    .locator('.selection-summary')
+    .getByText('This source can render multiple rows.', { exact: false })
+    .waitFor();
   await page.getByText('3 layers share this source.', { exact: false }).waitFor();
   await third.click();
   await reactItems.nth(2).and(page.locator('[data-tenaoshi-selected]')).waitFor();
