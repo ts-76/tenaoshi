@@ -1,0 +1,73 @@
+.token-graph > .token-graph-tree {
+  max-height: 340px;
+  margin: 10px 0;
+  padding: 5px;
+}
+.token-graph-tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 24px;
+}
+.token-graph-tree li {
+  position: relative;
+  padding: 8px 0 0 0;
+}
+.token-graph-tree li::before {
+  content: '';
+  position: absolute;
+  left: -14px;
+  top: 0;
+  height: 100%;
+  width: 10px;
+  border-inline-start: 1px solid var(--editor-border);
+}
+.token-graph-tree li:last-child::before {
+  height: 26px;
+  border-bottom: 1px solid var(--editor-border);
+}
+.token-graph-tree li::after {
+  content: '→';
+  position: absolute;
+  left: -14px;
+  top: 18px;
+  line-height: 16px;
+  color: var(--color-accent);
+}
+.token-graph-tree .graph-node {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--editor-border);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.token-graph-tree .graph-node[aria-current] {
+  border-color: var(--color-accent);
+  background: var(--editor-hover);
+}
+.graph-node > span:last-child {
+  color: var(--editor-muted);
+  margin-left: auto;
+}
+.token-graph .token-impact-counts {
+  margin: 6px 0;
+}
+.token-impact-components {
+  overflow-wrap: anywhere;
+}
+.token-impact-components li {
+  padding-block: 4px;
+}
+.token-impact-components button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.impact-detail code,
+.impact-detail button {
+  display: block;
+  margin-block: 4px;
+}

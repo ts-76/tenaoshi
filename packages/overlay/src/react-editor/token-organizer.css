@@ -1,0 +1,200 @@
+.token-organizer,
+.token-organizer fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.organize-actions,
+.scale-line,
+.organize-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 12px;
+  flex-wrap: wrap;
+}
+.organize-tools > * {
+  flex: 1;
+  min-width: 120px;
+}
+.token-organizer button {
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--editor-border);
+  border-radius: 6px;
+  background: transparent;
+  padding: 7px 10px;
+  cursor: pointer;
+}
+.token-organizer button:enabled:hover,
+.token-organizer button[aria-pressed='true'] {
+  background: var(--editor-hover);
+}
+.token-organizer button[aria-pressed='true'] {
+  border-color: var(--color-accent);
+}
+.token-organizer button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.scale-line {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--editor-border);
+  padding-bottom: 10px;
+}
+.scale-line > div {
+  flex: 1;
+  min-width: 140px;
+}
+.token-organizer small {
+  display: block;
+  color: var(--editor-muted);
+  margin-top: 5px;
+}
+.token-organizer .token-swatch {
+  display: inline-block;
+  vertical-align: middle;
+  margin-inline-end: 6px;
+  width: 17px;
+  height: 17px;
+}
+.organize-body {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 18px;
+}
+.organize-list {
+  max-height: 42vh;
+  overflow: auto;
+  padding: 4px;
+}
+.organize-list strong {
+  display: block;
+  color: var(--editor-muted);
+  margin: 10px 0 6px;
+}
+.organize-list button {
+  display: block;
+  width: 100%;
+  text-align: start;
+  margin-bottom: 4px;
+}
+.organize-fields {
+  min-width: 0;
+}
+.organize-fields label {
+  margin: 8px 0 14px;
+}
+.organize-fields .merge-choice {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 6px 0;
+}
+.organize-fields .merge-choice input {
+  width: auto;
+}
+@media (max-width: 560px) {
+  .organize-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .organize-list {
+    max-height: 20vh;
+  }
+}
+
+.token-export textarea {
+  box-sizing: border-box;
+  width: 100%;
+  height: min(44vh, 410px);
+  padding: 12px;
+  color: inherit;
+  background: var(--editor-panel);
+  border: 1px solid var(--editor-border);
+  border-radius: 6px;
+  font:
+    12px/1.6 ui-monospace,
+    monospace;
+  white-space: pre;
+  resize: vertical;
+}
+.token-export .organize-actions strong {
+  margin-inline-end: auto;
+}
+
+.role-suggestions {
+  display: grid;
+  gap: 6px;
+}
+.role-suggestions button {
+  display: grid;
+  text-align: left;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+.role-suggestions small {
+  color: var(--editor-muted);
+}
+
+.figma-comparison {
+  overflow-wrap: anywhere;
+}
+.figma-comparison summary {
+  cursor: pointer;
+}
+.figma-comparison input {
+  display: block;
+  max-width: 100%;
+  margin: 8px 0;
+}
+
+.token-setup {
+  padding: 12px;
+  border: 1px solid var(--editor-border);
+  border-radius: 8px;
+}
+.token-setup button {
+  margin: 4px;
+}
+.token-setup .setup-choice {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 5px;
+}
+.token-organizer input[type='color'],
+.token-setup input[type='checkbox'] {
+  width: auto;
+  flex: none;
+}
+.organize-fields .organize-actions input:not([type='color']) {
+  min-width: 60px;
+  flex: 1;
+}
+.token-specimen {
+  max-width: 100%;
+  max-height: 48px;
+  overflow: hidden;
+  display: block;
+}
+
+.token-compatibility label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  margin-block: 6px;
+  overflow-wrap: anywhere;
+}
+.token-compatibility select {
+  max-width: 100%;
+}
+.token-compatibility pre {
+  max-height: 24vh;
+  overflow: auto;
+  padding: 8px;
+  background: var(--editor-panel);
+}

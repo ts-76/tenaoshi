@@ -1,3 +1,5 @@
+import { BoardRegression } from './board-regression-review.js';
+import type { BoardBaseline, BoardAction } from './board-regression.js';
 import { useMessages, detailError } from './language.js';
 import { useState, useEffect } from 'react';
 
@@ -67,7 +69,15 @@ export function LocalExport({
   target,
   url,
   close,
+  boardKey,
+  boardLabel,
+  baselines,
+  dispatchBoard,
 }: {
+  boardKey?: string;
+  boardLabel?: string;
+  baselines: BoardBaseline[];
+  dispatchBoard: (action: BoardAction) => void;
   target: string;
   url: string;
   close: () => void;
@@ -108,6 +118,15 @@ export function LocalExport({
           onLoad={(e) => loaded(e.currentTarget)}
           onError={() => fail('Could not decode the preview.')}
         />
+        {boardKey && boardLabel && img && (
+          <BoardRegression
+            boardKey={boardKey}
+            image={img}
+            boardLabel={boardLabel}
+            baselines={baselines}
+            dispatchBoard={dispatchBoard}
+          />
+        )}
         {error && <p role="alert">{detailError(error)}</p>}
         <p>
           {format === 'SVG'

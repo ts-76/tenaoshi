@@ -70,3 +70,125 @@
 .token-dialog .duplicate-choice input {
   width: auto;
 }
+.discovery-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.discovery-item {
+  border-bottom: 1px solid var(--editor-border);
+  overflow-wrap: anywhere;
+}
+.discovery-item summary {
+  cursor: pointer;
+  padding: 12px 4px;
+}
+.discovery-item summary:hover {
+  background: var(--editor-hover);
+}
+.discovery-item .token-swatch {
+  display: inline-block;
+  vertical-align: middle;
+  margin-right: 8px;
+}
+.discovery-item summary span:last-of-type {
+  float: right;
+  color: var(--editor-muted);
+}
+.discovery-item p {
+  margin: 0 0 12px 20px;
+}
+.discovery-item small {
+  display: block;
+  color: var(--editor-muted);
+}
+
+.discovery-filters input {
+  grid-column: 1 / -1;
+}
+.discovery-item summary small {
+  margin: 4px 0 0 18px;
+}
+.discovery-item h3 {
+  font-size: 12px;
+  margin: 12px 0 8px 20px;
+}
+
+.token-migration fieldset {
+  min-width: 0;
+  margin: 12px 0;
+  border: 1px solid var(--editor-border);
+  border-radius: 8px;
+}
+.token-migration fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+.token-migration fieldset select {
+  width: 45%;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.migration-targets,
+.migration-exclusions {
+  margin-block: 8px;
+  overflow-wrap: anywhere;
+}
+.migration-targets table {
+  width: 100%;
+  table-layout: fixed;
+  text-align: start;
+}
+.migration-targets th,
+.migration-targets td {
+  text-align: start;
+  padding: 4px;
+  border-bottom: 1px solid var(--editor-border);
+}
+.token-migration input[type='checkbox'] {
+  width: auto;
+}
+
+.token-dialog footer {
+  flex-wrap: wrap;
+}
+.token-dialog .token-analysis details {
+  margin: 12px 0;
+}
+
+.token-dialog .migration-submit {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  padding-block: 8px;
+  margin-top: 12px;
+  border-top: 1px solid var(--editor-border);
+}
+.token-dialog .migration-submit p {
+  margin: 0;
+  flex: 1 1 9em;
+}
+@media (min-height: 520px) {
+  .token-dialog .migration-submit,
+  .token-dialog .token-setup button.token-setup-add {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    background-color: var(--editor-panel);
+  }
+  .token-dialog .token-setup button.token-setup-add {
+    border-color: var(--color-accent);
+    font-weight: 600;
+    display: block;
+    width: calc(100% - 8px);
+  }
+  .token-dialog .staged-review:has(.migration-submit, .token-setup-add) {
+    scroll-padding-bottom: 88px;
+  }
+}

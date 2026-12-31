@@ -1,0 +1,36 @@
+name: Verify token discovery package
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VP_GIT_HOOKS: 0
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@v1.22.0
+        with:
+          node-version-file: .node-version
+          run-install: '{ args: ["--frozen-lockfile"] }'
+      - name: Verify standalone tarball
+        run: |
+          node scripts/check-token-package.mjs "$RUNNER_TEMP/token-discovery.tgz"
+          cd "$RUNNER_TEMP"
+          sha512sum token-discovery.tgz > token-discovery.tgz.sha512
+          cat token-discovery.tgz.sha512 >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: token-discovery-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/token-discovery.tgz
+            ${{ runner.temp }}/token-discovery.tgz.sha512
+          if-no-files-found: error
+          retention-days: 7

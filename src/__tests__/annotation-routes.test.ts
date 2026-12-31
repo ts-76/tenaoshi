@@ -146,6 +146,14 @@ test('advertises the annotation tools over authenticated MCP', async () => {
   expect(tools.result.tools.map((tool: { name: string }) => tool.name)).toEqual([
     'confirm_edit_scope',
     'search_design_tokens',
+    'analyze_design_tokens',
+    'suggest_design_tokens',
+    'audit_design_system',
+    'list_design_components',
+    'list_design_versions',
+    'compare_design_versions',
+    'compare_design_brands',
+    'propose_design_tokens',
     'search_components',
     'get_editor_context',
     'compare_selected_styles',
@@ -1565,4 +1573,739 @@ test('only reports sharing and last authenticated tool use to the editor', async
   expect(await activity()).toEqual(snapshot);
   f.restart();
   expect(await activity()).toEqual({ sharing: 'off', lastToolAt: null });
+});
+
+test('token proposals stay separate until editor save and reject stale or invalid writes', async () => {
+  const f = fixture();
+  const css = path.join(path.dirname(f.filename), 'theme.css');
+  const original = ':root{--brand:red}.a{gap:8px}';
+  fs.writeFileSync(css, original);
+  const read = async () =>
+    (await f.tool('analyze_design_tokens', { limit: 1 })).result.structuredContent;
+  const before = await read();
+  expect(before.entries).toHaveLength(1);
+  for (const name of ['audit_design_system', 'list_design_components', 'suggest_design_tokens']) {
+    const result = (
+      await f.tool(name, name === 'suggest_design_tokens' ? { brand: '#333333' } : {})
+    ).result;
+    expect(result.isError).not.toBe(true);
+    if (name === 'suggest_design_tokens') expect(result.structuredContent.tokens).toHaveLength(8);
+  }
+  expect(await read()).toEqual(before);
+  expect(before.total).toBeGreaterThan(1);
+  const tokens = [{ id: 'a', name: '--brand', level: 'primitive', light: 'color:#ff0000' }];
+  const proposal = await f.tool('propose_design_tokens', { revision: before.revision, tokens });
+  expect(proposal.result.isError).not.toBe(true);
+  f.restart();
+  const pending = await read();
+  expect(pending).toMatchObject({ pending: true, draft: [] });
+  expect(
+    (await f.tool('propose_design_tokens', { revision: pending.revision, tokens })).result.isError,
+  ).toBe(true);
+  const save = { action: 'save-token-draft', tokens, revision: pending.revision };
+  expect((await f.ui({ ...save, revision: before.revision })).status).toBe(409);
+  expect((await f.ui(save, mcpToken)).status).toBe(401);
+  expect((await f.ui(save)).status).toBe(200);
+  const saved = await read();
+  expect(saved).toMatchObject({ pending: false, draft: tokens });
+  expect((await f.ui({ action: 'component-catalog' }, mcpToken)).status).toBe(401);
+  expect((await f.ui({ action: 'component-catalog', file: 'other.tsx' })).status).toBe(400);
+  const dashboard = { action: 'token-dashboard' };
+  expect((await f.ui(dashboard, mcpToken)).status).toBe(401);
+  const record = { ...dashboard, recordHistory: true };
+  expect((await f.ui(record, mcpToken)).status).toBe(401);
+  expect((await f.ui({ ...record, history: [] })).status).toBe(400);
+  expect(await (await f.ui(dashboard)).json()).toMatchObject({ history: [] });
+  expect(await (await f.ui(record)).json()).toMatchObject({
+    history: [{ tokens: 1, findings: 1 }],
+  });
+  expect((await f.ui({ ...dashboard, tokens })).status).toBe(400);
+  expect(await (await f.ui(dashboard)).json()).toMatchObject({
+    organizer: { revision: saved.revision },
+    summary: { audit: { findings: 1 } },
+  });
+  const audit = await (await f.ui({ action: 'audit-tokens', revision: saved.revision })).json();
+  const extract = {
+    action: 'extract-candidate',
+    revision: saved.revision,
+    snapshot: audit.snapshot,
+    group: 0,
+    indices: [0, 1],
+    name: 'ActionButton',
+  };
+  expect((await f.ui(extract, mcpToken)).status).toBe(401);
+  expect((await f.ui({ ...extract, file: 'Other.tsx' })).status).toBe(400);
+  expect((await f.ui({ ...extract, name: 'bad name' })).status).toBe(400);
+  expect((await f.ui(extract)).status).toBe(409);
+  const output = { action: 'export-tokens', format: 'css', revision: saved.revision };
+  for (const format of ['vue-package', 'svelte-package', 'public-site']) {
+    const request = { ...output, format };
+    expect((await f.ui(request, mcpToken)).status).toBe(401);
+    expect((await f.ui({ ...request, revision: before.revision })).status).toBe(409);
+    expect((await f.ui({ ...request, components: ['../Bad'] })).status).toBe(400);
+    if (format === 'public-site') {
+      expect((await f.ui({ ...request, components: [] })).status).toBe(400);
+      expect(
+        (await (await f.ui(request)).json()).files.map((f: { name: string }) => f.name),
+      ).toEqual(['index.html', 'tokens.css']);
+    } else
+      expect(await (await f.ui({ ...request, components: [] })).json()).toMatchObject({
+        files: [],
+        review: { eligible: [] },
+      });
+  }
+  const react = { ...output, format: 'react-package', components: [] };
+  expect((await f.ui(react, mcpToken)).status).toBe(401);
+  expect((await f.ui({ ...output, components: [] })).status).toBe(400);
+  expect((await f.ui({ ...react, components: ['../Other'] })).status).toBe(400);
+  expect((await f.ui({ ...react, revision: before.revision })).status).toBe(409);
+  expect(await (await f.ui(react)).json()).toMatchObject({
+    files: [],
+    review: { eligible: [], omitted: expect.any(Array) },
+  });
+  const distribution = { ...output, format: 'package' };
+  expect((await f.ui(distribution, mcpToken)).status).toBe(401);
+  expect((await f.ui({ ...distribution, revision: before.revision })).status).toBe(409);
+  expect((await (await f.ui(distribution)).json()).files).toContainEqual({
+    name: 'index.js',
+    content: expect.stringContaining('--brand'),
+  });
+  const library = { ...output, format: 'library' };
+  expect((await f.ui(library, mcpToken)).status).toBe(401);
+  expect((await f.ui({ ...library, revision: before.revision })).status).toBe(409);
+  const generated = await (await f.ui(library)).json();
+  expect(generated.files).toContainEqual({
+    name: 'tokens.css',
+    content: expect.stringContaining('--brand'),
+  });
+  const scan = { action: 'scan-token-migration', revision: saved.revision };
+  expect((await f.ui(scan, mcpToken)).status).toBe(401);
+  const { snapshot } = await (await f.ui(scan)).json();
+  const migrate = {
+    action: 'migrate-draft',
+    revision: saved.revision,
+    snapshot,
+    choices: [[0, 0]],
+    destination: 'theme.css',
+  };
+  expect((await f.ui(migrate, mcpToken)).status).toBe(401);
+  expect((await f.ui({ ...migrate, content: 'untrusted' })).status).toBe(400);
+  expect((await f.ui(migrate)).status).toBe(409);
+  expect((await f.ui(output, mcpToken)).status).toBe(401);
+  expect((await f.ui({ ...output, tokens })).status).toBe(400);
+  expect((await f.ui({ ...output, format: 'invalid' })).status).toBe(400);
+  expect(await (await f.ui(output)).json()).toMatchObject({
+    files: [{ name: 'tokens.css', content: expect.stringContaining('--brand: #ff0000') }],
+  });
+  expect(fs.readFileSync(css, 'utf8')).toBe(original);
+  fs.writeFileSync(css, '.a{gap:12px}');
+  expect((await f.ui({ ...save, revision: saved.revision })).status).toBe(409);
+  const changed = await read();
+  expect((await f.ui(output)).status).toBe(409);
+  const recovered = await f.ui({ ...output, revision: changed.revision });
+  expect(recovered.status).toBe(200);
+  expect(await recovered.json()).toMatchObject({
+    files: [{ name: 'tokens.css', content: expect.stringContaining('--brand: #ff0000') }],
+  });
+  // Recovery is for the saved value only. A new selection needs an existing scan key.
+  expect((await f.ui({ ...save, revision: changed.revision })).status).toBe(409);
+  expect((await read()).draft).toEqual([{ ...tokens[0], light: 'custom:color:#ff0000' }]);
+});
+
+test('component adoption reports comparable uses and limits MCP output to counts', async () => {
+  const f = fixture();
+  fs.writeFileSync(
+    f.filename,
+    `
+ export function Badge(){return <span className="badge">New</span>}
+ export function App(){return <><Badge/><span className="badge">Old</span></>}
+ `,
+  );
+  const read = async () => (await f.tool('list_design_components', {})).result.structuredContent;
+  const result = await read();
+  expect(result.components).toContainEqual(
+    expect.objectContaining({
+      name: 'Badge',
+      adoption: { uses: 1, candidates: 1, percent: 50, limited: false },
+    }),
+  );
+  const ui = await (await f.ui({ action: 'component-catalog' })).json();
+  expect(ui.components).toContainEqual(
+    expect.objectContaining({
+      name: 'Badge',
+      adoption: expect.objectContaining({
+        candidates: [expect.objectContaining({ file: 'App.tsx', line: 3 })],
+      }),
+    }),
+  );
+  fs.writeFileSync(path.join(path.dirname(f.filename), 'Large.tsx'), ' '.repeat(512 * 1024 + 1));
+  expect((await read()).components).toContainEqual(
+    expect.objectContaining({
+      name: 'Badge',
+      adoption: expect.objectContaining({ percent: null, limited: true }),
+    }),
+  );
+});
+
+test('CSS writeback requires the editor, current draft and exact reviewed sources', async () => {
+  const f = fixture();
+  const css = path.join(path.dirname(f.filename), 'theme.css');
+  const original = ':root{--brand:red}';
+  fs.writeFileSync(css, original);
+  const page = path.join(path.dirname(f.filename), 'page.css');
+  fs.writeFileSync(page, '.button{color:var(--brand)}');
+  const current = await (await f.ui({ action: 'organize-tokens' })).json();
+  const tokens = [{ id: 'a', name: '--brand', level: 'primitive', light: 'color:#ff0000' }];
+  const { revision } = await (
+    await f.ui({ action: 'save-token-draft', revision: current.revision, tokens })
+  ).json();
+  const command = {
+    action: 'writeback-tokens',
+    revision,
+    operation: { action: 'rename', source: 'a', name: '--accent' },
+  };
+  expect((await f.ui(command, mcpToken)).status).toBe(401);
+  const preview = await (await f.ui(command)).json();
+  expect(preview).toMatchObject({ definitions: 1, references: 1 });
+  expect(preview.files).toHaveLength(2);
+  expect(fs.readFileSync(css, 'utf8')).toBe(original);
+  const apply = { ...command, review: preview.review };
+  fs.appendFileSync(page, '/*changed*/');
+  expect((await f.ui(apply)).ok).toBe(false);
+  expect(fs.readFileSync(css, 'utf8')).toBe(original);
+  fs.writeFileSync(page, '.button{color:var(--brand)}');
+  expect((await f.ui({ ...apply, operation: { ...command.operation, name: '--other' } })).ok).toBe(
+    false,
+  );
+  expect(await (await f.ui(apply)).json()).toMatchObject({
+    applied: true,
+    draft: { tokens: [{ name: '--accent' }] },
+    organizer: { draft: tokens },
+  });
+  expect(fs.readFileSync(css, 'utf8')).toBe(':root{--accent:red}');
+  expect(fs.readFileSync(page, 'utf8')).toBe('.button{color:var(--accent)}');
+  expect((await f.ui(apply)).ok).toBe(false);
+});
+
+test('migration reviews bind the selected site, wrapper and current source before writing', async () => {
+  const f = fixture();
+  const module = path.join(path.dirname(f.filename), 'Badge.tsx');
+  const wrapper = 'export function Badge(props){return <span className="badge" {...props} />}';
+  const app =
+    'export function App(){return <><span className="badge">First</span><span className="badge">Second</span></>}';
+  fs.writeFileSync(module, wrapper);
+  fs.writeFileSync(f.filename, app);
+  const catalog = await (await f.ui({ action: 'component-catalog' })).json();
+  const badge = catalog.components.find((doc: { name: string }) => doc.name === 'Badge');
+  const [first, second] = badge.adoption.candidates;
+  const selection = { file: 'Badge.tsx', name: 'Badge', sites: [first] };
+  const command = { action: 'migrate-component', snapshot: catalog.snapshot, selection };
+  expect((await f.ui(command, mcpToken)).status).toBe(401);
+  const preview = await (await f.ui(command)).json();
+  expect(preview).toMatchObject({ replacements: 1, files: [{ file: 'App.tsx' }] });
+  expect(fs.readFileSync(f.filename, 'utf8')).toBe(app);
+  const apply = { ...command, review: preview.review };
+  expect((await f.ui({ ...apply, selection: { ...selection, sites: [second] } })).ok).toBe(false);
+  fs.writeFileSync(module, wrapper + ' ');
+  expect((await f.ui(apply)).ok).toBe(false);
+  fs.writeFileSync(module, wrapper);
+  const sibling = module.slice(0, -1);
+  fs.writeFileSync(sibling, 'export const Badge=1');
+  expect((await f.ui(apply)).ok).toBe(false);
+  fs.unlinkSync(sibling);
+  expect(fs.readFileSync(f.filename, 'utf8')).toBe(app);
+  expect((await f.ui(apply)).ok).toBe(true);
+  expect(fs.readFileSync(f.filename, 'utf8')).toContain(
+    '<Badge>First</Badge><span className="badge">Second</span>',
+  );
+  expect((await f.ui(apply)).ok).toBe(false);
+});
+
+test('MCP reads release and brand differences without writing snapshots or exposing policy bodies', async () => {
+  const f = fixture();
+  const list = async () => (await f.tool('list_design_versions', {})).result.structuredContent;
+  expect(await list()).toMatchObject({ versions: [], brands: ['Default'] });
+  const token = { id: 'base', name: '--base', level: 'primitive', light: 'custom:color:#123456' };
+  const brands = {
+    active: 'Main',
+    others: [{ name: 'Blue', tokens: [{ ...token, light: 'custom:color:#0000ff' }], policy: null }],
+  };
+  const policy = { naming: 'kebab-case', deprecated: {}, exceptions: [] };
+  for (const previous of [null, '1.0.0']) {
+    const tokens = previous
+      ? [token]
+      : [
+          token,
+          ...Array.from({ length: 26 }, (_, i) => ({
+            ...token,
+            id: 'a' + i,
+            name: '--extra-' + i,
+          })),
+        ];
+    const save = await f.ui({
+      action: 'save-token-draft',
+      tokens,
+      brands,
+      policy: previous ? policy : null,
+      revision: (await list()).revision,
+    });
+    expect(save.status).toBe(200);
+    const snapshot = await f.ui({
+      action: 'save-token-version',
+      version: previous ? '2.0.0' : '1.0.0',
+      previous,
+      revision: (await list()).revision,
+    });
+    expect(snapshot.status).toBe(200);
+  }
+  f.restart();
+  const before = await list();
+  expect(before).toMatchObject({
+    brands: ['Main', 'Blue'],
+    versions: [
+      { version: '2.0.0', tokens: 1 },
+      { version: '1.0.0', tokens: 27 },
+    ],
+  });
+  const pair = { from: '1.0.0', to: '2.0.0' };
+  const first = (await f.tool('compare_design_versions', pair)).result.structuredContent;
+  expect(first).toMatchObject({ total: 27, breaking: 26 });
+  expect(first.changes).toHaveLength(25);
+  const last = (await f.tool('compare_design_versions', { ...pair, offset: 25 })).result;
+  expect(last.structuredContent.changes).toMatchObject([
+    { breaking: true },
+    { kind: 'policy', fields: [{ field: 'policy' }] },
+  ]);
+  expect(JSON.stringify(last)).not.toContain('kebab-case');
+  const comparison = (await f.tool('compare_design_brands', { from: 'Main', to: 'Blue' })).result
+    .structuredContent;
+  expect(comparison).toMatchObject({
+    revision: before.revision,
+    policyChanged: true,
+    summary: { changed: 1 },
+    tokens: [{ name: '--base', status: 'changed' }],
+  });
+  expect((await f.tool('compare_design_versions', { ...pair, to: 'missing' })).result.isError).toBe(
+    true,
+  );
+  expect((await f.tool('compare_design_brands', { from: 'Main', to: 'Main' })).result.isError).toBe(
+    true,
+  );
+  expect((await f.tool('list_design_versions', { offset: -1 })).result.isError).toBe(true);
+  expect(await list()).toEqual(before);
+});
+
+test('component consolidation requires a current editor review of both definitions and the name', async () => {
+  const f = fixture();
+  const code =
+    'function First(){return <i/>} function Second(){return <i/>} export function App(){return <><First/><Second/></>}';
+  fs.writeFileSync(f.filename, code);
+  const { snapshot } = await (await f.ui({ action: 'component-catalog' })).json();
+  const selection = { file: 'App.tsx', left: 'First', right: 'Second', name: 'Shared' };
+  const command = { action: 'consolidate-components', snapshot, selection };
+  expect((await f.ui(command, mcpToken)).status).toBe(401);
+  const preview = await (await f.ui(command)).json();
+  expect(preview).toMatchObject({ replacements: 2, files: [{ file: 'App.tsx' }] });
+  expect(fs.readFileSync(f.filename, 'utf8')).toBe(code);
+  const apply = { ...command, review: preview.review };
+  expect((await f.ui({ ...apply, selection: { ...selection, name: 'Other' } })).ok).toBe(false);
+  fs.writeFileSync(f.filename, code + ' ');
+  expect((await f.ui(apply)).ok).toBe(false);
+  fs.writeFileSync(f.filename, code);
+  expect((await f.ui(apply)).ok).toBe(true);
+  expect(fs.readFileSync(f.filename, 'utf8')).toContain('<Shared/><Shared/>');
+  expect((await f.ui(apply)).ok).toBe(false);
+});
+
+test('reviewed cross-file consolidation rechecks both sibling paths and all importing files', async () => {
+  const f = fixture();
+  const dir = path.dirname(f.filename);
+  const original = 'import { Old } from "./Old"; export const Page=()=> <Old/>';
+  const old = 'export function Old(){return <i/>}';
+  fs.writeFileSync(f.filename, original);
+  fs.writeFileSync(path.join(dir, 'Old.tsx'), old);
+  fs.writeFileSync(path.join(dir, 'New.tsx'), 'export function New(){return <i/>}');
+  const { snapshot } = await (await f.ui({ action: 'component-catalog' })).json();
+  const selection = { file: 'New.tsx', left: 'New', right: 'Old', rightFile: 'Old.tsx' };
+  const command = { action: 'consolidate-exports', snapshot, selection };
+  expect((await f.ui(command, mcpToken)).status).toBe(401);
+  const preview = await (await f.ui(command)).json();
+  expect(preview.replacements).toBe(1);
+  expect(preview.files).toHaveLength(2);
+  const apply = { ...command, review: preview.review };
+  for (const file of ['New.ts', 'Old.js']) {
+    fs.writeFileSync(path.join(dir, file), 'export const x=0');
+    expect((await f.ui(apply)).ok).toBe(false);
+    fs.unlinkSync(path.join(dir, file));
+  }
+  fs.writeFileSync(f.filename, original + ' ');
+  expect((await f.ui(apply)).ok).toBe(false);
+  expect(fs.readFileSync(path.join(dir, 'Old.tsx'), 'utf8')).toBe(old);
+  fs.writeFileSync(f.filename, original);
+  expect((await f.ui(apply)).ok).toBe(true);
+  expect(fs.readFileSync(path.join(dir, 'Old.tsx'), 'utf8')).toContain('export { New as Old }');
+  expect(fs.readFileSync(f.filename, 'utf8')).toContain('import { New as Old } from "./New"');
+});
+
+test('a reviewed four-component grid binds the edited props and values', async () => {
+  const f = fixture();
+  const members = ['BlueSmall', 'BlueLarge', 'RedSmall', 'RedLarge'];
+  const code =
+    members
+      .map(
+        (name, i) =>
+          'function ' +
+          name +
+          '(){return <span className="pill" style={{color:"' +
+          (i < 2 ? 'blue' : 'red') +
+          '",padding:' +
+          (i % 2 ? 8 : 4) +
+          ',gap:2}}>Info</span>}',
+      )
+      .join(' ') +
+    ' export function GridPage(){return <><BlueSmall/><BlueLarge/><RedSmall/><RedLarge/></>}';
+  fs.writeFileSync(f.filename, code);
+  const { snapshot } = await (await f.ui({ action: 'component-catalog' })).json();
+  const axes = [
+    { prop: 'intent', values: ['info', 'danger'] },
+    { prop: 'size', values: ['sm', 'lg'] },
+  ];
+  const selection = { file: 'App.tsx', members, axes, name: 'Pill' };
+  const command = { action: 'consolidate-grid', snapshot, selection };
+  expect((await f.ui(command, mcpToken)).status).toBe(401);
+  const preview = await (await f.ui(command)).json();
+  expect(preview.replacements).toBe(4);
+  const apply = { ...command, review: preview.review };
+  expect(
+    (
+      await f.ui({
+        ...apply,
+        selection: { ...selection, axes: [{ ...axes[0], prop: 'tone' }, axes[1]] },
+      })
+    ).ok,
+  ).toBe(false);
+  expect(
+    (
+      await f.ui({
+        ...apply,
+        selection: { ...selection, axes: [{ ...axes[0], values: ['new', 'old'] }, axes[1]] },
+      })
+    ).ok,
+  ).toBe(false);
+  expect(fs.readFileSync(f.filename, 'utf8')).toBe(code);
+  expect((await f.ui(apply)).ok).toBe(true);
+  expect(fs.readFileSync(f.filename, 'utf8')).toContain('<Pill intent="danger" size="lg"/>');
+});
+
+test('project workspace saves current inventory and reviewed tasks across restarts with stale-write guards', async () => {
+  const f = fixture();
+  const source =
+    'function Legacy(){return <i>private-label</i>} export function Page(){return <Legacy/>}';
+  fs.writeFileSync(f.filename, source);
+  const read = async () => (await f.ui({ action: 'organize-tokens' })).json();
+  const catalog = async () => (await f.ui({ action: 'component-catalog' })).json();
+  const tokens = [
+    { id: 'accent', name: '--accent', level: 'primitive', light: 'custom:color:#123456' },
+  ];
+  const save = { action: 'save-token-draft', tokens, revision: (await read()).revision };
+  expect((await f.ui(save)).ok).toBe(true);
+  const rules = { version: 1, deprecated: { Legacy: 'Current' } };
+  const command = {
+    action: 'save-design-workspace',
+    snapshot: (await catalog()).snapshot,
+    revision: (await read()).revision,
+    previous: null,
+    rules,
+    reviewed: [],
+  };
+  expect((await f.ui(command, mcpToken)).status).toBe(401);
+  expect((await f.ui({ ...command, rules: { version: 2 } })).ok).toBe(false);
+  expect((await f.ui({ ...command, reviewed: ['fake'] })).ok).toBe(false);
+  const workspace = await (await f.ui(command)).json();
+  expect(workspace.inventory).toContainEqual({ name: 'Legacy', uses: 1, file: 'App.tsx' });
+  expect(JSON.stringify(workspace)).not.toContain('private-label');
+  expect((await f.ui(command)).ok).toBe(false);
+  const { reviewed, ...task } = workspace.plan.tasks[0];
+  expect(reviewed).toBe(false);
+  const update = { ...command, previous: workspace.id, reviewed: [JSON.stringify(task)] };
+  fs.writeFileSync(f.filename, source + ' ');
+  expect((await f.ui(update)).ok).toBe(false);
+  fs.writeFileSync(f.filename, source);
+  expect((await f.ui(update)).ok).toBe(true);
+  f.restart();
+  expect((await catalog()).workspace.plan).toMatchObject({
+    rules,
+    tasks: [{ reviewed: true, kind: 'replace' }],
+  });
+  expect((await f.ui({ ...save, revision: command.revision, tokens: [] })).ok).toBe(true);
+  const current = await read();
+  expect(current.draft).toEqual([]);
+  expect(JSON.parse(current.workspaceProject).tokens).toEqual(tokens);
+  expect((await f.ui({ ...update, previous: (await catalog()).workspace.id })).ok).toBe(false);
+  expect(fs.readFileSync(f.filename, 'utf8')).toBe(source);
+});
+test('restoring a checkpoint copies earlier rules and tokens without changing the current draft or source', async () => {
+  const f = fixture();
+  const source = 'function Legacy(){return <i/>} export function Page(){return <Legacy/>}';
+  fs.writeFileSync(f.filename, source);
+  const read = async () => (await f.ui({ action: 'organize-tokens' })).json();
+  const catalog = async () => (await f.ui({ action: 'component-catalog' })).json();
+  const tokens = [
+    { id: 'accent', name: '--accent', level: 'primitive', light: 'custom:color:#123456' },
+  ];
+  const save = { action: 'save-token-draft', tokens, revision: (await read()).revision };
+  expect((await f.ui(save)).ok).toBe(true);
+  const rules = { version: 1, deprecated: { Legacy: 'Current' } };
+  const command = {
+    action: 'save-design-workspace',
+    snapshot: (await catalog()).snapshot,
+    revision: (await read()).revision,
+    previous: null,
+    rules,
+    reviewed: [],
+  };
+  const first = await (await f.ui(command)).json();
+  expect(first.history).toEqual([]);
+  expect((await f.ui({ ...save, revision: command.revision, tokens: [] })).ok).toBe(true);
+  const revision = (await read()).revision;
+  const update = {
+    ...command,
+    previous: first.id,
+    revision,
+    rules: { version: 1, pascalCase: true },
+  };
+  const second = await (await f.ui(update)).json();
+  expect(second.history).toMatchObject([{ id: first.id, hasTokens: true }]);
+  expect(JSON.stringify(second)).not.toContain('--accent');
+  expect((await read()).workspaceProject).toBeNull();
+  const restore = {
+    action: 'restore-design-workspace',
+    snapshot: command.snapshot,
+    revision,
+    previous: second.id,
+    restore: first.id,
+  };
+  expect((await f.ui(restore, mcpToken)).status).toBe(401);
+  expect((await f.ui({ ...restore, revision: command.revision })).ok).toBe(false);
+  expect((await f.ui({ ...restore, restore: second.id })).ok).toBe(false);
+  fs.writeFileSync(f.filename, source + ' ');
+  expect((await f.ui(restore)).ok).toBe(false);
+  fs.writeFileSync(f.filename, source);
+  f.restart();
+  expect((await catalog()).workspace).toEqual(second);
+  const restored = await (await f.ui(restore)).json();
+  expect(restored.id).not.toBe(first.id);
+  expect(restored.plan).toEqual(first.plan);
+  expect(restored.history).toMatchObject([{ id: second.id, hasTokens: false }, { id: first.id }]);
+  expect((await f.ui(restore)).ok).toBe(false);
+  expect((await read()).draft).toEqual([]);
+  expect(JSON.parse((await read()).workspaceProject).tokens).toEqual(tokens);
+  expect(fs.readFileSync(f.filename, 'utf8')).toBe(source);
+  let latest = restored;
+  for (let i = 0; i < 9; i++)
+    latest = await (await f.ui({ ...update, previous: latest.id })).json();
+  expect(latest.history).toHaveLength(9);
+  expect(latest.history.at(-1).id).toBe(restored.id);
+  expect((await f.ui({ ...restore, previous: latest.id })).ok).toBe(false);
+});
+test('aggregate report is editor-only, localized and excludes source identifiers', async () => {
+  const f = fixture();
+  fs.writeFileSync(f.filename, 'export function Confidential(){return <span>secret-text</span>}');
+  const request = { action: 'design-system-report', language: 'ja' };
+  expect((await f.ui(request, mcpToken)).status).toBe(401);
+  expect((await f.ui({ ...request, language: 'bad' })).status).toBe(400);
+  const file = await (await f.ui(request)).json();
+  expect(file.name).toBe('design-system-report.html');
+  expect(file.content).toContain('デザインシステムレポート');
+  expect(file.content).not.toMatch(/secret-text|Confidential|App\.tsx|<script/);
+});
+
+test('review, revalidate and undo both reference migrations from the editor', async () => {
+  const f = fixture();
+  const css = path.join(path.dirname(f.filename), 'theme.css');
+  const original = '.a{color:var(--old)}';
+  const jsx =
+    'export function Badge(props){return <span {...props}/>};export function Page(){return <div style={{color:"var(--old)"}}><Badge tone="danger"/></div>}';
+  fs.writeFileSync(css, original);
+  fs.writeFileSync(f.filename, jsx);
+  const tokens = [
+    { id: 'accent', name: '--accent', level: 'primitive', light: 'custom:color:#123456' },
+  ];
+  const save = await f.ui({
+    action: 'save-token-draft',
+    tokens,
+    revision: f.store.organizeTokens().revision,
+  });
+  expect(save.status).toBe(200);
+  const revision = f.store.organizeTokens().revision;
+  const scan = { action: 'reference-options', revision };
+  expect((await f.ui(scan, mcpToken)).status).toBe(401);
+  const { snapshot, components, variables } = await (await f.ui(scan)).json();
+  expect(components).toContainEqual({ file: 'App.tsx', component: 'Badge' });
+  expect(variables).toEqual(['--accent']);
+  const selection = { kind: 'variable', from: '--old', to: '--accent', jsx: true };
+  const input = { action: 'migrate-references', revision, snapshot, selection };
+  expect((await f.ui(input, mcpToken)).status).toBe(401);
+  expect((await f.ui({ ...input, content: 'forged' })).status).toBe(400);
+  expect((await f.ui({ ...input, selection: { ...selection, to: '--missing' } })).status).toBe(409);
+  const preview = await (await f.ui(input)).json();
+  expect(preview.count).toBe(2);
+  expect(preview.files).toHaveLength(2);
+  expect(fs.readFileSync(css, 'utf8')).toBe(original);
+  const apply = { ...input, review: preview.review };
+  expect((await f.ui({ ...apply, selection: { ...selection, jsx: false } })).status).toBe(409);
+  fs.writeFileSync(f.filename, jsx + ' ');
+  expect((await f.ui(apply)).status).toBe(409);
+  expect(fs.readFileSync(css, 'utf8')).toBe(original);
+  fs.writeFileSync(f.filename, jsx);
+  expect((await f.ui(apply)).status).toBe(200);
+  expect(fs.readFileSync(css, 'utf8')).toContain('var(--accent)');
+  expect(fs.readFileSync(f.filename, 'utf8')).toContain('var(--accent)');
+  expect((await f.service.restoreHistory('undo', f.history, 'undo')).success).toBe(true);
+  expect(fs.readFileSync(f.filename, 'utf8')).toBe(jsx);
+  expect(fs.readFileSync(css, 'utf8')).toBe(original);
+  const props = {
+    ...input,
+    selection: {
+      kind: 'prop',
+      file: 'App.tsx',
+      component: 'Badge',
+      from: 'tone',
+      to: 'intent',
+      variant: ['danger', 'critical'],
+    },
+  };
+  const review = await (await f.ui(props)).json();
+  expect(review.count).toBe(2);
+  expect(fs.readFileSync(f.filename, 'utf8')).toBe(jsx);
+  expect((await f.ui({ ...props, review: review.review })).status).toBe(200);
+  expect(fs.readFileSync(f.filename, 'utf8')).toContain('intent="critical"');
+  expect((await f.service.restoreHistory('undo-props', f.history, 'undo')).success).toBe(true);
+  expect(fs.readFileSync(f.filename, 'utf8')).toBe(jsx);
+});
+
+test('the editor offers each public prop migration target and edits only its callers', async () => {
+  const f = fixture();
+  fs.writeFileSync(
+    path.join(path.dirname(f.filename), 'Button.tsx'),
+    `import {memo} from 'react';
+export function Button(props){return <button {...props}/>}
+export {Button as PrimaryButton};
+export const StaticButton = memo(Button);`,
+  );
+  const original = `import {Button, PrimaryButton as Primary, StaticButton} from './Button';
+const view=<><Button tone="a"/><Primary tone="b"/><StaticButton tone="c"/></>`;
+  fs.writeFileSync(f.filename, original);
+  await f.ui({
+    action: 'save-token-draft',
+    revision: f.store.organizeTokens().revision,
+    tokens: [{ id: 'ink', name: '--ink', level: 'primitive', light: 'custom:color:#123456' }],
+  });
+  const revision = f.store.organizeTokens().revision;
+  const { snapshot, components } = await (
+    await f.ui({ action: 'reference-options', revision })
+  ).json();
+  const targets = ['Button', 'PrimaryButton', 'StaticButton'].map((component) => ({
+    file: 'Button.tsx',
+    component,
+  }));
+  expect(components).toEqual(expect.arrayContaining(targets));
+  for (const [index, target] of targets.entries()) {
+    const input = {
+      action: 'migrate-references',
+      revision,
+      snapshot,
+      selection: { kind: 'prop', ...target, from: 'tone', to: 'intent' },
+    };
+    const preview = await (await f.ui(input)).json();
+    expect(preview.count).toBe(1);
+    expect((await f.ui({ ...input, review: preview.review })).status).toBe(200);
+    const tag = ['Button', 'Primary', 'StaticButton'][index];
+    expect(fs.readFileSync(f.filename, 'utf8')).toBe(
+      original.replace('<' + tag + ' tone=', '<' + tag + ' intent='),
+    );
+    expect((await f.service.restoreHistory('undo-' + index, f.history, 'undo')).success).toBe(true);
+  }
+});
+
+test('prop migration rechecks directory imports before apply and keeps explicit paths', async () => {
+  const f = fixture();
+  const root = path.dirname(f.filename);
+  fs.mkdirSync(path.join(root, 'Badge'));
+  fs.writeFileSync(
+    path.join(root, 'Badge/index.tsx'),
+    'export function Badge(props){return <span {...props}/>}',
+  );
+  const original = `import {Badge} from './Badge'; import {Badge as Exact} from './Badge/index.tsx';
+const view=<><Badge tone="danger"/><Exact tone="danger"/></>`;
+  fs.writeFileSync(f.filename, original);
+  await f.ui({
+    action: 'save-token-draft',
+    revision: f.store.organizeTokens().revision,
+    tokens: [{ id: 'ink', name: '--ink', level: 'primitive', light: 'custom:color:#123456' }],
+  });
+  const revision = f.store.organizeTokens().revision;
+  const { snapshot } = await (await f.ui({ action: 'reference-options', revision })).json();
+  const input = {
+    action: 'migrate-references',
+    revision,
+    snapshot,
+    selection: {
+      kind: 'prop',
+      file: 'Badge/index.tsx',
+      component: 'Badge',
+      from: 'tone',
+      to: 'intent',
+    },
+  };
+  const before = await (await f.ui(input)).json();
+  expect(before.count).toBe(2);
+  fs.writeFileSync(path.join(root, 'Badge.ts'), 'export const Badge = () => null;');
+  expect((await f.ui({ ...input, review: before.review })).status).toBe(409);
+  expect(fs.readFileSync(f.filename, 'utf8')).toBe(original);
+  const after = await (await f.ui(input)).json();
+  expect(after.count).toBe(1);
+  expect((await f.ui({ ...input, review: after.review })).status).toBe(200);
+  expect(fs.readFileSync(f.filename, 'utf8')).toBe(
+    original.replace('<Exact tone', '<Exact intent'),
+  );
+});
+
+test('versions capture reviewed public APIs and reject stale changes even with unchanged tokens', async () => {
+  const f = fixture();
+  const read = async () => (await f.ui({ action: 'organize-tokens' })).json();
+  const inspect = async () => (await f.ui({ action: 'version-contracts' })).json();
+  const token = { id: 'ink', name: '--ink', level: 'primitive', light: 'custom:color:#123456' };
+  expect(
+    (await f.ui({ action: 'save-token-draft', tokens: [token], revision: (await read()).revision }))
+      .ok,
+  ).toBe(true);
+  const capture = async (version: string, previous: string | null, reviewedSources: string) =>
+    f.ui({
+      action: 'save-token-version',
+      version,
+      previous,
+      reviewedSources,
+      revision: (await read()).revision,
+    });
+  const initial = await inspect();
+  expect(initial.api.components).toMatchObject([{ component: 'Header' }]);
+  expect(JSON.stringify(initial)).not.toContain('Hero');
+  expect((await capture('1.0.0', null, initial.snapshot)).ok).toBe(true);
+  fs.writeFileSync(f.filename, 'export function Tag(){return <b>Private</b>}');
+  expect((await capture('2.0.0', '1.0.0', initial.snapshot)).ok).toBe(false);
+  expect((await read()).versions).toHaveLength(1);
+  const next = await inspect();
+  expect((await capture('2.0.0', '1.0.0', next.snapshot)).ok).toBe(true);
+  f.restart();
+  const records = (await read()).versions;
+  expect(records[0].componentApi).toEqual(initial.api);
+  expect(records[1].componentApi.components).toMatchObject([{ component: 'Tag' }]);
+  fs.writeFileSync(f.filename, 'export function Broken(');
+  const partial = await inspect();
+  expect(partial.skipped).toBe('incomplete');
+  expect((await capture('2.0.1', '2.0.0', partial.snapshot)).ok).toBe(true);
+  const last = (await read()).versions.at(-1);
+  expect(last.componentApiSkipped).toBe('incomplete');
+  expect(last.componentApi).toBeUndefined();
 });

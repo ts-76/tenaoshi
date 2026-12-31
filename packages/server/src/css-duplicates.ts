@@ -1,11 +1,8 @@
-import fs from 'node:fs';
-import path from 'node:path';
+import { projectCss } from './project-css.js';
 import type { Declaration } from 'postcss';
-import { isGeneratedStylesheet } from '@tenaoshi/core';
 import { parseStylesheet } from './css-rule-mutations.js';
 import { contentDigest } from './mutation-service.js';
 import type { ProjectPaths } from './project-paths.js';
-import { maxScanBytes } from './inline-style-scan.js';
 
 type Finding = {
   file: string;
@@ -23,10 +20,6 @@ const cap = 500;
 export function scanDuplicates(paths: ProjectPaths, target?: string) {
   const items: Finding[] = [];
   let change: { file: string; expectedDigest: string; content: string } | undefined;
-  let remaining = maxScanBytes,
-    entries = 0,
-    skipped = 0;
-  const pending = [''];
   function scan(file: string, code: string) {
     const expectedDigest = contentDigest(code);
     const seen = new Map<string, Declaration>();
@@ -89,52 +82,14 @@ export function scanDuplicates(paths: ProjectPaths, target?: string) {
         };
     });
   }
-  while (pending.length && !change) {
-    const folder = pending.pop()!;
-    let dir: fs.Dir;
+  const status = { skipped: 0, limited: false };
+  for (const { file, css } of projectCss(paths, status)) {
     try {
-      dir = fs.opendirSync(path.join(paths.root, folder));
+      scan(file, css);
     } catch {
-      skipped++;
-      continue;
+      status.skipped++;
     }
-    try {
-      for (let entry = dir.readSync(); entry; entry = dir.readSync()) {
-        if (++entries > 20000 || items.length >= cap)
-          return { items, skipped, limited: true, change };
-        if (
-          entry.name.startsWith('.') ||
-          /^(node_modules|dist|out|build|coverage|vendor)$/i.test(entry.name)
-        )
-          continue;
-        const file = folder ? folder + '/' + entry.name : entry.name;
-        if (entry.isDirectory()) pending.push(file);
-        if (!entry.isFile() || !file.endsWith('.css') || isGeneratedStylesheet(file)) continue;
-        try {
-          const absolute = paths.sourceFile(file);
-          if (
-            path.relative(paths.root, absolute).split(path.sep).join('/') !== file ||
-            fs.statSync(absolute).size > Math.min(512 * 1024, remaining)
-          ) {
-            skipped++;
-            continue;
-          }
-          const bytes = fs.readFileSync(absolute);
-          remaining -= bytes.length;
-          const code = bytes.toString('utf8');
-          if (remaining < 0 || !bytes.equals(Buffer.from(code))) {
-            skipped++;
-            continue;
-          }
-          scan(file, code);
-          if (change) break;
-        } catch {
-          skipped++;
-        }
-      }
-    } finally {
-      dir.closeSync();
-    }
+    if (change || items.length >= cap) break;
   }
-  return { items, skipped, limited: items.length >= cap, change };
+  return { items, skipped: status.skipped, limited: status.limited || items.length >= cap, change };
 }

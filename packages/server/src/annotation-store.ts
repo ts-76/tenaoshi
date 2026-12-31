@@ -1,3 +1,63 @@
+import { isDeepStrictEqual } from 'node:util';
+import { tokenHistory } from './token-draft.js';
+import {
+  createVersion,
+  componentSnapshot as snapshotContracts,
+  publicBindings,
+  parseComponentRules,
+  planDesignMigration,
+  designSystemReport,
+  type SavedMigrationPlan,
+  type DesignSystemVersion,
+  exportProject,
+  type BrandSet,
+  validateTokenPolicy,
+  type TokenPolicy,
+  generateDesignLibrary,
+  generateTokenPackage,
+  prepareReactPackage,
+  prepareFrameworkPackage,
+  publicDesignSystemSite,
+  buildImpactIndex,
+  designSystemSite,
+  adoptionReport,
+  componentAdoption,
+  componentCatalog,
+  planComponentMigration,
+  migrateTokenReferences,
+  migrateComponentProps,
+  planConsolidation,
+  planCrossFileConsolidation,
+  type CrossFileConsolidation,
+  planVariantConsolidation,
+  planMultiAxisConsolidation,
+  type MultiAxisConsolidation,
+  type VariantAxis,
+  type Consolidation,
+  type ComponentMigration,
+  componentMarkdown,
+  recordTokenSnapshot,
+  compareTokenBaselines,
+  type TokenDrift,
+  type TokenSnapshot,
+  summarizeTokens,
+  auditTokens,
+  auditRules,
+  discoverTokens,
+  analyzeTokens,
+  organizeTokens,
+  exportTokens,
+  planTokenWriteback,
+  refactorTokens,
+  type TokenRefactor,
+  restoreProject,
+  recoverSavedTokens,
+  planTokenMigration,
+  type TokenFormat,
+  validateTokenDraft,
+  type DraftToken,
+} from '@tenaoshi/token-discovery';
+import { projectCss } from './project-css.js';
 import { searchComponents, searchTokens } from './mcp-search.js';
 import { commandPaletteCatalog } from './command-palette-catalog.js';
 import { cssApproval, type CssProgress } from './css-approval.js';
@@ -6,7 +66,7 @@ import { componentLibrary, insertComponent } from './component-library.js';
 import { annotationJsx } from './annotation-jsx.js';
 import { annotationCss } from './annotation-css.js';
 import { sourcePreview } from './source-preview.js';
-import { proposedJsx, type JsxProposal, transformJsx } from './jsx-tools.js';
+import { extractRepeatedJsx, proposedJsx, type JsxProposal, transformJsx } from './jsx-tools.js';
 import { scanImages } from './image-assets.js';
 import { migrationChange, scanDesignTokens, tokenChange } from './design-tokens.js';
 import { sharedReplacement } from './annotation-edits.js';
@@ -64,7 +124,23 @@ type BatchRecord = Omit<AnnotationBatch, 'annotations'> & {
   pendingJsx?: string[];
   cssProgress?: CssProgress[];
 };
+interface DesignWorkspace {
+  savedAt: string;
+  id: string;
+  project: string | null;
+  plan: SavedMigrationPlan;
+  inventory: { file: string; name: string; uses: number }[];
+  limited: boolean;
+}
 interface WorkspaceAnnotations {
+  designWorkspace?: DesignWorkspace;
+  workspaceHistory?: DesignWorkspace[];
+  tokenVersions?: DesignSystemVersion[];
+  tokenHistory?: TokenSnapshot[];
+  tokenDraft?: DraftToken[];
+  tokenPolicy?: TokenPolicy;
+  tokenBrands?: BrandSet;
+  tokenProposal?: DraftToken[];
   version: 1;
   annotations: Annotation[];
   batches: BatchRecord[];
@@ -345,6 +421,903 @@ export class AnnotationStore {
     const { uses, limited, skipped } = scanDesignTokens(this.paths, name).result;
     return { sites: Object.hasOwn(uses, name) ? uses[name] : [], limited, skipped };
   }
+  adoptionReport() {
+    const { summary, drift, history, baselineError } = this.tokenDashboard();
+    if (!summary.audit?.baseline) throw Error('Incomplete or empty scan.');
+    if (baselineError) throw Error('Invalid token baseline.');
+    return {
+      name: 'adoption.html',
+      content: adoptionReport(summary.audit.baseline, drift, history),
+    };
+  }
+  private componentSources() {
+    const status = { limited: false, skipped: 0 };
+    const sources = [...projectCss(this.paths, status, 'discovery')];
+    const snapshot = contentDigest(JSON.stringify(sources));
+    return { sources, status, snapshot };
+  }
+  private checkImportSiblings(file: string) {
+    const stem = this.paths.sourceFile(file).slice(0, -4);
+    if (
+      ['', '.js', '.ts', '.mjs', '.mts', '.cjs', '.cts', '.json'].some((ext) =>
+        fs.lstatSync(stem + ext, { throwIfNoEntry: false }),
+      )
+    )
+      throw Error('Ambiguous component import. Check sibling modules.');
+  }
+  async migrateComponent(input: {
+    snapshot: string;
+    selection:
+      | ComponentMigration
+      | MultiAxisConsolidation
+      | (Consolidation & { variant?: boolean; axis?: VariantAxis })
+      | CrossFileConsolidation;
+    review?: string;
+  }) {
+    const prepare = () => {
+      const { sources, status, snapshot } = this.componentSources();
+      if (snapshot !== input.snapshot) throw Error('Source changed. Reopen the component catalog.');
+      if (status.limited || status.skipped) throw Error('Component scan is incomplete.');
+      const { selection } = input;
+      const plan = () => {
+        if ('members' in selection) return planMultiAxisConsolidation(sources, selection);
+        if ('rightFile' in selection) return planCrossFileConsolidation(sources, selection);
+        if (!('left' in selection)) return planComponentMigration(sources, selection, status);
+        if (selection.variant) return planVariantConsolidation(sources, selection, selection.axis);
+        if (selection.axis) throw Error('Choose a variant before editing its axis.');
+        return planConsolidation(sources, selection);
+      };
+      const { changes, replacements } = plan();
+      if (changes.some((c) => c.file !== input.selection.file)) {
+        // Discovery does not enumerate JS/TS siblings. An extensionless import
+        // could bind to one of them instead of the reviewed JSX module.
+        for (const file of 'rightFile' in input.selection
+          ? [input.selection.file, input.selection.rightFile]
+          : [input.selection.file]) {
+          this.checkImportSiblings(file);
+        }
+      }
+      const edits = changes.map(({ file, before, content }) => ({
+        file,
+        expectedDigest: contentDigest(before),
+        content,
+      }));
+      const review = contentDigest(JSON.stringify([snapshot, input.selection, edits]));
+      if (input.review !== undefined && input.review !== review)
+        throw Error('Selection changed. Review again.');
+      return { edits, review, replacements };
+    };
+    const { edits, review, replacements } = prepare();
+    if (input.review === undefined) {
+      const preview = await this.mutations.previewReplacements(edits);
+      if (!preview.success) throw Error(preview.error);
+      return { files: preview.files, review, replacements };
+    }
+    const result = await this.mutations.applyReplacements(
+      randomUUID(),
+      edits,
+      [],
+      () => {
+        prepare();
+      },
+      'rightFile' in input.selection
+        ? 'Consolidate exported components'
+        : 'left' in input.selection || 'members' in input.selection
+          ? 'Consolidate local components'
+          : 'Migrate JSX to shared component',
+    );
+    if (!result.success) throw Error(result.error);
+    return { applied: true };
+  }
+  editorCatalog() {
+    const state = this.load();
+    return {
+      ...this.componentCatalog(),
+      workspace: this.workspaceInfo(state),
+    };
+  }
+  private workspaceInfo({ designWorkspace, workspaceHistory = [] }: WorkspaceAnnotations) {
+    if (!designWorkspace) return null;
+    const describe = ({ id, savedAt, plan, inventory, limited, project }: DesignWorkspace) => ({
+      id,
+      savedAt,
+      inventory,
+      limited,
+      hasTokens: !!project,
+      reviewed: plan.tasks.filter((task) => task.reviewed).length,
+      tasks: plan.tasks.length,
+      rules: plan.rules,
+    });
+    return {
+      ...describe(designWorkspace),
+      plan: designWorkspace.plan,
+      history: workspaceHistory.map(describe),
+    };
+  }
+  private recordWorkspace(state: WorkspaceAnnotations, workspace: DesignWorkspace) {
+    const history: DesignWorkspace[] = [];
+    let budget = 8 * 1024 * 1024;
+    if (state.designWorkspace) {
+      for (const previous of [state.designWorkspace, ...(state.workspaceHistory ?? [])]) {
+        budget -= Buffer.byteLength(JSON.stringify(previous));
+        if (budget < 0 || history.length >= 9) break;
+        history.push(previous);
+      }
+    }
+    state.workspaceHistory = history;
+    state.designWorkspace = workspace;
+    return this.workspaceInfo(state);
+  }
+  saveDesignWorkspace(
+    input: {
+      snapshot: string;
+      revision: string;
+      previous: string | null;
+    } & ({ rules: unknown; reviewed: string[] } | { restore: string }),
+  ) {
+    return this.change((state) => {
+      const sources: { file: string; css: string }[] = [];
+      const organizer = this.organizeTokens(sources);
+      if (organizer.proposal) throw Error('Review the pending token proposal first.');
+      if (
+        (state.designWorkspace?.id ?? null) !== input.previous ||
+        organizer.revision !== input.revision ||
+        contentDigest(JSON.stringify(sources)) !== input.snapshot
+      )
+        throw Error('Workspace changed. Reopen the dashboard.');
+      if ('restore' in input) {
+        const checkpoint = state.workspaceHistory?.find((item) => item.id === input.restore);
+        if (!checkpoint) throw Error('Workspace changed. Reopen the dashboard.');
+        return this.recordWorkspace(state, {
+          ...checkpoint,
+          id: randomUUID(),
+          savedAt: new Date().toISOString(),
+        });
+      }
+      const rules = parseComponentRules(input.rules);
+      const summary = summarizeTokens(sources, organizer.plan, organizer.draft, {
+        maxOccurrences: 2000,
+      });
+      const catalog = componentCatalog(sources);
+      catalog.limited ||= organizer.plan.limited || organizer.plan.skipped > 0;
+      const result = planDesignMigration(catalog, summary, rules);
+      const reviewed = new Set(input.reviewed);
+      if (
+        reviewed.size !== input.reviewed.length ||
+        input.reviewed.some((key) => !result.tasks.some((task) => JSON.stringify(task) === key))
+      )
+        throw Error('Invalid migration plan.');
+      const { plan, draft, policy, brands } = organizer;
+      const workspace: DesignWorkspace = {
+        id: randomUUID(),
+        savedAt: new Date().toISOString(),
+        project: draft.length ? exportProject(plan, draft, policy, brands).content : null,
+        plan: {
+          kind: 'tenaoshi-migration-plan',
+          version: 1,
+          rules,
+          ...result,
+          tasks: result.tasks.map((task) => ({
+            ...task,
+            reviewed: reviewed.has(JSON.stringify(task)),
+          })),
+        },
+        inventory: catalog.components.map(({ file, name, uses }) => ({
+          file,
+          name,
+          uses: uses.length,
+        })),
+        limited: catalog.limited || catalog.skipped > 0,
+      };
+      return this.recordWorkspace(state, workspace);
+    });
+  }
+  systemReport(language: 'en' | 'ja') {
+    const sources: { file: string; css: string }[] = [];
+    const { summary, history, historyError } = this.tokenDashboard(false, sources);
+    const catalog = componentCatalog(sources);
+    catalog.limited ||= summary.limited || summary.skipped > 0;
+    return designSystemReport(summary, catalog, history, {
+      language,
+      historyError,
+      rules: this.load().designWorkspace?.plan.rules,
+    });
+  }
+  componentCatalog() {
+    const { sources, status, snapshot } = this.componentSources();
+    const catalog = componentCatalog(sources);
+    catalog.limited ||= status.limited;
+    catalog.skipped += status.skipped;
+    if (catalog.limited || catalog.skipped) {
+      for (const doc of catalog.components) {
+        if (doc.adoption) doc.adoption = { ...doc.adoption, limited: true, percent: null };
+      }
+    }
+    return { ...catalog, snapshot, markdown: componentMarkdown(catalog) };
+  }
+  editorDashboard(recordHistory = false) {
+    const sources: { file: string; css: string }[] = [];
+    const result = this.tokenDashboard(recordHistory, sources);
+    return {
+      ...result,
+      impact: result.summary.audit ? buildImpactIndex(sources, result.summary) : null,
+    };
+  }
+  tokenDashboard(recordHistory = false, sources: { file: string; css: string }[] = []) {
+    const organizer = this.organizeTokens(sources);
+    const summary = summarizeTokens(sources, organizer.plan, organizer.draft, {
+      maxOccurrences: 2000,
+    });
+    const parsed = tokenHistory.safeParse(this.load().tokenHistory ?? []);
+    const history = parsed.success ? parsed.data : [];
+    let drift: TokenDrift | null = null;
+    let baselineError = false;
+    if (summary.audit?.baseline) {
+      try {
+        const file = path.join(this.paths.root, 'token-baseline.json');
+        const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+        if (stat) {
+          if (
+            !stat.isFile() ||
+            stat.nlink !== 1 ||
+            stat.size > 8 * 1024 * 1024 ||
+            this.paths.resolve(file) !== file
+          )
+            throw Error('Invalid token baseline.');
+          drift = compareTokenBaselines(
+            JSON.parse(fs.readFileSync(file, 'utf8')),
+            summary.audit.baseline,
+          );
+        }
+      } catch {
+        baselineError = true;
+      }
+    }
+    const current = {
+      organizer,
+      summary,
+      history,
+      historyError: !parsed.success,
+      drift,
+      baselineError,
+    };
+    if (!recordHistory || !parsed.success) return current;
+    const next = recordTokenSnapshot(
+      history,
+      summary,
+      organizer.draft,
+      new Date(),
+      componentAdoption(componentCatalog(sources)),
+    );
+    if (next === history) return current;
+    try {
+      this.change((state) => {
+        if (
+          !isDeepStrictEqual(
+            recoverSavedTokens(organizer.plan, state.tokenDraft ?? []),
+            organizer.draft,
+          ) ||
+          !isDeepStrictEqual(state.tokenHistory ?? [], history)
+        )
+          throw Error('History changed.');
+        state.tokenHistory = next;
+      });
+      return { ...current, history: next };
+    } catch {
+      // History storage failures must not block access to the current dashboard.
+      return { ...current, historyError: true };
+    }
+  }
+
+  auditTokenDraft(revision: string) {
+    return this.componentSnapshot(revision).audit;
+  }
+  private componentSnapshot(revision: string) {
+    const sources: { file: string; css: string }[] = [];
+    const current = this.organizeTokens(sources);
+    if (current.revision !== revision) throw new Error('Token plan changed. Reopen Organize.');
+    const report = auditTokens(
+      sources,
+      { ...auditRules(current.plan, current.draft), policy: current.policy ?? undefined },
+      {
+        maxOccurrences: 2000,
+      },
+    );
+    return {
+      sources,
+      audit: {
+        ...report,
+        limited: current.plan.limited,
+        skipped: current.plan.skipped,
+        snapshot: contentDigest(JSON.stringify([revision, sources])),
+      },
+    };
+  }
+
+  async extractCandidate(input: {
+    revision: string;
+    snapshot: string;
+    group: number;
+    indices: number[];
+    separate?: boolean;
+    second?: { prop: 'variant' | 'tone' | 'size'; labels: string[] };
+    variants?: { prop: 'variant' | 'tone' | 'size'; labels: string[] };
+    name: string;
+    review?: string;
+  }) {
+    const prepare = () => {
+      const { audit, sources } = this.componentSnapshot(input.revision);
+      if (audit.snapshot !== input.snapshot) throw Error('Source changed. Reopen Audit.');
+      const group = audit.components[input.group];
+      if (
+        !group ||
+        (group.variantIndex !== undefined) !== !!input.variants ||
+        (group.secondIndex !== undefined) !== !!input.second
+      )
+        throw Error('Choose identical static styles and classes.');
+      const sites = input.indices.map((i) => group.sites[i]);
+      const file = sites[0]?.file;
+      if (!file || sites.some((site) => site?.file !== file))
+        throw Error('Select at least two matching elements in one file.');
+      const before = sources.find((s) => s.file === file)!.css;
+      const { content, moduleCode } = extractRepeatedJsx(
+        before,
+        file,
+        input.name,
+        sites,
+        input.variants && { ...input.variants, index: group.variantIndex! },
+        input.second && { ...input.second, index: group.secondIndex! },
+        input.separate,
+      );
+      const changes = [{ file, content, expectedDigest: contentDigest(before) }];
+      let create: string | undefined;
+      if (moduleCode) {
+        const base = path.posix.join(path.posix.dirname(file), input.name);
+        const target = base + path.extname(file);
+        const absolute = this.paths.resolve(target, false);
+        if (absolute !== path.join(this.paths.root, target)) throw Error('Invalid component path.');
+        for (const suffix of new Set([
+          '',
+          '.tsx',
+          '.jsx',
+          '.js',
+          '.ts',
+          '.mjs',
+          '.mts',
+          '.json',
+          path.extname(file),
+        ])) {
+          const candidate = base + suffix;
+          const stat = fs.lstatSync(path.join(this.paths.root, candidate), {
+            throwIfNoEntry: false,
+          });
+          if (
+            stat &&
+            (candidate !== target || !stat.isFile() || stat.nlink !== 1 || stat.size !== 0)
+          )
+            throw Error('Component file already exists.');
+        }
+        if (!fs.existsSync(absolute)) create = absolute;
+        changes.push({ file: target, content: moduleCode, expectedDigest: contentDigest('') });
+      }
+      const review = contentDigest(JSON.stringify([audit.snapshot, changes, !!create]));
+      if (input.review !== undefined && input.review !== review)
+        throw Error('Selection changed. Review again.');
+      return { changes, review, create, before };
+    };
+    const { changes, review, create, before } = prepare();
+    if (input.review === undefined) {
+      if (create)
+        return {
+          files: sourcePreview(
+            changes.map((change, i) => ({
+              file: change.file,
+              before: i ? '' : before,
+              after: change.content,
+            })),
+          ),
+          review,
+        };
+      const preview = await this.mutations.previewReplacements(changes);
+      if (!preview.success) throw Error(preview.error);
+      return { files: preview.files, review };
+    }
+    // Reserve a missing sibling only inside the mutation queue. History can then
+    // restore both texts together, including the initial empty module.
+    let reserved: fs.Stats | undefined;
+    const result = await this.mutations
+      .applyReplacements(
+        randomUUID(),
+        changes,
+        [],
+        () => {
+          const current = prepare();
+          if (create && current.create === create) {
+            const fd = fs.openSync(create, 'wx');
+            try {
+              reserved = fs.fstatSync(fd);
+            } finally {
+              fs.closeSync(fd);
+            }
+          }
+        },
+        'Extract ' + input.name,
+      )
+      .finally(() => {
+        if (!create || !reserved) return;
+        const stat = fs.lstatSync(create, { throwIfNoEntry: false });
+        if (stat && stat.dev === reserved.dev && stat.ino === reserved.ino && stat.size === 0)
+          fs.unlinkSync(create);
+      });
+    if (!result.success) throw Error(result.error);
+    return { applied: true };
+  }
+
+  async writebackTokens(input: { revision: string; operation: TokenRefactor; review?: string }) {
+    const prepare = () => {
+      const sources: { file: string; css: string }[] = [];
+      const current = this.organizeTokens(sources);
+      if (current.revision !== input.revision || current.proposal)
+        throw Error('Token plan changed. Reopen Organize.');
+      const op = input.operation;
+      const { tokens, policy } = refactorTokens(
+        current.plan,
+        current.draft,
+        current.policy,
+        op,
+        current.brands,
+      );
+      const source = current.draft.find((t) => t.id === op.source)!.name;
+      const target =
+        op.action === 'rename' ? op.name : current.draft.find((t) => t.id === op.target)!.name;
+      const planned = planTokenWriteback(
+        sources,
+        { action: op.action, source, target },
+        current.plan,
+      );
+      const replacements = planned.changes.map(({ file, before, content }) => ({
+        file,
+        expectedDigest: contentDigest(before),
+        content,
+      }));
+      const review = contentDigest(JSON.stringify([input.revision, op, sources, replacements]));
+      if (input.review !== undefined && input.review !== review)
+        throw Error('Source changed. Review again.');
+      // Validate that the edited draft remains portable after CSS declarations change.
+      const edited = new Map(replacements.map((r) => [r.file, r.content]));
+      const projected = organizeTokens(
+        sources.map((s) => ({ file: s.file, css: edited.get(s.file) ?? s.css })),
+        { maxOccurrences: 2000 },
+      );
+      const draft = restoreProject(
+        projected,
+        exportProject(current.plan, tokens, policy, current.brands).content,
+      );
+      return {
+        replacements,
+        review,
+        draft,
+        definitions: planned.definitions,
+        references: planned.references,
+      };
+    };
+    const { replacements, review, draft, definitions, references } = prepare();
+    if (input.review === undefined) {
+      const preview = await this.mutations.previewReplacements(replacements);
+      if (!preview.success) throw Error(preview.error);
+      return { files: preview.files, review, definitions, references };
+    }
+    const result = await this.mutations.applyReplacements(
+      randomUUID(),
+      replacements,
+      [],
+      () => {
+        prepare();
+      },
+      'Refactor CSS tokens',
+    );
+    if (!result.success) throw Error(result.error);
+    return { applied: true, organizer: this.organizeTokens(), draft };
+  }
+
+  private referenceSources(revision: string, moduleFiles?: Set<string>) {
+    const sources: { file: string; css: string }[] = [];
+    const current = this.organizeTokens(sources, moduleFiles);
+    if (current.revision !== revision) throw Error('Token plan changed. Reopen Organize.');
+    if (current.plan.limited || current.plan.skipped)
+      throw Error('Migration requires a complete scan.');
+    const variables = auditRules(current.plan, current.draft).tokens.map((t) => t.name);
+    return { sources, variables, snapshot: contentDigest(JSON.stringify(sources)) };
+  }
+  referenceOptions(revision: string) {
+    const { sources, variables, snapshot } = this.referenceSources(revision);
+    const catalog = componentCatalog(sources);
+    const components = catalog.components.flatMap((doc) =>
+      /\.[jt]sx$/i.test(doc.file)
+        ? publicBindings(doc).map((component) => ({ file: doc.file, component }))
+        : [],
+    );
+    return { variables, snapshot, components };
+  }
+  async migrateReferences(input: {
+    revision: string;
+    snapshot: string;
+    review?: string;
+    selection:
+      | { kind: 'variable'; from: string; to: string; jsx: boolean }
+      | {
+          kind: 'prop';
+          file: string;
+          component: string;
+          from: string;
+          to: string;
+          variant?: [string, string];
+        };
+  }) {
+    const choice = input.selection;
+    const prepare = () => {
+      const moduleFiles = choice.kind === 'prop' ? new Set<string>() : undefined;
+      const { sources, variables, snapshot } = this.referenceSources(input.revision, moduleFiles);
+      if (input.snapshot !== snapshot) throw Error('Source changed. Reopen Migrate.');
+      if (choice.kind === 'variable' && !variables.includes(choice.to))
+        throw Error('Choose a saved token.');
+      const result =
+        choice.kind === 'variable'
+          ? migrateTokenReferences(sources, { [choice.from]: choice.to }, { jsx: choice.jsx })
+          : migrateComponentProps(
+              sources,
+              {
+                file: choice.file,
+                component: choice.component,
+                ...(choice.to && choice.to !== choice.from
+                  ? { props: { [choice.from]: choice.to } }
+                  : {}),
+                ...(choice.variant
+                  ? { variants: { [choice.from]: { [choice.variant[0]]: choice.variant[1] } } }
+                  : {}),
+              },
+              { moduleFiles },
+            );
+      if (!result.count) throw Error('No eligible references found.');
+      const originals = new Map(sources.map((s) => [s.file, s.css]));
+      const edits = result.files.map(({ file, css }) => ({
+        file,
+        content: css,
+        expectedDigest: contentDigest(originals.get(file)!),
+      }));
+      const review = contentDigest(JSON.stringify([input.revision, snapshot, choice, edits]));
+      if (input.review !== undefined && input.review !== review)
+        throw Error('Selection changed. Review again.');
+      return { review, edits, count: result.count };
+    };
+    const { review, edits, count } = prepare();
+    if (input.review === undefined) {
+      const preview = await this.mutations.previewReplacements(edits);
+      if (!preview.success) throw Error(preview.error);
+      return { review, files: preview.files, count };
+    }
+    const result = await this.mutations.applyReplacements(
+      randomUUID(),
+      edits,
+      [],
+      () => {
+        prepare();
+      },
+      choice.kind === 'variable' ? 'Migrate token references' : 'Migrate component props',
+    );
+    if (!result.success) throw Error(result.error);
+    return { applied: true };
+  }
+
+  private migrationSnapshot(revision: string) {
+    const sources: { file: string; css: string }[] = [];
+    const current = this.organizeTokens(sources);
+    if (current.revision !== revision) throw new Error('Token plan changed. Reopen Organize.');
+    const snapshot = contentDigest(JSON.stringify([revision, sources]));
+    return {
+      snapshot,
+      sources,
+      rules: auditRules(current.plan, current.draft),
+      ...planTokenMigration(sources, current.plan, current.draft),
+    };
+  }
+
+  scanTokenMigration(revision: string) {
+    const { snapshot, sites, destinations, excluded, targets } = this.migrationSnapshot(revision);
+    return { snapshot, sites, destinations, excluded, targets };
+  }
+
+  async migrateDraft(input: {
+    revision: string;
+    snapshot: string;
+    choices: [number, number][];
+    destination: string;
+    review?: string;
+  }) {
+    const prepare = () => {
+      const current = this.migrationSnapshot(input.revision);
+      if (current.snapshot !== input.snapshot) throw new Error('Source changed. Reopen Migrate.');
+      const { changes, patch } = current.preview(input.choices, input.destination);
+      const replacements = changes.map(({ file, before, content }) => ({
+        file,
+        expectedDigest: contentDigest(before),
+        content,
+      }));
+      const review = contentDigest(JSON.stringify([current.snapshot, replacements]));
+      if (input.review !== undefined && input.review !== review)
+        throw new Error('Migration changed. Review again.');
+      const coverage = () => {
+        const updated = new Map(replacements.map((r) => [r.file, r.content]));
+        const after = current.sources.map((s) => ({
+          file: s.file,
+          css: updated.get(s.file) ?? s.css,
+        }));
+        const audit = (sources: typeof after) =>
+          auditTokens(sources, current.rules, { maxOccurrences: 2000 });
+        const projected = audit(after);
+        if (projected.limited || projected.skipped)
+          throw new Error('Migration requires a complete scan.');
+        return { before: audit(current.sources).coverage, after: projected.coverage };
+      };
+      return { replacements, patch, review, coverage };
+    };
+    const { replacements, patch, review, coverage } = prepare();
+    if (input.review === undefined) {
+      const preview = await this.mutations.previewReplacements(replacements);
+      if (!preview.success) throw new Error(preview.error);
+      return { files: preview.files, patch, review, coverage: coverage() };
+    }
+    const result = await this.mutations.applyReplacements(
+      randomUUID(),
+      replacements,
+      [],
+      () => {
+        prepare();
+      },
+      'Migrate design tokens',
+    );
+    if (!result.success) throw new Error(result.error);
+    return { applied: true };
+  }
+
+  organizeTokens(capture?: { file: string; css: string }[], moduleFiles?: Set<string>) {
+    const status = { skipped: 0, limited: false };
+    const sources = projectCss(this.paths, status, 'discovery', moduleFiles);
+    if (capture) for (const source of sources) capture.push(source);
+    const result = organizeTokens(capture ?? sources, {
+      maxOccurrences: 2000,
+    });
+    const plan = {
+      ...result,
+      skipped: status.skipped + result.skipped,
+      limited: status.limited || result.limited,
+    };
+    const state = this.load();
+    const draft = recoverSavedTokens(plan, state.tokenDraft ?? []);
+    const brands = state.tokenBrands
+      ? {
+          ...state.tokenBrands,
+          others: state.tokenBrands.others.map((brand) => ({
+            ...brand,
+            tokens: recoverSavedTokens(plan, brand.tokens),
+          })),
+        }
+      : null;
+    const proposal = state.tokenProposal ?? null;
+    return {
+      plan,
+      draft,
+      versions: state.tokenVersions ?? [],
+      workspaceProject: state.designWorkspace?.project ?? null,
+      proposal,
+      brands,
+      policy: state.tokenPolicy ?? null,
+      revision: contentDigest(
+        JSON.stringify([plan, draft, proposal, state.tokenPolicy ?? null, brands]),
+      ),
+    };
+  }
+
+  versionContracts() {
+    const { sources, status, snapshot } = this.componentSources();
+    if (!status.limited && !status.skipped) {
+      try {
+        const api = snapshotContracts(componentCatalog(sources));
+        // Bound the API portion of 50 releases inside the shared 32 MiB state.
+        if (Buffer.byteLength(JSON.stringify(api)) > 256 * 1024)
+          return { snapshot, skipped: 'size' as const };
+        return { snapshot, api };
+      } catch (error) {
+        if (
+          !(error instanceof Error) ||
+          ![
+            'Component compatibility requires a complete scan.',
+            'Invalid component API snapshot.',
+          ].includes(error.message)
+        )
+          throw error;
+      }
+    }
+    return { snapshot, skipped: 'incomplete' as const };
+  }
+  saveTokenVersion(
+    revision: string,
+    version: string,
+    previous: string | null,
+    reviewedSources?: string,
+  ) {
+    return this.change((state) => {
+      const current = this.organizeTokens();
+      const latest = current.versions.at(-1);
+      if (
+        current.revision !== revision ||
+        current.proposal ||
+        (latest?.version ?? null) !== previous
+      )
+        throw Error('Token plan changed. Reopen Organize.');
+      const contracts = this.versionContracts();
+      if (reviewedSources && reviewedSources !== contracts.snapshot)
+        throw Error('Source changed. Reopen Versions.');
+      const snapshot = createVersion(
+        current.plan,
+        { tokens: current.draft, brands: current.brands, policy: current.policy },
+        version,
+        latest,
+        contracts.api,
+      );
+      if (contracts.skipped) snapshot.componentApiSkipped = contracts.skipped;
+      state.tokenVersions = [...current.versions, snapshot].slice(-50);
+      return { versions: state.tokenVersions };
+    });
+  }
+
+  exportTokenDraft(
+    revision: string,
+    format:
+      | TokenFormat
+      | 'site'
+      | 'library'
+      | 'package'
+      | 'react-package'
+      | 'vue-package'
+      | 'svelte-package'
+      | 'public-site',
+    components?: string[],
+  ) {
+    const sources: { file: string; css: string }[] = [];
+    const current = this.organizeTokens(
+      ['site', 'public-site', 'library', 'react-package', 'vue-package', 'svelte-package'].includes(
+        format,
+      )
+        ? sources
+        : undefined,
+    );
+    if (current.revision !== revision) throw new Error('Token plan changed. Reopen Organize.');
+    if (format === 'public-site')
+      return {
+        files: publicDesignSystemSite(current.plan, current.draft, componentCatalog(sources), {
+          brand: current.brands?.active,
+        }),
+      };
+    if (format === 'vue-package' || format === 'svelte-package')
+      return prepareFrameworkPackage(
+        format === 'vue-package' ? 'vue' : 'svelte',
+        current.plan,
+        current.draft,
+        sources,
+        { components },
+      );
+    if (format === 'react-package')
+      return prepareReactPackage(current.plan, current.draft, sources, { components });
+    if (format === 'package') return { files: generateTokenPackage(current.plan, current.draft) };
+    if (format === 'library') {
+      const catalog = componentCatalog(sources);
+      catalog.limited ||= current.plan.limited || current.plan.skipped > 0;
+      return { files: generateDesignLibrary(current.plan, current.draft, catalog) };
+    }
+    if (format === 'site')
+      return {
+        files: [
+          designSystemSite(current.plan, current.draft, componentCatalog(sources), {
+            brand: current.brands?.active,
+          }),
+        ],
+      };
+    if (format === 'audit' && current.policy)
+      return {
+        files: [
+          {
+            name: 'token-audit.json',
+            content:
+              JSON.stringify(
+                { ...auditRules(current.plan, current.draft), policy: current.policy },
+                null,
+                2,
+              ) + '\n',
+          },
+        ],
+      };
+    return { files: exportTokens(current.plan, current.draft, format) };
+  }
+
+  saveTokenDraft(
+    revision: string,
+    tokens: DraftToken[],
+    propose = false,
+    policy?: TokenPolicy | null,
+    brands?: BrandSet | null,
+  ) {
+    if (Buffer.byteLength(JSON.stringify(tokens)) > 60000)
+      throw new Error('Token draft is too large.');
+    return this.change((state) => {
+      const current = this.organizeTokens();
+      if (current.revision !== revision) throw new Error('Token plan changed. Reopen Organize.');
+      const rejecting =
+        !propose && current.proposal && JSON.stringify(current.draft) === JSON.stringify(tokens);
+      const nextPolicy = policy === undefined ? current.policy : policy;
+      const nextBrands = brands === undefined ? current.brands : brands;
+      if (
+        !rejecting ||
+        !isDeepStrictEqual(nextPolicy, current.policy) ||
+        !isDeepStrictEqual(nextBrands, current.brands)
+      ) {
+        if (nextBrands) exportProject(current.plan, tokens, nextPolicy, nextBrands);
+        validateTokenDraft(current.plan, tokens);
+        if (nextPolicy) {
+          if (Buffer.byteLength(JSON.stringify([tokens, nextPolicy])) > 60000)
+            throw Error('Token draft is too large.');
+          validateTokenPolicy({ ...auditRules(current.plan, tokens), policy: nextPolicy });
+        }
+      }
+      if (propose) {
+        if (state.tokenProposal) throw new Error('Review the pending token proposal first.');
+        state.tokenProposal = tokens;
+      } else {
+        state.tokenDraft = tokens;
+        if (nextBrands) state.tokenBrands = nextBrands;
+        else delete state.tokenBrands;
+        if (nextPolicy) state.tokenPolicy = nextPolicy;
+        else delete state.tokenPolicy;
+        delete state.tokenProposal;
+      }
+      return {
+        revision: contentDigest(
+          JSON.stringify([
+            current.plan,
+            propose ? current.draft : (state.tokenDraft ?? []),
+            state.tokenProposal ?? null,
+            state.tokenPolicy ?? null,
+            propose ? current.brands : (state.tokenBrands ?? null),
+          ]),
+        ),
+      };
+    });
+  }
+
+  analyzeTokens() {
+    const status = { skipped: 0, limited: false };
+    const result = analyzeTokens(projectCss(this.paths, status, 'discovery'), {
+      maxOccurrences: 2000,
+    });
+    return {
+      ...result,
+      skipped: status.skipped + result.skipped,
+      limited: status.limited || result.limited,
+    };
+  }
+
+  discoverTokens() {
+    const status = { skipped: 0, limited: false };
+    const result = discoverTokens(projectCss(this.paths, status, 'discovery'), {
+      maxOccurrences: 2000,
+    });
+    return {
+      candidates: result.candidates,
+      skipped: status.skipped + result.skipped,
+      limited: status.limited || result.limited,
+    };
+  }
+
   cssDuplicates() {
     const { items, skipped, limited } = scanDuplicates(this.paths);
     return { items, skipped, limited };

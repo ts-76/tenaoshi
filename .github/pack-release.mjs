@@ -18,6 +18,7 @@ try {
   );
   const file = join(temp, 'tenaoshi-' + manifest.version + '.tgz');
   console.log(JSON.stringify(packed, null, 2));
+  execFileSync(process.execPath, ['scripts/check-design-tarball.mjs', file], { stdio: 'inherit' });
   const response = await fetch('https://registry.npmjs.org/tenaoshi/' + manifest.version, {
     redirect: 'error',
     signal: AbortSignal.timeout(30000),
