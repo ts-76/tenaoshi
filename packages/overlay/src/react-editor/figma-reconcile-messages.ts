@@ -1,0 +1,23 @@
+export const figmaReconcileJapanese = {
+  'Sync Figma variables': 'Figma 変数の同期',
+  'Figma local variables': 'Figma のローカル変数',
+  'Last synced export (optional)': '前回同期した書き出しファイル（任意）',
+  'Compare variables': '変数を比較',
+  'No sync changes': '同期する変更はありません',
+  'Conflicts: {0}': '競合 {0} 件',
+  'New Figma value': 'Figma に追加',
+  'Changed in Figma': 'Figma で変更',
+  'Changed in draft': '下書きで変更',
+  Conflict: '競合',
+  'Use draft': '下書きを採用',
+  'Use Figma': 'Figma を採用',
+  'Choose a value': '値を選択',
+  'Download sync export': '同期用ファイルをダウンロード',
+  'Last synced': '前回同期時',
+  'Reset choices': '選択をリセット',
+  'Download the merged export before applying. Use the CLI to review and publish it to Figma.':
+    '反映前に統合結果をダウンロードしてください。Figma への書き込みは CLI で確認して実行できます。',
+  'Cannot safely round-trip these values.': 'この組み合わせでは値を保持できません。',
+  'Invalid sync choice.': '同期する値を選び直してください。',
+  'Ambiguous Figma variable ID.': 'Figma の変数 ID が重複しているか無効です。',
+};

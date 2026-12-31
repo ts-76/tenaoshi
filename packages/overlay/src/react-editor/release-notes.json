@@ -23,6 +23,138 @@
   },
   "releases": [
     {
+      "version": "0.5.0",
+      "date": "2026-12-31",
+      "notes": {
+        "features": [
+          {
+            "en": "In Design system → Discover, review suggestions grouped by what to do next. See which values match existing variables, need a new token or could be aligned with a nearby value.",
+            "ja": "「デザインシステム → 候補を探す」で、既存の変数に置き換える値、新しくトークンにする値、近い値にそろえる候補などを、次の操作ごとに確認できます。",
+            "prs": [453]
+          },
+          {
+            "en": "Open AI to check the connection and copy a request for your agent. Review its suggested token names and decisions in Discover, then accept them individually or in bulk.",
+            "ja": "「AI」で接続状況を確認し、エージェントへの依頼文をコピーできます。「候補を探す」に届いたトークン名や分類の提案は、理由を確認して個別に、またはまとめて採用できます。",
+            "prs": [453]
+          }
+        ],
+        "improvements": [
+          {
+            "en": "Select candidates in bulk and carry your selection straight to the migration diff. Changes that align nearby values start unchecked because they can affect the appearance.",
+            "ja": "候補をまとめて選び、そのまま移行の差分を確認できます。見た目が変わる可能性がある「近い値にそろえる」は、最初は選択されていません。",
+            "prs": [453]
+          }
+        ]
+      }
+    },
+    {
+      "version": "0.4.0",
+      "date": "2026-12-31",
+      "notes": {
+        "features": [
+          {
+            "en": "Open Tools → Design system to turn CSS variables and repeated values into a token draft. Start with a brand color or import existing tokens if the scan finds no candidates.",
+            "ja": "「ツール → デザインシステム」で CSS 変数や繰り返し使われる値からトークンの下書きを作成できます。候補がない場合は、ブランドカラーの指定や既存トークンの読み込みから始められます。",
+            "prs": [447]
+          },
+          {
+            "en": "Export light and dark theme CSS from a saved draft. Review source replacements separately, apply the ones you choose and undo the change.",
+            "ja": "保存した下書きからライト・ダークテーマの CSS を書き出せます。既存のソースを変更するときは、置換箇所を選んで差分を確認し、適用後に取り消せます。",
+            "prs": [447]
+          },
+          {
+            "en": "Explore components, variants and their use sites. Compare saved versions to spot changes to props and plan migrations.",
+            "ja": "コンポーネントやバリアントとその使用箇所を調べられます。保存したバージョンを比較して、プロパティの変更を確認し、移行を計画できます。",
+            "prs": [447]
+          },
+          {
+            "en": "Track token coverage on the dashboard, inspect audit findings by file and share an HTML report without source code or file paths.",
+            "ja": "ダッシュボードでトークンの利用率を確認し、ファイルごとに監査の指摘を調べられます。ソースコードやファイルパスを含まない HTML レポートも共有できます。",
+            "prs": [447]
+          }
+        ],
+        "improvements": [
+          {
+            "en": "Follow keyboard focus from token suggestions to Save draft and Export. Press Escape to return to Tools.",
+            "ja": "初期設定でトークンを下書きに追加すると保存ボタンに、保存すると書き出しボタンにフォーカスが移ります。Esc キーでツールに戻れます。",
+            "prs": [447]
+          }
+        ]
+      }
+    },
+    {
+      "version": "0.3.0",
+      "date": "2026-12-30",
+      "notes": {
+        "security": [
+          {
+            "en": "Update Hono to 4.13.28 and domutils to 4.1.2 to address dependency advisories.",
+            "ja": "依存パッケージのセキュリティ修正を取り込むため、Hono を 4.13.28、domutils を 4.1.2 に更新しました。",
+            "prs": [350]
+          }
+        ],
+        "features": [
+          {
+            "en": "Set up a project with tenaoshi init and follow the first edit through Undo.",
+            "ja": "tenaoshi init でプロジェクトを設定し、初めての編集から取り消しまでをガイドに沿って試せます。",
+            "prs": [263, 276]
+          },
+          {
+            "en": "Check project health and export a local diagnostic report.",
+            "ja": "プロジェクトの状態を確認し、診断レポートを手元に書き出せます。",
+            "prs": [262, 275]
+          },
+          {
+            "en": "Save named workspace layouts per project and find editor commands from the command palette.",
+            "ja": "プロジェクトごとに名前付きのレイアウトを保存できます。コマンドパレットから編集操作を検索できます。",
+            "prs": [264, 273]
+          },
+          {
+            "en": "Browse dependencies in Watch AST and inspect the impact of a change before saving.",
+            "ja": "Watch AST で依存関係をたどり、保存前に変更の影響範囲を確認できます。",
+            "prs": [279, 285]
+          },
+          {
+            "en": "Keep the canvas open while testing the app in live preview.",
+            "ja": "キャンバスを開いたままライブプレビューでアプリを操作できます。",
+            "prs": [284]
+          },
+          {
+            "en": "Compare the running version with npm, review release notes and roll back a CLI update.",
+            "ja": "実行中の版と npm の公開版を比較し、変更履歴を確認できます。CLI で適用した更新を元に戻すこともできます。",
+            "prs": [269, 278, 281]
+          },
+          {
+            "en": "Inspect visual changes to the selection through MCP.",
+            "ja": "MCP から選択した要素の見た目の変化を確認できます。",
+            "prs": [298]
+          }
+        ],
+        "improvements": [
+          {
+            "en": "Review draft conflicts with external edits and see where changes will be written before applying them.",
+            "ja": "外部での編集と下書きの競合を比較し、変更の書き込み先を適用前に確認できます。",
+            "prs": [259, 260, 270]
+          },
+          {
+            "en": "Review changes to shared cva classes across files and use equal spacing guides when dragging layers.",
+            "ja": "複数ファイルで共有する cva クラスの編集内容を確認できます。レイヤーをドラッグすると等間隔の配置ガイドが表示されます。",
+            "prs": [302, 305]
+          },
+          {
+            "en": "Find the selected element at the top of Properties and use the new header and canvas menus.",
+            "ja": "プロパティの先頭に選択中の要素を表示し、ヘッダーとキャンバスの操作をメニューに整理しました。",
+            "prs": [352]
+          },
+          {
+            "en": "Update the parser to Babel 8 and the development toolchain to TypeScript 7.",
+            "ja": "パーサーを Babel 8、開発環境を TypeScript 7 に更新しました。",
+            "prs": [286, 287]
+          }
+        ]
+      }
+    },
+    {
       "version": "0.2.0",
       "date": "2026-12-24",
       "notes": {

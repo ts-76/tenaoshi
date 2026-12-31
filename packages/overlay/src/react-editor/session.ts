@@ -1,4 +1,5 @@
 import { matchesLiteralEdge } from '@tenaoshi/core';
+import { readRenderedAudit } from './rendered-audit-result.js';
 import type { SavedStaged } from './staged.js';
 import type { DraftProperty, DraftSelection, DraftStorage } from './draft-storage.js';
 import { mixedStyleRoutes } from './mixed-styles.js';
@@ -183,10 +184,13 @@ export type ComparisonSample = {
   trace: DeclarationTrace;
 };
 type InspectorResponse = {
+  renderedAudit?: unknown;
+  themeCount?: number;
   renderedInstances?: number;
   revisions?: (string | null)[];
   comparison?: { width: number; samples: (ComparisonSample | null)[] };
   paths?: string[];
+  highlight?: { count: number; limited: boolean };
   impact?: { count: number; examples: string[]; width: number; path: string; active: boolean };
   boxes?: LayerBox[];
   motion?: MotionTarget[];
@@ -1433,6 +1437,9 @@ export function createEditorSession(
     }
     if (
       data.type === 'tenaoshi:health-result' ||
+      data.type === 'tenaoshi:preview-theme-result' ||
+      data.type === 'tenaoshi:rendered-audit-result' ||
+      data.type === 'tenaoshi:highlight-token-result' ||
       data.type === 'tenaoshi:impact-pages-result' ||
       data.type === 'tenaoshi:class-impact-result' ||
       data.type === 'tenaoshi:watch-rendered-result' ||
@@ -5207,6 +5214,60 @@ export function createEditorSession(
     },
     writeAutoStyles,
     writeText,
+    clearTokenHighlights() {
+      sendToPreview({ type: 'tenaoshi:highlight-token' });
+    },
+    async previewComponent(sources: string[], styles: Record<string, string>, signal: AbortSignal) {
+      const { highlight } = await readInspector(
+        'preview',
+        {
+          type: 'tenaoshi:highlight-token',
+          kind: 'component',
+          value: 'component',
+          sources,
+          styles,
+        },
+        signal,
+      );
+      if (!highlight || !Number.isInteger(highlight.count)) throw Error('Preview unavailable');
+      return highlight;
+    },
+    clearThemePreview() {
+      sendToPreview({ type: 'tenaoshi:clear-theme' });
+    },
+    async previewTheme(variables: { name: string; value: string }[], signal: AbortSignal) {
+      if (
+        !snapshot.previewReady ||
+        !snapshot.previewDocumentId ||
+        !variables.length ||
+        variables.length > 600
+      )
+        throw Error('Preview unavailable');
+      const { themeCount } = await readInspector(
+        'preview',
+        { type: 'tenaoshi:preview-theme', variables },
+        signal,
+      );
+      if (themeCount !== variables.length) throw Error('Preview unavailable');
+      return themeCount;
+    },
+    async auditPreview(signal: AbortSignal) {
+      const { renderedAudit } = await readInspector(
+        'preview',
+        { type: 'tenaoshi:rendered-audit' },
+        signal,
+      );
+      return readRenderedAudit(renderedAudit);
+    },
+    async highlightToken(kind: 'color' | 'spacing', value: string, signal: AbortSignal) {
+      const { highlight } = await readInspector(
+        'preview',
+        { type: 'tenaoshi:highlight-token', kind, value },
+        signal,
+      );
+      if (!highlight || !Number.isInteger(highlight.count)) throw new Error('Preview unavailable');
+      return highlight;
+    },
     async impactPages(signal: AbortSignal) {
       const { paths } = await readInspector('preview', { type: 'tenaoshi:impact-pages' }, signal);
       return Array.isArray(paths) ? paths.slice(0, 30) : [];

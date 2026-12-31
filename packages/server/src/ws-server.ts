@@ -534,6 +534,7 @@ export class TenaoshiServer {
             store: annotationStore,
             editorToken: this.sessionToken,
             mcpToken,
+            mcpConfigured: !!process.env.TENAOSHI_MCP_TOKEN,
           });
           annotationListener = getRequestListener(routes.fetch);
         } catch {

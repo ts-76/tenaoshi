@@ -25,6 +25,7 @@
     "@tenaoshi/adapter-vue": "workspace:^",
     "@tenaoshi/ast-writer": "workspace:^",
     "@tenaoshi/core": "workspace:^",
+    "@tenaoshi/design-system": "workspace:^",
     "@tenaoshi/overlay": "workspace:^",
     "chokidar": "^3.6.0",
     "hono": "4.13.28",

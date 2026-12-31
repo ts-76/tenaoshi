@@ -70,3 +70,291 @@
 .token-dialog .duplicate-choice input {
   width: auto;
 }
+.discovery-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.discovery small {
+  display: block;
+  color: var(--editor-muted);
+  font-weight: 400;
+}
+.discovery-next,
+.discovery-action {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.discovery-next {
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--editor-border);
+  border-radius: 8px;
+}
+.discovery-next > span {
+  flex: 1 1 16em;
+}
+.discovery-group {
+  border-bottom: 1px solid var(--editor-border);
+}
+.discovery-group > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 4px;
+  cursor: pointer;
+  list-style: none;
+}
+.discovery-group > summary::-webkit-details-marker {
+  display: none;
+}
+.discovery-group > summary::before {
+  content: '›';
+  width: 10px;
+  color: var(--editor-muted);
+}
+.discovery-group[open] > summary::before {
+  transform: rotate(90deg);
+}
+.discovery-group > summary:hover {
+  background: var(--editor-hover);
+}
+.discovery-group > summary > span:has(strong) {
+  flex: 1;
+}
+.discovery-group > summary > span:last-child {
+  color: var(--editor-muted);
+  font-variant-numeric: tabular-nums;
+}
+.discovery-item {
+  margin-inline-start: 24px;
+  border-top: 1px solid var(--editor-border);
+  overflow-wrap: anywhere;
+}
+.discovery-row {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 5fr) 72px minmax(0, 3fr);
+  gap: 10px;
+  align-items: center;
+  padding: 6px 0;
+}
+.token-dialog .discovery-value {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.token-dialog .discovery-value input {
+  width: auto;
+  flex: none;
+}
+.discovery-value .token-swatch {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.discovery-uses {
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-decoration: underline;
+  text-decoration-color: var(--editor-border);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.discovery-uses:hover {
+  background: var(--editor-hover);
+}
+.discovery-locations {
+  padding-bottom: 8px;
+}
+.discovery-locations h4 {
+  margin: 8px 0;
+  font-size: 12px;
+}
+.discovery-locations p {
+  margin: 0 0 10px;
+}
+.discovery-next[data-advice] {
+  border-color: var(--color-accent);
+}
+.discovery-next > svg,
+.discovery-advice > svg {
+  flex: none;
+  color: var(--color-accent);
+}
+.discovery-action {
+  margin-inline-start: 24px;
+  padding: 8px 0;
+  border-top: 1px solid var(--editor-border);
+}
+.token-dialog .discovery-group > summary input {
+  width: auto;
+}
+.discovery-advice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--editor-hover);
+}
+.discovery-advice > span {
+  flex: 1;
+  min-width: 0;
+}
+.discovery-advice button,
+.discovery-submit > div button {
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+:is(.discovery-advice, .discovery-submit > div) button:enabled:hover {
+  background: var(--editor-hover);
+  text-decoration: underline;
+}
+:is(.discovery-advice, .discovery-submit > div) button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.discovery-submit {
+  position: sticky;
+  bottom: -12px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-inline: -16px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--editor-border);
+  background: var(--editor-panel);
+}
+.discovery-submit > div {
+  display: flex;
+  align-items: center;
+  flex: 1 1 16em;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.discovery-submit > small {
+  order: 1;
+  flex-basis: 100%;
+}
+.discovery-submit strong {
+  margin-inline-end: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.migration-sites {
+  margin-block: 8px 12px;
+}
+.migration-sites > summary {
+  padding: 8px 0;
+  cursor: pointer;
+}
+@media (max-width: 560px) {
+  .discovery-item,
+  .discovery-action {
+    margin-inline-start: 0;
+  }
+  .discovery-row {
+    grid-template-columns: minmax(0, 1fr) 72px;
+  }
+  .discovery-row > .discovery-result {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .discovery-row > select {
+    grid-column: 1 / -1;
+  }
+}
+
+.token-migration fieldset {
+  min-width: 0;
+  margin: 12px 0;
+  border: 1px solid var(--editor-border);
+  border-radius: 8px;
+}
+.token-migration fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+.token-migration fieldset select {
+  width: 45%;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.migration-targets,
+.migration-exclusions {
+  margin-block: 8px;
+  overflow-wrap: anywhere;
+}
+.migration-targets table {
+  width: 100%;
+  table-layout: fixed;
+  text-align: start;
+}
+.migration-targets th,
+.migration-targets td {
+  text-align: start;
+  padding: 4px;
+  border-bottom: 1px solid var(--editor-border);
+}
+.token-migration input[type='checkbox'] {
+  width: auto;
+}
+
+.token-dialog footer {
+  flex-wrap: wrap;
+}
+.token-dialog .token-analysis details {
+  margin: 12px 0;
+}
+
+.token-dialog .migration-submit {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  padding-block: 8px;
+  margin-top: 12px;
+  border-top: 1px solid var(--editor-border);
+}
+.token-dialog .migration-submit p {
+  margin: 0;
+  flex: 1 1 9em;
+}
+@media (min-height: 520px) {
+  .token-dialog .migration-submit,
+  .token-dialog .token-setup button.token-setup-add {
+    position: sticky;
+    bottom: -12px;
+    z-index: 1;
+    background-color: var(--editor-panel);
+  }
+  .token-dialog .token-setup button.token-setup-add {
+    border-color: var(--color-accent);
+    font-weight: 600;
+    display: block;
+    width: calc(100% - 8px);
+  }
+  .token-dialog .staged-review:has(.migration-submit, .token-setup-add) {
+    scroll-padding-bottom: 88px;
+  }
+}

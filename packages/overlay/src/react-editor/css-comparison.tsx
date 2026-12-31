@@ -1,3 +1,4 @@
+import type { MigrationPatch } from '@tenaoshi/design-system';
 import { textRows } from './review-rows.js';
 import { useMessages } from './language.js';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
@@ -11,6 +12,7 @@ import { comparisonUrl, validPagePath } from './responsive-boards.js';
 import { rankDeclarations } from './style-cascade.js';
 
 type Props = {
+  migration?: MigrationPatch;
   patch?: AnnotationReviewGroup['css'];
   jsx?: AnnotationReviewGroup['jsx'];
   revision: number;
@@ -69,11 +71,12 @@ export function Comparison({
   measureCascade = false,
   anchor,
   patch,
+  migration,
   jsx,
   url,
   width,
   verify,
-}: Pick<Props, 'anchor' | 'patch' | 'jsx'> & {
+}: Pick<Props, 'anchor' | 'patch' | 'migration' | 'jsx'> & {
   width: number;
   url: string;
   measureCascade?: boolean;
@@ -116,6 +119,7 @@ export function Comparison({
           measureCascade,
           width,
           patch,
+          migration,
           jsx,
           suffix: new URL(url).search + new URL(url).hash,
           path: new URL(url).pathname.replace(/^\/__tenaoshi_proxy__(?=\/|$)/, '') || '/',
@@ -193,7 +197,7 @@ export function Comparison({
       retries.forEach((id) => window.clearTimeout(id));
       window.removeEventListener('message', receive);
     };
-  }, [url, patch, jsx, measure, measureCascade, width]);
+  }, [url, patch, migration, jsx, measure, measureCascade, width]);
   if (status === 'error')
     return (
       <p role="alert" className="staged-error">

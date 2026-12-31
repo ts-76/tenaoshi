@@ -1,0 +1,16 @@
+export const graphJapanese = {
+  'Download dependency graph': '依存グラフをダウンロード',
+  'Inspect impact · {0} · {1}': '影響を確認 · {0} · {1}',
+  'Affected dependencies': '影響を受ける依存先',
+  'Consuming components · {0}': '利用元のコンポーネント · {0}',
+  'All affected components': '影響を受ける全コンポーネント',
+  'Usage locations · {0}': '使用箇所 · {0}',
+  'Component impact · {0}': 'コンポーネントへの影響 · {0}',
+  'Sites without a resolved JSX owner · {0}': '対応する JSX 部品を特定できない箇所 · {0}',
+  'Source and usage files · {0}': '定義・使用ファイル · {0}',
+  'Reference cycle at {0}': '{0} で循環参照が発生しています',
+  'External variable': '外部変数',
+  'Direct uses: {0} · indirect uses: {1}': '直接参照 {0} 件 · 間接参照 {1} 件',
+  'Direct use': '直接参照',
+  'Indirect use': '間接参照',
+};

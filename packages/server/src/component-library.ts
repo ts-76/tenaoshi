@@ -1,3 +1,4 @@
+import { componentParameters } from './jsx-tools.js';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { parse } from '@babel/parser';
@@ -12,7 +13,7 @@ const sourceFile = /\.[jt]sx$/i;
 const pascal = /^[A-Z][\w$]*$/;
 const parseModule = (code: string) =>
   parse(code, { sourceType: 'module', plugins: ['jsx', 'typescript'] });
-type Definition = { name: string; exported?: string; reason?: string };
+type Definition = { attributes?: string; name: string; exported?: string; reason?: string };
 type Component = { name: string; file: string; digest: string; reason?: string };
 
 function read(paths: ProjectPaths, file: string, remaining = 512 * 1024) {
@@ -27,7 +28,80 @@ function read(paths: ProjectPaths, file: string, remaining = 512 * 1024) {
   return fs.readFileSync(absolute, 'utf8');
 }
 
-function definitions(ast: t.File) {
+// Recognize the generated signature and literal maps together. Never infer
+// values for arbitrary required props or trust labels from a search response.
+function extractedAttributes(fn: t.FunctionDeclaration, source: string) {
+  if (fn.params.length !== 1 || !fn.body) return;
+  const statements = fn.body.body;
+  const ret = statements.at(-1);
+  if (!t.isReturnStatement(ret) || !t.isJSXElement(ret.argument)) return;
+  const open = ret.argument.openingElement;
+  const spread = open.attributes.at(-1);
+  if (
+    !open.selfClosing ||
+    open.attributes.length < 2 ||
+    open.attributes
+      .slice(0, -1)
+      .some(
+        (attr) =>
+          !t.isJSXAttribute(attr) ||
+          !t.isJSXIdentifier(attr.name) ||
+          !['style', 'className'].includes(attr.name.name),
+      ) ||
+    !t.isJSXIdentifier(open.name) ||
+    !/^[a-z][a-z0-9]*$/.test(open.name.name) ||
+    !t.isJSXSpreadAttribute(spread) ||
+    !t.isIdentifier(spread.argument, { name: 'props' })
+  )
+    return;
+  let readsProps = false;
+  t.traverseFast(open, (node) => {
+    if (t.isIdentifier(node, { name: 'props' }) && node !== spread.argument) readsProps = true;
+  });
+  if (readsProps) return;
+  const param = fn.params[0];
+  const axes: { prop: string; labels: string[] }[] = [];
+  for (const [i, stmt] of statements.slice(0, -1).entries()) {
+    if (
+      i > 1 ||
+      !t.isVariableDeclaration(stmt) ||
+      stmt.kind !== 'const' ||
+      stmt.declarations.length !== 1 ||
+      !t.isObjectPattern(param)
+    )
+      return;
+    const decl = stmt.declarations[0],
+      field = param.properties[i];
+    if (
+      !t.isIdentifier(decl.id, { name: i ? 'options' : 'variants' }) ||
+      !t.isObjectProperty(field) ||
+      !t.isIdentifier(field.key) ||
+      !['variant', 'tone', 'size'].includes(field.key.name)
+    )
+      return;
+    const map = t.isTSAsExpression(decl.init) ? decl.init.expression : decl.init;
+    if (!t.isObjectExpression(map) || map.properties.length < 2) return;
+    const labels: string[] = [];
+    for (const entry of map.properties) {
+      if (
+        !t.isObjectProperty(entry) ||
+        entry.computed ||
+        !t.isStringLiteral(entry.key) ||
+        !/^[a-z][a-z0-9-]{0,31}$/.test(entry.key.value) ||
+        (!t.isStringLiteral(entry.value) && !t.isNumericLiteral(entry.value))
+      )
+        return;
+      labels.push(entry.key.value);
+    }
+    axes.push({ prop: field.key.name, labels });
+  }
+  const tsx = 'typeAnnotation' in param && !!param.typeAnnotation;
+  if (source.slice(param.start!, param.end!) !== componentParameters(open.name.name, axes, tsx))
+    return;
+  return axes.map((axis) => ' ' + axis.prop + '="' + axis.labels[0] + '"').join('');
+}
+
+function definitions(ast: t.File, source: string) {
   const found = new Map<string, Definition>();
   function add(
     name: string,
@@ -61,10 +135,16 @@ function definitions(ast: t.File) {
               param.properties.every(
                 (p) => t.isObjectProperty(p) && t.isAssignmentPattern(p.value),
               )))));
+    const attributes =
+      !typed && t.isFunctionDeclaration(fn) ? extractedAttributes(fn, source) : undefined;
     found.set(name, {
+      attributes,
       name,
       exported,
-      reason: safe ? undefined : 'Required or unknown props cannot be supplied automatically.',
+      reason:
+        safe || attributes !== undefined
+          ? undefined
+          : 'Required or unknown props cannot be supplied automatically.',
     });
   }
   for (const statement of ast.program.body) {
@@ -137,7 +217,7 @@ export function componentLibrary(paths: ProjectPaths, caller: string) {
           const code = read(paths, file, remaining);
           remaining -= Buffer.byteLength(code);
           const digest = contentDigest(code);
-          for (const { name, exported, reason } of definitions(parseModule(code)).values()) {
+          for (const { name, exported, reason } of definitions(parseModule(code), code).values()) {
             if (file === caller || exported) components.push({ file, name, digest, reason });
             if (components.length >= 500) return { components, limited: true, skipped };
           }
@@ -422,7 +502,7 @@ export function insertComponent(
   const source = same ? code : read(paths, choice.file);
   if (!sourceFile.test(choice.file) || contentDigest(source) !== choice.digest)
     throw Error('Component changed. Search again.');
-  const defs = definitions(same ? ast : parseModule(source));
+  const defs = definitions(same ? ast : parseModule(source), source);
   const def = defs.get(choice.name);
   if (!def || (!same && !def.exported)) throw Error('Component unavailable. Search again.');
   if (def.reason) throw Error(def.reason);
@@ -534,7 +614,7 @@ export function insertComponent(
     (!addition && target.scope.getBinding(local)?.scope !== target.scope.getProgramParent())
   )
     throw Error('The component name is shadowed or unavailable here.');
-  const jsx = '<' + local + member + ' />';
+  const jsx = '<' + local + member + (def.attributes ?? '') + ' />';
   let content = close
     ? code.slice(0, close.start!) + jsx + code.slice(close.start!)
     : code.slice(0, open.end! - 2) + '>' + jsx + '</' + tag + '>' + code.slice(open.end!);

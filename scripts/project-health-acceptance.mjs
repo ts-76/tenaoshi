@@ -75,6 +75,11 @@ async function runAcceptance() {
     aiRequest: 'test-secret-ai-request',
   };
   let healthResponse = 'normal';
+  // The editor probes its existing socket every 2.5s, independently of report actions.
+  // Match the entire serialized frame so extra fields still fail the privacy check.
+  const isProbe = (payload) =>
+    typeof payload === 'string' &&
+    /^\{"type":"preview-connection-check","requestId":[1-9]\d{0,14}\}$/.test(payload);
   const traffic = [];
   let observeTraffic = false;
   page.on('request', (request) => {
@@ -82,7 +87,9 @@ async function runAcceptance() {
   });
   page.on('websocket', (socket) => {
     if (observeTraffic) traffic.push(socket.url());
-    socket.on('framesent', () => {
+    const editorSocket = new URL(socket.url()).host === new URL(origin).host;
+    socket.on('framesent', ({ payload }) => {
+      if (editorSocket && isProbe(payload)) return;
       if (observeTraffic) traffic.push('WebSocket message');
     });
   });
@@ -91,7 +98,7 @@ async function runAcceptance() {
     (socket) => {
       const server = socket.connectToServer();
       socket.onMessage((data) => {
-        if (observeTraffic) traffic.push('Editor WebSocket message');
+        if (observeTraffic && !isProbe(data)) traffic.push('Editor WebSocket message');
         server.send(data);
       });
       server.onMessage((data) => {

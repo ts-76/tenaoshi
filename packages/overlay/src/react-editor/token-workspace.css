@@ -1,0 +1,99 @@
+.staged-dialog.token-workspace:not(:has(.analysis-highlight)) {
+  width: min(1180px, calc(100% - 32px));
+  max-block-size: calc(100dvh - 32px);
+}
+.token-workspace:not(:has(.analysis-highlight)) .staged-dialog-body {
+  block-size: min(900px, calc(100dvh - 36px));
+  max-block-size: none;
+  grid-template-columns: 204px minmax(0, 1fr);
+  grid-template-areas: 'nav heading' 'nav content' 'nav actions';
+}
+.token-workspace header {
+  grid-area: heading;
+}
+.token-workspace .staged-review {
+  grid-area: content;
+  scrollbar-gutter: stable;
+}
+.token-workspace footer {
+  grid-area: actions;
+}
+.workspace-nav {
+  grid-area: nav;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  gap: 4px;
+  padding: 18px 10px;
+  background: var(--editor-hover);
+  border-inline-end: 1px solid var(--editor-border);
+}
+.workspace-nav strong {
+  padding: 4px 10px 16px;
+  font-size: 14px;
+}
+.workspace-nav button {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  text-align: start;
+  padding: 10px;
+  cursor: pointer;
+}
+.workspace-nav button svg {
+  flex-shrink: 0;
+}
+.workspace-nav button small {
+  margin-inline-start: auto;
+}
+.workspace-nav button:disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+.workspace-nav button:hover:enabled {
+  background: var(--editor-hover);
+}
+.workspace-nav button[aria-current='page'] {
+  background: var(--editor-panel);
+  border-color: var(--editor-border);
+  font-weight: 600;
+}
+.workspace-nav button[aria-current='page'] svg {
+  color: var(--color-accent);
+}
+.workspace-nav p {
+  margin: 8px 10px 0;
+  color: var(--editor-muted);
+  font-size: 12px;
+}
+.token-workspace:has(.analysis-highlight) .workspace-nav {
+  display: none;
+}
+.token-workspace:has(.analysis-highlight) .staged-dialog-body > * {
+  grid-area: auto;
+}
+@media (max-width: 780px) {
+  .token-workspace:not(:has(.analysis-highlight)) .staged-dialog-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    grid-template-areas: 'heading' 'nav' 'content' 'actions';
+  }
+  .workspace-nav {
+    flex-direction: row;
+    padding: 6px;
+    border-inline-end: none;
+    border-bottom: 1px solid var(--editor-border);
+  }
+  .workspace-nav :is(strong, p) {
+    display: none;
+  }
+  .workspace-nav button {
+    white-space: nowrap;
+    padding: 7px;
+  }
+}

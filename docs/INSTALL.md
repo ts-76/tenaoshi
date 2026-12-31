@@ -8,6 +8,8 @@ Use Node.js 24.11 or later and pnpm 12. For an existing app, install [Tenaoshi f
 pnpm add -D tenaoshi
 ```
 
+If pnpm blocks the esbuild script, see [first install and recovery](#err_pnpm_ignored_builds).
+
 Continue with [Vite or Astro](#add-to-an-existing-app) or [Next.js App Router](#nextjs-app-router). To try the sample instead, start with the steps below.
 
 ## Try a first edit
@@ -28,6 +30,15 @@ pnpm dlx tenaoshi playground
 Type `reset` and press Enter in the terminal to discard this sample's edits and drafts. Reopen the editor URL printed after reset. Ctrl+C stops the playground and removes its temporary files.
 
 See [framework support](../README.md#edit-the-canvas) and [contributing](../CONTRIBUTING.md#verify-a-change).
+
+## Your first design system
+
+1. Open **Tools → Design system → Setup wizard → Generate suggestions**.
+2. The default threshold is two uses. If there are no suggestions, try **Include values used once** when available, **Start from a brand color**, or **Import existing tokens**.
+3. Review the suggestions, choose **Add to draft**, then **Save draft**. For CSS, use **Export → Download file**. Saving and downloading leave your source unchanged.
+4. The dashboard shows both the saved token count and registered references. Choose **Review replacements** to select targets, then **Review changes** to inspect the diff. **Apply changes** edits the source. Use **Undo** to revert that edit. If no replacements are available, choose **Check migration eligibility**.
+
+For the CLI, see the [standalone quick start](../packages/token-discovery/README.md#quick-start). Create a draft with `pnpm exec tenaoshi-design init src --out design-system.json`. Use a new file name each time.
 
 ## Interactive setup
 
@@ -247,6 +258,8 @@ If the preview is blank, check that the app URL works directly. If you can selec
 
 Run `pnpm exec tenaoshi install-skills` to install the bundled [editing](../skills/tenaoshi/SKILL.md), [setup](../skills/tenaoshi-setup/SKILL.md) and [component registry](../skills/tenaoshi-component-segregator/SKILL.md) skills. The installer uses `.agents/skills/` by default and also copies to `.claude/skills/` when it detects Claude Code. Use `--agent agents`, `--agent claude` or `--agent all` to choose.
 
+In the editor, **AI** in the top bar shows the connection state, setup commands for your client and requests you can copy. It lists results that wait for your review.
+
 To connect an MCP client, supply a value for `TENAOSHI_MCP_TOKEN` in the environment of the editor process. Configure the client for HTTP at the editor origin plus `/__tenaoshi/mcp`, with that value as its bearer token. Use **Copy agent prompt** in **Annotations** to queue the selected notes and copy their request.
 
 ### Read the active preview
@@ -285,6 +298,14 @@ Each result reports page-level horizontal overflow in CSS pixels. To allow time 
 ### Search for reusable styles and components
 
 Call `search_design_tokens` with `{"query":"#abcdef"}` to find tokens by name or value and inspect their definition scope. Call `search_components` with `{"query":"Card","limit":10}` to find component names and export aliases. Locations are project-relative and one-based. Check props and imports before reuse. A `local` definition is not exported.
+
+Three read-only tools support design system reviews.
+
+- `review_token_candidates` lists repeated values with the recommended next step, its reason and example uses. Filter with `action`, for example `decide`. `propose_token_choices` sends an action, an optional name and a reason per `key` with the same `revision`. Accept or dismiss them in **Design system → Discover**. Source files and the saved draft stay unchanged.
+- `suggest_design_tokens` accepts `minUses` (default 2) or a `brand` such as `#365acf` for theme generation. Send the returned `revision` and `tokens` to `propose_design_tokens` for review.
+- `audit_design_system` returns coverage, health and accessibility findings.
+- `list_design_versions` lists saved versions newest first and the current brand names. Use `compare_design_versions` with two saved versions or `compare_design_brands` with two current brand names as `from` and `to`. The read-only comparisons return 25 differences per page with `offset`, count breaking changes across all pages and omit policy details. Restart brand comparisons if the revision changes.
+- `list_design_components` returns locations, variants and usage counts. Use `offset` for pages of 25 components or accessibility findings.
 
 Both tools use case-insensitive substring matching. The default limit is 20 (maximum 50). Check `truncated` and `skipped` for partial results. An authenticated client can search project metadata without preview sharing.
 
@@ -351,6 +372,17 @@ Line and column start at 1. The digest must match both the pin and the current f
 - **Extract** — pin the static element and pass `{ ...target, operation: 'extract', name: 'Badge' }`.
 
 Only static HTML elements in JSX or TSX are supported. Expressions or mixed text at the insertion boundary, invalid nesting and moves across JSX scopes are rejected. On success, `files` contains the diff and the annotation already has a result. Do not report it again. Finish other annotations in the batch, then use **Review changes** in the editor to reject or apply. Only approval writes source. **Undo** restores the original. If the source changed, refresh and pin again.
+
+## ERR_PNPM_IGNORED_BUILDS
+
+If pnpm 12 reports `Ignored build scripts: esbuild@0.25.12`, run `pnpm why esbuild` to check the dependency chain. Tenaoshi 0.3.0 uses this version through Vite 6.4.6.
+
+If your project skips this version’s install script, choose **one** of the following commands. The `!` denies execution. Check your workspace policy first, since pnpm records `esbuild@0.25.12: false` under `allowBuilds` in the workspace-wide `pnpm-workspace.yaml`.
+
+- For a fresh install using this version, run `pnpm add -D tenaoshi --allow-build='!esbuild@0.25.12'`.
+- If the failed install already updated the manifest and lockfile, run `pnpm install --frozen-lockfile --allow-build='!esbuild@0.25.12'`.
+
+Start your usual dev server to verify the install. Our [test setup](validation/pnpm.ja.md) included the platform binary as an optional dependency. Review other versions and environments that omit optional dependencies separately.
 
 ## Test a local build
 

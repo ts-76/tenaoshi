@@ -571,7 +571,18 @@ export function tenaoshiBridge(
       suffix: (window.location.search || '') + (window.location.hash || ''),
     };
   }
+  let themeSheet: CSSStyleSheet | undefined;
+  let themeUrl = '';
+  function clearTheme() {
+    if (!themeSheet) return;
+    document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+      (sheet) => sheet !== themeSheet,
+    );
+    themeSheet = undefined;
+    themeUrl = '';
+  }
   function sendAnnotationViewport(force) {
+    if (themeSheet && themeUrl !== window.location.href) clearTheme();
     if (comparisonPreviewUrl && comparisonPreviewUrl !== window.location.href) {
       clearComparisonStyles();
       previewOverrides.clearText();
@@ -692,6 +703,7 @@ export function tenaoshiBridge(
   }
 
   window.addEventListener('pagehide', function () {
+    clearTheme();
     readyStateSent = false;
     postToEditor({ type: 'tenaoshi:document-departed', documentId: previewDocumentId }, '*');
   });
@@ -1002,6 +1014,7 @@ export function tenaoshiBridge(
     return false;
   }
   var watchingStates = false;
+  const tokenHighlights = new Set<Animation>();
   function liveStates(el, force) {
     if ((!force && !watchingStates) || !el.matches) return '';
     return [':hover', ':active', ':focus', ':focus-visible', ':disabled']
@@ -1905,6 +1918,260 @@ export function tenaoshiBridge(
       );
       return;
     }
+    if (e.data.type === 'tenaoshi:clear-theme') {
+      clearTheme();
+      return;
+    }
+    if (e.data.type === 'tenaoshi:preview-theme') {
+      const { requestId, variables, documentId } = e.data;
+      if (
+        documentId !== previewDocumentId ||
+        typeof requestId !== 'string' ||
+        !requestId ||
+        requestId.length > 128
+      )
+        return;
+      let themeCount = 0;
+      try {
+        if (!Array.isArray(variables) || !variables.length || variables.length > 600) throw Error();
+        // Keep application styles and inline priorities intact, even if they change during preview.
+        const sheet = new CSSStyleSheet();
+        sheet.insertRule(':root {}');
+        const declarations = sheet.cssRules[0].style;
+        for (const item of variables) {
+          const { name, value } = item;
+          if (
+            typeof name !== 'string' ||
+            !/^--[a-z_][\w-]{0,79}$/i.test(name) ||
+            typeof value !== 'string' ||
+            value.length > 128 ||
+            (!(
+              /^(?:#[a-f\d]{3,8}|(?:rgb|oklch)\([\d.e+% /-]+\))$/i.test(value) &&
+              CSS.supports('color', value)
+            ) &&
+              !/^(?:\d+|\d*\.\d+)(?:px|rem|em|%|vh|vw|ch)?$/.test(value))
+          )
+            throw Error();
+          declarations.setProperty(name, value, 'important');
+        }
+        if (declarations.length !== variables.length) throw Error();
+        document.adoptedStyleSheets = [
+          ...document.adoptedStyleSheets.filter((s) => s !== themeSheet),
+          sheet,
+        ];
+        themeSheet = sheet;
+        themeUrl = window.location.href;
+        themeCount = declarations.length;
+      } catch {
+        clearTheme();
+      }
+      postToEditor({ type: 'tenaoshi:preview-theme-result', requestId, themeCount }, e.origin);
+      return;
+    }
+    if (e.data.type === 'tenaoshi:rendered-audit') {
+      const { requestId } = e.data;
+      if (typeof requestId !== 'string' || !requestId || requestId.length > 128 || !document.body)
+        return;
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const audit = { pixel: canvas.getContext('2d', { willReadFrequently: true }) };
+      const samples = [];
+      const seen = new Set();
+      const walker = document.createTreeWalker(
+        document.body,
+        NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
+      );
+      let visited = 0,
+        limited = false;
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (++visited > 3000 || samples.length >= 400) {
+          limited = true;
+          break;
+        }
+        if (node.nodeType !== Node.TEXT_NODE || !node.nodeValue?.trim()) continue;
+        const el = node.parentElement;
+        if (!(el instanceof HTMLElement) || seen.has(el)) continue;
+        seen.add(el);
+        const rect = el.getBoundingClientRect();
+        if (!rect.width || !rect.height) continue;
+        const style = getComputedStyle(el);
+        if (
+          style.visibility !== 'visible' ||
+          (el.checkVisibility &&
+            !el.checkVisibility({ opacityProperty: true, contentVisibilityAuto: true }))
+        )
+          continue;
+        let source = '',
+          depth = 0;
+        for (let parent = el; parent; parent = parent.parentElement) {
+          if (++depth > 64) {
+            limited = true;
+            break;
+          }
+          source ||= parent.getAttribute('__TENAOSHI_SOURCE_ATTR__') || '';
+        }
+        if (depth > 64) continue;
+        const size = parseFloat(style.fontSize);
+        if (!Number.isFinite(size) || size <= 0) continue;
+        const threshold =
+          size >= 24 || (size >= 56 / 3 && Number(style.fontWeight) >= 700) ? 3 : 4.5;
+        let ratio = null;
+        try {
+          if (!style.webkitTextFillColor || style.webkitTextFillColor === style.color)
+            ratio = measureSelectionVisuals(el, audit).contrastRatio;
+        } catch {
+          // Canvas reads may be unavailable for this document.
+        }
+        samples.push({
+          source: source.slice(0, 240),
+          tag: el.localName.slice(0, 64),
+          size,
+          threshold,
+          ratio,
+        });
+      }
+      postToEditor(
+        { type: 'tenaoshi:rendered-audit-result', requestId, renderedAudit: { samples, limited } },
+        e.origin,
+      );
+      return;
+    }
+    if (e.data.type === 'tenaoshi:highlight-token') {
+      for (const animation of tokenHighlights) animation.cancel();
+      tokenHighlights.clear();
+      const { kind, value, requestId } = e.data;
+      if (!requestId || typeof value !== 'string' || value.length > 160) return;
+      if (kind === 'component') {
+        const sources = e.data.sources;
+        if (
+          !Array.isArray(sources) ||
+          sources.length > 101 ||
+          !sources.every((s) => typeof s === 'string' && s.length < 2048)
+        )
+          return;
+        const frame = { outline: '3px solid #e02c87', outlineOffset: '-2px' };
+        for (const [prop, raw] of Object.entries(e.data.styles ?? {})) {
+          if (
+            !/^(?:color|backgroundColor|borderColor|borderRadius|fontSize|fontWeight|lineHeight|gap|(?:padding|margin)(?:Left|Right|Top|Bottom)?)$/.test(
+              prop,
+            )
+          )
+            continue;
+          if (
+            typeof raw !== 'string' ||
+            raw.length > 256 ||
+            !/^[-a-zA-Z0-9#().%, /]+$/.test(raw) ||
+            /(?:url|var|env|attr|image)\s*\(/i.test(raw)
+          )
+            continue;
+          const probe = document.createElement('span').style;
+          probe[prop] = raw;
+          if (probe[prop]) frame[prop] = probe[prop];
+        }
+        const nodes = document.querySelectorAll('[__TENAOSHI_SOURCE_ATTR__]');
+        let count = 0;
+        for (let i = 0; i < Math.min(nodes.length, 2000); i++) {
+          const node = nodes[i];
+          const source = node.getAttribute('__TENAOSHI_SOURCE_ATTR__').replaceAll('\\', '/');
+          if (!sources.some((s) => source === s || source.endsWith('/' + s))) continue;
+          const rect = node.getBoundingClientRect();
+          if (
+            !rect.width ||
+            !rect.height ||
+            rect.bottom <= 0 ||
+            rect.right <= 0 ||
+            rect.left >= innerWidth ||
+            rect.top >= innerHeight ||
+            getComputedStyle(node).visibility !== 'visible'
+          )
+            continue;
+          if (++count > 50) continue;
+          const animation = node.animate([frame, frame], 5000);
+          tokenHighlights.add(animation);
+          animation.onfinish = () => tokenHighlights.delete(animation);
+        }
+        postToEditor(
+          {
+            type: 'tenaoshi:highlight-token-result',
+            requestId,
+            highlight: { count, limited: nodes.length > 2000 || count > 50 },
+          },
+          e.origin,
+        );
+        return;
+      }
+      const color = kind === 'color';
+      const probe = document.createElement('span').style;
+      if (color) probe.color = value;
+      const target = color ? probe.color : value;
+      if (!target || (!color && !/^\d+(?:\.\d+)?px$/.test(value))) return;
+      const properties = color
+        ? ['color', 'backgroundColor', 'fill', 'stroke']
+        : [
+            'marginLeft',
+            'marginRight',
+            'marginTop',
+            'marginBottom',
+            'paddingLeft',
+            'paddingRight',
+            'paddingTop',
+            'paddingBottom',
+            'rowGap',
+            'columnGap',
+          ];
+      const nodes = document.body.getElementsByTagName('*');
+      let count = 0;
+      for (let i = 0; i < Math.min(nodes.length, 500); i++) {
+        const el = nodes[i];
+        const rect = el.getBoundingClientRect();
+        if (
+          !rect.width ||
+          !rect.height ||
+          rect.bottom <= 0 ||
+          rect.right <= 0 ||
+          rect.left >= innerWidth ||
+          rect.top >= innerHeight
+        )
+          continue;
+        const style = getComputedStyle(el);
+        if (style.visibility !== 'visible' || style.opacity === '0') continue;
+        const match =
+          properties.some((prop) => {
+            if (style[prop] !== target) return false;
+            if (prop === 'fill' || prop === 'stroke') return el instanceof SVGElement;
+            if (prop === 'color')
+              return (
+                Array.from(el.childNodes).some(
+                  (child) => child.nodeType === 3 && child.textContent.trim(),
+                ) || el.matches('input,textarea,select')
+              );
+            return true;
+          }) ||
+          (color &&
+            ['Top', 'Left', 'Bottom', 'Right'].some(
+              (edge) =>
+                style['border' + edge + 'Width'] !== '0px' &&
+                style['border' + edge + 'Color'] === target,
+            ));
+        if (!match) continue;
+        count++;
+        if (count <= 50) {
+          const outline = { outline: '3px solid #e02c87', outlineOffset: '-2px' };
+          const animation = el.animate([outline, outline], 5000);
+          tokenHighlights.add(animation);
+          animation.onfinish = () => tokenHighlights.delete(animation);
+        }
+      }
+      postToEditor(
+        {
+          type: 'tenaoshi:highlight-token-result',
+          requestId,
+          highlight: { count, limited: nodes.length > 500 || count > 50 },
+        },
+        e.origin,
+      );
+      return;
+    }
     if (e.data.type === 'tenaoshi:impact-pages') {
       const paths = new Set();
       for (const link of Array.from(document.links).slice(0, 200)) {
@@ -1947,7 +2214,7 @@ export function tenaoshiBridge(
       return;
     }
     if (e.data.type === 'tenaoshi:compare-css') {
-      const { patch, jsx, after, path, suffix, measure, measureCascade } = e.data;
+      const { patch, migration, jsx, after, path, suffix, measure, measureCascade } = e.data;
       let impact;
       if (measure && document.readyState !== 'complete') {
         postToEditor({ type: 'tenaoshi:css-pending' }, e.origin);
@@ -2014,20 +2281,57 @@ export function tenaoshiBridge(
             if (!jsx.self) root.replaceChildren(...ordered);
           };
         }
-        if (!patch) ok = !!project;
-        else {
-          const sheets = Array.from(document.styleSheets).filter((sheet) => {
+        const matchingSheets = (file) =>
+          Array.from(document.styleSheets).filter((sheet) => {
             const vite = sheet.ownerNode?.getAttribute('data-vite-dev-id');
-            if (vite) return vite.replaceAll('\\', '/').endsWith('/' + patch.file);
+            if (vite) return vite.replaceAll('\\', '/').endsWith('/' + file);
             if (!sheet.href) return false;
             const url = new URL(sheet.href);
             return (
               url.origin === location.origin &&
               decodeURIComponent(url.pathname)
                 .replace(/^\/__tenaoshi_proxy__\//, '/')
-                .slice(1) === patch.file
+                .slice(1) === file
             );
           });
+
+        const edits = [];
+        if (
+          migration &&
+          (path !== route ||
+            location.search + location.hash !== suffix ||
+            innerWidth !== e.data.width ||
+            !migration.replacements.length)
+        )
+          throw new Error();
+        if (migration?.definitions) {
+          const sheets = matchingSheets(migration.definitions.file);
+          if (!sheets.length) {
+            postToEditor({ type: 'tenaoshi:css-pending' }, e.origin);
+            return;
+          }
+          if (sheets.length !== 1 || sheets[0].disabled) throw new Error();
+          for (const rule of migration.definitions.rules) {
+            if (
+              !/^(?::root, \[data-theme="light"\]|\[data-theme="dark"\]) \{(?:\n  --[\w-]+: (?:var\(--[\w-]+\)|#[\da-f]+|(?:rgb|oklch)\([\d.e+% /-]+\)|[\d.]+(?:px|rem|em|%|vh|vw|ch)?);)+\n\}$/.test(
+                rule,
+              )
+            )
+              throw new Error();
+            edits.push(() => sheets[0].insertRule(rule, sheets[0].cssRules.length));
+          }
+        }
+        if (!patch && !migration) ok = !!project;
+        const patches = migration?.replacements ?? (patch ? [patch] : []);
+        for (const patch of patches) {
+          ok = false;
+          if (
+            migration &&
+            (!/^var\(--[\w-]+, [#\w.% /()+,-]+\)$/.test(patch.after) ||
+              /url\s*\(/i.test(patch.after))
+          )
+            throw new Error();
+          const sheets = matchingSheets(patch.file);
           // The app shell can be ready before Vite executes its CSS imports.
           // Only absence is transient. A loaded but mismatched rule must fail.
           if (path === route && sheets.length === 0) {
@@ -2062,11 +2366,24 @@ export function tenaoshiBridge(
                 measure && after
                   ? measureImpact(patch, selector, measureCascade === true)
                   : undefined;
-              if (after) rules[0].style.setProperty(prop, value, priority);
+              if (after) {
+                const apply = () => rules[0].style.setProperty(prop, value, priority);
+                if (migration) edits.push(apply);
+                else apply();
+              }
               impact = finish?.();
-              ok = rules[0].style.getPropertyValue(prop).trim() === (after ? value : old).trim();
+              ok =
+                !!migration ||
+                rules[0].style.getPropertyValue(prop).trim() === (after ? value : old).trim();
             }
           }
+
+          if (!ok) throw new Error();
+        }
+        if (migration && after) {
+          ok = false;
+          for (const edit of edits) edit();
+          ok = true;
         }
         if (ok && after && project) project();
       } catch {

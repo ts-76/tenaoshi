@@ -8,7 +8,6 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 env:
   # `vp install` runs `vp config` from prepare; runners do not need Git hooks.
@@ -17,6 +16,10 @@ env:
 jobs:
   verify-release:
     name: Verify release tarball
+    outputs:
+      artifact: ${{ steps.pack.outputs.artifact }}
+      digest: ${{ steps.pack.outputs.digest }}
+      version: ${{ steps.pack.outputs.version }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -26,32 +29,84 @@ jobs:
           run-install: '{ args: ["--frozen-lockfile"] }'
       - run: vp exec playwright install --with-deps chromium
       - run: vp run verify:release
+      - id: pack
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then exit 1; fi
+          node .github/pack-release.mjs "$RUNNER_TEMP/package.tgz"
+          if [[ ! -f "$RUNNER_TEMP/package.tgz" ]]; then exit 0; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          digest=$(sha512sum "$RUNNER_TEMP/package.tgz" | cut -d' ' -f1)
+          echo "artifact=candidate-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "tenaoshi@$version $GITHUB_SHA SHA512 $digest" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: steps.pack.outputs.digest != ''
+        with:
+          name: ${{ steps.pack.outputs.artifact }}
+          path: ${{ runner.temp }}/package.tgz
+          if-no-files-found: error
+
+  approval-policy:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Require the protected npm environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/environments/npm-production" | jq -e '
+            .can_admins_bypass == false and
+            .deployment_branch_policy.custom_branch_policies == true and
+            any(.protection_rules[]; .type == "required_reviewers" and .prevent_self_review == true
+              and [.reviewers[].reviewer.id] == [108617014])'
 
   publish-npm:
+    environment: npm-production
+    permissions:
+      contents: read
+      id-token: write
+    if: needs.verify-release.outputs.digest != ''
     name: Publish to npm
-    needs: verify-release
+    needs: [verify-release, approval-policy]
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Set up Vite+
-        uses: voidzero-dev/setup-vp@v1.22.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version-file: .node-version
-          registry-url: 'https://registry.npmjs.org'
-          run-install: '{ args: ["--frozen-lockfile"] }'
-
-      - name: Build package
-        run: vp run build
-
-      - name: Publish to npm
-        # Skip a version npm already has.
-        run: |
-          if [ -n "$(vp pm view "tenaoshi@$(node -p "require('./package.json').version")" version 2>/dev/null)" ]; then
-            echo "This version is already on npm. Skipping."
-          else
-            vp pm publish --provenance --access public
-          fi
+          node-version: '24.22.1'
+          package-manager-cache: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: ${{ needs.verify-release.outputs.artifact }}
+          path: ${{ runner.temp }}
+      - name: Publish the reviewed archive
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          DIGEST: ${{ needs.verify-release.outputs.digest }}
+        run: |
+          cd "$RUNNER_TEMP"
+          file="$RUNNER_TEMP/package.tgz"
+          echo "$DIGEST  $file" | sha512sum -c -
+          npm publish "$file" --ignore-scripts --access public --provenance --registry=https://registry.npmjs.org/
+
+  verify-published:
+    needs: [verify-release, publish-npm]
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 13
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24.22.1'
+          package-manager-cache: false
+      - name: Wait for npm and verify the approved archive
+        env:
+          PACKAGE: tenaoshi
+          VERSION: ${{ needs.verify-release.outputs.version }}
+          DIGEST: ${{ needs.verify-release.outputs.digest }}
+        run: node .github/verify-published.mjs

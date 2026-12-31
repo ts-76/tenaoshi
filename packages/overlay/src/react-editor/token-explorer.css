@@ -1,0 +1,79 @@
+.token-explorer-grid,
+.token-explorer-comparison {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 155px), 1fr));
+  margin-block: 12px;
+}
+.token-explorer-comparison {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-bottom: 1px solid var(--editor-border);
+}
+.token-explorer-comparison .organize-actions {
+  grid-column: 1/-1;
+  margin: 0 0 10px;
+  justify-content: space-between;
+}
+.token-explorer-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--editor-border);
+  border-radius: 8px;
+  min-width: 0;
+}
+.token-explorer-card:has(:checked) {
+  border-color: var(--color-accent);
+}
+.token-explorer .token-explorer-card label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  margin: 0;
+}
+.token-explorer .token-explorer-card input[type='checkbox'] {
+  width: auto;
+  flex: none;
+  margin: 0;
+}
+.token-explorer-card code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.token-explorer-card button {
+  margin-top: auto;
+}
+.token-explorer-card small {
+  margin: 0 0 4px;
+}
+.explorer-sample {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 64px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--editor-hover);
+  font-size: 18px;
+}
+.explorer-color {
+  background: repeating-conic-gradient(#ccc 0 25%, white 0 50%) 0 0/12px 12px;
+}
+.explorer-color span {
+  width: 100%;
+  height: 100%;
+}
+.explorer-space {
+  height: 16px;
+  background: var(--color-accent);
+  max-width: 100%;
+  flex: none;
+}
+.explorer-radius {
+  width: 52px;
+  height: 44px;
+  background: var(--color-accent);
+}

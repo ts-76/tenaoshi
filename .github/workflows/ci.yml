@@ -42,6 +42,18 @@ jobs:
       - name: Build bundle
         run: vp run build
 
+      - name: Verify design system CI
+        run: node scripts/check-token-audit.mjs
+
+      - name: Verify breaking changes and component adoption checks
+        run: vp run test:design-ci
+
+      - name: Compare project design tokens
+        if: hashFiles('token-audit.json') != ''
+        shell: bash
+        run: |
+          node packages/token-discovery/cli.mjs . --ci --baseline token-baseline.json | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Typecheck
         run: vp run typecheck
 

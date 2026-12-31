@@ -5,7 +5,8 @@ import { MotionEditor } from './motion-editor.js';
 import { SvgEditor } from './svg-editor.js';
 import { GitReview } from './git-review.js';
 import { ImageAssets } from './image-assets.js';
-import { DesignTokens } from './design-tokens.js';
+import { DesignTokens, type DesignTokensHandle } from './design-tokens.js';
+import { AgentHub, type AgentHubHandle } from './agent-hub.js';
 import { PreviewAccess } from './preview-access.js';
 import {
   DetachedLivePreview,
@@ -38,6 +39,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useReducer,
   useSyncExternalStore,
   type CSSProperties,
   type Ref,
@@ -57,6 +59,7 @@ import { WorkspaceLayoutPicker } from './workspace-layout-picker.js';
 import { WhatsNew } from './whats-new.js';
 import { MenuGroup, MenuItem, PreviewPresses, ToolbarMenu } from './toolbar-menu.js';
 import { useFirstEditGuide } from './first-edit-guide.js';
+import { boardCaptureKey, boardExtent, updateBaselines } from './board-regression.js';
 import { LocalExport } from './local-export.js';
 import { captureBoard } from './preview-sharing.js';
 import { ProjectHealth } from './project-health.js';
@@ -98,6 +101,7 @@ import {
   Scaling,
   Search,
   Settings,
+  Sparkles,
   SlidersHorizontal,
   Undo2,
   Wrench,
@@ -566,10 +570,18 @@ function useBoardExport(
   scene: React.RefObject<HTMLDivElement | null>,
   width: number,
   height: number,
+  board: string,
+  boardName: string,
 ) {
+  const [baselines, dispatchBoard] = useReducer(updateBaselines, []);
   const [exporting, setExporting] = useState(false);
   const exportDialog = useRef<HTMLDialogElement>(null);
-  const [image, setImage] = useState<{ url: string; target: string }>();
+  const [image, setImage] = useState<{
+    url: string;
+    target: string;
+    boardKey?: string;
+    boardLabel?: string;
+  }>();
 
   const [exportError, setExportError] = useState('');
   async function savePng(selected: boolean) {
@@ -609,8 +621,8 @@ function useBoardExport(
         current.previewPath !== snapshot.previewPath ||
         current.previewSuffix !== snapshot.previewSuffix ||
         el !== frame.current ||
-        bounds.width !== box.width ||
-        bounds.height !== box.height ||
+        boardExtent(bounds.width) !== boardExtent(box.width) ||
+        boardExtent(bounds.height) !== boardExtent(box.height) ||
         (selected &&
           (current.selectedIds.length !== 1 ||
             current.selection?.instanceId !== snapshot.selection?.instanceId ||
@@ -619,7 +631,29 @@ function useBoardExport(
         el.clientHeight !== height
       )
         throw new Error('Preview changed. Capture again.');
-      setImage({ url, target: selected ? 'Selection' : 'Board' });
+      setImage({
+        url,
+        target: selected ? 'Selection' : 'Board',
+        boardLabel: selected
+          ? undefined
+          : [
+              boardName,
+              current.previewPath + (current.previewSuffix ?? ''),
+              width + ' × ' + height,
+              Math.round((bounds.width / width) * 100) + '%',
+            ].join(' · '),
+        boardKey: selected
+          ? undefined
+          : boardCaptureKey({
+              board,
+              path: current.previewPath,
+              suffix: current.previewSuffix,
+              width,
+              height,
+              displayWidth: bounds.width,
+              displayHeight: bounds.height,
+            }),
+      });
     } catch (e) {
       setExportError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -629,7 +663,16 @@ function useBoardExport(
       exportDialog.current?.showModal();
     }
   }
-  return { exportDialog, image, setImage, exportError, exporting, savePng };
+  return {
+    baselines,
+    dispatchBoard,
+    exportDialog,
+    image,
+    setImage,
+    exportError,
+    exporting,
+    savePng,
+  };
 }
 
 function useCanvas({
@@ -797,7 +840,23 @@ function useCanvas({
     setWidthError(false);
   }
 
-  const boardExport = useBoardExport(editor, snapshot, frame, scene, width, height);
+  const boardExport = useBoardExport(
+    editor,
+    snapshot,
+    frame,
+    scene,
+    width,
+    height,
+    JSON.stringify([
+      sizing.activeValue,
+      sizing.activePage?.path,
+      sizing.activePage?.scheme,
+      sizing.rotated,
+    ]),
+    sizing.activePage
+      ? [Number(sizing.activeValue) + 1, sizing.activePage.scheme].filter(Boolean).join(' · ')
+      : sizing.activeValue,
+  );
   const busy = snapshot.saving || snapshot.hasDraft || boardExport.exporting || !!snapshot.direct;
   useImperativeHandle(ref, () => ({
     openPage(path) {
@@ -1102,7 +1161,12 @@ function CanvasControls({ model }: { model: CanvasModel }) {
         onClose={() => setImage(undefined)}
       >
         {image ? (
-          <LocalExport {...image} close={() => exportDialog.current?.close()} />
+          <LocalExport
+            {...image}
+            baselines={model.baselines}
+            dispatchBoard={model.dispatchBoard}
+            close={() => exportDialog.current?.close()}
+          />
         ) : (
           <header>
             <p role="alert">{detailError(exportError)}</p>
@@ -1628,7 +1692,12 @@ function useAnnotationPanel(
   const capturing = useRef(false);
   const pendingAnnotationJump = useRef<string | undefined>(undefined);
   const [watchingSource, setWatchingSource] = useState(false);
-  const annotations = useAnnotations(config, rightTab === 'annotations' || watchingSource, editor);
+  const [agentHubOpen, setAgentHubOpen] = useState(false);
+  const annotations = useAnnotations(
+    config,
+    rightTab === 'annotations' || watchingSource || agentHubOpen,
+    editor,
+  );
   function showAnnotationPanel() {
     setRightTab('annotations');
     if (compact) setCompactPanel('properties');
@@ -1742,8 +1811,22 @@ function useAnnotationPanel(
     (snapshot.sourceReady || selection?.previewDigest)
       ? selection?.rect
       : null;
+  const askAgent = selectableRect
+    ? () => {
+        void composeAnnotation(
+          {
+            x: selectableRect.x + selectableRect.width / 2,
+            y: selectableRect.y + selectableRect.height / 2,
+          },
+          previewViewport,
+          selection,
+        );
+      }
+    : undefined;
 
   return {
+    askAgent,
+    setAgentHubOpen,
     rightTab,
     setRightTab,
     placing,
@@ -1772,6 +1855,8 @@ function useEditorWorkspace({ editor, config }: { editor: EditorSession; config:
   const livePreview = useLivePreview(editor.previewUrl, snapshot);
   const palette = useRef<CommandPaletteHandle>(null);
   const stagedControls = useRef<StagedReviewHandle>(null);
+  const agentHub = useRef<AgentHubHandle>(null);
+  const designTokens = useRef<DesignTokensHandle>(null);
   const canvas = useRef<{ openPage(path: string): boolean }>(null);
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -1899,6 +1984,8 @@ function useEditorWorkspace({ editor, config }: { editor: EditorSession; config:
     livePreview,
     palette,
     stagedControls,
+    agentHub,
+    designTokens,
     canvas,
     compact,
     dock,
@@ -1936,6 +2023,8 @@ function EditorHeader({ model }: { model: EditorWorkspace }) {
     snapshot,
     palette,
     stagedControls,
+    agentHub,
+    designTokens,
     canvas,
     theme,
     setTheme,
@@ -1951,6 +2040,9 @@ function EditorHeader({ model }: { model: EditorWorkspace }) {
     previewProblem,
     firstEdit,
     showAnnotationPanel,
+    setAgentHubOpen,
+    askAgent,
+    selection,
     togglePanel,
   } = model;
   const toolsTrigger = useRef<HTMLButtonElement>(null);
@@ -1976,6 +2068,7 @@ function EditorHeader({ model }: { model: EditorWorkspace }) {
           layout={layout}
           openPage={(path) => canvas.current?.openPage(path) ?? false}
           openReview={() => stagedControls.current?.openReview() ?? false}
+          openAgent={() => agentHub.current?.open()}
           setPreference={(setting) => {
             if (setting === 'layers' || setting === 'properties') togglePanel(setting);
             else if (setting === 'en' || setting === 'ja') setLanguage(setting);
@@ -2045,6 +2138,28 @@ function EditorHeader({ model }: { model: EditorWorkspace }) {
           guide={firstEdit.review}
         />
         <span className="tool-divider" aria-hidden="true" />
+        {config.annotationsUrl && (
+          <AgentHub
+            ref={agentHub}
+            config={config}
+            selected={
+              askAgent &&
+              ((selection?.text ?? '').trim().slice(0, 40) || selection?.tag || undefined)
+            }
+            ask={() => askAgent?.()}
+            openDesign={(page) => designTokens.current?.open(page)}
+            designDisabled={designToolsBlocked(snapshot)}
+            openAnnotations={showAnnotationPanel}
+            onOpenChange={setAgentHubOpen}
+            waiting={
+              new Set(
+                annotations.annotations
+                  .filter((note) => note.status === 'done' && note.hasProposal)
+                  .map((note) => note.batchId),
+              ).size
+            }
+          />
+        )}
         <ToolbarMenu ref={toolsTrigger} className="tools-menu" label={t('Tools')} icon={Wrench}>
           <ProjectTools model={model} />
         </ToolbarMenu>
@@ -2143,10 +2258,9 @@ function EditorProperties({ model }: { model: EditorWorkspace }) {
     showProperties,
     selectTab,
     togglePlacing,
-    composeAnnotation,
     focusAnnotation,
-    selection,
-    selectableRect,
+    askAgent,
+    agentHub,
   } = model;
   return (
     <>
@@ -2214,6 +2328,16 @@ function EditorProperties({ model }: { model: EditorWorkspace }) {
             >
               <SelectionHeading snapshot={snapshot} />
               <div className="element-tools" role="group" aria-label={t('Element tools')}>
+                {askAgent && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    label={t('Ask AI')}
+                    icon={<Icon icon={Sparkles} size="sm" />}
+                    isDisabled={annotations.pending || !!annotations.composer}
+                    onClick={askAgent}
+                  />
+                )}
                 <MotionEditor editor={editor} snapshot={snapshot} />
                 <SvgEditor editor={editor} snapshot={snapshot} />
                 <ImageAssets config={config} editor={editor} snapshot={snapshot} />
@@ -2241,20 +2365,8 @@ function EditorProperties({ model }: { model: EditorWorkspace }) {
                 canPlace={snapshot.previewReady}
                 onPlace={togglePlacing}
                 onFocus={focusAnnotation}
-                onAddToSelection={
-                  selectableRect
-                    ? () => {
-                        void composeAnnotation(
-                          {
-                            x: selectableRect.x + selectableRect.width / 2,
-                            y: selectableRect.y + selectableRect.height / 2,
-                          },
-                          previewViewport,
-                          selection,
-                        );
-                      }
-                    : undefined
-                }
+                onAddToSelection={askAgent}
+                connect={() => agentHub.current?.open()}
               />
             </div>
             <AnnotationReview
@@ -2483,6 +2595,15 @@ function ComparisonBoards({ model }: { model: CanvasModel }) {
   );
 }
 
+function designToolsBlocked(snapshot: Snapshot) {
+  return (
+    snapshot.connection !== 'ready' ||
+    snapshot.saving ||
+    snapshot.hasDraft ||
+    !!snapshot.firstEditActive
+  );
+}
+
 function ProjectTools({ model }: { model: EditorWorkspace }) {
   const {
     config,
@@ -2512,12 +2633,9 @@ function ProjectTools({ model }: { model: EditorWorkspace }) {
             }}
             allow={editor.allowToken}
             config={config}
-            disabled={
-              snapshot.connection !== 'ready' ||
-              snapshot.saving ||
-              snapshot.hasDraft ||
-              !!snapshot.firstEditActive
-            }
+            ref={model.designTokens}
+            connect={() => model.agentHub.current?.open()}
+            disabled={designToolsBlocked(snapshot)}
           />
         )}
         <ProjectHealth editor={editor} snapshot={snapshot} sharing={sharingPreview} />

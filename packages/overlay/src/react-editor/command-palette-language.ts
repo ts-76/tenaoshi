@@ -35,6 +35,7 @@ const japanese: Record<string, string> = {
   Undo: '元に戻す',
   Redo: 'やり直す',
   'Review staged changes': 'ステージ済みの変更を確認',
+  'Work with AI': 'AIに任せる',
   'Insert frame': 'フレームを挿入',
   'Insert rectangle': '長方形を挿入',
   'Insert text': 'テキストを挿入',
@@ -65,6 +66,7 @@ export const categoryAliases = {
 
 export const commandAliases = {
   review: ['save', 'apply', 'discard', 'diff', '保存', '適用', '破棄', '差分'],
+  ai: ['agent', 'MCP', 'Claude', 'Codex', 'Cursor', 'connect', 'エージェント', '接続', '依頼'],
   undo: ['revert', '元に戻す', '取り消し'],
   redo: ['repeat', 'やり直し', '再実行'],
   frame: ['draw', 'frame', 'フレーム', '作成', '追加'],

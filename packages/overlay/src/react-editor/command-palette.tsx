@@ -341,6 +341,7 @@ export function CommandPalette({
   layout,
   openPage,
   openReview,
+  openAgent,
   setPreference,
 }: {
   ref: Ref<CommandPaletteHandle>;
@@ -350,6 +351,7 @@ export function CommandPalette({
   layout: PageLayout | null;
   openPage(path: string): boolean;
   openReview(): boolean;
+  openAgent(): void;
   setPreference(setting: Setting): void;
 }) {
   const language = useLanguage();
@@ -446,6 +448,12 @@ export function CommandPalette({
           if (command === 'review') {
             close();
             if (openReview()) record(entry);
+            return;
+          }
+          if (command === 'ai') {
+            close();
+            record(entry);
+            openAgent();
             return;
           }
           if (command === 'undo' || command === 'redo') {
