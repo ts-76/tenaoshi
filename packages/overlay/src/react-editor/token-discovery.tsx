@@ -16,7 +16,7 @@ export type Discovery = {
   candidates: TriagedCandidate[];
   limited: boolean;
   skipped: number;
-  /** Variables that the source already defines or references. */
+  /** Names that the source or the saved draft already uses. */
   reservedNames: string[];
   revision: string;
   draft: number;
@@ -418,13 +418,6 @@ export function DiscoveryList({
   if (!candidates.length) return <p>{t('No token candidates found.')}</p>;
 
   const selected = candidates.filter(checked);
-  const created = selected.filter((item) => item.action === 'create').map(nameOf);
-  // A merge can reuse a variable. Only a name typed by the user must be new.
-  const entered = selected.flatMap((item) =>
-    item.action === 'merge' ? (names[item.target!.key] ?? []) : [],
-  );
-  const invalid =
-    ![...created, ...entered].every(usable) || new Set(created).size !== created.length;
   const selection: TokenSelection = {
     additions: selected.flatMap((item): TokenAddition[] =>
       item.action === 'create'
@@ -446,6 +439,19 @@ export function DiscoveryList({
       item.action === 'reuse' ? [{ key: item.key, name: item.variable! }] : [],
     ),
   };
+  // Several picks can share a destination, but two destinations need different names.
+  const destinations = new Map(
+    selection.additions.map(({ key, name, target }) =>
+      target ? [target.key, target.name] : [key, name],
+    ),
+  );
+  // A merge can extend a variable or a saved token. Only a name for a new token must be unused.
+  const added = selected.flatMap((item) => {
+    if (item.action === 'create') return [nameOf(item)];
+    const name = targetNameOf(item);
+    return item.action === 'merge' && name && name !== item.target!.name ? [name] : [];
+  });
+  const invalid = !added.every(usable) || new Set(destinations.values()).size !== destinations.size;
   // Saving first and then finding nothing to replace would look like a failure.
   const manual =
     selected.length > 0 &&

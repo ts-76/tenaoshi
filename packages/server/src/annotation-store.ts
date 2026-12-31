@@ -1338,7 +1338,7 @@ export class AnnotationStore {
       candidates,
       limited,
       skipped: plan.skipped,
-      reservedNames: plan.reservedNames ?? [],
+      reservedNames: [...(plan.reservedNames ?? []), ...draft.map(({ name }) => name)],
       revision,
       draft: draft.length,
       proposal: !!state.tokenProposal,
