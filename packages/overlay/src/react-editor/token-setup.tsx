@@ -7,7 +7,7 @@ import {
   type DraftToken,
   type TokenPlan,
   type ScaleEntry,
-} from '@tenaoshi/token-discovery';
+} from '@tenaoshi/design-system';
 import { useMessages } from './language.js';
 
 export function TokenSetup({

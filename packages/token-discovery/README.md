@@ -1,9 +1,9 @@
-# @tenaoshi/token-discovery
+# @tenaoshi/design-system
 
 Find repeated design values and values that match existing definitions. The library API reads source strings without loading the editor, reading the filesystem, executing project code or compiling Sass and Tailwind.
 
 ```js
-import { discoverTokens } from '@tenaoshi/token-discovery';
+import { discoverTokens } from '@tenaoshi/design-system';
 
 const { candidates, skipped, limited } = discoverTokens([
   { file: 'theme.css', code: ':root { --brand: #f00 }' },
@@ -27,13 +27,13 @@ mkdir src
 printf '%s\n' '.card { padding: 8px; color: #2255aa }' '.badge { padding: 8px; color: #2255aa }' > src/app.css
 ```
 
-Before the first public release, install the [verified archive](#verify-the-standalone-package) locally. Replace the example path with the actual location of the downloaded or locally built file.
+Install the standalone package in your project.
 
 ```sh
-pnpm add -D /path/to/token-discovery.tgz
+pnpm add -D @tenaoshi/design-system
 ```
 
-Once the package is available on npm, you can use `pnpm add -D @tenaoshi/token-discovery` instead. Run these commands in the consuming project with either installation method.
+You can also install a [verified archive](#verify-the-standalone-package) with `pnpm add -D /path/to/token-discovery.tgz`. Run these commands in the consuming project with either installation method.
 
 ```sh
 pnpm exec tenaoshi-design discover src
@@ -117,7 +117,7 @@ Dynamic expressions, variable chains, configuration code, Sass evaluation, negat
 ## Analyze a project
 
 ```js
-import { analyzeTokens } from '@tenaoshi/token-discovery';
+import { analyzeTokens } from '@tenaoshi/design-system';
 
 const report = analyzeTokens([
   {
@@ -140,7 +140,7 @@ console.log(report.usage.percent, report.spacing.base); // 33 8
 ## Organize a draft
 
 ```js
-import { organizeTokens, validateTokenDraft } from '@tenaoshi/token-discovery';
+import { organizeTokens, validateTokenDraft } from '@tenaoshi/design-system';
 
 const plan = organizeTokens([{ file: 'theme.css', code: ':root{--brand:#2563eb;--night:#fff}' }]);
 const draft = [
@@ -166,7 +166,7 @@ A primitive’s optional `merge` array lists unused keys in its Light color grou
 ## Export a validated draft
 
 ```js
-import { exportTokens, organizeTokens } from '@tenaoshi/token-discovery';
+import { exportTokens, organizeTokens } from '@tenaoshi/design-system';
 
 const plan = organizeTokens([{ file: 'theme.css', code: ':root { --brand: #f00 }' }]);
 const draft = [{ id: 'p', name: '--brand', level: 'primitive', light: 'color:#ff0000' }];
@@ -189,7 +189,7 @@ Typography expands into separate scalar tokens. Existing CSS references outside 
 ## Plan a migration
 
 ```ts
-import { organizeTokens, planTokenMigration } from '@tenaoshi/token-discovery';
+import { organizeTokens, planTokenMigration } from '@tenaoshi/design-system';
 
 const sources = [{ file: 'app.css', css: '.card { padding: 8px }' }];
 const migration = planTokenMigration(sources, organizeTokens(sources), [
@@ -207,7 +207,7 @@ Use `migration.targets` to inspect each candidate's level, resolved light and da
 ## Audit and CI
 
 ```ts
-import { auditRules, auditTokens } from '@tenaoshi/token-discovery';
+import { auditRules, auditTokens } from '@tenaoshi/design-system';
 
 const rules = auditRules(plan, draft);
 const report = auditTokens(sources, rules, { maxOccurrences: 2000 });
@@ -233,7 +233,7 @@ import {
   designSystemReport,
   organizeTokens,
   summarizeTokens,
-} from '@tenaoshi/token-discovery';
+} from '@tenaoshi/design-system';
 
 const sources = [{ file: 'App.tsx', css: 'export function App(){return <button/>}' }];
 const summary = summarizeTokens(sources, organizeTokens(sources), []);
@@ -272,7 +272,7 @@ For pull requests, add a step after checkout and dependency installation. This e
 New findings, decreased coverage or decreased health return 1, even if another metric improved. Optionally set absolute floors with `--min-coverage 80 --min-health 90`. With either a baseline or a health floor, the implicit coverage floor is 0. Gates use unrounded percentages. Invalid inputs, incomplete scans and empty audits return 2.
 
 ```ts
-import { tokenBaseline, compareTokenBaselines, tokenHealth } from '@tenaoshi/token-discovery';
+import { tokenBaseline, compareTokenBaselines, tokenHealth } from '@tenaoshi/design-system';
 
 const current = tokenBaseline(report);
 const { added, resolved, unchanged, regressed } = compareTokenBaselines(previous, current);
@@ -289,7 +289,7 @@ import {
   planConsolidation,
   planDesignMigration,
   summarizeTokens,
-} from '@tenaoshi/token-discovery';
+} from '@tenaoshi/design-system';
 
 const file = 'Page.tsx';
 const sources = [
@@ -326,11 +326,7 @@ Use the left and right sides returned by `standardizeComponents`. Both planners 
 ## Sync and migration
 
 ```js
-import {
-  syncTokenProjects,
-  designSystemChangelog,
-  migrationGuide,
-} from '@tenaoshi/token-discovery';
+import { syncTokenProjects, designSystemChangelog, migrationGuide } from '@tenaoshi/design-system';
 
 const review = syncTokenProjects(plan, draft, baseJson, incomingJson);
 if (review.conflicts.length) console.log(review.conflicts.map((item) => item.name));
@@ -347,7 +343,7 @@ Supply snapshots in ascending order. The changelog shows the latest first and co
 `diffProjects(before, after)` checks both modes of the active CSS export when brands change, including the individual typography properties. CI and migration guides use the same results.
 
 ```ts
-import { planCompatibilityCss, qualityBreakdown } from '@tenaoshi/token-discovery';
+import { planCompatibilityCss, qualityBreakdown } from '@tenaoshi/design-system';
 
 const migration = planCompatibilityCss(plan, previous.project, current.project);
 console.log(migration.choices);
@@ -369,7 +365,7 @@ import {
   summarizeTokens,
   traceTokenImpact,
   designSystemDependencies,
-} from '@tenaoshi/token-discovery';
+} from '@tenaoshi/design-system';
 
 const summary = summarizeTokens(sources, plan, tokens);
 const index = buildImpactIndex(sources, summary);
@@ -385,7 +381,7 @@ Supply additional named sites for aliases when following a theme's dependencies.
 ## Vue and Svelte packages
 
 ```ts
-import { prepareFrameworkPackage, generateFrameworkPackage } from '@tenaoshi/token-discovery';
+import { prepareFrameworkPackage, generateFrameworkPackage } from '@tenaoshi/design-system';
 
 const { review } = prepareFrameworkPackage('vue', plan, tokens, sources, { components: [] });
 const files = generateFrameworkPackage('vue', plan, tokens, sources, {
@@ -402,7 +398,7 @@ The input is the same static JSX/TSX subset as the React export. Review the elig
 ## Share a registry between projects
 
 ```ts
-import { compareRegistry, exportRegistry, restoreRegistry } from '@tenaoshi/token-discovery';
+import { compareRegistry, exportRegistry, restoreRegistry } from '@tenaoshi/design-system';
 
 const file = exportRegistry(plan, [{ name: 'Ocean', project: latest.project }]);
 const systems = restoreRegistry(destinationPlan, file.content);
@@ -420,7 +416,7 @@ The versioned file contains 1–20 named projects, including every brand and pol
 ## Public documentation
 
 ```ts
-import { componentCatalog, publicDesignSystemSite } from '@tenaoshi/token-discovery';
+import { componentCatalog, publicDesignSystemSite } from '@tenaoshi/design-system';
 
 const site = publicDesignSystemSite(plan, tokens, componentCatalog(sources), { brand: 'Ocean' });
 ```
@@ -432,7 +428,7 @@ Host the returned `index.html` and `tokens.css` side by side. The static page in
 ## React component package
 
 ```js
-import { generateReactPackage } from '@tenaoshi/token-discovery';
+import { generateReactPackage } from '@tenaoshi/design-system';
 
 const files = generateReactPackage(plan, tokens, sources, {
   name: '@example/ui',
@@ -449,7 +445,7 @@ Only exported JSX wrappers with a supported HTML root, one forwarded props sprea
 ## Installable token package
 
 ```js
-import { generateTokenPackage } from '@tenaoshi/token-discovery';
+import { generateTokenPackage } from '@tenaoshi/design-system';
 
 const files = generateTokenPackage(plan, draft, {
   name: '@example/ocean-tokens',
@@ -481,7 +477,7 @@ import {
   generateDesignLibrary,
   organizeTokens,
   standardizeComponents,
-} from '@tenaoshi/token-discovery';
+} from '@tenaoshi/design-system';
 
 const sources = [{ file: 'Card.tsx', code: 'export function Card(){return <div/>}' }];
 const catalog = componentCatalog(sources);
@@ -516,7 +512,7 @@ Rules match catalog definition names across all files. Deprecations flag resolve
 ## Generate a React starter
 
 ```ts
-import { scaffoldDesignSystem } from '@tenaoshi/token-discovery';
+import { scaffoldDesignSystem } from '@tenaoshi/design-system';
 
 const files = scaffoldDesignSystem('#365acf');
 ```
@@ -526,7 +522,7 @@ The six returned `TokenFile` objects contain a restorable project, light and dar
 ## Check component APIs
 
 ```ts
-import { componentCatalog, componentApiReport } from '@tenaoshi/token-discovery';
+import { componentCatalog, componentApiReport } from '@tenaoshi/design-system';
 
 const catalog = componentCatalog([
   {
@@ -553,7 +549,7 @@ The catalog is bounded to 500 components, 32 preview fields per component and 5,
 
 ## Build the standalone package
 
-Run `npm pack` in this directory after installing workspace dependencies. The prepack step builds ESM and TypeScript declarations. Install the resulting tarball in a separate project with `npm install /path/to/tenaoshi-token-discovery-0.1.0.tgz`. The editor and server are not required.
+Run `npm pack` in this directory after installing workspace dependencies. The prepack step builds ESM and TypeScript declarations. Install the resulting tarball in a separate project with `npm install /path/to/tenaoshi-design-system-0.1.0.tgz`. The editor and server are not required.
 
 ## Vue, Svelte and Astro
 
@@ -578,7 +574,7 @@ import {
   importTokens,
   refactorTokens,
   diffProjects,
-} from '@tenaoshi/token-discovery';
+} from '@tenaoshi/design-system';
 
 const plan = organizeTokens([]);
 const { tokens, warnings } = importTokens(plan, [], 'figma', responseText);
@@ -599,7 +595,7 @@ For `redirect` or `merge`, supply a `target` token ID instead of `name`. Merge r
 ## CSS writeback and versions
 
 ```ts
-import { planTokenWriteback, createVersion, releaseNotes } from '@tenaoshi/token-discovery';
+import { planTokenWriteback, createVersion, releaseNotes } from '@tenaoshi/design-system';
 
 const review = planTokenWriteback(
   [{ file: 'theme.css', css: ':root{--old:red}button{color:var(--old)}' }],
@@ -647,7 +643,7 @@ import {
   buildTheme,
   exportTokens,
   auditAccessibility,
-} from '@tenaoshi/token-discovery';
+} from '@tenaoshi/design-system';
 
 const sources = [{ file: 'app.css', code: '.a{gap:8px;color:#888;background:white}.b{gap:8px}' }];
 const plan = organizeTokens(sources);
@@ -664,7 +660,7 @@ Run `tenaoshi-token-audit src --accessibility` without a rules file for JSON res
 ## Offline documentation
 
 ```js
-import { componentAdoption, componentCatalog, designSystemSite } from '@tenaoshi/token-discovery';
+import { componentAdoption, componentCatalog, designSystemSite } from '@tenaoshi/design-system';
 
 const catalog = componentCatalog(sources);
 console.log(componentAdoption(catalog));
@@ -681,7 +677,7 @@ For styled JSX roots, `doc.adoption` lists matching native element locations and
 ### Review a JSX migration
 
 ```ts
-import { componentCatalog, planComponentMigration } from '@tenaoshi/token-discovery';
+import { componentCatalog, planComponentMigration } from '@tenaoshi/design-system';
 
 const catalog = componentCatalog(sources);
 const button = catalog.components.find((c) => c.name === 'Button');
@@ -812,7 +808,7 @@ import {
   importTokens,
   exportProject,
   restoreProject,
-} from '@tenaoshi/token-discovery';
+} from '@tenaoshi/design-system';
 
 const plan = organizeTokens([]);
 const { tokens, warnings } = importTokens(
@@ -833,7 +829,7 @@ console.log(file.name, restored.tokens.length, warnings);
 Pass a fourth argument to store multiple brands in a v2 project. The top-level tokens and policy belong to the active brand. Single-brand calls without this argument still produce v1. Both versions can be restored.
 
 ```ts
-import { buildTheme } from '@tenaoshi/token-discovery';
+import { buildTheme } from '@tenaoshi/design-system';
 
 const project = exportProject(plan, tokens, null, {
   active: 'Default',

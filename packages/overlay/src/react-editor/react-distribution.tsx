@@ -1,4 +1,4 @@
-import type { ReactPackageReview } from '@tenaoshi/token-discovery';
+import type { ReactPackageReview } from '@tenaoshi/design-system';
 import { useMessages } from './language.js';
 
 const reasons = {

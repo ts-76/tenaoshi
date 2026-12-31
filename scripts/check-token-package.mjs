@@ -21,7 +21,7 @@ const source = join(root, 'packages/token-discovery');
 const temporary = mkdtempSync(join(tmpdir(), 'tenaoshi-pack-'));
 const stage = join(temporary, 'package');
 const consumer = join(temporary, 'consumer');
-const name = '@tenaoshi/token-discovery';
+const name = '@tenaoshi/design-system';
 const run = (cmd, args, cwd = consumer) =>
   execFileSync(cmd, args, { cwd, encoding: 'utf8', timeout: 120000 });
 try {
@@ -78,7 +78,7 @@ try {
   writeFileSync(
     join(consumer, 'consumer.ts'),
     `
-    import { compareCiSummaries,ciComparisonMarkdown,planComponentUpgrades,designSystemDependencies,compareRegistry,componentAdoption,exportRegistry,restoreRegistry,componentSnapshot,createVersion,suggestRelease,releaseBundle,publicDesignSystemSite,generateFrameworkPackage,planCompatibilityCss, qualityBreakdown, prepareReactPackage, buildImpactIndex, traceTokenImpact, generateTokenPackage, designSystemReport, planMultiAxisConsolidation, suggestVariantGrids, suggestVariantAxis, planCrossFileConsolidation, planVariantConsolidation, parseMigrationPlan, compareMigrationPlans, componentDependencyGraph, planConsolidation, planDesignMigration, summarizeTokens, standardizeComponents, generateDesignLibrary, buildTheme, auditComponentRules, scaffoldDesignSystem, componentApiReport, discoverTokens, organizeTokens, componentCatalog, planComponentMigration, checkDesignSystem, type TokenPlan } from '@tenaoshi/token-discovery';
+    import { compareCiSummaries,ciComparisonMarkdown,planComponentUpgrades,designSystemDependencies,compareRegistry,componentAdoption,exportRegistry,restoreRegistry,componentSnapshot,createVersion,suggestRelease,releaseBundle,publicDesignSystemSite,generateFrameworkPackage,planCompatibilityCss, qualityBreakdown, prepareReactPackage, buildImpactIndex, traceTokenImpact, generateTokenPackage, designSystemReport, planMultiAxisConsolidation, suggestVariantGrids, suggestVariantAxis, planCrossFileConsolidation, planVariantConsolidation, parseMigrationPlan, compareMigrationPlans, componentDependencyGraph, planConsolidation, planDesignMigration, summarizeTokens, standardizeComponents, generateDesignLibrary, buildTheme, auditComponentRules, scaffoldDesignSystem, componentApiReport, discoverTokens, organizeTokens, componentCatalog, planComponentMigration, checkDesignSystem, type TokenPlan } from '@tenaoshi/design-system';
     if (typeof planComponentMigration !== 'function' || typeof checkDesignSystem !== 'function')
       throw Error('Missing standalone migration or design CI export');
     const starter = scaffoldDesignSystem('#123456');

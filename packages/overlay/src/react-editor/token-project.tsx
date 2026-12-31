@@ -10,7 +10,7 @@ import {
   type TokenPlan,
   type DraftToken,
   type TokenPolicy,
-} from '@tenaoshi/token-discovery';
+} from '@tenaoshi/design-system';
 import { download } from './token-export.js';
 import { useMessages } from './language.js';
 type Format = 'project' | 'css' | 'dtcg' | 'tailwind' | 'figma';

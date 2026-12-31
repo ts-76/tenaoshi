@@ -9,7 +9,7 @@ import {
   restoreProject,
   type ProjectSnapshot,
   type TokenPlan,
-} from '@tenaoshi/token-discovery';
+} from '@tenaoshi/design-system';
 import { registry, type RegistryEntry } from './registry.js';
 import { detailError, useMessages } from './language.js';
 import { TokenDiff } from './token-diff.js';

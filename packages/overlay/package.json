@@ -19,7 +19,7 @@
     "semver": "^7.8.6"
   },
   "devDependencies": {
-    "@tenaoshi/token-discovery": "workspace:^",
+    "@tenaoshi/design-system": "workspace:^",
     "@types/semver": "^7.8.0",
     "fflate": "0.8.3",
     "typescript": "^7.1.2"

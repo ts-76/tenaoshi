@@ -1,4 +1,4 @@
-import { registryKey } from '@tenaoshi/token-discovery';
+import { registryKey } from '@tenaoshi/design-system';
 export type RegistryEntry = { name: string; content: string; savedAt: string };
 type Action =
   | { imported: RegistryEntry[]; replace?: RegistryEntry[] }

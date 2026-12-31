@@ -7,7 +7,7 @@ import {
   type TokenPolicy,
   type BrandSet,
   type FigmaChoices,
-} from '@tenaoshi/token-discovery';
+} from '@tenaoshi/design-system';
 import { download } from './token-export.js';
 import { useMessages } from './language.js';
 

@@ -1,7 +1,7 @@
 {
-  "name": "@tenaoshi/token-discovery",
+  "name": "@tenaoshi/design-system",
   "version": "0.1.0",
-  "description": "Discover, audit and sync design tokens across CSS, SCSS, JSX, Vue, Svelte and Astro",
+  "description": "Discover design tokens, audit components and plan design system migrations across CSS, SCSS, JSX, Vue, Svelte and Astro",
   "keywords": [
     "css",
     "design-system",

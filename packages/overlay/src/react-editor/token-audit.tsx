@@ -7,7 +7,7 @@ import {
   tokenHealth,
   type Coverage,
   type TokenAudit,
-} from '@tenaoshi/token-discovery';
+} from '@tenaoshi/design-system';
 import type { EditorConfig } from '../editor-html.js';
 import { detailError, useMessages } from './language.js';
 import './token-analysis.css';

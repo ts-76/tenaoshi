@@ -1,5 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/server';
-import { compareBrands, diffProjects } from '@tenaoshi/token-discovery';
+import { compareBrands, diffProjects } from '@tenaoshi/design-system';
 import { z } from 'zod';
 import type { AnnotationStore } from './annotation-store.js';
 import { tokenRevision } from './token-draft.js';

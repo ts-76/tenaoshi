@@ -1,6 +1,6 @@
 import { CoverageBar } from './token-audit.js';
 import { useEffect, useState } from 'react';
-import type { Coverage, MigrationPatch, planTokenMigration } from '@tenaoshi/token-discovery';
+import type { Coverage, MigrationPatch, planTokenMigration } from '@tenaoshi/design-system';
 import type { SourcePreviewFile } from '@tenaoshi/core';
 import { Button } from '@astryxdesign/core/Button';
 import type { EditorConfig } from '../editor-html.js';

@@ -1,4 +1,4 @@
-import type { MigrationPatch } from '@tenaoshi/token-discovery';
+import type { MigrationPatch } from '@tenaoshi/design-system';
 import { textRows } from './review-rows.js';
 import { useMessages } from './language.js';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';

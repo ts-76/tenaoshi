@@ -4,7 +4,7 @@ import {
   type ScaleEntry,
   type ScaleKind,
   type DraftToken,
-} from '@tenaoshi/token-discovery';
+} from '@tenaoshi/design-system';
 import { useMessages } from './language.js';
 import './token-explorer.css';
 

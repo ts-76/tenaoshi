@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { resolveTokenRows, type TokenPlan, type DraftToken } from '@tenaoshi/token-discovery';
+import { resolveTokenRows, type TokenPlan, type DraftToken } from '@tenaoshi/design-system';
 import type { EditorSession } from './session.js';
 import { useMessages } from './language.js';
 import './theme-preview.css';

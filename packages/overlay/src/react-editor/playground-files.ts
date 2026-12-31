@@ -1,4 +1,4 @@
-import type { ComponentDoc } from '@tenaoshi/token-discovery';
+import type { ComponentDoc } from '@tenaoshi/design-system';
 import { category, playground, sampleStyles, type PlaygroundItem } from './playground.js';
 
 type Graph = Parameters<typeof sampleStyles>[1];

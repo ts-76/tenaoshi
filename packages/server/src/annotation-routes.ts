@@ -1,5 +1,5 @@
 import { registerDesignHistory } from './design-history-mcp.js';
-import { suggestTokenDraft, buildTheme } from '@tenaoshi/token-discovery';
+import { suggestTokenDraft, buildTheme } from '@tenaoshi/design-system';
 import {
   systemAuditOutput,
   designComponentsOutput,

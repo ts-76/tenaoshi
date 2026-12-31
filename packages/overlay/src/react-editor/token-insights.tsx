@@ -8,7 +8,7 @@ import {
   designSystemDependencies,
   type ImpactIndex,
   type TokenDashboard,
-} from '@tenaoshi/token-discovery';
+} from '@tenaoshi/design-system';
 import { download } from './token-export.js';
 import { useMessages } from './language.js';
 

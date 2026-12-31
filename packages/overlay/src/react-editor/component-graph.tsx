@@ -3,7 +3,7 @@ import {
   componentDependencyGraph,
   type ComponentCatalog,
   type ComponentDoc,
-} from '@tenaoshi/token-discovery';
+} from '@tenaoshi/design-system';
 import { useMessages } from './language.js';
 
 export function ComponentGraph({

@@ -1,4 +1,4 @@
-# @tenaoshi/token-discovery
+# @tenaoshi/design-system
 
 ## 0.1.0
 

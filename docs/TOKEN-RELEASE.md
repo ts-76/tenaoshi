@@ -1,4 +1,4 @@
-# Preparing @tenaoshi/token-discovery for npm
+# Preparing @tenaoshi/design-system for npm
 
 The [standalone package](../packages/token-discovery/README.md) has its own version, distribution archive and npm scope. The [editor release workflow](RELEASE.md) publishes only `tenaoshi`. The [token workflow](../.github/workflows/token-package.yml) builds and checks an archive without publishing it.
 

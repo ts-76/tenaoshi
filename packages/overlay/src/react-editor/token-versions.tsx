@@ -19,7 +19,7 @@ import {
   type DraftToken,
   type BrandSet,
   type TokenPolicy,
-} from '@tenaoshi/token-discovery';
+} from '@tenaoshi/design-system';
 import { TokenDiff } from './token-diff.js';
 import { download, downloadArchive } from './token-export.js';
 import { useMessages } from './language.js';

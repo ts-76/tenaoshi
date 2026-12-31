@@ -5,7 +5,7 @@ import {
   auditComponentRules,
   type TokenDashboard,
   type ComponentCatalog,
-} from '@tenaoshi/token-discovery';
+} from '@tenaoshi/design-system';
 import { useMessages } from './language.js';
 import { download } from './token-export.js';
 

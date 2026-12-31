@@ -4,7 +4,7 @@ import {
   type BrandSet,
   type DraftToken,
   type TokenPolicy,
-} from '@tenaoshi/token-discovery';
+} from '@tenaoshi/design-system';
 import { useMessages } from './language.js';
 
 const labels = {

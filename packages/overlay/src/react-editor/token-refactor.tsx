@@ -7,7 +7,7 @@ import {
   type TokenPlan,
   type TokenPolicy,
   type TokenRefactor,
-} from '@tenaoshi/token-discovery';
+} from '@tenaoshi/design-system';
 import { useMessages } from './language.js';
 
 export function TokenRefactorPanel({
