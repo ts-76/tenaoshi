@@ -217,6 +217,9 @@ test.each(fixtures)(
 test.each([
   ['.little', false],
   ['.lit-more', false],
+  ['.footer[class]', false],
+  ['.lit[class]', true],
+  ['[class][class~="lit"]', true],
   ['[class~="little"]', false],
   ['[class~="lit"]', true],
   ['[class ~= "LIT" i]', true],
