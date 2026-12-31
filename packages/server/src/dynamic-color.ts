@@ -37,7 +37,8 @@ export function usesDynamicClass(selector: string, names: string[]) {
     if (names.includes(value)) matches = true;
   });
   root.walkAttributes(({ attribute, operator, value, insensitive }) => {
-    if (attribute.toLowerCase() !== 'class') return;
+    // The required static class keeps [class] present in both states.
+    if (attribute.toLowerCase() !== 'class' || operator === undefined) return;
     if (
       operator !== '~=' ||
       value === undefined ||
