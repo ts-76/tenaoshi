@@ -213,3 +213,30 @@ test.each(fixtures)(
     expect(read('style.css')).toBe(sheet);
   },
 );
+
+test.each([
+  ['.little', false],
+  ['.lit-more', false],
+  ['[class~="little"]', false],
+  ['[class~="lit"]', true],
+  ['[class ~= "LIT" i]', true],
+  ['[class="card lit"]', true],
+  ['.other:is(.lit, .elsewhere)', true],
+  ['[class*="li"]', true],
+] as const)('inactive class token lit and %s', async (selector, conflict) => {
+  const [file, code] = fixtures[0];
+  const source = code.replace('class="card"', 'class="card" :class="{lit:on}"');
+  const { service, op, ref, write, read, history } = project(file, source);
+  const staged = service.beginStaged();
+  service.captureStaged(staged, [op]);
+  const { reviewed } = service.reviewStaged(staged, [op]);
+  expect(reviewed).toBeDefined();
+  write('other.css', selector + ' { width: 90px !important }');
+  expect(service.inspectStyleSources(file, ref).capabilities?.conflictingDimensions).toEqual(
+    conflict ? ['width'] : [],
+  );
+  expect((await service.preview([op])).success).toBe(!conflict);
+  expect((await service.execute('apply', [op], reviewed)).success).toBe(!conflict);
+  expect(read('style.css')).toBe(conflict ? css : css.replace('120px', '235px'));
+  expect(history.getState().stack).toHaveLength(conflict ? 0 : 1);
+});
