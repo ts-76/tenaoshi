@@ -929,6 +929,10 @@ function SelectionSummary({
 }) {
   const t = useMessages();
   const { selection } = context;
+  const sharedCount =
+    selection.sharedInstances > 1
+      ? t('{0} layers share this source.', selection.sharedInstances)
+      : '';
   const blocked = snapshot.sourceCapabilities?.blocked;
   return (
     <section className="selection-summary" aria-label={t('Selected layer')}>
@@ -951,19 +955,22 @@ function SelectionSummary({
           <p className="panel-message">{t('Use Staged mode to review one keyed row.')}</p>
         )
       ) : snapshot.sourceCapabilities?.scope === 'shared' && blocked?.text ? (
-        <p className="panel-message">{t(blocked.text)}</p>
+        <p className="panel-message">
+          {sharedCount && sharedCount + ' '}
+          {t(blocked.text)}
+        </p>
       ) : (
         <UnavailableEdits snapshot={snapshot} />
       )}
-      {selection.sharedInstances > 1 && snapshot.sourceCapabilities?.scope !== 'shared' && (
+      {sharedCount && snapshot.sourceCapabilities?.scope !== 'shared' && (
         <p className="panel-message">
-          {selection.sharedInstances} layers share this source.{' '}
+          {sharedCount}{' '}
           {(styleScope.preferred === 'auto' || styleScope.preferred === 'tailwind') &&
           styleScope.componentOptions.length
-            ? 'Choose a Scope for Tailwind edits.'
+            ? t('Choose a Scope for Tailwind edits.')
             : snapshot.stagedMode
-              ? 'Use Instant to edit them together.'
-              : 'Changes apply to all of them.'}
+              ? t('Use Instant to edit them together.')
+              : t('Changes apply to all of them.')}
         </p>
       )}
       <SelectionFeedback context={context} snapshot={snapshot} />

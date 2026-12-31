@@ -38,6 +38,10 @@ export const japanese: Readonly<Record<string, string>> = {
   Style: 'スタイル',
   Move: '移動',
   'Unavailable edits': '利用できない編集',
+  '{0} layers share this source.': '{0} 件のレイヤーが同じソースを共有しています。',
+  'Choose a Scope for Tailwind edits.': 'Tailwind の編集範囲を選んでください。',
+  'Use Instant to edit them together.': '即時保存に切り替えるとまとめて編集できます。',
+  'Changes apply to all of them.': '変更はすべての対象に反映されます。',
   'This source can render multiple rows. Edit the data or the shared template in source.':
     'この要素は複数の行で共有されます。データまたは共通テンプレートをソースで編集してください。',
   'Choose explicitly closed static elements in one template. Edit components, bindings and control flow in source.':
