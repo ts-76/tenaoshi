@@ -1338,9 +1338,9 @@ export class AnnotationStore {
       candidates,
       limited,
       skipped: plan.skipped,
-      reservedNames: [...(plan.reservedNames ?? []), ...draft.map(({ name }) => name)],
+      plan,
+      tokens: draft,
       revision,
-      draft: draft.length,
       proposal: !!state.tokenProposal,
       adviceAt: state.tokenAdviceAt ?? null,
       // Drop suggestions that a source edit or a draft has already settled.

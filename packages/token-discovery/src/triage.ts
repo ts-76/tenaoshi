@@ -225,7 +225,9 @@ function mergeTarget(
     return entry.group === entry.key
       ? undefined
       : plan.entries.find((other) => other.key === entry.group);
-  if (item.category !== 'color') return;
+  // A shade that others can align with stays where it is. Otherwise A → B → C would ask the
+  // draft to keep B and to merge it away.
+  if (item.category !== 'color' || variables.has(entry.key)) return;
   let best: ScaleEntry | undefined;
   let closest = Infinity;
   for (const other of plan.entries) {
@@ -237,7 +239,8 @@ function mergeTarget(
     const identical = distance <= 4;
     if (!identical && (item.sites.length > 1 || /^#(?:ffffff|000000)$/.test(other.value))) continue;
     if (identical && item.definitions.length) continue;
-    if (distance < closest) {
+    const middle = !variables.has(other.key) && listed.get(other.key);
+    if (distance < closest && !(middle && mergeTarget(middle, other, listed, variables, plan))) {
       best = other;
       closest = distance;
     }

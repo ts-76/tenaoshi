@@ -2,24 +2,27 @@ import { Sparkles } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import {
+  addTriagedTokens,
   countReplaceable,
+  type DraftToken,
   type Occurrence,
   type TokenCategory,
+  type TokenPlan,
   type TriageAction,
   type TriageAdvice,
   type TriagedCandidate,
 } from '@tenaoshi/design-system';
-import { useMessages } from './language.js';
+import { detailError, useMessages } from './language.js';
 import type { TokenPick } from './token-picks.js';
 
 export type Discovery = {
   candidates: TriagedCandidate[];
   limited: boolean;
   skipped: number;
-  /** Names that the source or the saved draft already uses. */
-  reservedNames: string[];
+  plan: TokenPlan;
+  /** The saved draft. */
+  tokens: DraftToken[];
   revision: string;
-  draft: number;
   proposal: boolean;
   adviceAt: number | null;
   advice: TriageAdvice[];
@@ -73,6 +76,16 @@ const groups: { action: TriageAction; title: string; detail: string }[] = [
 ];
 const selectable = new Set<TriageAction>(['reuse', 'create', 'merge']);
 const validName = /^--[A-Za-z_][\w-]{0,61}$/;
+
+const duplicateName = 'Use unique CSS variable names.';
+function draftProblem({ plan, tokens }: Discovery, additions: TokenAddition[]) {
+  if (!additions.length) return;
+  try {
+    addTriagedTokens(plan, tokens, additions);
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
 
 function Reason({ item, replaceable }: { item: TriagedCandidate; replaceable?: number }) {
   const t = useMessages();
@@ -381,7 +394,10 @@ export function DiscoveryList({
   );
   const advice = new Map(discovery.advice.map((row) => [row.key, row]));
   const nameOf = (item: TriagedCandidate) => names[item.key] ?? item.name;
-  const reserved = new Set(discovery.reservedNames);
+  const reserved = new Set([
+    ...(discovery.plan.reservedNames ?? []),
+    ...discovery.tokens.map((token) => token.name),
+  ]);
   const usable = (name: string) => validName.test(name) && !reserved.has(name);
   const targetNameOf = (item: TriagedCandidate) =>
     item.target && (names[item.target.key] ?? item.target.name);
@@ -439,19 +455,15 @@ export function DiscoveryList({
       item.action === 'reuse' ? [{ key: item.key, name: item.variable! }] : [],
     ),
   };
-  // Several picks can share a destination, but two destinations need different names.
-  const destinations = new Map(
-    selection.additions.map(({ key, name, target }) =>
-      target ? [target.key, target.name] : [key, name],
-    ),
-  );
   // A merge can extend a variable or a saved token. Only a name for a new token must be unused.
   const added = selected.flatMap((item) => {
     if (item.action === 'create') return [nameOf(item)];
     const name = targetNameOf(item);
     return item.action === 'merge' && name && name !== item.target!.name ? [name] : [];
   });
-  const invalid = !added.every(usable) || new Set(destinations.values()).size !== destinations.size;
+  // Saving runs the same check, so nothing that passes here can be rejected there.
+  const problem = draftProblem(discovery, selection.additions);
+  const invalid = !!problem || !added.every(usable);
   // Saving first and then finding nothing to replace would look like a failure.
   const manual =
     selected.length > 0 &&
@@ -481,9 +493,9 @@ export function DiscoveryList({
           />
         </div>
       )}
-      {discovery.draft > 0 && (
+      {discovery.tokens.length > 0 && (
         <div className="discovery-next">
-          <span>{t('Saved draft · {0} tokens', discovery.draft)}</span>
+          <span>{t('Saved draft · {0} tokens', discovery.tokens.length)}</span>
           <Button
             size="sm"
             variant="ghost"
@@ -629,7 +641,11 @@ export function DiscoveryList({
             </button>
           </div>
           {invalid && (
-            <small role="alert">{t('Use a new name starting with -- for each token.')}</small>
+            <small role="alert">
+              {problem && problem !== duplicateName
+                ? detailError(problem)
+                : t('Use a new name starting with -- for each token.')}
+            </small>
           )}
           {manual && (
             <small>

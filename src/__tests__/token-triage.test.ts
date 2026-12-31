@@ -262,3 +262,21 @@ test('follows the name rules of arbitrary utilities', () => {
     expect(countReplaceable(item, name)).toBe(count);
   }
 });
+
+test('never offers merges that contradict each other', () => {
+  const uses = (color: string, count: number, name: string) =>
+    Array.from({ length: count }, (_, i) => `.${name}${i}{color:${color}}`).join('');
+  const { plan, candidates, find } = scan(
+    uses('#122334', 2, 'a') + uses('#132435', 3, 'b') + uses('#142536', 4, 'c'),
+  );
+  // The middle shade aligns with the last one, so nothing aligns with the middle shade.
+  expect(find('color:#132435')?.target?.value).toBe('#142536');
+  expect(find('color:#122334')?.target?.value).toBe('#142536');
+  const merges = candidates.flatMap(({ key, target }) =>
+    target ? [{ key, name: '', target }] : [],
+  );
+  expect(merges).toHaveLength(2);
+  expect(addTriagedTokens(plan, [], merges)).toMatchObject([
+    { light: 'color:#142536', merge: merges.map(({ key }) => key) },
+  ]);
+});
