@@ -324,6 +324,12 @@ const startupTimeout = 5000;
 const windowTimeout = 90_000;
 const channelName = (id: string) => 'tenaoshi-live-preview:' + id;
 
+// Once detached, only the popup edits its controls. An editor heartbeat
+// or a reply to an earlier click can still carry the old settings.
+export function receiveDetachedPreview(current: PreviewState | undefined, incoming: PreviewState) {
+  return current ? { ...incoming, settings: current.settings } : incoming;
+}
+
 export function DetachedLivePreview() {
   const t = useMessages();
   const language = useLanguage();
@@ -354,7 +360,7 @@ export function DetachedLivePreview() {
       window.clearTimeout(deadline);
       deadline = window.setTimeout(() => setDisconnected(true), windowTimeout);
       setDisconnected(false);
-      setPreview(data.state);
+      setPreview((current) => receiveDetachedPreview(current, data.state));
     };
     window.addEventListener('pagehide', dock);
     ping();
