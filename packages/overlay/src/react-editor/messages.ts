@@ -1381,8 +1381,6 @@ export const japanese: Readonly<Record<string, string>> = {
   'Only the number matches {0}.': '{0} と数値が同じだけです。',
   'No use can be replaced automatically. Save the draft and edit the source yourself.':
     '自動で置き換えられる箇所がありません。下書きに保存し、ソースは手で編集してください。',
-  '{0} of {1} uses can be replaced automatically. The rest need manual editing.':
-    '{1}か所中{0}か所を自動で置き換えられます。残りは手で編集してください。',
   'These values need manual editing. Save them as a draft to use the tokens.':
     '手での編集が必要な値です。トークンにするには、下書きだけ保存してください。',
   'Use variable': '変数に置き換える',

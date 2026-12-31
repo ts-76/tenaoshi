@@ -42,7 +42,7 @@ export type TriagedCandidate = Candidate & {
   variable?: string;
   /** Number of sites that can reference the variable and suit its name. */
   suited: number;
-  /** Uses that a token could replace automatically. Missing after an incomplete scan. */
+  /** Uses that the suggested token suits and can replace. Missing after an incomplete scan. */
   replaceable?: number;
   target?: TriageTarget;
   /** Neighboring multiples of four pixels that the project already uses. */
@@ -172,10 +172,10 @@ function reusableVariables(sources: CssSource[], plan: TokenPlan) {
   return { variables: new Map([...names].filter(([, name]) => usable.has(name))), suited };
 }
 
-/** Uses that a new token can replace, by the same rules as the migration itself. */
+/** Properties of the uses that a new token can replace, by the rules of the migration itself. */
 function replaceableUses(sources: CssSource[], plan: TokenPlan, keys: string[]) {
   if (plan.skipped || plan.limited) return;
-  const uses = new Map<string, number>();
+  const uses = new Map<string, string[]>();
   const known = new Set(
     plan.entries.filter((entry) => scalar.test(entry.value)).map((entry) => entry.key),
   );
@@ -185,8 +185,8 @@ function replaceableUses(sources: CssSource[], plan: TokenPlan, keys: string[]) 
       return { id: 'probe' + i, name: '--tenaoshi-probe-' + i, level: 'primitive', light };
     });
   if (probes.length)
-    for (const { key } of planTokenMigration(sources, plan, probes).sites)
-      uses.set(key, (uses.get(key) ?? 0) + 1);
+    for (const { key, property } of planTokenMigration(sources, plan, probes).sites)
+      uses.set(key, [...(uses.get(key) ?? []), property]);
   return uses;
 }
 
@@ -373,33 +373,46 @@ export function triage(
         ];
     const choice = choices[key];
     const nearby = item.category === 'spacing' ? steps(item) : undefined;
+    const current = choice && actions.includes(choice.action) ? choice.action : action;
+    const name = item.utility ? '' : nameFor(item);
+    const targetName =
+      target &&
+      (variables.get(target.key) ??
+        nameFor(
+          listed.get(target.key) ?? {
+            category: item.category,
+            value: target.value,
+            sites: [],
+            definitions: [],
+          },
+        ));
+    // The migration leaves a use alone when the name describes another purpose.
+    const reference = current === 'merge' && targetName ? targetName : name;
+    const uses = replaceable && (replaceable.get(key) ?? []);
     return {
       ...item,
       key,
-      action: choice && actions.includes(choice.action) ? choice.action : action,
+      action: current,
       recommended: action,
       reason,
       actions,
-      name: item.utility ? '' : nameFor(item),
+      name,
       ...(variable ? { variable } : {}),
       suited: (variable && suited.get(variable)) || 0,
-      ...(replaceable ? { replaceable: replaceable.get(key) ?? 0 } : {}),
-      ...(target
+      ...(uses
+        ? {
+            replaceable: uses.filter((property) =>
+              tokenSuitsProperty(reference, item.category, property),
+            ).length,
+          }
+        : {}),
+      ...(target && targetName
         ? {
             target: {
               key: target.key,
               value: target.value,
               count: target.count,
-              name:
-                variables.get(target.key) ??
-                nameFor(
-                  listed.get(target.key) ?? {
-                    category: item.category,
-                    value: target.value,
-                    sites: [],
-                    definitions: [],
-                  },
-                ),
+              name: targetName,
             },
           }
         : {}),

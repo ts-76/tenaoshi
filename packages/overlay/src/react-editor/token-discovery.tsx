@@ -84,7 +84,7 @@ function Reason({ item }: { item: TriagedCandidate }) {
       return (
         <small>
           {t(
-            '{0} of {1} uses can be replaced automatically. The rest need manual editing.',
+            '{0} of {1} uses are selected. Others serve another purpose or need manual editing.',
             item.replaceable,
             item.sites.length,
           )}

@@ -212,3 +212,14 @@ test('replaces only the picked values when several share a token', () => {
   expect(replaced([{ key: 'spacing:20px', name: '--gap' }])).toEqual(['20px']);
   expect(replaced()).toEqual(['12px', '13px', '20px', '12px']);
 });
+
+test('counts only the uses that the suggested name describes', () => {
+  const { sources, plan, find } = scan('.a{color:#123456}.b{background-color:#123456}');
+  const item = find('color:#123456')!;
+  const draft = addTriagedTokens(plan, [], [{ key: item.key, name: item.name }]);
+  const selected = startingSelection(planTokenMigration(sources, plan, draft), [
+    { key: item.key, name: item.name },
+  ]);
+  expect(item).toMatchObject({ action: 'create', name: '--color-surface', replaceable: 1 });
+  expect(selected.size).toBe(item.replaceable);
+});
