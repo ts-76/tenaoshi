@@ -1,4 +1,5 @@
 import { DeclarationList, useDeclarationTrace, traceSource } from './declaration-trace.js';
+import { externalColorWidth } from './dynamic-color.js';
 import { useMessages } from './language.js';
 import { SharedImpact, useClassImpact } from './shared-impact.js';
 import {
@@ -1116,7 +1117,8 @@ export function useInspectorSource(
         }),
       };
     const restriction = scope.sources?.capabilities?.blocked.style;
-    if (restriction) return { kind: 'shared', message: t(restriction), source };
+    if (restriction && !externalColorWidth(destinationContext, property))
+      return { kind: 'shared', message: t(restriction), source };
     if (!destination)
       return {
         kind: 'scope',

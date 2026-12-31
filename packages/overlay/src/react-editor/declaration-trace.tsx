@@ -4,6 +4,7 @@ import type { EditorSession } from './session.js';
 import type { Selection } from './editor-model.js';
 import {
   destinationReadOnly,
+  matchesTraceRule,
   resolveStyleDestination,
   ruleKey,
   type DestinationContext,
@@ -128,7 +129,8 @@ export function DeclarationList({
       {!rows.length && !trace.incomplete && <p>{t('No matching declarations.')}</p>}
       <ol>
         {rows.map(({ row, status, reason, score, index }) => {
-          const target = context.rules.find(({ rule }) => ruleKey(rule) === ruleKey(row));
+          const targets = context.rules.filter(({ rule }) => matchesTraceRule(rule, row));
+          const target = targets.length === 1 ? targets[0] : undefined;
           const file = row.inline ? selection.source : target?.source.file || row.file;
           const editable = row.inline
             ? !!inline && Object.keys(inline).some((k) => camelToKebab(k) === row.property)

@@ -4,6 +4,7 @@ import {
   type AppendModuleClassChange,
   type CvaEditTarget,
   type HistoryReceipt,
+  type InspectorRule,
   type SourcePreviewFile,
   type StylexChange,
   type StyleState,
@@ -38,6 +39,8 @@ export interface StagedEdit {
     | {
         type: 'css-rule';
         value: {
+          componentStyle?: InspectorRule['componentStyle'];
+          dynamicColor?: { file: string; line: number; column: number; expectedDigest: string };
           selector: string;
           media: string | null;
           property: string;
@@ -72,6 +75,7 @@ export interface StagedDestinationCheck {
   tailwindScope?: string;
   property: string;
   inline: boolean;
+  dynamicColor?: string;
   liveRoute?: MixedStyleRoute;
   key: string;
   description: DestinationDescription;
@@ -239,11 +243,30 @@ export function createStagedChanges(options: {
     const affected = new Set<string>();
     for (const { edit, target, destinations } of entries) {
       for (const draft of next.values()) {
-        if (draft.edit.file === edit.file && draft.edit.expectedDigest !== edit.expectedDigest) {
+        if (draft.edit.file !== edit.file) continue;
+        if (draft.edit.expectedDigest !== edit.expectedDigest) {
           throw new Error(
             'This file changed since staging began. Discard the draft and edit the latest source.',
           );
         }
+        // The server can apply one component rule per file. Compare before
+        // coalescing edits, since two blocks can have the same selector.
+        const previous = draft.edit.change;
+        const a = previous.type === 'css-rule' ? previous.value : undefined;
+        const b = edit.change.type === 'css-rule' ? edit.change.value : undefined;
+        if (
+          (a?.componentStyle || b?.componentStyle) &&
+          (!a?.componentStyle ||
+            !b?.componentStyle ||
+            a.selector !== b.selector ||
+            a.media !== b.media ||
+            a.componentStyle.index !== b.componentStyle.index ||
+            a.componentStyle.line !== b.componentStyle.line ||
+            a.componentStyle.column !== b.componentStyle.column)
+        )
+          throw new Error(
+            'Review the current draft before editing another component rule or its markup.',
+          );
       }
       const key = stagedEditKey(edit);
       const existing = next.get(key);

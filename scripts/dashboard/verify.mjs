@@ -5,6 +5,8 @@ import { join, relative, resolve } from 'node:path';
 import { expect } from 'playwright/test';
 import { verifyTemplateStyles } from './template-styles.mjs';
 import { verifyKitRoutes } from './kit-routes.mjs';
+import { trackDocument } from './document.mjs';
+import { verifyRouteStructure } from './route-structure.mjs';
 import { verifyTemplateStructure } from './template-structure.mjs';
 import { verifySolidStructure } from './solid-structure.mjs';
 import { projects } from './shared/projects.js';
@@ -92,7 +94,16 @@ export async function verifyDashboard(project, page, url, editor, { compat = fal
     }
     assert.match(html, /<html[^>]*data-tenaoshi-defer/);
   }
+  if (project.pageStylesheet) {
+    // Compile both webpack entries before the CSS-only check. Otherwise Fast
+    // Refresh can reload the home page during the first trip to /details.
+    const details = await page.request.get(url + '/details');
+    assert.equal(details.status(), 200);
+  }
   await filterProjects(page, url);
+  // SolidStart's dev toolbar lazily imports the error viewer after hydration.
+  // Leaving the standalone page mid-import raises a pageerror in Firefox.
+  if (solidStart) await page.waitForLoadState('networkidle');
   console.log(name, 'PASS: filtering and search');
 
   const frame = page.frameLocator('iframe[title="App preview"]');
@@ -179,7 +190,7 @@ export async function verifyDashboard(project, page, url, editor, { compat = fal
     console.log(name, 'PASS: repeated-row warning and Delete protection');
   }
   if (project.mixed) await expect(header).toHaveCSS('isolation', 'isolate');
-  const initialDocument = solidStart && (await h1.evaluate(() => performance.timeOrigin));
+  const expectInitialDocument = solidStart && (await trackDocument(h1));
   const stamp = await h1.getAttribute('data-source');
   const match = stamp?.match(/^(.+?):(\d+):(\d+)(?::[a-f0-9]{8})?$/);
   assert.ok(match, 'Missing heading source position: ' + stamp);
@@ -211,7 +222,7 @@ export async function verifyDashboard(project, page, url, editor, { compat = fal
   assert.deepEqual(sources(project), original);
   if (solidStart) {
     await checkRevision(h1, target);
-    assert.equal(await h1.evaluate(() => performance.timeOrigin), initialDocument);
+    await expectInitialDocument(h1);
   }
   console.log(name, 'PASS: heading source, save, preview and Undo');
   if (compat) {
@@ -300,7 +311,7 @@ export async function verifyDashboard(project, page, url, editor, { compat = fal
     assert.deepEqual(sources(project), original);
     console.log(name, 'PASS: header insertion and Undo', markup);
   }
-  if (['vue', 'svelte', 'astro', 'astro-react', 'html'].includes(name)) {
+  if (['vue', 'svelte', 'astro', 'astro-react', 'html', 'nuxt'].includes(name)) {
     await openEditor();
     await verifyTemplateStructure({
       page,
@@ -326,6 +337,15 @@ export async function verifyDashboard(project, page, url, editor, { compat = fal
   if (solid) await checkStructure(target);
   if (name === 'next' && !project.pageStylesheet) {
     await openEditor();
+    await verifyRouteStructure({
+      page,
+      parent: header,
+      undo,
+      original,
+      key,
+      readSources: () => sources(project),
+    });
+    await checkRevision(h1, target);
     await h1.click();
     await expect(field).toHaveValue(title);
     await page.getByRole('combobox', { name: 'Edit styles in', exact: true }).click();
@@ -349,7 +369,7 @@ export async function verifyDashboard(project, page, url, editor, { compat = fal
   }
   if ((name === 'next' && !project.pageStylesheet) || project.details) {
     if (project.details) await openEditor();
-    const documentStart = await h1.evaluate(() => performance.timeOrigin);
+    const expectSameDocument = await trackDocument(h1);
     if (name === 'nuxt') {
       await checkRevision(h1, target);
       assert.equal(await h1.evaluate(() => window.__tenaoshiHydrated), true);
@@ -365,6 +385,8 @@ export async function verifyDashboard(project, page, url, editor, { compat = fal
         readSources: () => sources(project),
       });
       await checkRevision(h1, target);
+    }
+    if (name === 'nuxt' || name === 'next') {
       await h1.click();
       await expect(field).toHaveValue(title);
     }
@@ -372,11 +394,14 @@ export async function verifyDashboard(project, page, url, editor, { compat = fal
     await frame.getByRole('link', { name: 'Details', exact: true }).click();
     const details = frame.locator('main h1');
     await expect(details).toHaveText('Details');
-    assert.equal(await details.evaluate(() => performance.timeOrigin), documentStart);
+    await expectSameDocument(details);
     await button('Select').click();
-    if (name === 'nuxt') {
+    if (name === 'nuxt' || name === 'next') {
       await expect(frame.locator('[data-tenaoshi-selected]')).toHaveCount(0);
       await expect(field).toHaveCount(0);
+      await page.keyboard.press('Delete');
+      await expect(undo).toBeDisabled();
+      assert.deepEqual(sources(project), original);
     }
     const file = project.details ?? join(src, 'details/page.jsx');
     const source = read(file);
@@ -398,9 +423,19 @@ export async function verifyDashboard(project, page, url, editor, { compat = fal
     await expect(details).toHaveText('Details', { timeout: 15000 });
     await checkRevision(details, file);
     assert.deepEqual(sources(project), original);
-    if (solidStart)
-      assert.equal(await details.evaluate(() => performance.timeOrigin), documentStart);
+    if (solidStart) await expectSameDocument(details);
     console.log(name, 'PASS: client navigation, revision and Undo');
+    if (name === 'nuxt' || name === 'next') {
+      await verifyRouteStructure({
+        page,
+        parent: frame.locator('main'),
+        undo,
+        original,
+        key: relative(app, file),
+        readSources: () => sources(project),
+      });
+      await checkRevision(details, file);
+    }
     if (name === 'nuxt') {
       await verifyTemplateStyles({
         page,
@@ -417,7 +452,7 @@ export async function verifyDashboard(project, page, url, editor, { compat = fal
           await expect(frame.locator('[data-tenaoshi-selected]')).toHaveCount(0);
           await expect(field).toHaveCount(0);
           await checkRevision(h1, target);
-          assert.equal(await h1.evaluate(() => performance.timeOrigin), documentStart);
+          await expectSameDocument(h1);
         },
       });
       await expect(field).toHaveCount(0);
@@ -429,7 +464,7 @@ export async function verifyDashboard(project, page, url, editor, { compat = fal
     if (solidStart) {
       await checkStructure(file);
       await checkRevision(details, file);
-      assert.equal(await details.evaluate(() => performance.timeOrigin), documentStart);
+      await expectSameDocument(details);
     }
   }
   if (name === 'next' && !project.pageStylesheet) {

@@ -7,10 +7,13 @@ import {
   kebabToCamel,
   sourceSyntax,
   sharedSourceReason,
+  type createRowWriter,
+  type RowReader,
   type SourceSyntax,
   type TailwindTheme,
 } from '@tenaoshi/core';
 import {
+  vueRow,
   editVueRow,
   listVueElements,
   vueStructurePath,
@@ -22,6 +25,8 @@ import {
   updateVueSFCText,
 } from '@tenaoshi/adapter-vue';
 import {
+  astroRow,
+  editAstroRow,
   listAstroElements,
   inAstroExpression,
   astroStructurePath,
@@ -33,6 +38,8 @@ import {
   setAstroTextAt,
 } from '@tenaoshi/adapter-astro';
 import {
+  svelteRow,
+  editSvelteRow,
   listSvelteElements,
   svelteStructurePath,
   repeatedSvelteElement,
@@ -48,10 +55,11 @@ type Edit = Pick<JSXMutation, 'line' | 'column' | 'change'>;
 /** How one template language finds an element by the position of its opening tag and rewrites it. */
 export interface TemplateWriter {
   label: string;
+  row?: { read: RowReader; edit: ReturnType<typeof createRowWriter> };
   structurePath: StructurePath;
   repeated(code: string, line: number, column: number): boolean;
   list(code: string): { line: number; column: number }[];
-  readClass(code: string, line: number, column: number): string | null;
+  readClass(code: string, line: number, column: number, reserved?: Set<string>): string | null;
   setClass(code: string, line: number, column: number, classes: string): string;
   readStyle(code: string, line: number, column: number): string | null;
   editStyle(
@@ -73,10 +81,11 @@ const vueId = (line: number, column: number) => `vue:${line}:${column}`;
 export const templateWriters: Record<Exclude<SourceSyntax, 'jsx'>, TemplateWriter> = {
   vue: {
     label: 'Vue',
+    row: { read: vueRow, edit: editVueRow },
     structurePath: vueStructurePath,
     repeated: repeatedVueElement,
     list: listVueElements,
-    readClass: (code, line, column) => readVueClass(code, vueId(line, column)),
+    readClass: (code, line, column, reserved) => readVueClass(code, vueId(line, column), reserved),
     setClass: (code, line, column, classes) =>
       updateVueSFCClass(code, vueId(line, column), classes),
     readStyle: (code, line, column) => readVueStyle(code, vueId(line, column)),
@@ -86,6 +95,7 @@ export const templateWriters: Record<Exclude<SourceSyntax, 'jsx'>, TemplateWrite
   },
   svelte: {
     label: 'Svelte',
+    row: { read: svelteRow, edit: editSvelteRow },
     structurePath: svelteStructurePath,
     repeated: repeatedSvelteElement,
     list: listSvelteElements,
@@ -97,6 +107,7 @@ export const templateWriters: Record<Exclude<SourceSyntax, 'jsx'>, TemplateWrite
   },
   astro: {
     label: 'Astro',
+    row: { read: astroRow, edit: editAstroRow },
     repeated: inAstroExpression,
     structurePath: astroStructurePath,
     list: astroPositions,
@@ -112,8 +123,8 @@ export const templateWriters: Record<Exclude<SourceSyntax, 'jsx'>, TemplateWrite
     structurePath: (code, offset) => htmlSource(code).structurePath(code, offset),
     repeated: () => false,
     list: listAstroElements,
-    readClass: readAstroClassAt,
-    setClass: setAstroClassAt,
+    readClass: (code, line, column) => readAstroClassAt(code, line, column, undefined, true),
+    setClass: (code, line, column, classes) => setAstroClassAt(code, line, column, classes, true),
     readStyle: readAstroStyleAt,
     editStyle: editAstroStyleAt,
     setText: (code, line, column, text) => setAstroTextAt(code, line, column, text, true),
@@ -211,6 +222,8 @@ export function transformTemplateBatch(
       'UNSUPPORTED_OPERATION: Tenaoshi cannot save edits to this file type yet. Edit it in source.',
     );
   const writer = templateWriters[syntax];
+  if (edits.some(({ change }) => change.row !== undefined && change.type !== 'text'))
+    throw new Error('UNSUPPORTED_OPERATION: Review only the text of a keyed row.');
   if (
     edits.some(({ change }) =>
       ['insert', 'delete', 'reorder-sibling', 'reparent'].includes(change.type),
@@ -229,9 +242,9 @@ export function transformTemplateBatch(
     if (checkHTML && !checkHTML(line, column))
       throw new Error('UNSUPPORTED_OPERATION: ' + htmlRepairReason);
     if (change.row !== undefined) {
-      if (syntax !== 'vue' || change.type !== 'text' || !change.row || edits.length !== 1)
-        throw new Error('UNSUPPORTED_OPERATION: Review one keyed Vue row at a time.');
-      code = editVueRow(code, line, column, change.row.key, change.row.text, change.value);
+      if (!writer.row || change.type !== 'text' || !change.row || edits.length !== 1)
+        throw new Error('UNSUPPORTED_OPERATION: Review one keyed row at a time.');
+      code = writer.row.edit(code, line, column, change.row.key, change.row.text, change.value);
       continue;
     }
     if (writer.repeated(source, line, column))

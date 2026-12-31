@@ -8,11 +8,45 @@ import { repo } from './fixtures.mjs';
 
 // The runner links the checkout after installing the frozen app packages.
 // Declare that local dependency for doctor in the disposable app only.
-export function verifySetup({ app, name }) {
+export function verifySetup({ app, name }, verifyPreview = false) {
   const path = join(app, 'package.json');
   const manifest = JSON.parse(readFileSync(path, 'utf8'));
   manifest.devDependencies = { ...manifest.devDependencies, tenaoshi: 'link:' + repo };
   writeFileSync(path, JSON.stringify(manifest));
+  if (verifyPreview) {
+    const config = join(app, name === 'astro' ? 'astro.config.mjs' : 'vite.config.mjs');
+    const original = readFileSync(config, 'utf8');
+    const without = original
+      .replace("import { tenaoshiSourceStamping } from 'tenaoshi/vite-plugin';\n", '')
+      .replace(/tenaoshiSourceStamping\(\)(, )?/, '');
+    assert.ok(!without.includes('tenaoshiSourceStamping'));
+    writeFileSync(config, without);
+    const setup = (...args) =>
+      execFileSync(process.execPath, [join(repo, 'dist/cli.js'), 'setup', ...args], {
+        cwd: app,
+        encoding: 'utf8',
+        timeout: 30000,
+      });
+    const canceled = execFileSync(process.execPath, [join(repo, 'dist/cli.js'), 'init'], {
+      cwd: app,
+      encoding: 'utf8',
+      input: 'n\n',
+      timeout: 30000,
+    });
+    assert.match(canceled, /Canceled. No project files changed/);
+    assert.equal(readFileSync(config, 'utf8'), without);
+    assert.equal(readFileSync(path, 'utf8'), JSON.stringify(manifest));
+    const preview = setup();
+    const hash = preview.match(/--apply ([a-f0-9]{64})/)?.[1];
+    assert.ok(hash, preview);
+    assert.equal(readFileSync(config, 'utf8'), without);
+    assert.equal(setup(), preview);
+    setup('--apply', hash);
+    assert.equal(readFileSync(config, 'utf8'), original);
+    assert.match(setup(), /found the plugin/);
+    assert.equal(readFileSync(config, 'utf8'), original);
+    console.log(name, 'PASS: cancellation, config preview, reviewed setup and idempotence');
+  }
   execFileSync(process.execPath, [join(repo, 'dist/cli.js'), 'doctor'], {
     cwd: app,
     stdio: 'inherit',

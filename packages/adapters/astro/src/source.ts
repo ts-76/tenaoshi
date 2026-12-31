@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { indexSourceLines } from '@tenaoshi/core';
+import { indexSourceLines, inlineJsonRow, createRowWriter, type RowReader } from '@tenaoshi/core';
 import type { ParseResult } from '@astrojs/compiler';
 
 const require = createRequire(import.meta.url);
@@ -115,3 +115,64 @@ export function inAstroExpression(code: string, line: number, column: number) {
   if (!target) unsupported();
   return target.shared;
 }
+
+export function astroStyleBlocks(code: string) {
+  const compiler: typeof import('@astrojs/compiler/sync') = require('@astrojs/compiler/sync');
+  const { ast, diagnostics } = compiler.parse(code, { position: true });
+  if (diagnostics.some((d) => d.severity === 1)) return [];
+  const offset = sourceOffsets(code);
+  const blocks: { start: number; end: number; index: number }[] = [];
+
+  function visit(node: Child, allowed: boolean) {
+    if (!('children' in node)) return;
+    if (node.type !== 'element' || node.name !== 'style') {
+      const nested = allowed && node.type === 'element' && !['template', 'svg'].includes(node.name);
+      for (const child of node.children) visit(child, nested);
+      return;
+    }
+    // Astro omits inline and empty styles, including comment-only blocks.
+    // Reject the file if a generated index might address a different block.
+    const text = node.children[0];
+    if (!allowed || node.children.length !== 1 || text?.type !== 'text') unsupported();
+    const start = offset(text.position?.start.offset);
+    const end = offset(text.position?.end?.offset);
+    const opening = offset(node.position?.start.offset);
+    if (
+      opening < (blocks.at(-1)?.end ?? 0) ||
+      !/^<style(?:\s+lang\s*=\s*(?:"css"|'css'))?\s*>$/.test(code.slice(opening, start)) ||
+      !text.value.replace(/\/\*[\s\S]*?\*\//g, '').trim() ||
+      code.slice(start, end) !== text.value ||
+      !code.startsWith('</style>', end) ||
+      offset(node.position?.end?.offset) !== end + '</style>'.length
+    )
+      unsupported();
+    blocks.push({ start, end, index: blocks.length });
+  }
+
+  for (const node of ast.children) visit(node, true);
+  return blocks;
+}
+
+// Use compiler positions for both elements. Expression end offsets may extend past
+// the actual closing brace, so only read the verified native list's source range.
+export const astroRow: RowReader = (code, line, column, key) => {
+  const offset = indexSourceLines(code).offsetAt(line, column);
+  const { entries } = analyzeAstro(code);
+  if (!entries.some((entry) => entry.start === offset && entry.name === 'li' && entry.shared))
+    return;
+  for (const entry of entries) {
+    const list = entry.path?.at(-1);
+    if (list?.tag !== 'ul' || list.start >= offset || list.end <= offset) continue;
+    const source = code.slice(list.start, list.end);
+    const match =
+      /^<ul>\s*\{(\[.*\])\.map\(row\s*=>\s*(<li data-row-key=\{row\.id\}>\{row\.text\}<\/li>)\)\}\s*<\/ul>$/.exec(
+        source,
+      );
+    if (match && list.start + source.indexOf(match[2]) === offset)
+      return inlineJsonRow(match[1], list.start + source.indexOf('['), key);
+  }
+};
+export const editAstroRow = createRowWriter(
+  astroRow,
+  (code, start, end, text) => code.slice(0, start) + text + code.slice(end),
+);

@@ -16,7 +16,7 @@ function manual(reason: string) {
     ok: false as const,
     message:
       reason +
-      '\nCheck your active Vite config manually. For standalone Vite apps, if absent, add import { tenaoshiSourceStamping } from "tenaoshi/vite-plugin"; and put tenaoshiSourceStamping() first in plugins. Run pnpm exec tenaoshi doctor.',
+      '\nCheck your active Vite config manually. For standalone Vite apps, if absent, add import { tenaoshiSourceStamping } from "tenaoshi/vite-plugin"; and put tenaoshiSourceStamping() first in plugins. For Astro, check vite.plugins in astro.config instead. Run pnpm exec tenaoshi doctor.',
   };
 }
 
@@ -67,7 +67,7 @@ export function planSetup(directory: string, beforeInstall = false) {
       });
     let next = source;
     for (const edit of edits) next = next.slice(0, edit.start) + edit.text + next.slice(edit.start);
-    if (inspectConfig(next, false) !== 'configured')
+    if (inspectConfig(next, !!target.astro, undefined, target.frameworkPlugin) !== 'configured')
       return manual('Cannot verify the proposed plugin registration.');
     const hash = createHash('sha256')
       .update(JSON.stringify([root, file, source, next]))

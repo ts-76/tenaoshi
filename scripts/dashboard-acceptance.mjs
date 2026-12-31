@@ -29,9 +29,17 @@ import {
 import { withServers } from './dashboard/servers.mjs';
 import { verifyDashboard } from './dashboard/verify.mjs';
 
-import { dynamicFixture, checkDynamic } from './dashboard/dynamic.mjs';
+import { checkComponentStyles, componentStylesFixture } from './dashboard/component-styles.mjs';
+import { dynamicClassesFixture, checkDynamicClasses } from './dashboard/dynamic-classes.mjs';
+import { dynamicStylesFixture, checkDynamicStyles } from './dashboard/dynamic-styles.mjs';
+import { rowsFixture, checkRows, dynamicFixture, checkDynamic } from './dashboard/dynamic.mjs';
 import { installPacked, upstreamFixture, checkUpstream } from './dashboard/upstream.mjs';
-import { islandFixture, checkIslands } from './dashboard/islands.mjs';
+import {
+  islandFixture,
+  checkIslands,
+  islandStylesFixture,
+  checkIslandStyles,
+} from './dashboard/islands.mjs';
 import { configureRoutes, checkRoutes } from './dashboard/roots.mjs';
 const engines = { chromium, firefox, webkit };
 const engine = process.env.TENAOSHI_DASHBOARD_BROWSER ?? 'chromium';
@@ -41,10 +49,18 @@ const mode = requested[0]?.startsWith('--') ? requested.shift() : undefined;
 const manual = mode === '--manual';
 const upstream = mode === '--upstream';
 const routes = mode === '--base' || mode === '--layout';
-const dynamic = mode === '--dynamic';
+const scoped = mode === '--scoped';
+const setup = mode === '--setup';
+const dynamic = new Map([
+  ['--island-styles', { fixture: islandStylesFixture, check: checkIslandStyles }],
+  ['--rows', { fixture: rowsFixture, check: checkRows }],
+  ['--dynamic', { fixture: dynamicFixture, check: checkDynamic }],
+  ['--dynamic-classes', { fixture: dynamicClassesFixture, check: checkDynamicClasses }],
+  ['--dynamic-styles', { fixture: dynamicStylesFixture, check: checkDynamicStyles }],
+]).get(mode);
 const modern = mode === '--compat-vite8';
 const compat = modern || mode === '--compat';
-if (mode && !manual && !upstream && !routes && !dynamic && !compat)
+if (mode && !manual && !upstream && !routes && !scoped && !setup && !dynamic && !compat)
   throw new Error('Unknown dashboard mode: ' + mode);
 if (manual && requested.length !== 1) throw new Error('Pass --manual followed by one app.');
 
@@ -52,7 +68,11 @@ function supportedApps() {
   const routed = ['next', 'nuxt', 'sveltekit', 'solidstart'];
   const templates = ['vue', 'svelte', 'solid', 'astro'];
   if (routes) return routed;
-  if (dynamic || upstream) return templates;
+  if (scoped) return ['vue', 'svelte', 'astro'];
+  if (mode === '--island-styles')
+    return ['astro-react', 'astro-vue', 'astro-svelte', 'astro-solid'];
+  if (mode === '--rows') return ['react', 'astro', 'solid'];
+  if (dynamic || setup || upstream) return templates;
   if (compat) return ['react', ...templates, ...routed];
   return Object.keys(setups);
 }
@@ -83,9 +103,11 @@ function variants(app) {
 
 function dashboardCheck(project) {
   if (routes) return checkRoutes;
+  if (mode === '--island-styles') return checkIslandStyles;
   if (project.island) return checkIslands;
   if (upstream) return checkUpstream;
-  if (dynamic) return checkDynamic;
+  if (scoped) return checkComponentStyles;
+  if (dynamic) return dynamic.check;
   return verifyDashboard;
 }
 
@@ -185,9 +207,11 @@ async function runChecks(projects) {
       if (project.island) islandFixture(project);
       if (routes) configureRoutes(project, mode);
       else if (upstream) upstreamFixture(project, root);
-      else if (dynamic) dynamicFixture(project);
-      else if (!project.cli) verifySetup(project);
-      if (!mode && (!project.cli || project.name === 'solidstart')) verifyProduction(project);
+      else if (scoped) componentStylesFixture(project);
+      else if (dynamic) dynamic.fixture(project);
+      else if (!project.cli) verifySetup(project, setup);
+      if ((!mode || setup) && (!project.cli || project.name === 'solidstart'))
+        verifyProduction(project);
       phase = 'server startup';
       await withServers(project, controller.signal, async (url, editor) => {
         phase = 'browser';

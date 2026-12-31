@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { expect } from 'playwright/test';
+import { expectLayerSelection } from './layer-actions.mjs';
+import { trackDocument } from './document.mjs';
+import { verifyRouteStructure } from './route-structure.mjs';
 
 export async function verifyKitRoutes({ page, frame, button, field, original, readSources }) {
   const undo = button('Undo');
   const heading = (id) => frame.locator('#' + id + ' h2');
-  const origin = await heading('home').evaluate(() => performance.timeOrigin);
+  const expectSameDocument = await trackDocument(heading('home'));
   const title = 'Same label';
   const shared = 'src/routes/+layout.svelte';
   const css = 'src/routes/route.css';
@@ -24,9 +27,12 @@ export async function verifyKitRoutes({ page, frame, button, field, original, re
       );
     await checkRevision(contents);
     await h2.click();
+    await expectLayerSelection(page, h2);
     await expect(field).toHaveValue(title);
+    await expect(field).toBeEditable();
     await field.click();
     await field.fill('Edited ' + id);
+    await expect(field).toHaveValue('Edited ' + id);
     await button('Apply text').click();
     const after = contents.replace(title, 'Edited ' + id);
     await expect(h2).toHaveText('Edited ' + id, { timeout: 15000 });
@@ -42,7 +48,7 @@ export async function verifyKitRoutes({ page, frame, button, field, original, re
   async function verifyPage(id, file) {
     const h2 = heading(id);
     await expect(h2).toHaveText(title);
-    assert.equal(await h2.evaluate(() => performance.timeOrigin), origin);
+    await expectSameDocument(h2);
     assert.equal(
       await frame
         .locator('script')
@@ -70,7 +76,12 @@ export async function verifyKitRoutes({ page, frame, button, field, original, re
     console.log('sveltekit PASS: CSS and Undo on', id);
 
     const section = frame.locator('#' + id);
-    await section.click({ position: { x: 240, y: 8 } });
+    // Select the section beside the fixed-width heading, below the route group.
+    const y = await h2.evaluate(
+      (node) =>
+        node.getBoundingClientRect().top - node.parentElement.getBoundingClientRect().top + 8,
+    );
+    await section.click({ position: { x: 240, y } });
     await expect(section).toHaveAttribute('data-tenaoshi-selected');
     await button('Text').click();
     await button('Insert <span> inside <section>').click();
@@ -84,6 +95,8 @@ export async function verifyKitRoutes({ page, frame, button, field, original, re
     await expect(inserted).toHaveCount(0, { timeout: 15000 });
     assert.deepEqual(readSources(), original);
     console.log('sveltekit PASS: structure and Undo on', id);
+    await verifyRouteStructure({ page, parent: section, undo, original, key: file, readSources });
+    await expectSameDocument(h2);
   }
 
   await verifyPage('home', 'src/routes/+page.svelte');
@@ -106,7 +119,7 @@ export async function verifyKitRoutes({ page, frame, button, field, original, re
   await expect(field).toHaveValue(title);
   await heading('shared').evaluate(() => history.back());
   await expect(heading('home')).toBeVisible();
-  assert.equal(await heading('home').evaluate(() => performance.timeOrigin), origin);
+  await expectSameDocument(heading('home'));
   await expect(frame.locator('[data-tenaoshi-selected]')).toHaveCount(0);
   await expect(field).toHaveCount(0);
   assert.deepEqual(readSources(), original);

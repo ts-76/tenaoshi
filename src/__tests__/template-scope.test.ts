@@ -24,6 +24,8 @@ function project(file: string, source: string) {
   });
   const read = (name = file) => readFileSync(join(root, name), 'utf8');
   const add = (name: string, code: string) => writeFileSync(join(root, name), code);
+  if (file === 'List.jsx')
+    add('package.json', JSON.stringify({ dependencies: { 'solid-js': '1.9.21' } }));
   add(file, source);
   function op(
     name: string,
@@ -655,28 +657,49 @@ const rows = '[{"id":"a","text":"First"},{"id":"b","text":"Second"}]';
 const keyed = (data: string) =>
   `<template><ul><li v-for='row in ${data}' :key="row.id" :data-row-key="row.id">{{ row.text }}</li></ul></template>`;
 const rowChange = { type: 'text', row: { key: 'b', text: 'Second' }, value: 'Edited' } as const;
-test('a keyed Vue row needs review, an unchanged source and a matching literal', async () => {
-  const source = keyed(rows);
-  const f = project('List.vue', source);
-  const op = f.op('List.vue', '<li', rowChange);
-  const caps = f.service.inspectStyleSources('List.vue', op, undefined, 'b').capabilities!;
-  expect(caps.row).toEqual(rowChange.row);
-  expect(caps.blocked.delete).toBeTruthy();
-  expect((await f.service.execute('direct', [op])).success).toBe(false);
-  const draft = f.service.beginStaged();
-  f.service.captureStaged(draft, [op]);
-  const { reviewed } = f.service.reviewStaged(draft, [op]);
-  expect(reviewed).toBeDefined();
-  f.add('List.vue', source + '\n');
-  expect((await f.service.execute('stale', [op], reviewed)).success).toBe(false);
-  expect(f.read()).toBe(source + '\n');
-  expect(f.history.getState().stack).toHaveLength(0);
-  f.add('List.vue', source);
-  expect((await f.service.execute('approved', [op], reviewed)).success).toBe(true);
-  expect(f.read()).toBe(source.replace('Second', 'Edited'));
-  expect((await f.service.restoreHistory('undo', f.history, 'undo')).success).toBe(true);
-  expect(f.read()).toBe(source);
-});
+const each = (data: string) =>
+  `<ul>{#each ${data} as row (row.id)}<li data-row-key={row.id}>{row.text}</li>{/each}</ul>`;
+const mapped = [
+  [
+    'List.tsx',
+    `export default function List() {return <ul>{${rows}.map(row => <li key={row.id} data-row-key={row.id}>{row.text}</li>)}</ul>}`,
+  ],
+  [
+    'List.jsx',
+    `/** @jsxImportSource solid-js */
+import {For} from 'solid-js';export default function List() {return <ul><For each={${rows}}>{row => <li data-row-key={row.id}>{row.text}</li>}</For></ul>}`,
+  ],
+  ['List.astro', `<ul>{${rows}.map(row => <li data-row-key={row.id}>{row.text}</li>)}</ul>`],
+];
+test.each([
+  ...mapped,
+  ['List.vue', keyed(rows)],
+  ['List.svelte', each(rows)],
+  ['List.svelte', each(rows).replace('First', '🍀').replace('<li', '\n  <li')],
+])(
+  '%s requires review, an unchanged source and a matching literal for one keyed row',
+  async (file, source) => {
+    const f = project(file, source);
+    const op = f.op(file, '<li', rowChange);
+    const caps = f.service.inspectStyleSources(file, op, undefined, 'b').capabilities!;
+    expect(caps.row).toEqual(rowChange.row);
+    expect(caps.blocked.delete).toBeTruthy();
+    expect((await f.service.execute('direct', [op])).success).toBe(false);
+    const draft = f.service.beginStaged();
+    f.service.captureStaged(draft, [op]);
+    const { reviewed } = f.service.reviewStaged(draft, [op]);
+    expect(reviewed).toBeDefined();
+    f.add(file, source + '\n');
+    expect((await f.service.execute('stale', [op], reviewed)).success).toBe(false);
+    expect(f.read()).toBe(source + '\n');
+    expect(f.history.getState().stack).toHaveLength(0);
+    f.add(file, source);
+    expect((await f.service.execute('approved', [op], reviewed)).success).toBe(true);
+    expect(f.read()).toBe(source.replace('Second', 'Edited'));
+    expect((await f.service.restoreHistory('undo', f.history, 'undo')).success).toBe(true);
+    expect(f.read()).toBe(source);
+  },
+);
 test.each([
   keyed(rows.replace('"a"', '"b"')),
   keyed('rows'),
@@ -691,3 +714,75 @@ test.each([
   expect(f.read()).toBe(source);
   expect(f.history.getState().stack).toHaveLength(0);
 });
+
+test.each([
+  each(rows.replace('"a"', '"b"')),
+  each(rows.replace('"a"', '""')),
+  each('rows'),
+  each(rows.replace('"Second"', 'getText()')),
+  each(rows).replace(' (row.id)', ''),
+  each(rows).replace('(row.id)', '(row.text)'),
+  each(rows).replace('{row.id}', '{row.other}'),
+  each(rows).replace('{row.text}', '{row.text + suffix}'),
+  each(rows).replace('<li', '<li {...attrs}'),
+  each(rows).replace('{/each}', '<li>Extra</li>{/each}'),
+  each(rows).replace('Second', 'Other'),
+  '{#if visible}' + each(rows) + '{/if}',
+  '{#each groups as group}' + each(rows) + '{/each}',
+])('refuses an unproven Svelte row in %s', async (source) => {
+  const f = project('List.svelte', source);
+  const op = f.op('List.svelte', '<li', rowChange);
+  expect((await f.service.preview([op])).success).toBe(false);
+  expect(f.read()).toBe(source);
+  expect(f.history.getState().stack).toHaveLength(0);
+});
+
+test.each(mapped)('%s refuses ambiguous data, unmatched keys and deletion', async (file, code) => {
+  for (const source of [
+    code.replace('"a"', '"b"'),
+    code.replace('"a"', '""'),
+    code.replace(rows, 'external'),
+    code.replace('"Second"', 'getText()'),
+    code.replace('row.text}', 'row.text + suffix}'),
+    code.replace('data-row-key={row.id}', 'data-row-key={index}'),
+    ...(file.endsWith('jsx')
+      ? [code.replace("from 'solid-js'", "from './other'"), code.replace('List()', 'List(For)')]
+      : []),
+    ...(file.endsWith('tsx') ? [code.replace('key={row.id}', 'key={index}')] : []),
+  ]) {
+    const f = project(file, source);
+    const op = f.op(file, '<li', rowChange);
+    expect(
+      f.service.inspectStyleSources(file, op, undefined, 'b').capabilities?.row,
+    ).toBeUndefined();
+    expect((await f.service.preview([op])).success).toBe(false);
+    expect(f.read()).toBe(source);
+    expect(f.history.getState().stack).toHaveLength(0);
+  }
+  const f = project(file, code);
+  for (const change of [
+    { type: 'delete' },
+    { type: 'delete', row: rowChange.row },
+    { ...rowChange, row: { key: 'a', text: 'Second' } },
+  ] as const) {
+    const op = f.op(file, '<li', change);
+    expect((await f.service.preview([op])).success).toBe(false);
+    expect((await f.service.execute('reject', [op])).success).toBe(false);
+  }
+  expect(f.read()).toBe(code);
+  expect(f.history.getState().stack).toHaveLength(0);
+});
+
+test.each(['List.js', 'List.ts'])(
+  '%s does not offer or preview an unsavable keyed edit',
+  async (file) => {
+    const source = mapped[0][1];
+    const f = project(file, source);
+    const op = f.op(file, '<li', rowChange);
+    expect
+      .soft(f.service.inspectStyleSources(file, op, undefined, 'b').capabilities?.row)
+      .toBeUndefined();
+    expect((await f.service.preview([op])).success).toBe(false);
+    expect(f.read()).toBe(source);
+  },
+);

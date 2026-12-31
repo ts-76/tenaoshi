@@ -3,5 +3,8 @@ import '../details.css';
 </script>
 
 <template>
-  <main><h1>Details</h1></main>
+  <main>
+    <div class="route-group"><span>Studio</span></div>
+    <h1>Details</h1>
+  </main>
 </template>

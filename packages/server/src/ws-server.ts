@@ -1202,6 +1202,7 @@ export class TenaoshiServer {
                       ? this.mutations.inspectCssRule(message.file, {
                           selector: message.selector,
                           media: message.media,
+                          componentStyle: message.componentStyle,
                         })
                       : message.type === 'inspect-tailwind-motion'
                         ? this.mutations.inspectTailwindMotion(message.file)

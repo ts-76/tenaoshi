@@ -556,6 +556,59 @@ function connect(
 
 afterEach(() => vi.unstubAllGlobals());
 
+test('rechecks a dropped style read only after confirming the same preview document', async () => {
+  const f = connect();
+  try {
+    const read = f.editor.styleRules('a');
+    const first = f.posted.at(-1)!;
+    f.editor.verifyPreview();
+    const probe = f.posted.at(-1)!;
+    const stale = {
+      type: 'tenaoshi:inspector-rules-result',
+      requestId: first.requestId,
+      rules: [],
+    };
+    f.preview(stale);
+    f.preview({ type: 'tenaoshi:preview-probed', challenge: 'wrong' });
+    expect(f.posted.at(-1)).toBe(probe);
+    f.preview({ type: 'tenaoshi:preview-probed', challenge: probe.challenge });
+    const next = f.posted.at(-1)!;
+    expect(next).toMatchObject({ type: 'tenaoshi:inspector-rules', instanceId: 'a' });
+    expect(next.requestId).not.toBe(first.requestId);
+    f.preview(stale);
+    f.preview({ ...stale, requestId: next.requestId, rules: [css.rule] });
+    expect((await read).rules).toEqual([css.rule]);
+  } finally {
+    f.stop();
+  }
+});
+
+test.each(['aborted', 'replaced'])('never retries a style read when %s', async (reason) => {
+  const f = connect();
+  try {
+    const controller = new AbortController();
+    const read = f.editor.styleRules('a', controller.signal);
+    const first = f.posted.at(-1)!;
+    f.editor.verifyPreview();
+    const probe = f.posted.at(-1)!;
+    f.preview({
+      type: 'tenaoshi:inspector-rules-result',
+      requestId: first.requestId,
+      rules: [css.rule],
+    });
+    if (reason === 'aborted') controller.abort();
+    f.preview({
+      type: 'tenaoshi:preview-probed',
+      challenge: probe.challenge,
+      ...(reason === 'replaced' && { documentId: 'new-document' }),
+    });
+    await expect(read).rejects.toThrow(reason === 'aborted' ? /canceled/ : /could not read/);
+    expect(f.posted.filter((m) => m.type === 'tenaoshi:inspector-rules')).toEqual([first]);
+  } finally {
+    f.stop();
+  }
+});
+
 test('reads stamped style sources, then sends per-property edits and keeps coupled edits on the first property', async () => {
   const f = connect();
   try {
@@ -2546,3 +2599,72 @@ test('auto uses the last active important rule and respects an empty live priori
   const context = routing({ rules: [first, last, inactive, cleared] });
   expect(resolveStyleDestination(context, 'width')).toEqual({ kind: 'css', destination: last });
 });
+
+test.each([
+  ['vue', 'vue&type=style&index=0&scoped=ac53&lang.css', '.card[data-v-ac53]'],
+  ['svelte', 'svelte&type=style&lang.css', '.card.s-AB-de'],
+  ['astro', 'astro&type=style&index=0&lang.css', '.card[data-astro-cid-ab12]'],
+])(
+  'Auto follows the cascade across external and compiled %s rules',
+  async (ext, query, selector) => {
+    const file = '/src/Card.' + ext;
+    const componentId = file + '?' + query;
+    const inspected: StyleSources = {
+      ...sources,
+      tailwind: { ...sources.tailwind, available: false },
+      stylex: [],
+      staticClasses: ['card'],
+      componentStyle: { file, line: 1, column: 1, tag: 'h1' },
+    };
+    const [local] = authoredCssRules(
+      [{ file, componentId, selector, media: null }],
+      inspected,
+      800,
+    );
+    const component = {
+      rule: local.rule,
+      source: {
+        file,
+        declarations: { width: '120px' },
+        digest: 'before',
+        componentStyle: local.rule.componentStyle,
+      },
+    };
+    const external = {
+      ...css,
+      rule: { ...css.rule, selector: '#app .card' },
+      source: { ...css.source, declarations: { width: '220px' } },
+    };
+    const context = routing({ sources: inspected, rules: [external, component] });
+    const row = {
+      property: 'width',
+      media: null,
+      value: '120px',
+      important: false,
+      conditions: [],
+      file: componentId,
+      selector,
+    };
+    const other = { ...row, ...external.rule, value: '220px' };
+    const winner = async (rows: (typeof row)[]) => {
+      const read = vi.fn(async () => ({ rows, incomplete: false }));
+      const mixedRoutes = await mixedStyleRoutes(context, {}, read, ['width', 'height']);
+      expect(read).toHaveBeenCalledTimes(1);
+      return resolveStyleDestination({ ...context, mixedRoutes }, 'width');
+    };
+    expect(await winner([other, row])).toMatchObject({ kind: 'css', destination: external });
+    expect(await winner([other, { ...row, important: true }])).toMatchObject({
+      kind: 'css',
+      destination: component,
+    });
+    for (const invalid of [
+      { file },
+      { file: componentId + 'x' },
+      { selector: '.other' },
+      { readOnly: true },
+      { uncertain: true },
+    ]) {
+      expect(await winner([{ ...row, ...invalid }])).toBeUndefined();
+    }
+  },
+);

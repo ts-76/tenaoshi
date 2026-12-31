@@ -8,9 +8,12 @@ export {
   readAstroClassAt,
   setAstroClassAt,
   setAstroStyleAt,
+  astroStyleBinding,
   readAstroStyleAt,
   editAstroStyleAt,
   setAstroTextAt,
 } from './template.js';
 
 export { analyzeAstro, astroStructurePath, astroPositions, inAstroExpression } from './source.js';
+
+export { astroStyleBlocks, astroRow, editAstroRow } from './source.js';

@@ -113,6 +113,17 @@ export function componentScope(options: ScopeOption[], choice?: string) {
 
 export const ruleKey = (rule: InspectorRule) =>
   JSON.stringify([rule.file, rule.selector, rule.media]);
+// Declaration traces retain the Vite query and scoped selector from CSSOM.
+// Neither the authored class nor the component file alone identifies a block.
+export function matchesTraceRule(rule: InspectorRule, row: InspectorRule) {
+  if (!rule.componentStyle) return ruleKey(rule) === ruleKey(row);
+  return (
+    rule.componentId === row.file &&
+    rule.compiled?.selector === row.selector &&
+    rule.compiled.media === row.media
+  );
+}
+
 export const stylexKey = (source: StylexStyleSource) =>
   JSON.stringify(['stylex', source.variable, source.key]);
 
@@ -317,7 +328,13 @@ const shorthands: Record<string, string[]> = {
 export const newRuleKey = (file: string) => JSON.stringify(['new-rule', file]);
 const isModule = (file: string) => /\.module\.(css|scss)$/i.test(file);
 
+function classAppendRestriction(context: DestinationContext) {
+  const capabilities = context.sources?.capabilities;
+  return capabilities?.canAppendToExpression ? undefined : capabilities?.blocked.class;
+}
+
 function newRuleFiles(context: DestinationContext) {
+  if (classAppendRestriction(context)) return { candidates: [], global: undefined };
   const imports = context.sources?.stylesheets ?? [];
   const matched = [
     ...new Set(
@@ -380,6 +397,8 @@ export function unresolvedDestination(context: DestinationContext, property?: st
   if (context.preferred === 'auto' && property && context.mixedRoutes?.has(property))
     return mixedStyleReason;
   if (context.preferred !== 'auto') return 'Choose an available editing source.';
+  const reason = classAppendRestriction(context);
+  if (reason) return reason;
   return newRuleOptions(context).length
     ? 'Choose a stylesheet for the new class.'
     : "Import a stylesheet to edit this layer's styles.";
@@ -735,6 +754,11 @@ export function destinationReadOnly(
   if (!destination) return 'Choose an available editing source.';
   if (destination.kind === 'css') {
     const { rule, source } = destination.destination;
+    if (
+      source.componentStyle &&
+      !Object.hasOwn(source.declarations, destination.declaration ?? camelToKebab(property))
+    )
+      return 'Choose a property already declared in this component style.';
     if (state && destination.appliedState !== state && !targetsState(rule.selector, state))
       return 'No authored :' + state + ' rule is available for this source.';
     if (!state && selectorStates(rule.selector).length)
@@ -759,6 +783,56 @@ function sameFile(left: string, right: string) {
   const a = left.replaceAll('\\', '/'),
     b = right.replaceAll('\\', '/');
   return a === b || a.endsWith('/' + b) || b.endsWith('/' + a);
+}
+
+// Map only the single scoped selector forms emitted by the dashboard's
+// Vite integrations. An unrelated sheet with the same class is not a match.
+function componentRule(rule: InspectorRule, sources?: StyleSources): InspectorRule | undefined {
+  const origin = sources?.componentStyle;
+  if (
+    !sources ||
+    !origin ||
+    !rule.componentId ||
+    rule.media !== null ||
+    rule.container ||
+    rule.file !== origin.file.replaceAll('\\', '/') ||
+    !rule.componentId.startsWith(rule.file + '?')
+  )
+    return;
+  const query = rule.componentId.slice(rule.file.length + 1);
+  const vue = /^vue&type=style&index=(\d+)&scoped=([a-f0-9]+)&lang\.css$/.exec(query);
+  const astro = /^astro&type=style&index=(\d+)&lang\.css$/.exec(query);
+  let selector;
+  let index = 0;
+  if (rule.file.endsWith('.vue') && vue) {
+    const scope = '[data-v-' + vue[2] + ']';
+    if (!rule.selector.endsWith(scope)) return;
+    selector = rule.selector.slice(0, -scope.length);
+    index = Number(vue[1]);
+  } else if (rule.file.endsWith('.svelte') && query === 'svelte&type=style&lang.css') {
+    selector = rule.selector.match(/^(.+)\.s-[\w-]+$/)?.[1];
+  } else if (rule.file.endsWith('.astro') && astro) {
+    selector = rule.selector.match(/^(.+)\[data-astro-cid-[\w-]+\]$/)?.[1];
+    index = Number(astro[1]);
+  }
+  if (
+    !selector ||
+    !/^(?:[a-z][\w-]*|\.[A-Za-z_][\w-]*)$/.test(selector) ||
+    (selector !== origin.tag && !sources.staticClasses?.some((name) => selector === '.' + name))
+  )
+    return;
+  return {
+    ...rule,
+    selector,
+    compiled: { file: rule.file, selector: rule.selector, media: null },
+    componentStyle: {
+      file: origin.file,
+      index,
+      line: origin.line,
+      column: origin.column,
+      expectedDigest: sources.digest,
+    },
+  };
 }
 
 /** Expose authored module targets while retaining unmatched compiled rules for cascade checks. */
@@ -812,6 +886,11 @@ export function authoredCssRules(
     if (rule.generated || isGeneratedStylesheet(rule.file)) continue;
     if (rule.cascadeOnly) {
       result.push({ rule, cascadeOnly: true });
+      continue;
+    }
+    if (rule.componentId) {
+      const mapped = componentRule(rule, sources);
+      result.push(mapped ? { rule: mapped } : { rule, cascadeOnly: true });
       continue;
     }
     if (!isModule(rule.file)) {

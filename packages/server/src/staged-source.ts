@@ -121,6 +121,8 @@ function jsxTarget(
   // Spreads can change the effective value without changing the explicit attribute.
   if ([...oldAttrs, ...newAttrs].some((attr) => t.isJSXSpreadAttribute(attr))) return 'unmatched';
   if (op.change.type !== 'text') {
+    // A Solid classList can change which literal tokens are safe to edit.
+    if (attribute(oldAttrs, 'classList') || attribute(newAttrs, 'classList')) return 'unmatched';
     const oldAttr = attribute(oldAttrs, 'className');
     const newAttr = attribute(newAttrs, 'className');
     if ((oldAttr && raw(before, oldAttr)) !== (newAttr && raw(current, newAttr))) return 'overlap';

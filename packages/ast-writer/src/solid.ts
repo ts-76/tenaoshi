@@ -1,3 +1,4 @@
+import { classBindingKeys, independentClassTokens } from '@tenaoshi/core';
 import * as t from '@babel/types';
 import type { NodePath } from '@babel/traverse';
 
@@ -19,18 +20,52 @@ export function solidOwnText(opening: t.JSXOpeningElement) {
   );
 }
 
-export function solidStaticClass(opening: t.JSXOpeningElement) {
-  let found = false;
+export function solidStyleBinding(code: string, opening: t.JSXOpeningElement) {
+  if (opening.attributes.length !== 2) return;
+  let binding: string | undefined;
+  for (const attr of opening.attributes) {
+    if (!t.isJSXAttribute(attr) || !t.isJSXIdentifier(attr.name)) return;
+    if (attr.name.name === 'class' && t.isStringLiteral(attr.value)) continue;
+    if (
+      attr.name.name !== 'style' ||
+      binding !== undefined ||
+      !t.isJSXExpressionContainer(attr.value)
+    )
+      return;
+    binding = code.slice(attr.value.expression.start!, attr.value.expression.end!);
+  }
+  return binding;
+}
+
+export function solidStaticClass(
+  opening: t.JSXOpeningElement,
+  allowClassList = false,
+  reserved?: Set<string>,
+) {
+  let literal: string | undefined;
+  let hasClassList = false;
   for (const attribute of opening.attributes) {
     if (t.isJSXSpreadAttribute(attribute)) return false;
     if (!t.isJSXIdentifier(attribute.name)) continue;
-    if (['classList', 'className'].includes(attribute.name.name)) return false;
-    if (attribute.name.name === 'style' && !t.isStringLiteral(attribute.value)) return false;
-    if (attribute.name.name !== 'class') continue;
+    const { name } = attribute.name;
+    if (name === 'className') return false;
+    if (name === 'style' && !t.isStringLiteral(attribute.value)) return false;
     const value = attribute.value;
-    if (found || !t.isStringLiteral(t.isJSXExpressionContainer(value) ? value.expression : value))
-      return false;
-    found = true;
+    if (name === 'classList') {
+      // A later class assignment could replace the tokens managed by Solid.
+      if (
+        !allowClassList ||
+        hasClassList ||
+        !t.isJSXExpressionContainer(value) ||
+        !independentClassTokens(literal, classBindingKeys(value.expression), reserved)
+      )
+        return false;
+      hasClassList = true;
+    }
+    if (name !== 'class') continue;
+    const text = t.isJSXExpressionContainer(value) ? value.expression : value;
+    if (literal !== undefined || !t.isStringLiteral(text)) return false;
+    literal = text.value;
   }
   return true;
 }

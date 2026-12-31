@@ -4,7 +4,14 @@
  * of their opening tag in the parsed template, never by a text search.
  */
 import { createRequire } from 'node:module';
-import { formattingWhitespace, indexSourceLines, mergeInlineStyle } from '@tenaoshi/core';
+import {
+  independentClassTokens,
+  createRowWriter,
+  inlineJsonRow,
+  formattingWhitespace,
+  indexSourceLines,
+  mergeInlineStyle,
+} from '@tenaoshi/core';
 
 const require = createRequire(import.meta.url);
 
@@ -98,6 +105,87 @@ function replace(code: string, start: number, end: number, text: string): string
   return result;
 }
 
+function rowMember(
+  expression: import('svelte/compiler').AST.ExpressionTag['expression'],
+  name: string,
+) {
+  return (
+    expression.type === 'MemberExpression' &&
+    !expression.computed &&
+    !expression.optional &&
+    expression.object.type === 'Identifier' &&
+    expression.object.name === 'row' &&
+    expression.property.type === 'Identifier' &&
+    expression.property.name === name
+  );
+}
+
+// Only a single keyed leaf under static native ancestors has an unambiguous
+// correspondence with this inline array. Never follow variables or run expressions.
+export function svelteRow(code: string, line: number, column: number, key: string) {
+  const offset = indexSourceLines(code).offsetAt(line, column);
+  let { nodes } = parseTemplate(code).fragment;
+  while (true) {
+    const node = nodes.find((child) => child.start <= offset && offset < child.end);
+    if (node?.type === 'RegularElement') {
+      if (
+        node.attributes.some(
+          (attr) =>
+            attr.type !== 'Attribute' ||
+            attr.name === 'slot' ||
+            attr.name === 'data-source' ||
+            !Array.isArray(attr.value) ||
+            attr.value.some((part) => part.type !== 'Text'),
+        )
+      )
+        return;
+      nodes = node.fragment.nodes;
+      continue;
+    }
+    if (
+      node?.type !== 'EachBlock' ||
+      node.expression.type !== 'ArrayExpression' ||
+      node.context?.type !== 'Identifier' ||
+      node.context.name !== 'row' ||
+      !node.key ||
+      !rowMember(node.key, 'id') ||
+      node.index ||
+      node.fallback
+    )
+      return;
+    const items = node.body.nodes.filter((item) => item.type !== 'Text' || item.data.trim());
+    const item = items[0];
+    if (
+      items.length !== 1 ||
+      item?.type !== 'RegularElement' ||
+      item.start !== offset ||
+      !['li', 'span', 'p'].includes(item.name) ||
+      item.attributes.length !== 1 ||
+      item.fragment.nodes.length !== 1
+    )
+      return;
+    const attr = item.attributes[0];
+    const text = item.fragment.nodes[0];
+    if (
+      attr.type !== 'Attribute' ||
+      attr.name !== 'data-row-key' ||
+      attr.value === true ||
+      Array.isArray(attr.value) ||
+      !rowMember(attr.value.expression, 'id') ||
+      text.type !== 'ExpressionTag' ||
+      !rowMember(text.expression, 'text')
+    )
+      return;
+    // Svelte supplies offsets on ESTree expressions, which the base types omit.
+    if (!('start' in node.expression) || !('end' in node.expression)) return;
+    const { start, end } = node.expression;
+    if (typeof start !== 'number' || typeof end !== 'number') return;
+    return inlineJsonRow(code.slice(start, end), start, key);
+  }
+}
+
+export const editSvelteRow = createRowWriter(svelteRow, replace);
+
 /** The literal value of a static attribute; throws when the attribute is dynamic or ambiguous. */
 function staticAttribute(node: any, name: string): { attribute: any; value: string } | null {
   if (node.attributes.some((item: any) => item.type === 'SpreadAttribute')) {
@@ -139,21 +227,11 @@ function setAttribute(
   const current = staticAttribute(node, name);
   const previous = current?.value ?? '';
   const value = next(previous);
-  if (value === previous) return code;
   if (name === 'class') {
-    // A directive can remove its token even when the literal class contains it.
-    const before = new Set(previous.split(/\s+/));
-    const after = new Set(value?.split(/\s+/));
-    if (
-      node.attributes.some(
-        (item: any) =>
-          item.type === 'ClassDirective' && before.has(item.name) !== after.has(item.name),
-      )
-    )
-      throw new Error(
-        'UNSUPPORTED_OPERATION: Preserve the dynamic Svelte class directive in source.',
-      );
+    checkClassDirectives(node, previous);
+    if (value !== previous) checkClassDirectives(node, value ?? '');
   }
+  if (value === previous) return code;
   if (value === null)
     return current
       ? replace(
@@ -175,10 +253,32 @@ export function listSvelteElements(code: string): { line: number; column: number
   return elements(code).map((node) => positionAt(node.start));
 }
 
+function checkClassDirectives(
+  node: import('svelte/compiler').AST.RegularElement,
+  literal: string,
+  reserved?: Set<string>,
+) {
+  const keys = node.attributes.flatMap((item) =>
+    item.type === 'ClassDirective' ? [item.name] : [],
+  );
+  if (keys.length && !independentClassTokens(literal, keys, reserved))
+    throw new Error(
+      'UNSUPPORTED_OPERATION: Preserve the dynamic Svelte class directive in source.',
+    );
+}
+
 /** The static class of the element at line:column, or null when no such element exists. */
-export function readSvelteClassAt(code: string, line: number, column: number): string | null {
+export function readSvelteClassAt(
+  code: string,
+  line: number,
+  column: number,
+  reserved?: Set<string>,
+): string | null {
   const node = target(code, line, column);
-  return node ? (staticAttribute(node, 'class')?.value ?? '') : null;
+  if (!node) return null;
+  const literal = staticAttribute(node, 'class')?.value ?? '';
+  checkClassDirectives(node, literal, reserved);
+  return literal;
 }
 
 export function setSvelteClassAt(
@@ -188,6 +288,25 @@ export function setSvelteClassAt(
   classes: string,
 ): string {
   return setAttribute(code, line, column, 'class', () => classes);
+}
+
+export function svelteStyleBinding(code: string, line: number, column: number): string | undefined {
+  const node = target(code, line, column);
+  if (!node) return;
+  let binding: string | undefined;
+  for (const attr of node.attributes) {
+    if (attr.type === 'Attribute' && attr.name === 'class') continue;
+    if (
+      binding !== undefined ||
+      attr.type !== 'StyleDirective' ||
+      attr.name !== 'color' ||
+      attr.modifiers.length ||
+      attr.value.type !== 'ExpressionTag'
+    )
+      return;
+    binding = '{color:' + code.slice(attr.value.start, attr.value.end).slice(1, -1) + '}';
+  }
+  return binding;
 }
 
 export function readSvelteStyleAt(code: string, line: number, column: number): string | null {
@@ -241,4 +360,15 @@ export function setSvelteTextAt(
     after: index < nodes.length - 1,
   });
   return replace(code, literals[0].start, literals[0].end, lead + escape(text) + trail);
+}
+
+export function svelteStyleBlocks(code: string) {
+  const { css } = parseTemplate(code);
+  if (!css) return [];
+  const { start, end, styles } = css.content;
+  if (!/^<style(?:\s+lang\s*=\s*(?:"css"|'css'))?\s*>$/.test(code.slice(css.start, start)))
+    return [];
+  if (!styles.trim() || code.slice(start, end) !== styles || !code.startsWith('</style>', end))
+    return [];
+  return [{ start, end, index: 0 }];
 }

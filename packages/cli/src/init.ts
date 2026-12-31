@@ -73,13 +73,13 @@ export async function init(directory: string, version: string) {
     const app = selected.directory;
     const label = framework(selected)!;
     print(`${relative(root.directory, app) || '.'} · ${label} · ${manager}`);
-    const plan = label === 'Vite' ? planSetup(app, true) : undefined;
+    const plan = label !== 'Next.js' ? planSetup(app, true) : undefined;
     const setupChange = plan && 'change' in plan ? plan.change : undefined;
     const configFile = setupChange && readInitFile(setupChange.path);
     if (configFile && setupChange && !configFile.bytes.equals(Buffer.from(setupChange.source)))
-      throw new Error('The Vite config changed while preparing the setup. Run init again.');
+      throw new Error('The project config changed while preparing the setup. Run init again.');
     if (plan) print(plan.message);
-    if (!plan?.ok || label !== 'Vite')
+    if (!plan?.ok)
       print(
         'Review the framework setup instructions: ' +
           manual +
@@ -122,6 +122,11 @@ export async function init(directory: string, version: string) {
           : [];
       const verify = () => {
         controller.signal.throwIfAborted();
+        if (setupChange) {
+          const latest = planSetup(app, true);
+          if (!('change' in latest) || latest.change?.hash !== setupChange.hash)
+            throw new Error('The active config changed after review. Run init again.');
+        }
         for (const file of sourceInputs)
           if (!unchangedInitFile(file)) throw new Error('Project file changed: ' + file.path);
       };

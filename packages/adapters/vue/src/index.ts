@@ -1,7 +1,14 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import { createRequire } from 'node:module';
 import type { parse as parseSFC } from '@vue/compiler-sfc';
-import { formattingWhitespace, mergeInlineStyle } from '@tenaoshi/core';
+import {
+  classBindingKeys,
+  independentClassTokens,
+  createRowWriter,
+  formattingWhitespace,
+  inlineJsonRow,
+  mergeInlineStyle,
+} from '@tenaoshi/core';
 
 const require = createRequire(import.meta.url);
 
@@ -97,17 +104,31 @@ function replace(code: string, start: number, end: number, text: string) {
     throw new Error('INVALID_OUTPUT: The edit produced an invalid SFC.');
   return result;
 }
-function staticAttribute(node: any, name: string) {
-  if (
-    node.props.some(
-      (p: any) =>
-        p.type === 7 && p.name === 'bind' && (!p.arg || !p.arg.isStatic || p.arg.content === name),
-    )
-  )
-    throw new Error('UNSUPPORTED_OPERATION: Preserve the dynamic Vue binding in source.');
+function staticAttribute(node: any, name: string, reserved?: Set<string>, next?: string) {
   const attrs = node.props.filter((p: any) => p.type === 6 && p.name === name);
   if (attrs.length > 1)
     throw new Error('UNSUPPORTED_OPERATION: Duplicate attributes are ambiguous.');
+  const bindings = node.props.filter(
+    (p: any) => p.type === 7 && p.name === 'bind' && (!p.arg?.isStatic || p.arg.content === name),
+  );
+  if (bindings.length) {
+    const binding = bindings[0];
+    const keys =
+      name === 'class' &&
+      node.tagType === 0 &&
+      bindings.length === 1 &&
+      binding.arg?.isStatic &&
+      binding.arg.content === 'class' &&
+      binding.modifiers.length === 0 &&
+      binding.exp?.type === 4
+        ? classBindingKeys(binding.exp.content)
+        : undefined;
+    if (
+      !independentClassTokens(attrs[0]?.value?.content, keys, reserved) ||
+      (next !== undefined && !independentClassTokens(next, keys))
+    )
+      throw new Error('UNSUPPORTED_OPERATION: Preserve the dynamic Vue binding in source.');
+  }
   return attrs[0];
 }
 function attribute(
@@ -122,6 +143,7 @@ function attribute(
   const previous = attr?.value?.content ?? '';
   const next = edit(previous);
   if (next === previous) return code;
+  if (name === 'class' && next !== null) staticAttribute(node, name, undefined, next);
   if (next === null)
     return attr
       ? replace(
@@ -148,6 +170,28 @@ export function updateVueSFCStyle(
 ): string {
   return attribute(code, id, 'style', (current) => mergeInlineStyle(current, styles));
 }
+export function vueStyleBinding(code: string, line: number, column: number): string | undefined {
+  const node = target(code, `vue:${line}:${column}`);
+  if (!node || node.tagType !== 0) return;
+  let binding: string | undefined;
+  for (const prop of node.props) {
+    if (prop.type === 6 && prop.name === 'class') continue;
+    if (
+      binding !== undefined ||
+      prop.type !== 7 ||
+      prop.name !== 'bind' ||
+      !prop.arg?.isStatic ||
+      prop.arg.content !== 'style' ||
+      prop.modifiers.length ||
+      prop.exp?.type !== 4 ||
+      prop.exp.loc.source !== prop.exp.content
+    )
+      return;
+    binding = prop.exp.content;
+  }
+  return binding;
+}
+
 export function readVueStyle(code: string, id: string): string | null {
   const node = target(code, id);
   return node ? (staticAttribute(node, 'style')?.value?.content ?? '') : null;
@@ -192,10 +236,10 @@ export function updateVueSFCText(
 }
 
 /** The static class of the node at `id`, or null when no such node exists. */
-export function readVueClass(code: string, id: string): string | null {
+export function readVueClass(code: string, id: string, reserved?: Set<string>): string | null {
   const node = target(code, id);
   if (node === null) return null;
-  return node.props.find((p: any) => p.type === 6 && p.name === 'class')?.value?.content ?? '';
+  return staticAttribute(node, 'class', reserved)?.value?.content ?? '';
 }
 
 /** Every template element in document order, with the one-based position of its opening tag. */
@@ -266,64 +310,34 @@ export function vueRow(code: string, line: number, column: number, key: string) 
     )
       return;
     const prefix = /^row\s+in\s+/.exec(array.source)?.[0];
-    if (!prefix || array.source.length > 32768 || /[<>&']/.test(array.source)) return;
-    const raw = array.source.slice(prefix.length);
-    // Require canonical JSON so duplicate fields and computed keys cannot
-    // disappear during parsing. The offset comes from the serialized prefix.
-    let rows;
-    try {
-      rows = JSON.parse(raw);
-    } catch {
-      return;
-    }
-    if (!Array.isArray(rows) || JSON.stringify(rows) !== raw) return;
-    const seen = new Set<string>();
-    let result;
-    let offset = array.start.offset + prefix.length + 1;
-    for (const item of rows) {
-      if (
-        !item ||
-        Object.keys(item).join() !== 'id,text' ||
-        typeof item.id !== 'string' ||
-        !/^[A-Za-z0-9_-]{1,64}$/.test(item.id) ||
-        seen.has(item.id) ||
-        typeof item.text !== 'string' ||
-        !item.text ||
-        item.text.trim() !== item.text
-      )
-        return;
-      seen.add(item.id);
-      const serialized = JSON.stringify(item);
-      if (item.id === key) {
-        const end = offset + serialized.length - 1;
-        result = { text: item.text, start: end - JSON.stringify(item.text).length, end };
-      }
-      offset += serialized.length + 1;
-    }
-    return result;
+    if (!prefix || array.source.length > 32768) return;
+    return inlineJsonRow(
+      array.source.slice(prefix.length),
+      array.start.offset + prefix.length,
+      key,
+    );
   }
 }
 
-export function editVueRow(
-  code: string,
-  line: number,
-  column: number,
-  key: string,
-  previous: string,
-  value: string,
-) {
-  const row = vueRow(code, line, column, key);
-  if (
-    !row ||
-    row.text !== previous ||
-    typeof value !== 'string' ||
-    !value ||
-    value.trim() !== value ||
-    /[<>&']/.test(value)
-  )
-    throw new Error('UNSUPPORTED_OPERATION: Choose one unchanged keyed row with plain text.');
-  const next = replace(code, row.start, row.end, JSON.stringify(value));
-  if (vueRow(next, line, column, key)?.text !== value)
-    throw new Error('UNSUPPORTED_OPERATION: The row key could not be verified.');
-  return next;
+export const editVueRow = createRowWriter(vueRow, replace);
+
+export function vueStyleBlocks(code: string) {
+  const { descriptor, errors } = parse(code, { sourceMap: false, ignoreEmpty: false });
+  // Empty styles are normally dropped by the SFC compiler, shifting later indexes.
+  if (errors.length || descriptor.styles.some((block) => !block.content.trim())) return [];
+  return descriptor.styles.flatMap((block, index) => {
+    if (!block.scoped) return [];
+    const start = block.loc.start.offset;
+    const end = block.loc.end.offset;
+    // The SFC descriptor omits bound attributes, so check the actual opening tag.
+    const opening = code.slice(code.lastIndexOf('<', start - 1), start);
+    if (
+      !/^<style(?:\s+lang\s*=\s*(?:"css"|'css'))?\s+scoped(?:\s+lang\s*=\s*(?:"css"|'css'))?\s*>$/.test(
+        opening,
+      )
+    )
+      return [];
+    if (!code.startsWith('</style>', end) || code.slice(start, end) !== block.content) return [];
+    return [{ start, end, index }];
+  });
 }

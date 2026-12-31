@@ -5,7 +5,13 @@ import {
   motionPresets,
   writeTailwindMotion,
 } from './tailwind-motion.js';
-import { vueRow } from '@tenaoshi/adapter-vue';
+import { verifyDynamicColorRule } from './dynamic-color.js';
+import {
+  componentFile,
+  inspectComponentRule,
+  transformComponentRules,
+  type ComponentRule,
+} from './component-style-rules.js';
 import { inspectMotion, writeMotion } from './css-motion.js';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -82,6 +88,8 @@ import {
   workspaceClassDeclarations,
   type CssRuleTarget,
 } from './css-rule-mutations.js';
+
+const keyedRowFile = /\.(?:vue|svelte|astro|[jt]sx)$/i;
 
 export function contentDigest(content: string): string {
   return createHash('sha256').update(content).digest('hex');
@@ -862,7 +870,12 @@ export class MutationService {
     });
   }
 
-  inspectCssRule(file: string, target: CssRuleTarget) {
+  inspectCssRule(file: string, target: ComponentRule) {
+    if (target.componentStyle !== undefined) {
+      return this.inspectSource(file, componentFile, (code, digest, canonical) =>
+        inspectComponentRule(canonical, code, digest, target),
+      );
+    }
     if (/\.sass$/i.test(file)) parseStylesheet('', file);
     return this.inspectSource(file, editableStylesheet, (code, _digest, canonical) => {
       this.assertAuthoredStylesheet(canonical);
@@ -1183,12 +1196,21 @@ export class MutationService {
         const capabilities = refusal
           ? blockedSource(refusal)
           : sourceCapabilities(writer, info, selection.adapter === 'solid');
-        if (writer.syntax === 'vue' && capabilities.scope === 'shared' && rowKey) {
-          const row = vueRow(code, line, column, rowKey);
+        if (
+          writer.readRow &&
+          capabilities.scope === 'shared' &&
+          rowKey &&
+          keyedRowFile.test(canonical)
+        ) {
+          const row = writer.readRow(code, line, column, rowKey);
           if (row) capabilities.row = { key: rowKey, text: row.text };
         }
         const sources: Omit<StyleSources, 'digest'> = {
           capabilities,
+          ...(componentFile.test(canonical) &&
+            !capabilities.blocked.style && {
+              componentStyle: { file: canonical, line, column, tag },
+            }),
           tailwind: {
             available,
             version: theme.version,
@@ -1515,6 +1537,8 @@ export class MutationService {
           'The source at the start of editing is unavailable. Keep or discard the draft.',
         );
       const file = original?.file ?? this.resolveFile(op.filePath);
+      if (op.change.row !== undefined && (!keyedRowFile.test(file) || operations.length !== 1))
+        throw new Error('UNSUPPORTED_OPERATION: Review one keyed row in a supported file.');
       if (!original && editableStylesheet.test(file)) {
         this.assertAuthoredStylesheet(
           path.resolve(this.projectRoot, op.filePath.replaceAll('\\', '/')),
@@ -1644,7 +1668,25 @@ export class MutationService {
           throw Error('The animation definition exceeds the source limit.');
         continue;
       }
+      if (
+        componentFile.test(buffer.file) &&
+        edits.some((edit) => edit.change.type === 'css-rule')
+      ) {
+        if (edits.some((edit) => edit.change.type !== 'css-rule'))
+          throw new Error(
+            'UNSUPPORTED_OPERATION: Review component CSS separately from markup edits.',
+          );
+        buffer.after = transformComponentRules(
+          buffer.file,
+          buffer.before,
+          edits[0].expectedDigest,
+          edits.map((edit) => edit.change.value),
+        );
+        continue;
+      }
       if (styleSheet) {
+        if (edits.some((edit) => edit.change?.value?.componentStyle !== undefined))
+          throw new Error('INVALID_TARGET: Component rules require a component file.');
         if (!edits.length) continue;
         if (edits.length === 1 && edits[0].change?.type === 'css-motion') {
           this.assertWritableStylesheet(buffer.file);
@@ -1653,6 +1695,20 @@ export class MutationService {
         }
         if (edits.some((edit) => edit.change?.type !== 'css-rule')) {
           throw new Error('UNSUPPORTED_OPERATION: A stylesheet requires a rule edit.');
+        }
+        for (const edit of edits) {
+          const change = edit.change.value;
+          if (change?.dynamicColor === undefined) continue;
+          if (operations.length !== 1)
+            throw new Error(
+              'UNSUPPORTED_OPERATION: Review the dynamic color and width separately.',
+            );
+          const verify = () =>
+            verifyDynamicColorRule(change, buffer.before, buffer.file, (file, target) =>
+              this.inspectStyleSources(file, target),
+            );
+          verify();
+          verifyStyleTargets.push(verify);
         }
         buffer.after = transformCssRules(
           buffer.before,
@@ -1887,9 +1943,9 @@ export class MutationService {
       checkCheckout();
       if (
         operations.some((op) => op.change.row !== undefined) &&
-        (!reviewed || operations.length !== 1 || !/\.vue$/i.test(operations[0].filePath))
+        (!reviewed || operations.length !== 1 || !keyedRowFile.test(operations[0].filePath))
       )
-        throw new Error('UNSUPPORTED_OPERATION: Review and approve one keyed Vue row at a time.');
+        throw new Error('UNSUPPORTED_OPERATION: Review and approve one keyed row at a time.');
       if (!reviewed && operations.some((op) => op.change.cvaTarget))
         throw new SourceError(
           'STALE_DIGEST',

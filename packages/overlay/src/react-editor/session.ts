@@ -2,6 +2,7 @@ import { readRenderedAudit } from './rendered-audit-result.js';
 import type { SavedStaged } from './staged.js';
 import type { DraftProperty, DraftSelection, DraftStorage } from './draft-storage.js';
 import { mixedStyleRoutes } from './mixed-styles.js';
+import { externalColorWidth } from './dynamic-color.js';
 import { translate } from './language.js';
 import { confirmAction } from './confirm-dialog.js';
 import { createPreviewSharing } from './preview-sharing.js';
@@ -250,6 +251,8 @@ export function createEditorSession(
     {
       finish(data?: InspectorResponse & Partial<ErrorReply>): void;
       channel: 'preview' | 'server';
+      retryStyleRead?: () => void;
+      droppedDuringLoad?: boolean;
     }
   >();
   const landingQueries = new Map<string, (placement?: CanvasPlacement) => void>();
@@ -691,9 +694,14 @@ export function createEditorSession(
     });
   }
 
-  function readInspector(channel: 'preview' | 'server', message: object, signal?: AbortSignal) {
+  function readInspector(
+    channel: 'preview' | 'server',
+    message: object,
+    signal?: AbortSignal,
+    options?: { retryStyleRead: true },
+  ) {
     return new Promise<InspectorResponse>((resolve, reject) => {
-      const requestId = crypto.randomUUID();
+      let requestId = crypto.randomUUID();
       const abort = () => finish({ error: 'Style inspection was canceled.' });
       const timer = setTimeout(() => finish(), 3000);
       function finish(data?: InspectorResponse & Partial<ErrorReply>) {
@@ -716,7 +724,20 @@ export function createEditorSession(
         return;
       }
       signal?.addEventListener('abort', abort, { once: true });
-      inspectorReads.set(requestId, { channel, finish });
+      // The bridge can be ready before the iframe load event. Re-read only
+      // interrupted style lookups, once, with the original deadline and signal.
+      function retryStyleRead() {
+        inspectorReads.delete(requestId);
+        requestId = crypto.randomUUID();
+        inspectorReads.set(requestId, { channel, finish });
+        sendToPreview({ ...message, requestId });
+      }
+      inspectorReads.set(requestId, {
+        channel,
+        finish,
+        retryStyleRead:
+          channel === 'preview' && options?.retryStyleRead ? retryStyleRead : undefined,
+      });
       (channel === 'preview' ? sendToPreview : send)({ ...message, requestId });
     });
   }
@@ -1349,12 +1370,17 @@ export function createEditorSession(
       }
       if (!upstreamListening) return;
       if (data.documentId !== snapshot.previewDocumentId) acceptDocument(data);
-      else if (
-        snapshot.previewReady &&
-        healthySince !== undefined &&
-        Date.now() - healthySince >= recoveryStableAfter
-      )
-        previewAttempts = 0;
+      else {
+        for (const request of inspectorReads.values()) {
+          if (request.droppedDuringLoad) request.retryStyleRead?.();
+        }
+        if (
+          snapshot.previewReady &&
+          healthySince !== undefined &&
+          Date.now() - healthySince >= recoveryStableAfter
+        )
+          previewAttempts = 0;
+      }
       return;
     }
     if (!snapshot.previewDocumentId || data.documentId !== snapshot.previewDocumentId) return;
@@ -1363,6 +1389,10 @@ export function createEditorSession(
       return;
     }
     if (verifyingLoad) {
+      if (data.type === 'tenaoshi:inspector-rules-result') {
+        const request = inspectorReads.get(data.requestId);
+        if (request?.retryStyleRead) request.droppedDuringLoad = true;
+      }
       if (data.type === 'tenaoshi:dom-tree' && data.rendered) renderDuringLoad = true;
       return;
     }
@@ -2134,6 +2164,7 @@ export function createEditorSession(
       'preview',
       { type: 'tenaoshi:inspector-rules', instanceId, viewport },
       signal,
+      { retryStyleRead: true },
     );
     return {
       rules: Array.isArray(rules) ? rules.slice(0, 60) : [],
@@ -2492,6 +2523,14 @@ export function createEditorSession(
               routes.delete(property);
           }
           context.mixedRoutes = routes;
+          for (const check of group) {
+            if (
+              check.dynamicColor &&
+              (check.dynamicColor !== expectedDigest ||
+                !externalColorWidth(context, check.property))
+            )
+              throw changedDuringReview();
+          }
           const selection = {
             source,
             owners: componentOwners,
@@ -2510,6 +2549,7 @@ export function createEditorSession(
     const current = await readDestinations();
     const changed = current.filter(({ check, current }) => check.key !== destinationKey(current));
     if (!changed.length) return true;
+    if (changed.some(({ check }) => check.dynamicColor)) throw changedDuringReview();
     if (
       !(await confirmAction({
         question: translate(
@@ -2606,6 +2646,7 @@ export function createEditorSession(
     property: string,
     value: string | null,
     options?: {
+      dynamicColor?: ElementEditRef;
       createBase?: boolean;
       createScoped?: boolean;
       moveToEnd?: boolean;
@@ -2618,7 +2659,17 @@ export function createEditorSession(
       expectedDigest: source.digest,
       line: 1,
       column: 1,
-      change: { type: 'css-rule', value: { selector, media, property, value, ...options } },
+      change: {
+        type: 'css-rule',
+        value: {
+          selector,
+          media,
+          property,
+          value,
+          ...options,
+          ...(source.componentStyle && { componentStyle: source.componentStyle }),
+        },
+      },
     };
   }
 
@@ -2856,6 +2907,7 @@ export function createEditorSession(
           const name = propertyNames?.get(property) ?? camelToKebab(property);
           edits.push(
             cssEdit(targetSource, selector, media, name, value, {
+              ...(context.sources?.capabilities?.dynamicColor && { dynamicColor: ref }),
               ...(create &&
                 index === 0 &&
                 (media !== null
@@ -3042,9 +3094,14 @@ export function createEditorSession(
       );
     if (visibleScopeStillCurrent) context = await readCurrentDestination();
     const restriction = context.sources?.capabilities?.blocked.style;
-    if (restriction) throw new Error(translate(restriction));
+    const dynamicColor = context.sources?.capabilities?.dynamicColor;
+    if (
+      restriction &&
+      !(dynamicColor && properties.length === 1 && externalColorWidth(context, properties[0]))
+    )
+      throw new Error(translate(restriction));
     const inline =
-      target.inlineStyle !== undefined || properties.some(context.inlineHas)
+      !dynamicColor && (target.inlineStyle !== undefined || properties.some(context.inlineHas))
         ? await inspectInline(ref, target.inlineStyle)
         : [];
     if (context.preferred === 'auto' && context.matchedRules) {
@@ -3075,11 +3132,23 @@ export function createEditorSession(
           throw new Error(mixedStyleReason);
       }
     }
+    if (
+      dynamicColor &&
+      (!externalColorWidth(context, properties[0]) ||
+        Array.from(inlineDeclarations(target.inlineStyle) ?? []).some((name) => name !== 'color'))
+    )
+      throw new Error(translate(restriction!));
     if (visibleScopeStillCurrent) {
       const changed = properties.flatMap((property) => {
         const previous = summarizeDestination(target, shown, property);
         const next = summarizeDestination(target, context, property);
         if (destinationKey(previous) === destinationKey(next)) return [];
+        if (dynamicColor || shown.sources?.capabilities?.dynamicColor)
+          throw new Error(
+            translate(
+              'The writeback destination changed during review. Review it again before saving.',
+            ),
+          );
         if (!next)
           throw new Error(
             translate(
@@ -3197,6 +3266,7 @@ export function createEditorSession(
           tailwindScope: context.tailwindScope,
           property,
           inline: context.inlineHas(property),
+          ...(dynamicColor && { dynamicColor: ref.expectedDigest }),
           liveRoute: liveRoutes?.get(property),
           key: destinationKey(summary),
           description,

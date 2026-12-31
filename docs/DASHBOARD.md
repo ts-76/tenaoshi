@@ -39,9 +39,9 @@ on all six source formats. Its transform checks do not run the six framework dev
 | `solid` 1.9.21, plugin 2.11.17                        | Heading and shared row   | Static     | Generated `class` + width edit | Static in-flow edits | JSX and TSX                           | All edits  |
 | `solidstart` 2.2.6, Solid 1.9.21, Vite 8.4.6          | Board and details route  | Static     | Generated `class` + width edit | Static in-flow edits | SSR and client navigation             | All edits  |
 | `html`                                                | Heading                  | Static     | New class + CSS width          | Static header        | Yes                                   | All edits  |
-| `next` 16.5.1 App Router, React 19.3.1                | Client and Server        | Both       | Generated `className` + width  | Insert span          | webpack and Turbopack                 | All edits  |
-| `nuxt` 4.7.1, Vue 3.5.48, Vite 8.4.6, Nitro 2.14.0    | Three roots              | Static     | New class + CSS on both routes | Static insertion     | SSR, hydration and routing            | All edits  |
-| `sveltekit` 2.70.4, Svelte 5.57.2, Vite 7.3.8         | Layout and two pages     | Static     | Plain CSS width                | Static insertion     | SSR, hydration and routing            | All edits  |
+| `next` 16.5.1 App Router, React 19.3.1                | Client and Server        | Both       | Generated `className` + width  | Static subtree edits | webpack and Turbopack                 | All edits  |
+| `nuxt` 4.7.1, Vue 3.5.48, Vite 8.4.6, Nitro 2.14.0    | Three roots              | Static     | New class + CSS on both routes | Static subtree edits | SSR, hydration and routing            | All edits  |
+| `sveltekit` 2.70.4, Svelte 5.57.2, Vite 7.3.8         | Layout and two pages     | Static     | Plain CSS width                | Static subtree edits | SSR, hydration and routing            | All edits  |
 
 Run `vp run test:dashboard vue svelte astro astro-react html` to check static heading styles.
 In Staged mode, choose **New class in style.css** and set Width to 240px. Review both
@@ -49,8 +49,7 @@ the template and stylesheet before applying. Select the new rule, change Width t
 315px and check that only the stylesheet changes. The [test](../scripts/dashboard/template-styles.mjs)
 checks selection, computed width, the authored class and the exact files after both
 saves and both Undo steps. Generated scoping classes stay out of the source.
-These checks cover ordinary CSS. Edits inside scoped style blocks and Island styles
-are unverified. See [template limits](TEMPLATE-EDITING.md).
+These checks cover external CSS. See [component styles](#component-styles) for scoped rules and [template limits](TEMPLATE-EDITING.md) for editing constraints. See [Islands](#islands) for separate child style checks.
 Preview checks wait for the live DOM to reflect saved source, including hosts that reload the page.
 A `configured` diagnosis alone says nothing about editability.
 
@@ -83,6 +82,14 @@ Run `vp run test:dashboard next nuxt sveltekit solidstart`. The CLI runs at the 
 - **Next.js** runs the same dashboard with `--webpack` and `--turbopack`. The runner checks both bundler banners, the Client Component and the Server Component reached through `Link`, original coordinates and digests, CSS, Undo and an external change during review. It builds both routes with Turbopack and checks their production HTML. A separate webpack pass checks a stylesheet imported only by the page.
 - **Nuxt** uses the Vite builder and Nitro. The [route checks](#nuxt-471) cover three source directories.
 - **SvelteKit** uses `@sveltejs/vite-plugin-svelte` 6.2.4. A layout and two pages render identical headings. The runner checks which file changes, verifies one bridge, edits each page's text, CSS width and static children, and checks selection clearing on navigation. Server-only paths and generated directories are also covered in `src/__tests__/host-roots.test.ts`.
+
+On both the initial page and the details route, the dashboard checks for Next.js,
+Nuxt and SvelteKit reorder siblings, drag a heading into a different parent
+and delete it. They compare DOM order, selected source and file contents,
+then undo each edit separately. These checks use static siblings in one file.
+They do not cover moving elements across routes or layout boundaries.
+See the [route checks](../scripts/dashboard/route-structure.mjs) and
+[Nuxt overview checks](../scripts/dashboard/template-structure.mjs).
 
 ### Nuxt 4.7.1
 
@@ -198,30 +205,69 @@ reordering, moving and deletion in these mixed components are covered by
 - The baseline uses separate Vue, Svelte and Astro headers. HTML keeps its table and script in the same document, outside the [static structure subset](TEMPLATE-EDITING.md#static-structure-editing).
 - The results below are for the development checkout on macOS 27.2.1, 2026-12-29. They cover the named configurations only. Other server engines, deployment targets, custom render helpers and arbitrary source roots remain unverified.
 
+## Component styles
+
+Run `vp run test:dashboard --scoped`. Select the heading in Staged mode, choose
+`.sample` in the component file under **Edit styles in**, and change Width from
+153px to 245px. The [fixture](../scripts/dashboard/component-styles.mjs) checks
+the diff, computed width, Undo and a conflicting edit during review. An external
+`.sample` rule must stay unchanged.
+
+Vue requires `<style scoped>`. Svelte and Astro use their default scoped `<style>`.
+The editor matches a Vite development stylesheet to the same component and
+block index. It accepts existing plain CSS declarations on a simple class
+or tag selector. It refuses ambiguous rules, media queries and preprocessors.
+Generated scope identifiers never belong in the saved selector.
+
 ## Dynamic bindings
 
 Run `vp run test:dashboard --dynamic`. In [these fixtures](../scripts/dashboard/dynamic.mjs) the editor changes Board to Plan, toggles state in Preview, then undoes the edit. The saved file must differ only at the literal. Astro toggles a DOM class in a client script. Its frontmatter expression is server-rendered.
 
-| Selected element                        | Text                                    | Class and CSS                                                                                                                        |
-| --------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Vue `:class` and `:style`               | One fixed segment next to `{{ … }}`     | Keep the bound class and style in source                                                                                             |
-| Svelte `class:active` and `style:width` | One fixed segment next to an expression | No style write with the dynamic style present. With only a class directive, a distinct literal token is allowed in transaction tests |
-| Astro `class:list` and style expression | Whole literal only                      | Bound attributes protected                                                                                                           |
-| Solid `classList` and signal            | Whole literal only                      | Computed class and style edits protected                                                                                             |
+| Selected element                        | Text                                    | Class and CSS                            |
+| --------------------------------------- | --------------------------------------- | ---------------------------------------- |
+| Vue `:class` and `:style`               | One fixed segment next to `{{ … }}`     | Keep the bound class and style in source |
+| Svelte `class:active` and `style:width` | One fixed segment next to an expression | No style write with a bound width        |
+| Astro `class:list` and style expression | Whole literal only                      | Bound attributes protected               |
+| Solid `classList` and signal            | Whole literal only                      | Computed class and style edits protected |
 
-The plain CSS cases in the main table still require an unambiguous destination. No attempt is made to prove disjoint CSS properties within dynamic style objects. Spreads, several candidate text segments and changed revisions can block a write. The [transaction tests](../src/__tests__/template-scope.test.ts) check rejection without history changes.
+Two additional Chromium checks use separate fixtures for Vue, Svelte, Astro and Solid. In Preview, toggle the state before saving, after applying the staged diff and after Undo. Astro toggles the DOM with a client script. Its frontmatter runs on the server.
+
+- Run [`vp run test:dashboard --dynamic-classes`](../scripts/dashboard/dynamic-classes.mjs). Choose **New class in style.css**. The editor adds a fixed class beside Vue `:class`, Svelte `class:active`, Astro `class:list` or Solid `classList`. Use literal object keys such as `{ active: on }` for class maps. In Solid, place `class` first. Dynamic names stay reserved even when inactive. Overlapping tokens, computed keys and spreads block the edit.
+- Run [`vp run test:dashboard --dynamic-styles`](../scripts/dashboard/dynamic-styles.mjs). Choose the existing `.dynamic-title` rule in `style.css`. Change Width from 180px to 240px. Only an existing base `width` in ordinary external CSS is eligible. The element has one fixed class and a conditional color, with no other attributes. Use `{ color: on ? 'red' : 'blue' }` or Svelte `style:color={on ? 'red' : 'blue'}`. The color stays in source. Dynamic widths, computed keys, spreads, competing width declarations and changes to the destination block the edit.
+
+The [class](../src/__tests__/dynamic-classes.test.ts) and [style](../src/__tests__/dynamic-color.test.ts) transaction tests cover rejected edits and revision conflicts.
 
 ### One row
 
-In the Vue fixture, reverse the displayed order, hide Alpha and select Beta. Use **Staged** mode and review the change to Bravo. Only the string in the inline data changes. Restore the display order and filter, then undo. The accepted example is deliberately narrow.
+In either the Vue or Svelte fixture, reverse the displayed order, hide Alpha and select Beta. Use **Staged** mode and review the change to Bravo. Only the string in the inline data changes. Restore the display order and filter, then undo. The accepted example is deliberately narrow.
 
 ```text
 <ul><li v-for='row in [{"id":"a","text":"Alpha"},{"id":"b","text":"Beta"}]' :key="row.id" :data-row-key="row.id">{{ row.text }}</li></ul>
 ```
 
-Use native static ancestors and exactly these three directives. The single-quoted array is compact canonical JSON with fields `id`, then `text`. IDs must be unique and match `[A-Za-z0-9_-]{1,64}`. Use nonempty trimmed text without `<`, `>`, `&` or single quotes. The visible key and text must match the source. A single reviewed edit cannot be rebased onto changed data. Vue variables, duplicate keys, computed values, Svelte `each`, Astro and React `map`, and Solid `For` have no individual data writer. Filtering a shared row down to one result never authorizes deletion.
+```text
+<ul>{#each [{"id":"a","text":"Alpha"},{"id":"b","text":"Beta"}] as row (row.id)}
+  <li data-row-key={row.id}>{row.text}</li>
+{/each}</ul>
+```
+
+Use native static ancestors. In Vue, keep exactly the three directives shown above. In Svelte, use one `li`, `span` or `p` with only the key attribute and the text expression shown. Omit the index and fallback block.
+
+Run `vp run test:dashboard --dynamic vue svelte` for these examples and `vp run test:dashboard --rows` for React, Astro and Solid, respectively, below. The fixtures reverse the visual order and hide Alpha with CSS. They never rewrite the source array to change the display. Keep the exact list and callback shape. For Solid, import `{ For }` directly from `solid-js`.
+
+```text
+<ul>{[{"id":"a","text":"Alpha"},{"id":"b","text":"Beta"}].map(row => <li key={row.id} data-row-key={row.id}>{row.text}</li>)}</ul>
+
+<ul>{[{"id":"a","text":"Alpha"},{"id":"b","text":"Beta"}].map(row => <li data-row-key={row.id}>{row.text}</li>)}</ul>
+
+<ul><For each={[{"id":"a","text":"Alpha"},{"id":"b","text":"Beta"}]}>{row => <li data-row-key={row.id}>{row.text}</li>}</For></ul>
+```
+
+All five examples require compact canonical JSON with fields `id`, then `text`. IDs must be unique and match `[A-Za-z0-9_-]{1,64}`. Use nonempty trimmed text without `<`, `>`, `&` or single quotes. The visible key and text must match the source. A single reviewed edit cannot be rebased onto changed data. Arrays referenced by a variable, duplicate keys and computed values are refused. Filtering a shared row down to one result never authorizes deletion.
 
 ## Public starters
+
+See [multi-page application checks](PROJECT-CHECKS.md) for larger examples, including a protected Astro slot and a Solid route without source information when automatic code splitting is enabled.
 
 `vp run test:dashboard --upstream` installs a packed checkout in a disposable consumer and runs [pinned sources](../scripts/dashboard/upstream.mjs) with the dashboard's locked framework dependencies and plugin order. Network access, curl and tar are required. Sources are fetched into a temporary directory. These are MIT-licensed public examples, with the following adaptations.
 
@@ -238,7 +284,9 @@ The runner checks the SHA-512 of the create-vite archive, uses `solid-js/web` fo
 
 Run `vp run test:dashboard astro-react astro-vue astro-svelte astro-solid`. Astro 7.5.1 and React 19.3.1 use @astrojs/react 7.1.11 with `client:load`. Vue 3.5.48, Svelte 5.57.2 and Solid 1.9.21 use @astrojs/vue 7.1.7, @astrojs/svelte 9.1.7 and @astrojs/solid-js 7.1.6 respectively.
 
-For each of the latter three, the page and two children share a label. Only the page and `client:load` child appear initially. Scrolling to the `client:visible` child lets it hydrate. Each file, line and column, text save, re-selection and Undo is checked separately. Cross-boundary drag is refused. React with delayed hydration, other directives and Island styling remain unverified.
+For each of the latter three, the page and two children share a label. Only the page and `client:load` child appear initially. Scrolling to the `client:visible` child lets it hydrate. Each file, line and column, text save, re-selection and Undo is checked separately. Cross-boundary drag is refused. The text suite does not cover delayed React hydration.
+
+Run `vp run test:dashboard --island-styles` in Chromium for both `client:load` and `client:visible` with all four integrations above. All eight child cases passed. The parent and children share a class with ambiguous declarations. After hydration, select one child, review its new class and 240px rule in islands.css, then reselect and edit only that rule to 315px. The check covers the other elements' computed widths, both Undo steps, unavailable ambiguous destinations, pre-hydration exclusion from Layers and refused cross-boundary moves. Other directives and scoped Island CSS remain unverified.
 
 ## Routes and production
 
@@ -265,9 +313,25 @@ TENAOSHI_DASHBOARD_BROWSER=firefox vp run test:dashboard react vue svelte astro 
 TENAOSHI_DASHBOARD_BROWSER=webkit vp run test:dashboard react vue svelte astro solid sveltekit
 ```
 
-On 2026-12-29 Firefox 159.0 and Playwright WebKit 27.2 each passed all nine configurations on macOS 27.2.1 with Node.js 24.24.0. The nine cases are React, two Vue and two Svelte layouts, Astro, Solid JSX and TSX, and SvelteKit. Neither engine was tested here against the additional Island fixtures, Next.js, Nuxt or SolidStart.
+The separate SSR and Islands job uses the same runner. To isolate a failure, keep a single app name after `test:dashboard`. The runner identifies the variant and whether setup, server startup, browser checks or production verification failed.
 
-The browser suite covers selection, typing, style changes, saves and Undo. Vue, Svelte, Astro and Solid additionally exercise layer dragging. SvelteKit checks the isolated CLI preview, layout and page navigation. React covers insertion and generated CSS. Additional SSR frameworks are outside this browser comparison.
+```sh
+TENAOSHI_DASHBOARD_BROWSER=firefox vp run test:dashboard next nuxt solidstart astro-react astro-vue astro-svelte astro-solid
+TENAOSHI_DASHBOARD_BROWSER=webkit vp run test:dashboard next nuxt solidstart astro-react astro-vue astro-svelte astro-solid
+```
+
+On 2026-12-29 Firefox 159.0 and Playwright WebKit 27.2 each passed all nine configurations on macOS 27.2.1 with Node.js 24.24.0. The nine cases are React, two Vue and two Svelte layouts, Astro, Solid JSX and TSX, and SvelteKit. Both engines also passed the twelve additional configurations below, run in smaller groups on the same machine. The results combine per-app runs and reruns after fixes. They do not establish a GitHub Actions or Safari result.
+
+The browser suite covers selection, typing, style changes, saves and Undo. Vue, Svelte, Astro and Solid additionally exercise layer dragging. SvelteKit checks the isolated CLI preview, layout and page navigation. React covers insertion and generated CSS.
+
+| App           | Additional cases                                                | Checks                                                                                                                                                      |
+| ------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Next.js       | webpack and Turbopack, plus a page-only CSS import with webpack | Client and Server Components, Link navigation, edits and Undo. The separate CSS case precompiles the details route and checks insertion after a round trip. |
+| Nuxt          | `app/`, `src/`, project root                                    | Overview and details, separate stylesheets, Undo, and conflicts on Back                                                                                     |
+| SolidStart    | JSX and TSX                                                     | Hydration, client navigation, layer operations, CSS and Undo                                                                                                |
+| Astro Islands | React, Vue, Svelte and Solid                                    | Child selection, text save and Undo after `client:load`. Vue, Svelte and Solid also check `client:visible`.                                                 |
+
+The route checks [compare document identity](../scripts/dashboard/document.mjs) so a full reload fails the client navigation check. The additional job excludes custom bases, alternate route layouts, Island styling and other hydration directives.
 
 ### Manual Safari check
 

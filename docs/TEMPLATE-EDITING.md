@@ -8,12 +8,12 @@ The writer saves literal text, class and style changes, and can move a static
 inline declaration to a single authored class. Undo restores the original
 source. The project-wide JSX inline scanner skips these template files.
 
-| Source | Tested mapping                                | Boundary                                                                                             |
-| ------ | --------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Vue    | Native element inside the SFC template        | Component tags get no stamp. Refuse dynamic style bindings and structural changes in v-if and v-for. |
-| Svelte | Native element in markup                      | Leave namespaced tags alone. Refuse dynamic style bindings and structural changes in each blocks.    |
-| Astro  | Native element at the stamped source position | Refuse dynamic style bindings and structural changes inside a map expression.                        |
-| HTML   | Static page in a project without a framework  | A framework mount page gets no stamps. Reject ambiguous positions after HTML parser repairs.         |
+| Source | Tested mapping                                | Boundary                                                                                         |
+| ------ | --------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Vue    | Native element inside the SFC template        | Component tags get no stamp. Preserve bound styles. Refuse structural changes in v-if and v-for. |
+| Svelte | Native element in markup                      | Leave namespaced tags alone. Preserve bound styles. Refuse structural changes in each blocks.    |
+| Astro  | Native element at the stamped source position | Preserve bound styles. Refuse structural changes inside a map expression.                        |
+| HTML   | Static page in a project without a framework  | A framework mount page gets no stamps. Reject ambiguous positions after HTML parser repairs.     |
 
 Run `vp test src/__tests__/template-scope.test.ts` and the four
 `src/__tests__/<format>-transactions.test.ts` suites for the fixture evidence.
@@ -28,6 +28,11 @@ source before editing a target. A copied formatting element or a child moved out
 of a table by the parser is unsafe. An implicit `tbody` alone does not block
 a cell edit. This check cannot detect arbitrary DOM changes made by page scripts.
 
+For [component styles](DASHBOARD.md#component-styles), select an existing rule in
+the component file. For [dynamic bindings](DASHBOARD.md#dynamic-bindings), keep
+the expression intact. Only independent fixed classes and an existing external
+width beside a conditional color are covered by the additional checks.
+
 ## Checking a selection
 
 Open **Unavailable edits** in the inspector for the selected element. The
@@ -40,7 +45,9 @@ can have editable text even though structural changes are unavailable.
 The editor warns about shared rows even when a filter leaves one visible
 result. The writer checks Vue `v-for`, Svelte `each` bodies, common JSX
 iteration patterns (including `.map()` and `<For>`) and elements inside Astro
-expressions before saving. Change the data or shared template in source.
+expressions before saving. For [five exact keyed list shapes](DASHBOARD.md#one-row),
+Staged mode can change one verified string in the inline array. Otherwise
+change the data or shared template in source.
 Custom rendering helpers and reuse across component instances cannot always
 be inferred from one source file. A static class restriction concerns the
 whole attribute. Existing property-specific edits still require a proven

@@ -5,6 +5,7 @@
 
 export * from './types.js';
 export * from './mutation-scope.js';
+export { classBindingKeys, independentClassTokens } from './dynamic-classes.js';
 export * from './tailwind-tokens.js';
 export { loadTailwindTheme, tailwindPackage } from './tailwind-theme.js';
 export {
@@ -13,6 +14,7 @@ export {
   stampHTMLTemplate,
   formattingWhitespace,
 } from './utils.js';
+export { createRowWriter, inlineJsonRow, type RowReader } from './keyed-row.js';
 export { indexSourceLines } from './source-lines.js';
 export { detectProjectMeta, detectProjectAdapters, type ProjectAdapters } from './detect.js';
 export {

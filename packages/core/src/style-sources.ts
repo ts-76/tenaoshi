@@ -139,6 +139,10 @@ export interface SourceCapabilities {
   /** The single authored segment, without adjacent interpolations. */
   literalText?: string;
   mixedText?: boolean;
+  /** React may append a token without replacing the class expression. */
+  canAppendToExpression?: true;
+  /** Only an existing external width can bypass the dynamic inline color restriction. */
+  dynamicColor?: true;
   row?: { key: string; text: string };
   blocked: Partial<Record<SourceAction, string>>;
 }
@@ -161,6 +165,7 @@ export function blockedSource(
 }
 
 export interface StyleSources {
+  componentStyle?: { file: string; line: number; column: number; tag: string };
   capabilities?: SourceCapabilities;
   /** Content digest of the JSX file the sources were read from. */
   digest: string;

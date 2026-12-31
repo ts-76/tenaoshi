@@ -4,13 +4,18 @@
  */
 
 export {
+  svelteRow,
+  editSvelteRow,
   repeatedSvelteElement,
   svelteStructurePath,
   listSvelteElements,
   readSvelteClassAt,
   setSvelteClassAt,
   setSvelteStyleAt,
+  svelteStyleBinding,
   readSvelteStyleAt,
   editSvelteStyleAt,
   setSvelteTextAt,
 } from './template.js';
+
+export { svelteStyleBlocks } from './template.js';

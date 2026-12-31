@@ -9,6 +9,7 @@ import {
 } from './style-cascade.js';
 import {
   authoredCssRules,
+  matchesTraceRule,
   propertyShorthands,
   ruleKey,
   sameMixedStyleRoute,
@@ -33,11 +34,13 @@ export async function mixedStyleRoutes(
   const routes = new Map<string, MixedStyleRoute>();
   const { sources, rules, matchedRules, width } = context;
   if (!sources || context.preferred !== 'auto') return routes;
+  const activeRules = matchedRules ?? rules.map((css) => css.rule);
   const classes = sources.tailwind.available ? sources.tailwind.classes : [];
   if (
     !classes.length &&
     !sources.stylex.length &&
     !sources.cssModules.length &&
+    !activeRules.some((rule) => rule.componentId) &&
     !traceCssProperties?.size
   )
     return routes;
@@ -45,7 +48,6 @@ export async function mixedStyleRoutes(
   for (const css of rules) {
     if (!firstDestination.has(css.rule)) firstDestination.set(css.rule, css);
   }
-  const activeRules = matchedRules ?? rules.map((css) => css.rule);
   const requests = new Map<string, string[][]>();
   for (const property of properties) {
     const unknownAliases = !flow && hasLogicalAlias(property);
@@ -75,6 +77,10 @@ export async function mixedStyleRoutes(
             (name) => css.source.declarations[name] != null || css.source.readOnly?.[name] != null,
           ))
       ) {
+        if (rule.componentId) {
+          methods.add(JSON.stringify([rule.componentId, rule.compiled?.selector ?? rule.selector]));
+          continue;
+        }
         methods.add(/\.module\.(css|scss)$/i.test(rule.file) ? 'module' : 'css');
       }
     }
@@ -97,7 +103,9 @@ export async function mixedStyleRoutes(
     );
     // Unmatched module candidates appended by authoredCssRules have no cascade.
     const mapped = matches.find((item) => item.rule.cascade && !item.cascadeOnly && !item.disabled);
-    const css = mapped && rules.filter((item) => ruleKey(item.rule) === ruleKey(mapped.rule));
+    const css =
+      mapped &&
+      rules.filter(({ rule }) => matchesTraceRule(rule, rule.componentStyle ? row : mapped.rule));
     if (css?.length) {
       if (row.readOnly || css.length !== 1 || css[0].source.readOnly?.[row.property]) return null;
       const rule = ruleKey(css[0].rule);
