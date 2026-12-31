@@ -1,5 +1,17 @@
 # @tenaoshi/design-system
 
+## 0.2.0
+
+### English
+
+- Use `triageTokens` to group candidates by the next action and see a suggested name and reason. The scan leaves your source and draft unchanged.
+- Use `countReplaceable` to check how many uses match a chosen name and `addTriagedTokens` to add selected candidates to a draft.
+
+### 日本語
+
+- `triageTokens` で候補を次の操作ごとに分類し、名前の案と理由を確認できます。検出時にソースや下書きは変わりません。
+- `countReplaceable` で指定した名前に置き換えられる箇所の数を確認し、`addTriagedTokens` で選んだ候補を下書きに追加できます。
+
 ## 0.1.0
 
 ### English

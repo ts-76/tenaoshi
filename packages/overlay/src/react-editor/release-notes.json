@@ -23,6 +23,31 @@
   },
   "releases": [
     {
+      "version": "0.5.0",
+      "date": "2026-12-31",
+      "notes": {
+        "features": [
+          {
+            "en": "In Design system → Discover, review suggestions grouped by what to do next. See which values match existing variables, need a new token or could be aligned with a nearby value.",
+            "ja": "「デザインシステム → 候補を探す」で、既存の変数に置き換える値、新しくトークンにする値、近い値にそろえる候補などを、次の操作ごとに確認できます。",
+            "prs": [453]
+          },
+          {
+            "en": "Open AI to check the connection and copy a request for your agent. Review its suggested token names and decisions in Discover, then accept them individually or in bulk.",
+            "ja": "「AI」で接続状況を確認し、エージェントへの依頼文をコピーできます。「候補を探す」に届いたトークン名や分類の提案は、理由を確認して個別に、またはまとめて採用できます。",
+            "prs": [453]
+          }
+        ],
+        "improvements": [
+          {
+            "en": "Select candidates in bulk and carry your selection straight to the migration diff. Changes that align nearby values start unchecked because they can affect the appearance.",
+            "ja": "候補をまとめて選び、そのまま移行の差分を確認できます。見た目が変わる可能性がある「近い値にそろえる」は、最初は選択されていません。",
+            "prs": [453]
+          }
+        ]
+      }
+    },
+    {
       "version": "0.4.0",
       "date": "2026-12-31",
       "notes": {
