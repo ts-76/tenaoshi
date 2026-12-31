@@ -1392,8 +1392,8 @@ export const japanese: Readonly<Record<string, string>> = {
   '{0} uses': '{0}か所',
   '{0} items': '{0}件',
   'Review replacements': '置き換えの差分を確認',
-  'Use a different name starting with -- for each token.':
-    'トークンごとに、-- で始まる別々の名前を付けてください。',
+  'Use a new name starting with -- for each token.':
+    'トークンごとに、-- で始まるまだ使われていない名前を付けてください。',
   'Edit in Organize': '整理で編集',
   'Back to candidates': '候補に戻る',
   Clear: '選択を解除',

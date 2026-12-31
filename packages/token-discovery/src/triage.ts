@@ -1,6 +1,6 @@
 import type { Candidate, CssSource, TokenCategory } from './index.js';
 import { scalar } from './export.js';
-import { planTokenMigration } from './migration.js';
+import { fitsReference, planTokenMigration, type Use } from './migration.js';
 import {
   namedScale,
   validateTokenDraft,
@@ -42,8 +42,8 @@ export type TriagedCandidate = Candidate & {
   variable?: string;
   /** Number of sites that can reference the variable and suit its name. */
   suited: number;
-  /** Properties of the uses that can be rewritten. Missing after an incomplete scan. */
-  replaceable?: string[];
+  /** Uses that can be rewritten. Missing after an incomplete scan. */
+  replaceable?: Use[];
   target?: TriageTarget;
   /** Neighboring multiples of four pixels that the project already uses. */
   steps?: { value: string; count: number; variable?: string }[];
@@ -181,14 +181,15 @@ export function countReplaceable(
   name = item.action === 'merge' && item.target ? item.target.name : item.name,
 ) {
   if (item.action === 'reuse') return item.suited;
-  return item.replaceable?.filter((property) => tokenSuitsProperty(name, item.category, property))
-    .length;
+  return item.replaceable?.filter(
+    (use) => tokenSuitsProperty(name, item.category, use.property) && fitsReference(name, use),
+  ).length;
 }
 
-/** Properties of the uses that a new token can replace, by the rules of the migration itself. */
+/** The uses that a new token can replace, by the rules of the migration itself. */
 function replaceableUses(sources: CssSource[], plan: TokenPlan, keys: string[]) {
   if (plan.skipped || plan.limited) return;
-  const uses = new Map<string, string[]>();
+  const uses = new Map<string, Use[]>();
   const known = new Set(
     plan.entries.filter((entry) => scalar.test(entry.value)).map((entry) => entry.key),
   );
@@ -198,8 +199,8 @@ function replaceableUses(sources: CssSource[], plan: TokenPlan, keys: string[]) 
       return { id: 'probe' + i, name: '--tenaoshi-probe-' + i, level: 'primitive', light };
     });
   if (probes.length)
-    for (const { key, property } of planTokenMigration(sources, plan, probes).sites)
-      uses.set(key, [...(uses.get(key) ?? []), property]);
+    for (const { key, property, before } of planTokenMigration(sources, plan, probes).sites)
+      uses.set(key, [...(uses.get(key) ?? []), { property, before }]);
   return uses;
 }
 

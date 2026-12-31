@@ -16,6 +16,8 @@ export type Discovery = {
   candidates: TriagedCandidate[];
   limited: boolean;
   skipped: number;
+  /** Variables that the source already defines or references. */
+  reservedNames: string[];
   revision: string;
   draft: number;
   proposal: boolean;
@@ -181,6 +183,7 @@ function DiscoveryRow({
   name,
   targetName,
   replaceable,
+  usable,
   rename,
   checked,
   check,
@@ -194,6 +197,8 @@ function DiscoveryRow({
   name: string;
   targetName?: string;
   replaceable?: number;
+  /** Whether the name is valid and unused in the source. */
+  usable: boolean;
   rename: (name: string) => void;
   checked: boolean;
   check: (checked: boolean) => void;
@@ -231,7 +236,7 @@ function DiscoveryRow({
           ) : item.action === 'create' ? (
             <input
               aria-label={t('Token name') + ' · ' + value}
-              aria-invalid={checked && !validName.test(name)}
+              aria-invalid={checked && !usable}
               value={name}
               maxLength={64}
               spellCheck={false}
@@ -376,6 +381,8 @@ export function DiscoveryList({
   );
   const advice = new Map(discovery.advice.map((row) => [row.key, row]));
   const nameOf = (item: TriagedCandidate) => names[item.key] ?? item.name;
+  const reserved = new Set(discovery.reservedNames);
+  const usable = (name: string) => validName.test(name) && !reserved.has(name);
   const targetNameOf = (item: TriagedCandidate) =>
     item.target && (names[item.target.key] ?? item.target.name);
   const replaceableNow = (item: TriagedCandidate) =>
@@ -412,8 +419,12 @@ export function DiscoveryList({
 
   const selected = candidates.filter(checked);
   const created = selected.filter((item) => item.action === 'create').map(nameOf);
+  // A merge can reuse a variable. Only a name typed by the user must be new.
+  const entered = selected.flatMap((item) =>
+    item.action === 'merge' ? (names[item.target!.key] ?? []) : [],
+  );
   const invalid =
-    created.some((name) => !validName.test(name)) || new Set(created).size !== created.length;
+    ![...created, ...entered].every(usable) || new Set(created).size !== created.length;
   const selection: TokenSelection = {
     additions: selected.flatMap((item): TokenAddition[] =>
       item.action === 'create'
@@ -574,6 +585,7 @@ export function DiscoveryList({
                 name={nameOf(item)}
                 targetName={targetNameOf(item)}
                 replaceable={replaceableNow(item)}
+                usable={usable(nameOf(item))}
                 rename={(name) => setNames({ ...names, [item.key]: name })}
                 checked={checked(item)}
                 check={(value) => check([item], value)}
@@ -611,7 +623,7 @@ export function DiscoveryList({
             </button>
           </div>
           {invalid && (
-            <small role="alert">{t('Use a different name starting with -- for each token.')}</small>
+            <small role="alert">{t('Use a new name starting with -- for each token.')}</small>
           )}
           {manual && (
             <small>

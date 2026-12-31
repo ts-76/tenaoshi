@@ -23,6 +23,16 @@ export type MigrationPatch = {
   definitions?: { file: string; rules: string[] };
 };
 
+/** Whether a literal can become `var(name, literal)`. Arbitrary utilities allow fewer names. */
+export function fitsReference(name: string, { property, before }: Use) {
+  if (('var(' + name + ', ' + before + ')').length > 128) return false;
+  // Tailwind reads underscores as spaces.
+  return (
+    !property.includes('[') || (!name.includes('_') && property.length + name.length + 7 <= 128)
+  );
+}
+export type Use = Pick<MigrationSite, 'property' | 'before'>;
+
 const light = ':root, [data-theme="light"]';
 const dark = '[data-theme="dark"]';
 type Definition = { selector: string; value: string; file: string };
@@ -130,14 +140,13 @@ export function planTokenMigration(sources: CssSource[], plan: TokenPlan, tokens
   const sites: MigrationSite[] = [];
   type Span = { start: number; end: number; kind: 'css' | 'style' | 'utility' };
   const spans: Span[] = [];
-  function optionsFor(property: string, raw: string) {
+  function optionsFor(property: string, raw: string, utility?: string) {
     const category = categoryOf(property);
     if (!category || (category !== 'color' && /\s/.test(raw))) return;
     const key = category + ':' + values(category, raw)[0];
-    const options = candidates
-      .get(key)
-      ?.filter((name) => ('var(' + name + ', ' + raw + ')').length <= 128);
-    return options && { key, options };
+    const use = { property: utility ?? property, before: raw };
+    const options = candidates.get(key)?.filter((name) => fitsReference(name, use));
+    return options?.length ? { key, options } : undefined;
   }
   for (const [file, source] of originals) {
     if (/\.scss$/i.test(file) && !/\.module\.scss$/i.test(file))
@@ -145,9 +154,6 @@ export function planTokenMigration(sources: CssSource[], plan: TokenPlan, tokens
     if (!/\.[jt]sx$/i.test(file)) continue;
     scanJsx(file, source, (site, raw, utility, _, span) => {
       if (!span || utility || raw.length > 128) return;
-      const match = optionsFor(site.property, raw);
-      if (!match) return;
-      let { options } = match;
       if (span.kind === 'utility') {
         // Preserve variants. Limit this to unambiguous, single-value arbitrary utilities.
         if (
@@ -156,20 +162,21 @@ export function planTokenMigration(sources: CssSource[], plan: TokenPlan, tokens
           )
         )
           return;
-        options = options.filter(
-          (name) => !name.includes('_') && site.value.length + name.length + 7 <= 128,
-        );
       }
-      if (!options.length) return;
+      const match = optionsFor(
+        site.property,
+        raw,
+        span.kind === 'utility' ? site.value : undefined,
+      );
+      if (!match) return;
       sites.push({
-        key: match.key,
+        ...match,
         file,
         line: site.line,
         selector: site.selector,
         property: span.kind === 'utility' ? site.value : site.property,
         before: raw,
         important: false,
-        options,
       });
       spans.push(span);
     });
@@ -247,7 +254,7 @@ export function planTokenMigration(sources: CssSource[], plan: TokenPlan, tokens
         return;
       }
       const match = optionsFor(prop, decl.value);
-      if (!match?.options.length) {
+      if (!match) {
         excluded.unmatched++;
         return;
       }

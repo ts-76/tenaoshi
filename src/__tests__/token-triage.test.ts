@@ -240,3 +240,25 @@ test('counts the same uses that the migration selects for the current name', () 
   expect(reused.action).toBe('reuse');
   expect(countReplaceable(reused)).toBe(2);
 });
+
+test('follows the name rules of arbitrary utilities', () => {
+  const sources = [
+    { file: 'app.css', css: ':root{color:red}' },
+    { file: 'A.jsx', css: 'export const A = () => <div className="gap-[12px]" />;' },
+    { file: 'B.jsx', css: 'export const B = () => <div className="gap-[12px]" />;' },
+  ];
+  const plan = organizeTokens(sources);
+  const item = triageTokens(sources, { plan }).candidates.find(
+    ({ key }) => key === 'spacing:12px',
+  )!;
+  for (const [name, count] of [
+    ['--space-12', 2],
+    // Tailwind reads the underscore as a space.
+    ['--space_card', 0],
+  ] as const) {
+    const draft = addTriagedTokens(plan, [], [{ key: item.key, name }]);
+    const migration = planTokenMigration(sources, plan, draft);
+    expect(startingSelection(migration, [{ key: item.key, name }]).size).toBe(count);
+    expect(countReplaceable(item, name)).toBe(count);
+  }
+});
