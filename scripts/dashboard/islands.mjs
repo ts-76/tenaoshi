@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
@@ -85,7 +86,7 @@ export async function checkIslands({ name, app, src, island }, page, url, editor
 }
 
 export function islandStylesFixture(project) {
-  const { name, src } = project;
+  const { name, src, lifecycle } = project;
   if (name === 'astro-react') {
     project.island = 'jsx';
     islandFixture(project);
@@ -103,7 +104,19 @@ export function islandStylesFixture(project) {
     parent,
     readFileSync(parent, 'utf8')
       .replace('---', "---\nimport '../islands.css';\nimport '../theme.css';")
-      .replace('<h1>', '<h1 class="shared">'),
+      .replace('<h1>', '<h1 class="shared">')
+      .replace(
+        '<Later client:visible />',
+        lifecycle === 'only'
+          ? '<Later client:only="' +
+              name.slice(6) +
+              '"><button id="fallback" slot="fallback">Fallback</button></Later>'
+          : lifecycle === 'media'
+            ? '<Later client:media="(prefers-color-scheme: dark)" />'
+            : lifecycle === 'idle'
+              ? '<Later client:idle />'
+              : '<Later client:visible />',
+      ),
   );
   writeFileSync(
     join(src, 'islands.css'),
@@ -115,7 +128,7 @@ export function islandStylesFixture(project) {
   );
 }
 
-export async function checkIslandStyles({ name, app, src, island }, page, url, editor) {
+export async function checkIslandStyles({ name, app, src, island, lifecycle }, page, url, editor) {
   const files = [
     'pages/index.astro',
     'Loaded.' + island,
@@ -133,12 +146,34 @@ export async function checkIslandStyles({ name, app, src, island }, page, url, e
   const dialog = page.getByRole('dialog', { name: 'Source changes' });
   const diff = (i) =>
     dialog.getByLabel('Diff for ' + relative(app, join(src, files[i])), { exact: true });
+  const gate = Promise.withResolvers();
+  if (lifecycle === 'media') await page.emulateMedia({ colorScheme: 'light' });
+  if (lifecycle === 'idle' || lifecycle === 'only')
+    await page.route(/\/Later\.(vue|jsx|svelte)(?:\?|$)/, async (route) => {
+      await gate.promise;
+      await route.continue();
+    });
   await page.goto(editor);
   await frame.locator('html[data-tenaoshi-design-mode]').waitFor({ state: 'attached' });
-  await expect(frame.locator('astro-island[ssr] #Later')).toHaveCount(1);
+  const pending = frame.locator(
+    'astro-island[ssr] ' + (lifecycle === 'only' ? '#fallback' : '#Later'),
+  );
+  await expect(pending).toHaveCount(1);
   await expect(frame.locator('astro-island:not([ssr]) #Loaded')).toHaveCount(1);
   const layers = page.locator('.layer-select[title="Same title"]');
   await expect(layers).toHaveCount(2);
+  if (lifecycle) {
+    await pending.click();
+    await expect(pending).not.toHaveAttribute('data-tenaoshi-selected');
+    await expect(page.locator('.layer-select[title="Fallback"]')).toHaveCount(0);
+    assert.deepEqual(read(), original);
+    await expect(undo).toBeDisabled();
+    gate.resolve();
+    if (lifecycle === 'media') await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(frame.locator('astro-island:not([ssr]) #Later')).toHaveCount(1);
+    await expect(layers).toHaveCount(3);
+    await frame.locator('h1').scrollIntoViewIfNeeded();
+  }
   const nodes = ['h1', '#Loaded', '#Later'].map((selector) => frame.locator(selector));
   const widths = await Promise.all(
     nodes.map((n) => n.evaluate((el) => getComputedStyle(el).width)),
@@ -151,7 +186,7 @@ export async function checkIslandStyles({ name, app, src, island }, page, url, e
   );
   assert.deepEqual(read(), original);
   await expect(undo).toBeDisabled();
-  for (const i of [1, 2]) {
+  for (const i of lifecycle ? [2] : [1, 2]) {
     const el = nodes[i];
     const ready = frame.locator('astro-island:not([ssr]) #' + (i === 1 ? 'Loaded' : 'Later'));
     const others = async () => {
@@ -162,8 +197,12 @@ export async function checkIslandStyles({ name, app, src, island }, page, url, e
         }
     };
     async function select() {
-      await el.scrollIntoViewIfNeeded();
-      await expect(ready).toHaveCount(1);
+      await el.evaluate((node) => node.scrollIntoView());
+      await expect(ready).toHaveAttribute(
+        'data-source-revision',
+        createHash('sha256').update(read()[i]).digest('hex'),
+        { timeout: 15000 },
+      );
       await el.click();
       await expect(el).toHaveAttribute('data-tenaoshi-selected');
       const stamp = await el.getAttribute('data-source');
@@ -182,6 +221,31 @@ export async function checkIslandStyles({ name, app, src, island }, page, url, e
       await others();
     }
     await select();
+    if (i === 2 && (lifecycle || name === 'astro-react')) {
+      const text = page.getByRole('textbox', { name: 'Text content', exact: true });
+      await page.getByLabel('Writeback mode').selectOption('staged');
+      await text.click();
+      await text.fill('Later title');
+      await button('Apply text').click();
+      await button('Review changes').click();
+      await expect(dialog.locator('pre')).toHaveCount(1);
+      await expect(diff(i)).toContainText('Later title');
+      assert.deepEqual(read(), original);
+      await button('Apply changes').click();
+      await expect(button('Review changes')).toHaveCount(0);
+      await expect(el).toHaveText('Later title', { timeout: 15000 });
+      assert.deepEqual(
+        read(),
+        original.map((s, j) => (i === j ? s.replace('Same title', 'Later title') : s)),
+      );
+      await select();
+      await expect(text).toHaveValue('Later title');
+      await undo.click();
+      await expect(el).toHaveText('Same title', { timeout: 15000 });
+      assert.deepEqual(read(), original);
+      await select();
+      console.log(name, 'PASS: pending boundary, text and Undo', lifecycle ?? 'visible');
+    }
     await page.getByLabel('Writeback mode').selectOption('staged');
     await dest.click();
     for (const file of ['theme.css', 'islands.css'])
@@ -225,6 +289,11 @@ export async function checkIslandStyles({ name, app, src, island }, page, url, e
     await undo.click();
     await expect(el).toHaveClass('shared');
     await expect(el).toHaveCSS('width', widths[i]);
+    await expect(ready).toHaveAttribute(
+      'data-source-revision',
+      createHash('sha256').update(original[i]).digest('hex'),
+      { timeout: 15000 },
+    );
     await others();
     await expect(undo).toBeDisabled();
     assert.deepEqual(read(), original);

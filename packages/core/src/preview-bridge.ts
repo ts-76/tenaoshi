@@ -16,7 +16,7 @@ import { createPreviewOverrides } from './staged-edits.js';
 import { createWorkbenchDrag } from './workbench-drag.js';
 import { canvasLandings, canvasAbsoluteBasis } from './canvas-placement.js';
 import { inspectDeclarations } from './declaration-trace.js';
-import { inspectorRules } from './inspector-rules.js';
+import { componentSelector, inspectorRules } from './inspector-rules.js';
 import { getAnnotationPoint } from './annotation-anchor.js';
 import { installCanvasGestureForwarding, canvasNavigationKey } from './canvas-gestures.js';
 import { livePreviewBridge, livePreviewFrameName } from './live-preview-bridge.js';
@@ -32,7 +32,7 @@ export function buildBridgeScript(
   selectedAttr: string,
   snapThresholdPx: number,
 ): string {
-  const call = `(${tenaoshiBridge.toString()})(${snapThresholdPx}, ${trustedWindowMessage.toString()}, ${createFrameQueries.toString()}, ${createElementInstances.toString()}, ${markLayerCopy.toString()}, ${assetPaste.toString()}, ${editorShortcut.toString()}, ${previewSizing.toString()}, ${isPreviewAutoLayoutWrapper.toString()}, ${createPreviewOverrides.toString()}, ${createWorkbenchDrag.toString()}, ${canvasLandings.toString()}, ${canvasAbsoluteBasis.toString()}, ${inspectorRules.toString()}, ${getAnnotationPoint.toString()}, ${installCanvasGestureForwarding.toString()}, ${canvasNavigationKey.toString()}, ${stampDigest.toString()}, ${inspectDeclarations.toString()}, ${measureSelectionVisuals.toString()});`;
+  const call = `(${tenaoshiBridge.toString()})(${snapThresholdPx}, ${trustedWindowMessage.toString()}, ${createFrameQueries.toString()}, ${createElementInstances.toString()}, ${markLayerCopy.toString()}, ${assetPaste.toString()}, ${editorShortcut.toString()}, ${previewSizing.toString()}, ${isPreviewAutoLayoutWrapper.toString()}, ${createPreviewOverrides.toString()}, ${createWorkbenchDrag.toString()}, ${canvasLandings.toString()}, ${canvasAbsoluteBasis.toString()}, ${inspectorRules.toString()},${componentSelector.toString()}, ${getAnnotationPoint.toString()}, ${installCanvasGestureForwarding.toString()}, ${canvasNavigationKey.toString()}, ${stampDigest.toString()}, ${inspectDeclarations.toString()}, ${measureSelectionVisuals.toString()});`;
   // Replacer functions insert the names literally; a replacement string would expand `$&`.
   // An SSR layout can wait for a client effect before the editor touches hydrated DOM.
   const start = `(function(start){
@@ -78,6 +78,7 @@ export function tenaoshiBridge(
   canvasLandings,
   canvasAbsoluteBasis,
   inspectorRules,
+  componentSelector,
   getAnnotationPoint,
   installCanvasGestureForwarding,
   canvasNavigationKey,
@@ -2678,7 +2679,38 @@ export function tenaoshiBridge(
     if (e.data.type === 'tenaoshi:class-impact') {
       const name = e.data.name;
       if (typeof name !== 'string' || !/^[a-zA-Z_-][\w-]{0,255}$/.test(name)) return;
-      const nodes = document.getElementsByClassName(name);
+      const scope = e.data.component;
+      let nodes;
+      if (scope) {
+        const matches = [];
+        for (const sheet of document.styleSheets) {
+          const id = sheet.ownerNode?.getAttribute('data-vite-dev-id');
+          if (!id || !id.startsWith(scope.file + '?')) continue;
+          try {
+            for (const rule of sheet.cssRules) {
+              if (!(rule instanceof CSSStyleRule)) continue;
+              const found = componentSelector(scope.file, id, rule.selectorText);
+              if (
+                found?.index === scope.index &&
+                found?.selector === '.' + name &&
+                !sheet.disabled &&
+                !sheet.media.mediaText
+              )
+                matches.push(rule.selectorText);
+            }
+          } catch {
+            matches.push(null);
+          }
+        }
+        if (matches.length !== 1 || !matches[0]) {
+          postToEditor(
+            { type: 'tenaoshi:class-impact-result', requestId: e.data.requestId },
+            e.origin,
+          );
+          return;
+        }
+        nodes = document.querySelectorAll(matches[0]);
+      } else nodes = document.getElementsByClassName(name);
       const examples = [];
       for (let i = 0; i < Math.min(5, nodes.length); i++) {
         const node = nodes[i];

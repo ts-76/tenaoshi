@@ -114,6 +114,7 @@ test('reviews and applies zero as a length for the Tailwind v4 spacing multiplie
 test('finds literal class candidates across routes and reports incomplete scans', () => {
   const f = fixture();
   f.write('home.tsx', '<div className="card featured"><p className="card-title"/></div>');
+  f.write('solid.jsx', '<main class="card title"/>');
   f.write('other.jsx', '\n<aside className={"card"} />');
   f.write('unknown.tsx', '<div className={dynamic} />');
   f.write('big.tsx', ' '.repeat(513 * 1024));
@@ -121,6 +122,7 @@ test('finds literal class candidates across routes and reports incomplete scans'
   expect(impact.sites.map((s) => s.file + ':' + s.line).sort()).toEqual([
     'home.tsx:1',
     'other.jsx:2',
+    'solid.jsx:1',
   ]);
   expect(impact.skipped).toBe(1);
   expect(f.store.classImpact('constructor').sites).toEqual([]);

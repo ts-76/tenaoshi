@@ -1,0 +1,12 @@
+{
+  "name": "studio-solid-router",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@tanstack/router-plugin": "1.170.3",
+    "@tanstack/solid-router": "1.171.1",
+    "solid-js": "1.9.21",
+    "vite": "8.4.6",
+    "vite-plugin-solid": "2.11.17"
+  }
+}

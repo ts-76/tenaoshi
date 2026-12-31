@@ -3,6 +3,7 @@ import { htmlRepairReason, htmlSource } from './html-source.js';
 import { editTemplateStructure, type StructurePath } from './template-structure.js';
 import { layoutStyles, updateClassString, type JSXMutation } from '@tenaoshi/ast-writer';
 import {
+  matchesLiteralEdge,
   camelToKebab,
   kebabToCamel,
   sourceSyntax,
@@ -13,6 +14,8 @@ import {
   type TailwindTheme,
 } from '@tenaoshi/core';
 import {
+  vueSlotOwner,
+  singleVueSlot,
   vueRow,
   editVueRow,
   listVueElements,
@@ -38,6 +41,8 @@ import {
   setAstroTextAt,
 } from '@tenaoshi/adapter-astro';
 import {
+  svelteSlotOwner,
+  singleSvelteSlot,
   svelteRow,
   editSvelteRow,
   listSvelteElements,
@@ -55,6 +60,7 @@ type Edit = Pick<JSXMutation, 'line' | 'column' | 'change'>;
 /** How one template language finds an element by the position of its opening tag and rewrites it. */
 export interface TemplateWriter {
   label: string;
+  slot?: { owner: typeof vueSlotOwner; single: typeof singleVueSlot };
   row?: { read: RowReader; edit: ReturnType<typeof createRowWriter> };
   structurePath: StructurePath;
   repeated(code: string, line: number, column: number): boolean;
@@ -73,7 +79,7 @@ export interface TemplateWriter {
     line: number,
     column: number,
     text: string,
-    literal?: (value: string, whole: boolean) => void,
+    literal?: (value: string, whole: boolean, edge?: 'start' | 'end') => void,
   ): string;
 }
 
@@ -81,6 +87,7 @@ const vueId = (line: number, column: number) => `vue:${line}:${column}`;
 export const templateWriters: Record<Exclude<SourceSyntax, 'jsx'>, TemplateWriter> = {
   vue: {
     label: 'Vue',
+    slot: { owner: vueSlotOwner, single: singleVueSlot },
     row: { read: vueRow, edit: editVueRow },
     structurePath: vueStructurePath,
     repeated: repeatedVueElement,
@@ -95,6 +102,7 @@ export const templateWriters: Record<Exclude<SourceSyntax, 'jsx'>, TemplateWrite
   },
   svelte: {
     label: 'Svelte',
+    slot: { owner: svelteSlotOwner, single: singleSvelteSlot },
     row: { read: svelteRow, edit: editSvelteRow },
     structurePath: svelteStructurePath,
     repeated: repeatedSvelteElement,
@@ -115,7 +123,8 @@ export const templateWriters: Record<Exclude<SourceSyntax, 'jsx'>, TemplateWrite
     setClass: setAstroClassAt,
     readStyle: readAstroStyleAt,
     editStyle: editAstroStyleAt,
-    setText: (code, line, column, text) => setAstroTextAt(code, line, column, text),
+    setText: (code, line, column, text, literal) =>
+      setAstroTextAt(code, line, column, text, false, literal),
   },
   // Plain HTML uses the same tag scanner; it has no expressions, so braces in text are literal.
   html: {
@@ -215,6 +224,7 @@ export function transformTemplateBatch(
   source: string,
   edits: Edit[],
   theme: TailwindTheme,
+  verifiedSlot?: { line: number; column: number },
 ) {
   const syntax = sourceSyntax(file);
   if (!syntax || syntax === 'jsx')
@@ -241,13 +251,21 @@ export function transformTemplateBatch(
     }
     if (checkHTML && !checkHTML(line, column))
       throw new Error('UNSUPPORTED_OPERATION: ' + htmlRepairReason);
+    const owner = writer.slot?.owner(source, line, column);
+    const verifiedText =
+      change.type === 'text' &&
+      ((typeof owner === 'object' && owner?.fixedText) ||
+        (verifiedSlot?.line === line && verifiedSlot.column === column));
+    if (owner !== undefined && (!verifiedText || change.row))
+      throw new Error('UNSUPPORTED_OPERATION: Verify the default slot before editing its text.');
     if (change.row !== undefined) {
       if (!writer.row || change.type !== 'text' || !change.row || edits.length !== 1)
         throw new Error('UNSUPPORTED_OPERATION: Review one keyed row at a time.');
       code = writer.row.edit(code, line, column, change.row.key, change.row.text, change.value);
       continue;
     }
-    if (writer.repeated(source, line, column))
+    const pageText = syntax === 'astro' && verifiedText;
+    if (!pageText && writer.repeated(source, line, column))
       throw new Error('UNSUPPORTED_OPERATION: ' + sharedSourceReason);
     // A dynamic style can override the proposed utility or external rule.
     if (change.type !== 'text') writer.readStyle(code, line, column);
@@ -327,7 +345,14 @@ export function transformTemplateBatch(
       case 'text':
         if (typeof change.value !== 'string')
           throw new Error('INVALID_OPERATION: Text must be a string.');
-        code = writer.setText(code, line, column, change.value, (_, whole) => {
+        code = writer.setText(code, line, column, change.value, (literal, whole, edge) => {
+          if (
+            edge &&
+            (!change.wholeLiteral ||
+              !matchesLiteralEdge(change.renderedText, edge, literal) ||
+              !change.value.trim())
+          )
+            throw new Error('UNSUPPORTED_OPERATION: The rendered text does not match the literal.');
           if (!whole && change.wholeLiteral === false)
             throw new Error('UNSUPPORTED_OPERATION: Edit the fixed text in Properties.');
         });
@@ -338,6 +363,19 @@ export function transformTemplateBatch(
         );
     }
   }
+  return componentRemaps(file, source, code, before);
+}
+
+export function componentRemaps(
+  file: string,
+  source: string,
+  code: string,
+  previous?: { line: number; column: number }[],
+) {
+  const syntax = sourceSyntax(file);
+  if (!syntax || syntax === 'jsx') throw new Error('INVALID_TARGET: Expected a template.');
+  const writer = templateWriters[syntax];
+  const before = previous ?? writer.list(source);
   const after = writer.list(code);
   if (after.length !== before.length)
     throw new Error('INVALID_OUTPUT: The template structure changed unexpectedly.');

@@ -214,19 +214,33 @@ async function checkKeyedRow(page, frame, field, button, read, original) {
   console.log('PASS: keyed data only after review and Undo');
 }
 
-export function rowsFixture({ name, target, src }) {
-  const data = '[{"id":"a","text":"Alpha"},{"id":"b","text":"Beta"}]';
+export function constRowsFixture(project) {
+  rowsFixture(project, true);
+}
+export function rowsFixture({ name, target, src }, named = false) {
+  const data = named ? 'records' : '[{"id":"a","text":"Alpha"},{"id":"b","text":"Beta"}]';
   const list =
-    name === 'solid'
-      ? `<For each={${data}}>{row => <li data-row-key={row.id}>{row.text}</li>}</For>`
-      : `{${data}.map(row => <li ${name === 'react' ? 'key={row.id} ' : ''}data-row-key={row.id}>{row.text}</li>)}`;
+    name === 'vue'
+      ? '<li v-for="row in records" :key="row.id" :data-row-key="row.id">{{ row.text }}</li>'
+      : name === 'svelte'
+        ? '{#each records as row (row.id)}<li data-row-key={row.id}>{row.text}</li>{/each}'
+        : name === 'solid'
+          ? `<For each={${data}}>{row => <li data-row-key={row.id}>{row.text}</li>}</For>`
+          : `{${data}.map(row => <li ${name === 'react' ? 'key={row.id} ' : ''}data-row-key={row.id}>{row.text}</li>)}`;
   const header = `<header><input type="checkbox" id="reverse"/><input type="checkbox" id="filter"/><ul>${list}</ul></header>`;
   const imports = name === 'solid' ? "import {For} from 'solid-js';" : "import React from 'react';";
+  const declaration = named
+    ? 'const records = [ {id:"a", text:"Alpha"}, /* keep */ {id:"b", text:"Beta"} ];'
+    : '';
   writeFileSync(
     target,
-    name === 'astro'
-      ? header
-      : `${imports}
+    name === 'vue'
+      ? '<script setup>' + declaration + '</script><template>' + header + '</template>'
+      : name === 'svelte'
+        ? '<script>' + declaration + '</script>' + header
+        : name === 'astro'
+          ? (named ? '---\n' + declaration + '\n---\n' : '') + header
+          : `${imports}${declaration}
 export default function Overview() {return ${header}}`,
   );
   appendFileSync(

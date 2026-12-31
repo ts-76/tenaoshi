@@ -113,9 +113,10 @@ export async function withServers({ app, name, cli, turbo, production, base }, s
         : name.startsWith('astro') || name === 'nuxt'
           ? ['dev', '--host', host]
           : ['--host', host, '--strictPort'];
+    const rspack = name === 'rsbuild' || name === 'rspack';
     const banner = await start(
-      join(app, 'node_modules', entry),
-      [...flags, '--port', String(port)],
+      rspack ? join(app, 'compiler.mjs') : join(app, 'node_modules', entry),
+      rspack ? [name, 'development'] : [...flags, '--port', String(port)],
       port,
       base,
     );

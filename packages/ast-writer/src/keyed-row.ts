@@ -1,7 +1,13 @@
 import { parse } from '@babel/parser';
 import traverse from '@babel/traverse';
 import * as t from '@babel/types';
-import { inlineJsonRow, indexSourceLines, createRowWriter, type RowReader } from '@tenaoshi/core';
+import {
+  literalArrayRow,
+  inlineJsonRow,
+  indexSourceLines,
+  createRowWriter,
+  type RowReader,
+} from '@tenaoshi/core';
 
 // Accept only a direct return of a native list (possibly under native elements).
 // The literal checks bind the data, key and text to the same callback parameter.
@@ -31,10 +37,10 @@ export function jsxRowReader(solid: boolean): RowReader {
           return;
         const source = code.slice(list.start!, list.end!);
         const match = solid
-          ? /^<ul>\s*<For each=\{(\[.*\])\}>\s*\{row\s*=>\s*(<li data-row-key=\{row\.id\}>\{row\.text\}<\/li>)\}\s*<\/For>\s*<\/ul>$/.exec(
+          ? /^<ul>\s*<For each=\{(\[.*\]|[A-Za-z_]\w*)\}>\s*\{row\s*=>\s*(<li data-row-key=\{row\.id\}>\{row\.text\}<\/li>)\}\s*<\/For>\s*<\/ul>$/.exec(
               source,
             )
-          : /^<ul>\s*\{(\[.*\])\.map\(row\s*=>\s*(<li key=\{row\.id\} data-row-key=\{row\.id\}>\{row\.text\}<\/li>)\)\}\s*<\/ul>$/.exec(
+          : /^<ul>\s*\{(\[.*\]|[A-Za-z_]\w*)\.map\(row\s*=>\s*(<li key=\{row\.id\} data-row-key=\{row\.id\}>\{row\.text\}<\/li>)\)\}\s*<\/ul>$/.exec(
               source,
             );
         if (!match || list.start! + source.indexOf(match[2]) !== offset) return;
@@ -50,7 +56,29 @@ export function jsxRowReader(solid: boolean): RowReader {
           )
             return;
         }
-        result = inlineJsonRow(match[1], list.start! + source.indexOf('['), key);
+        if (match[1].startsWith('[')) {
+          result = inlineJsonRow(match[1], list.start! + source.indexOf('['), key);
+        } else {
+          const binding = path.scope.getBinding(match[1]);
+          const declaration = binding?.path;
+          const reference = binding?.referencePaths[0];
+          if (
+            !binding?.constant ||
+            binding.kind !== 'const' ||
+            binding.referencePaths.length !== 1 ||
+            !declaration?.isVariableDeclarator() ||
+            !declaration.parentPath.isVariableDeclaration() ||
+            declaration.parentPath.parentPath.isExportNamedDeclaration() ||
+            !t.isIdentifier(declaration.node.id, { name: match[1] }) ||
+            !t.isArrayExpression(declaration.node.init) ||
+            declaration.node.end! >= list.start! ||
+            !reference ||
+            reference.node.start !== list.start! + source.indexOf('{') + 1 ||
+            /\beval\b/.test(code)
+          )
+            return;
+          result = literalArrayRow(declaration.node.init, 0, key);
+        }
         path.stop();
       },
     });

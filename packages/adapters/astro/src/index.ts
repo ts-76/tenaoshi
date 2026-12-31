@@ -17,3 +17,4 @@ export {
 export { analyzeAstro, astroStructurePath, astroPositions, inAstroExpression } from './source.js';
 
 export { astroStyleBlocks, astroRow, editAstroRow } from './source.js';
+export { astroSlotPage, singleAstroSlot } from './source.js';

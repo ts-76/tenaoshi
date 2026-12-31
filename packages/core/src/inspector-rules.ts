@@ -386,3 +386,25 @@ export function inspectorRules(
   flush();
   return result.slice(0, limit);
 }
+
+/** Shared by the editor and the serialized preview bridge. */
+export function componentSelector(file: string, id: string, compiled: string) {
+  if (!id.startsWith(file + '?')) return;
+  const query = id.slice(file.length + 1);
+  const vue = /^vue&type=style&index=(\d+)&scoped=([a-f0-9]+)&lang\.css$/.exec(query);
+  const astro = /^astro&type=style&index=(\d+)&lang\.css$/.exec(query);
+  let selector;
+  let index = 0;
+  if (file.endsWith('.vue') && vue) {
+    const scope = '[data-v-' + vue[2] + ']';
+    if (!compiled.endsWith(scope)) return;
+    selector = compiled.slice(0, -scope.length);
+    index = Number(vue[1]);
+  } else if (file.endsWith('.svelte') && query === 'svelte&type=style&lang.css') {
+    selector = compiled.match(/^(.+)\.s-[\w-]+$/)?.[1];
+  } else if (file.endsWith('.astro') && astro) {
+    selector = compiled.match(/^(.+)\[data-astro-cid-[\w-]+\]$/)?.[1];
+    index = Number(astro[1]);
+  }
+  if (selector && /^(?:[a-z][\w-]*|\.[A-Za-z_][\w-]*)$/.test(selector)) return { index, selector };
+}

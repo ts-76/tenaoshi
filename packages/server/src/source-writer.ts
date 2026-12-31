@@ -78,7 +78,11 @@ function jsxWriter(attribute: 'className' | 'class'): SourceWriter {
   };
 }
 
-export function sourceWriterFor(file: string, solid = false): SourceWriter {
+export function sourceWriterFor(
+  file: string,
+  solid = false,
+  verifiedSlot?: { line: number; column: number },
+): SourceWriter {
   const syntax = sourceSyntax(file);
   if (!syntax) throw new Error('UNSUPPORTED_OPERATION: Unsupported source file type.');
   if (syntax === 'jsx') return jsxWriter(solid ? 'class' : 'className');
@@ -94,6 +98,7 @@ export function sourceWriterFor(file: string, solid = false): SourceWriter {
       let classEditable = false;
       let textEditable = false;
       let literalText: string | undefined;
+      let literalEdge: SourceCapabilities['literalEdge'];
       let mixedText = false;
       let styleRestriction: string | undefined;
       try {
@@ -115,7 +120,8 @@ export function sourceWriterFor(file: string, solid = false): SourceWriter {
         // A bound class is not evidence of a static utility.
       }
       try {
-        writer.setText(code, line, column, 'Text', (value, whole) => {
+        writer.setText(code, line, column, 'Text', (value, whole, edge) => {
+          literalEdge = edge;
           literalText = value;
           mixedText = !whole;
         });
@@ -144,6 +150,7 @@ export function sourceWriterFor(file: string, solid = false): SourceWriter {
         textEditable,
         literalText,
         mixedText,
+        literalEdge,
         styleRestriction,
         dynamicColor:
           !!styleRestriction &&
@@ -158,6 +165,7 @@ export function sourceWriterFor(file: string, solid = false): SourceWriter {
           ),
         staticClasses: [...staticClasses],
         usedClasses,
+        dynamicClasses: [...reserved],
         tag,
         component: '',
         imports: [],
@@ -187,6 +195,7 @@ export function sourceWriterFor(file: string, solid = false): SourceWriter {
           },
         })),
         theme,
+        verifiedSlot,
       );
     },
   };
@@ -214,14 +223,15 @@ export function sourceCapabilities(
     if (!info.solidStaticStructure) blocked.insert = reason;
     if (!info.directChild) blocked.delete = blocked.move = reason;
   }
-  const dynamicColor = info.dynamicColor && info.staticClasses.length === 1 && !!blocked.style;
+  const dynamicColor = info.dynamicColor && info.staticClasses.length > 0 && !!blocked.style;
   if (dynamicColor)
-    blocked.style = 'With a dynamic color, only an existing external CSS width is editable.';
+    blocked.style = 'With a dynamic color, choose an existing external CSS width or height.';
   return {
     scope: 'single',
     blocked,
     ...(blocked.class && jsx && !solid && { canAppendToExpression: true as const }),
     ...(dynamicColor && { dynamicColor: true as const }),
+    ...(info.literalEdge && { literalEdge: info.literalEdge }),
     ...(info.mixedText && { mixedText: true }),
     ...(info.textEditable && info.literalText !== undefined && { literalText: info.literalText }),
   };

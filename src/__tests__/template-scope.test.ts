@@ -671,7 +671,41 @@ import {For} from 'solid-js';export default function List() {return <ul><For eac
   ],
   ['List.astro', `<ul>{${rows}.map(row => <li data-row-key={row.id}>{row.text}</li>)}</ul>`],
 ];
+const namedRows = 'const records = [{id:"a", text:"First"}, /* keep */ {id:"b", text:"Second"}];';
+const namedLists = [
+  ['List.vue', '<script setup>' + namedRows + '</script>' + keyed('records')],
+  ['List.svelte', '<script>' + namedRows + '</script>' + each('records')],
+  ...mapped.map(([file, source]) => [
+    file,
+    (file === 'List.astro' ? '---\n' + namedRows + '\n---\n' : namedRows + '\n') +
+      source.replace(rows, 'records'),
+  ]),
+];
+test.each(namedLists)(
+  '%s refuses unverified constants, aliases and stale values',
+  async (file, source) => {
+    for (const declaration of [
+      'import records from "./other";',
+      namedRows.replace('const', 'let'),
+      namedRows + 'records.reverse();',
+      namedRows + 'const alias=records;alias[0].id="b";',
+      namedRows.replace('"a"', '"b"'),
+      namedRows.replace('id:"a",', ''),
+      namedRows.replace('"First"', 'load()'),
+      namedRows.replace('"Second"', '"Other"'),
+      namedRows.replace('id:"a"', '["id"]:"a"'),
+      namedRows + 'export {records};',
+    ]) {
+      const original = source.replace(namedRows, declaration);
+      const f = project(file, original);
+      const op = f.op(file, '<li', rowChange);
+      expect((await f.service.preview([op])).success, declaration).toBe(false);
+      expect(f.read()).toBe(original);
+    }
+  },
+);
 test.each([
+  ...namedLists,
   ...mapped,
   ['List.vue', keyed(rows)],
   ['List.svelte', each(rows)],
@@ -786,3 +820,185 @@ test.each(['List.js', 'List.ts'])(
     expect(f.read()).toBe(source);
   },
 );
+
+test.each([
+  '<Transition><p>Ready</p></Transition>',
+  '<transition name="fade">\n  <p class="status">Ready</p>\n</transition>',
+])('Vue edits one fixed native child of %s', async (markup) => {
+  const file = 'App.vue';
+  const source = '<template><main>' + markup + '</main></template>';
+  const f = project(file, source);
+  const op = f.op(file, '<p', { type: 'text', value: 'Done' });
+  const capabilities = f.service.inspectStyleSources(file, op).capabilities!;
+  expect(capabilities.blocked.text).toBeUndefined();
+  expect(capabilities.blocked.class).toBeTruthy();
+  expect((await f.service.preview([op])).success).toBe(true);
+  expect(f.read()).toBe(source);
+  expect((await f.service.execute('save', [op])).success).toBe(true);
+  expect(f.read()).toBe(source.replace('Ready', 'Done'));
+  expect((await f.service.restoreHistory('undo', f.history, 'undo')).success).toBe(true);
+  expect(f.read()).toBe(source);
+  const edit = f.op(file, '<p', { type: 'class', property: 'padding', value: 16 });
+  expect((await f.service.preview([edit])).success).toBe(false);
+});
+
+test.each([
+  '<Transition><p>Ready</p><p>Other</p></Transition>',
+  '<Transition><p v-if="ok">Ready</p></Transition>',
+  '<Transition><p>Ready {{ value }}</p></Transition>',
+  '<Transition><div><p>Ready</p></div></Transition>',
+  '<Card><Transition><p>Ready</p></Transition></Card>',
+  '<TransitionGroup><p>Ready</p></TransitionGroup>',
+  '<Transition v-for="item in items"><p>Ready</p></Transition>',
+])('Vue keeps unverified transition content read-only: %s', async (markup) => {
+  const source = '<template>' + markup + '</template>';
+  const f = project('App.vue', source);
+  const op = f.op('App.vue', '<p', { type: 'text', value: 'Done' });
+  expect(f.service.inspectStyleSources('App.vue', op).capabilities?.blocked.text).toBeTruthy();
+  expect((await f.service.preview([op])).success).toBe(false);
+  expect(f.read()).toBe(source);
+});
+
+test.each(['vue', 'svelte'])('%s binds one literal to a checked single-use slot', async (ext) => {
+  const file = 'App.' + ext,
+    child = 'Card.' + ext;
+  const vue = ext === 'vue';
+  const markup = '<Card><p>Same</p></Card><Card><p class="target">Same</p></Card>';
+  const parent =
+    '<script' +
+    (vue ? ' setup' : '') +
+    '>import Card from "./' +
+    child +
+    '";</script>' +
+    (vue ? '<template>' + markup + '</template>' : markup);
+  const slot = vue ? '<slot />' : '{@render children()}';
+  const template = vue
+    ? '<template><article><slot /></article></template>'
+    : '<script>let {children}=$props();</script><div>{@render children()}</div>';
+  const f = project(file, parent);
+  f.add(child, template);
+  const op = f.op(file, '<p class', {
+    type: 'text',
+    value: 'Updated',
+    childDigest: contentDigest(template),
+  });
+  expect(f.service.inspectStyleSources(file, op).capabilities?.childDigest).toBe(
+    contentDigest(template),
+  );
+  expect((await f.service.execute('unreviewed', [op])).success).toBe(false);
+  const draft = f.service.beginStaged();
+  f.service.captureStaged(draft, [op]);
+  const { reviewed } = f.service.reviewStaged(draft, [op]);
+  expect(reviewed).toBeDefined();
+  for (const replacement of [
+    slot + slot,
+    vue ? '<slot>Fallback</slot>' : '{@render children(1)}',
+    vue ? '<slot :item="value" />' : '{#if ok}{@render children()}{/if}',
+  ]) {
+    f.add(child, template.replace(slot, replacement));
+    expect(f.service.inspectStyleSources(file, op).capabilities?.blocked.text).toContain(
+      'single default slot',
+    );
+    expect((await f.service.execute('drift', [op], reviewed)).success).toBe(false);
+    expect(f.read()).toBe(parent);
+    expect(f.history.getState().stack).toHaveLength(0);
+  }
+  f.add(child, template);
+  expect((await f.service.execute('approved', [op], reviewed)).success).toBe(true);
+  expect(f.read()).toBe(parent.replace('target">Same', 'target">Updated'));
+  expect(f.read(child)).toBe(template);
+  expect((await f.service.restoreHistory('undo', f.history, 'undo')).success).toBe(true);
+  expect(f.read()).toBe(parent);
+});
+test.each([
+  ['Card.vue', '<template><slot><p>Fallback</p></slot></template>'],
+  ['App.vue', '<template><Card v-slot="props"><p>Same</p></Card></template>'],
+  [
+    'Card.svelte',
+    '<script>let { children }=$props();</script>{#if children}{@render children()}{:else}<p>Fallback</p>{/if}',
+  ],
+  ['App.svelte', '<Card>{#snippet children(value)}<p>Same</p>{/snippet}</Card>'],
+])('refuses fallback and parameterized content in %s', async (file, source) => {
+  const f = project(file, source);
+  const op = f.op(file, '<p>', { type: 'text', value: 'New' });
+  expect(f.service.inspectStyleSources(file, op).capabilities?.blocked.text).toBeTruthy();
+  expect((await f.service.execute('blocked', [op])).success).toBe(false);
+  expect(f.read()).toBe(source);
+});
+
+test.each(['astro', 'jsx'])(
+  '%s verifies displayed edges before editing one adjacent literal',
+  async (ext) => {
+    const file = 'List.' + ext;
+    const astro = ext === 'astro';
+    const prefix = astro
+      ? '---\nconst count=7;\n---\n'
+      : "import {createSignal} from 'solid-js';const [count]=createSignal(7);export default ()=>";
+    const expression = astro ? '{count}' : '{count()}';
+    const comment = astro ? '<!--keep-->' : '{/*keep*/}';
+    for (const suffix of [false, true]) {
+      const body = suffix ? expression + comment + ' Score' : 'Score ' + comment + expression;
+      const code = prefix + '<h1>' + body + '</h1>';
+      const f = project(file, code);
+      const op = f.op(file, '<h1', {
+        type: 'text',
+        value: 'Total',
+        wholeLiteral: true,
+        renderedText: suffix ? '7 Score' : 'Score 7',
+      });
+      expect(f.service.inspectStyleSources(file, op).capabilities).toMatchObject({
+        literalText: 'Score',
+        mixedText: true,
+        literalEdge: suffix ? 'end' : 'start',
+      });
+      for (const renderedText of [undefined, 'Other 7', 'Score Score']) {
+        expect(
+          (await f.service.preview([{ ...op, change: { ...op.change, renderedText } }])).success,
+        ).toBe(false);
+        expect(f.read()).toBe(code);
+      }
+      const draft = f.service.beginStaged();
+      f.service.captureStaged(draft, [op]);
+      const { reviewed } = f.service.reviewStaged(draft, [op]);
+      expect(reviewed).toBeDefined();
+      f.add(file, code + '\n');
+      expect((await f.service.execute('stale', [op], reviewed)).success).toBe(false);
+      expect(f.history.getState().stack).toHaveLength(0);
+      f.add(file, code);
+      expect((await f.service.execute('save', [op], reviewed)).success).toBe(true);
+      expect(f.read()).toBe(code.replace('Score', 'Total'));
+      expect((await f.service.restoreHistory('undo', f.history, 'undo')).success).toBe(true);
+      expect(f.read()).toBe(code);
+    }
+    for (const body of ['Score ' + expression + ' points', 'Score ' + expression + expression]) {
+      const f = project(file, prefix + '<p>' + body + '</p>');
+      expect(
+        f.service.inspectStyleSources(file, f.op(file, '<p>', { type: 'text' })).capabilities
+          ?.blocked.text,
+      ).toBeTruthy();
+    }
+  },
+);
+
+test('Solid can edit the escaped literal again without touching the signal or comment', async () => {
+  const file = 'List.jsx';
+  const source =
+    "import {createSignal} from 'solid-js';const [count]=createSignal(7);export default ()=><h1>Score {/*keep*/}{count()}</h1>";
+  const f = project(file, source);
+  const edit = (value: string, renderedText: string) =>
+    f.op(file, '<h1', { type: 'text', wholeLiteral: true, value, renderedText });
+  const first = edit('A & B', 'Score 7');
+  expect((await f.service.execute('first', [first])).success).toBe(true);
+  const escaped = f.read();
+  expect(escaped).toMatch(/<h1>\{['"]A & B['"]\} \{\/\*keep\*\/\}\{count\(\)\}/);
+  const second = edit('Total', 'A & B 7');
+  expect(f.service.inspectStyleSources(file, second).capabilities).toMatchObject({
+    literalText: 'A & B',
+    literalEdge: 'start',
+    mixedText: true,
+  });
+  expect((await f.service.execute('second', [second])).success).toBe(true);
+  expect(f.read()).toBe(escaped.replace('A & B', 'Total'));
+  expect((await f.service.restoreHistory('undo', f.history, 'undo')).success).toBe(true);
+  expect(f.read()).toBe(escaped);
+});

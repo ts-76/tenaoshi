@@ -26,22 +26,38 @@ import { projectHealthJapanese } from './project-health-messages.js';
 
 export const japanese: Readonly<Record<string, string>> = {
   'Use Staged mode to review one keyed row.': 'ステージモードでキーに対応する1件を確認できます。',
+  'Cannot verify a single default slot. Edit the caller in source.':
+    'スロットの表示先を特定できません。呼び出し元をソースで編集してください。',
+  'Only the caller’s fixed text is editable here.':
+    'ここでは呼び出し元の固定文言だけを編集できます。',
+  'Use Staged mode and reselect the slot text.':
+    'ステージモードでスロットの文言を選択し直してください。',
+  'The rendered text changed. Select the layer again.':
+    '表示文言が変わりました。要素を選択し直してください。',
   Class: 'クラス',
   Style: 'スタイル',
   Move: '移動',
   'Unavailable edits': '利用できない編集',
+  '{0} layers share this source.': '{0} 件のレイヤーが同じソースを共有しています。',
+  'Choose a Scope for Tailwind edits.': 'Tailwind の編集範囲を選んでください。',
+  'Use Instant to edit them together.': '即時保存に切り替えるとまとめて編集できます。',
+  'Changes apply to all of them.': '変更はすべての対象に反映されます。',
   'This source can render multiple rows. Edit the data or the shared template in source.':
     'この要素は複数の行で共有されます。データまたは共通テンプレートをソースで編集してください。',
   'Choose explicitly closed static elements in one template. Edit components, bindings and control flow in source.':
     '同じテンプレート内で終了タグがある静的な要素を選択してください。コンポーネント、バインド、制御構文はソースで編集してください。',
+  'Select the first layer and apply its fixed text before editing another layer.':
+    '最初のレイヤーを選び直して固定文言を適用してから、別のレイヤーを編集してください。',
   'Edit the fixed text in Properties.': 'プロパティで固定テキストを編集してください。',
   'Select one literal text segment.': '固定テキストをひとつ選択してください。',
   'Review the current draft before editing another component rule or its markup.':
     '同じファイルの別の CSS ルールやマークアップを編集する前に、下書きをレビューしてください。',
   'Choose a property already declared in this component style.':
     'コンポーネント内のスタイルですでに指定されているプロパティを選択してください。',
-  'With a dynamic color, only an existing external CSS width is editable.':
-    '色が動的な場合は、外部 CSS にすでにある幅だけを編集できます。',
+  'Only a dedicated external CSS width is editable for this slot.':
+    'このスロットでは、対象要素だけに使う外部 CSS のルールを選択すると、指定済みの幅を編集できます。',
+  'With a dynamic color, choose an existing external CSS width or height.':
+    '色が動的な場合は、外部 CSS にすでにある幅または高さを選択してください。',
   'Preserve the dynamic Vue binding in source.':
     'Vue の動的バインディングは原本で編集してください。',
   'Preserve the dynamic Svelte style directive in source.':
@@ -670,6 +686,10 @@ export const japanese: Readonly<Record<string, string>> = {
   '{0} class match': 'クラスの一致{0}件',
   '{0} class matches': 'クラスの一致{0}件',
   '{0} literal JSX use': 'JSXでの直接指定{0}件',
+  'Current component scope only. Other pages are unverified.':
+    '現在のコンポーネントのスコープ内のみ。他のページは未確認です。',
+  'Unverified · Could not match the component stylesheet.':
+    '未確認 · コンポーネントのスタイルシートを特定できませんでした。',
   '{0} literal JSX uses': 'JSXでの直接指定{0}件',
   'Media inactive': 'メディア条件外',
   'Partial scan \u00b7 {0} skipped': '一部のみ確認・{0}件をスキップ',

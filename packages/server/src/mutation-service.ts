@@ -1,11 +1,14 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
+import { componentRemaps } from './template-mutations.js';
 import {
   existingMotion,
   tailwindEntry,
   motionPresets,
   writeTailwindMotion,
 } from './tailwind-motion.js';
-import { verifyDynamicColorRule } from './dynamic-color.js';
+import { templateWriters } from './template-mutations.js';
+import { usesDynamicClass, verifyExternalWidthRule } from './dynamic-color.js';
+import { astroSlotPage, singleAstroSlot } from '@tenaoshi/adapter-astro';
 import {
   componentFile,
   inspectComponentRule,
@@ -123,7 +126,7 @@ export interface MutationOperation extends Pick<
   column: number;
   hash?: string;
   historyLabel?: string;
-  change: JSXMutation['change'];
+  change: JSXMutation['change'] & { astroLayoutDigest?: string; childDigest?: string };
 }
 
 // Allow literal classes and plain stylesheet insertion. Positioned layers
@@ -417,7 +420,16 @@ export class MutationService {
         }
         if (latest.digest === op.expectedDigest) proposed.push(op);
         else if (op.change.cvaTarget) block('dependency', source.file);
-        else if (strict || op.change.row) block('overlap', source.file);
+        else if (
+          strict ||
+          op.change.row ||
+          op.change.renderedText !== undefined ||
+          op.change.childDigest ||
+          op.change.astroLayoutDigest ||
+          op.change.value?.astroSlot ||
+          op.change.value?.componentStyle
+        )
+          block('overlap', source.file);
         else if (!reason) {
           const match = matchStagedTarget(source.file, source.before, latest.before, op);
           if (typeof match === 'string') block(match, source.file);
@@ -1145,6 +1157,109 @@ export class MutationService {
     };
   }
 
+  private visitAuthorFiles(pattern: RegExp, visit: (source: string, file: string) => void) {
+    const pending = [this.projectRoot];
+    let budget = 16 * 1024 * 1024;
+    try {
+      while (pending.length) {
+        const dir = pending.pop()!;
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          const file = path.join(dir, entry.name);
+          if (
+            entry.name.startsWith('.') ||
+            entry.name === 'node_modules' ||
+            isGeneratedStylesheet(path.relative(this.projectRoot, file) + '/source.css')
+          )
+            continue;
+          if (entry.isSymbolicLink()) return false;
+          if (entry.isDirectory()) {
+            pending.push(file);
+            continue;
+          }
+          if (!entry.isFile() || !pattern.test(file)) continue;
+          // This generated snapshot can lag behind Undo and must not consume the author scan budget.
+          if (dir === this.projectRoot && entry.name === 'tenaoshi-components.json') continue;
+          budget -= fs.statSync(file).size;
+          if (budget < 0) return false;
+          visit(fs.readFileSync(file, 'utf8'), file);
+        }
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private occupiedClasses(stem: string) {
+    const names = new Set<string>();
+    const complete = this.visitAuthorFiles(
+      /\.(?:[cm]?[jt]sx?|vue|svelte|astro|html|mdx?|css|scss|less|sass|json)$/i,
+      (source) => {
+        if (!source.includes(stem)) return;
+        for (const [token] of source.matchAll(/(?<![</\w-])[\w-]+/g))
+          if (token.startsWith(stem)) names.add(token);
+      },
+    );
+    return complete ? names : undefined;
+  }
+
+  // Disabled class tokens do not appear in the live cascade. Check local
+  // author styles too. An incomplete scan cannot grant the exception.
+  private inactiveConflicts(names: string[]) {
+    const both = ['width', 'height'];
+    const blocked = new Set<string>();
+    const candidate = (source: string) =>
+      source.includes('\\') ||
+      /\[\s*(?:[\w*-]*\|)?class\b/i.test(source) ||
+      (source.includes('[') && source.includes('/*')) ||
+      names.some((n) => source.includes('.' + n));
+    const complete = this.visitAuthorFiles(
+      /\.(?:css|scss|less|sass|vue|svelte|astro)$/i,
+      (source, file) => {
+        if (!candidate(source)) return;
+        if (!file.endsWith('.css')) {
+          if (/<style\b/i.test(source) || !componentFile.test(file))
+            both.forEach((k) => blocked.add(k));
+          return;
+        }
+        parseStylesheet(source, file).walkRules((rule) => {
+          if (!candidate(rule.selector) || !usesDynamicClass(rule.selector, names)) return;
+          rule.walkDecls(({ prop }) => {
+            if (/^(?:all|(?:min-|max-)?(?:inline|block)-size)$/i.test(prop))
+              both.forEach((k) => blocked.add(k));
+            for (const k of both) if (prop.toLowerCase().endsWith(k)) blocked.add(k);
+          });
+        });
+      },
+    );
+    return complete ? [...blocked] : both;
+  }
+
+  private astroSlot(file: string, code: string, line: number, column: number) {
+    if (
+      !/^src\/pages\/[\w-]+\.astro$/.test(
+        path.relative(this.projectRoot, file).replaceAll('\\', '/'),
+      )
+    )
+      return;
+    try {
+      const page = astroSlotPage(code, line, column);
+      if (!page) return;
+      const layout = path.resolve(path.dirname(file), page.layout);
+      const checked = this.inspectSource(layout, /\.astro$/, (source) => ({
+        valid: singleAstroSlot(source),
+      }));
+      if (checked.file !== layout || !checked.valid) return;
+      return {
+        layoutDigest: checked.digest,
+        stylesheet: page.stylesheet && path.resolve(path.dirname(file), page.stylesheet),
+      };
+    } catch {
+      // Unresolved, out-of-project and malformed dependencies keep the shared restriction.
+      return;
+    }
+  }
+
   inspectStyleSources(
     file: string,
     target: { line: number; column: number; expectedDigest: string },
@@ -1193,10 +1308,55 @@ export class MutationService {
             file: path.resolve(path.dirname(canonical), ref.importPath),
           }));
         const refusal = adapterWriteRefusal(selection, project);
-        const capabilities = refusal
+        const slot =
+          !refusal && writer.syntax === 'astro' && info.repeated && info.textEditable
+            ? this.astroSlot(canonical, code, line, column)
+            : undefined;
+        let capabilities = refusal
           ? blockedSource(refusal)
-          : sourceCapabilities(writer, info, selection.adapter === 'solid');
+          : sourceCapabilities(
+              writer,
+              slot ? { ...info, repeated: false } : info,
+              selection.adapter === 'solid',
+            );
+        const child = writer.syntax !== 'jsx' && templateWriters[writer.syntax].slot;
+        const owner = child ? child.owner(code, line, column) : undefined;
+        if (!refusal && child && owner !== undefined) {
+          capabilities = blockedSource(
+            'Cannot verify a single default slot. Edit the caller in source.',
+            'shared',
+          );
+          if (owner && !info.repeated && info.textEditable && !info.mixedText) {
+            let childDigest: string | undefined;
+            if (typeof owner === 'string') {
+              try {
+                const file = path.resolve(path.dirname(canonical), owner);
+                const result = this.inspectSource(file, /\.(vue|svelte)$/, (text) => ({
+                  valid: child.single(text),
+                }));
+                if (result.valid && result.file === file && file !== canonical)
+                  childDigest = result.digest;
+              } catch {
+                // A missing or unverifiable child must keep its caller read-only.
+              }
+            }
+            if (childDigest || (typeof owner === 'object' && owner.fixedText)) {
+              capabilities = blockedSource('Only the caller’s fixed text is editable here.');
+              delete capabilities.blocked.text;
+              if (childDigest) capabilities.childDigest = childDigest;
+              capabilities.literalText = info.literalText;
+            }
+          }
+        }
+        if (capabilities.dynamicColor && info.dynamicClasses?.length)
+          capabilities.conflictingDimensions = this.inactiveConflicts(info.dynamicClasses);
+        if (slot) {
+          capabilities.astroSlot = slot;
+          capabilities.blocked.style = capabilities.blocked.class =
+            'Only a dedicated external CSS width is editable for this slot.';
+        }
         if (
+          owner === undefined &&
           writer.readRow &&
           capabilities.scope === 'shared' &&
           rowKey &&
@@ -1205,6 +1365,17 @@ export class MutationService {
           const row = writer.readRow(code, line, column, rowKey);
           if (row) capabilities.row = { key: rowKey, text: row.text };
         }
+        const count = Math.floor(MAX_STAGED_OPERATIONS / 2);
+        const suggestedClass = suggestClass(tag, info.component, used, count);
+        const occupied = this.occupiedClasses(
+          suggestClass(tag, info.component, new Set()).className,
+        );
+        const global = suggestClass(
+          tag,
+          info.component,
+          new Set([...used, ...(occupied ?? [])]),
+          count,
+        );
         const sources: Omit<StyleSources, 'digest'> = {
           capabilities,
           ...(componentFile.test(canonical) &&
@@ -1220,12 +1391,12 @@ export class MutationService {
           staticClasses,
           dedicatedClasses: this.dedicatedClassNames(staticClasses, moduleKeys),
           stylesheets,
-          suggestedClass: suggestClass(
-            tag,
-            info.component,
-            used,
-            Math.floor(MAX_STAGED_OPERATIONS / 2),
-          ),
+          suggestedClass: {
+            ...suggestedClass,
+            className: global.className,
+            classAlternatives: global.classAlternatives,
+            ...(!occupied && { unverified: true }),
+          },
           editScopes:
             jsx && available
               ? this.inspectEditScopes(code, canonical, line, column, owners)
@@ -1631,6 +1802,26 @@ export class MutationService {
       }
     }
     const verifyStyleTargets: (() => void)[] = [];
+    if (!restorationContents) {
+      for (const { change } of operations) {
+        if (
+          change.type !== 'append-class' ||
+          typeof change.value !== 'string' ||
+          !operations.some(
+            ({ change: rule }) =>
+              rule.type === 'css-rule' &&
+              rule.value?.createBase &&
+              (rule.value.selector === '.' + change.value ||
+                rule.value.selector?.startsWith('.' + change.value + ':')),
+          )
+        )
+          continue;
+        // prepare runs again on apply, before either half of the pair is written.
+        const names = this.occupiedClasses(change.value);
+        if (!names || names.has(change.value))
+          throw Error('STALE_DIGEST: Cannot verify a unique class. Choose another destination.');
+      }
+    }
     const structuralRules = new Map<
       string,
       (CssRuleTarget & { property: string; value: string; createBase: boolean })[]
@@ -1668,21 +1859,23 @@ export class MutationService {
           throw Error('The animation definition exceeds the source limit.');
         continue;
       }
-      if (
-        componentFile.test(buffer.file) &&
-        edits.some((edit) => edit.change.type === 'css-rule')
-      ) {
-        if (edits.some((edit) => edit.change.type !== 'css-rule'))
-          throw new Error(
-            'UNSUPPORTED_OPERATION: Review component CSS separately from markup edits.',
-          );
-        buffer.after = transformComponentRules(
-          buffer.file,
-          buffer.before,
-          edits[0].expectedDigest,
-          edits.map((edit) => edit.change.value),
-        );
-        continue;
+      const rules = componentFile.test(buffer.file)
+        ? edits.filter((edit) => edit.change.type === 'css-rule')
+        : [];
+      const markup = rules.length ? edits.filter((edit) => edit.change.type !== 'css-rule') : edits;
+      if (rules.length) {
+        if (
+          markup.length > 1 ||
+          markup.some(
+            ({ change }) =>
+              change.type !== 'text' ||
+              change.row ||
+              change.childDigest ||
+              change.astroLayoutDigest ||
+              change.renderedText !== undefined,
+          )
+        )
+          throw new Error('UNSUPPORTED_OPERATION: Review only one literal with component styles.');
       }
       if (styleSheet) {
         if (edits.some((edit) => edit.change?.value?.componentStyle !== undefined))
@@ -1698,13 +1891,11 @@ export class MutationService {
         }
         for (const edit of edits) {
           const change = edit.change.value;
-          if (change?.dynamicColor === undefined) continue;
+          if (change?.dynamicColor === undefined && change?.astroSlot === undefined) continue;
           if (operations.length !== 1)
-            throw new Error(
-              'UNSUPPORTED_OPERATION: Review the dynamic color and width separately.',
-            );
+            throw new Error('UNSUPPORTED_OPERATION: Review this dimension separately.');
           const verify = () =>
-            verifyDynamicColorRule(change, buffer.before, buffer.file, (file, target) =>
+            verifyExternalWidthRule(change, buffer.before, buffer.file, (file, target) =>
               this.inspectStyleSources(file, target),
             );
           verify();
@@ -1750,7 +1941,32 @@ export class MutationService {
         }
       }
       const theme = this.options.theme?.() ?? loadTailwindTheme(this.projectRoot);
-      const writer = sourceWriterFor(buffer.file, solidFiles.has(buffer.file));
+      const slotText = edits.find(
+        (edit) =>
+          edit.change.astroLayoutDigest !== undefined || edit.change.childDigest !== undefined,
+      );
+      if (slotText) {
+        if (
+          operations.length !== 1 ||
+          slotText.change.type !== 'text' ||
+          !(slotText.change.astroLayoutDigest || slotText.change.childDigest)
+        )
+          throw new Error('UNSUPPORTED_OPERATION: Review the slot text separately.');
+        const verify = () => {
+          const current = this.inspectStyleSources(buffer.file, slotText);
+          if (
+            current.capabilities?.astroSlot?.layoutDigest !== slotText.change.astroLayoutDigest ||
+            current.capabilities?.childDigest !== slotText.change.childDigest
+          )
+            throw new SourceError(
+              'STALE_DIGEST',
+              'The slot source changed. Select the layer again.',
+            );
+        };
+        verify();
+        verifyStyleTargets.push(verify);
+      }
+      const writer = sourceWriterFor(buffer.file, solidFiles.has(buffer.file), slotText);
       const structureStyles: SourceWriterOptions['structureStyles'] = (
         op,
         tag,
@@ -1859,11 +2075,21 @@ export class MutationService {
         if (dedicated) return;
         return module ? { binding: candidate!.binding!, key: moduleKey } : { className };
       };
-      const transformed = writer.transform(buffer.before, edits, {
+      let transformed = writer.transform(buffer.before, markup, {
         theme,
         structureStyles,
         refuseInline: inlineStyleDisabled,
       });
+      if (rules.length) {
+        const code = transformComponentRules(
+          buffer.file,
+          buffer.before,
+          edits[0].expectedDigest,
+          rules.map((edit) => edit.change.value),
+          transformed.code,
+        );
+        transformed = componentRemaps(buffer.file, buffer.before, code);
+      }
       buffer.after = transformed.code;
       if (preview && buffer.file !== inspectFile) continue;
       const newDigest = contentDigest(buffer.after);
@@ -1946,6 +2172,8 @@ export class MutationService {
         (!reviewed || operations.length !== 1 || !keyedRowFile.test(operations[0].filePath))
       )
         throw new Error('UNSUPPORTED_OPERATION: Review and approve one keyed row at a time.');
+      if (!reviewed && operations.some((op) => op.change.childDigest !== undefined))
+        throw new Error('UNSUPPORTED_OPERATION: Review the caller text before applying it.');
       if (!reviewed && operations.some((op) => op.change.cvaTarget))
         throw new SourceError(
           'STALE_DIGEST',

@@ -34,6 +34,7 @@ export function tenaoshiSourceStamping(
 ): Plugin {
   let isDev = false;
   let serving = false;
+  let tanstackSplitter = false;
   let configReady: Promise<void> = Promise.resolve();
   let rootDir = process.cwd();
   const solidRoot = options.solidStartAppRoot ?? 'src';
@@ -88,6 +89,9 @@ export function tenaoshiSourceStamping(
         rootDir = root;
       }
       project = detectProjectAdapters(rootDir);
+      tanstackSplitter = config.plugins?.some(
+        (plugin) => plugin.name === 'tanstack-router:code-splitter:compile-virtual-file',
+      );
       // Vite must await explicit JSX settings before the first transform.
       try {
         configReady = loadConfigFromDisk(rootDir)
@@ -241,15 +245,18 @@ export function tenaoshiSourceStamping(
         const [cleanId, query, extra] = id.split('?', 3);
         if (extra !== undefined) return null;
         if (query && !/^(?:t=\d+|v=[\da-f]+)(?:&(?:t=\d+|v=[\da-f]+))*$/i.test(query)) {
-          // The route query is safe only before tree shaking and with the
-          // dev server's authoredSource check on the unmodified input.
-          if (
-            !serving ||
-            project.metaFramework !== 'solidstart' ||
-            !project.frameworks.includes('solid') ||
-            !isSolidStartPage(rootDir, cleanId, query, solidRoot)
-          )
-            return null;
+          // Both compilers re-read the route before tree shaking. Only stamp
+          // the exact on-disk JSX verified by authoredSource in the dev server.
+          if (!serving || !project.frameworks.includes('solid')) return null;
+          const startPage =
+            project.metaFramework === 'solidstart' &&
+            isSolidStartPage(rootDir, cleanId, query, solidRoot);
+          const splitPage =
+            tanstackSplitter &&
+            query === 'tsr-split=component' &&
+            /\.[jt]sx$/.test(cleanId) &&
+            projectSource(rootDir, cleanId)?.startsWith('src/routes/');
+          if (!startPage && !splitPage) return null;
         }
         const grammar = sourceSyntax(cleanId);
         if (!grammar || (grammar === 'jsx' && !/\.[jt]sx$/i.test(cleanId))) return null;
@@ -259,6 +266,7 @@ export function tenaoshiSourceStamping(
         const { syntax, projectFile, map } = result;
         let output = result.code;
         if (syntax === 'jsx') {
+          if (query === 'tsr-split=component' && result.adapter !== 'solid') return null;
           if (output === code) return null;
           if (!options?.ssr) output += hmrInjection;
         }

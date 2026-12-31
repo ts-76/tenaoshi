@@ -1,10 +1,10 @@
 import { textRows } from './review-rows.js';
 import { useMessages } from './language.js';
-import { useEffect, useState, type Ref } from 'react';
+import { useEffect, useState, useSyncExternalStore, type Ref } from 'react';
 import type { EditorSession } from './session.js';
 import './shared-impact.css';
 
-type Rule = { file: string; selector: string; media: string | null };
+type Rule = import('@tenaoshi/core').InspectorRule;
 type Result = Awaited<ReturnType<EditorSession['classImpact']>>;
 
 export function useClassImpact(
@@ -13,24 +13,46 @@ export function useClassImpact(
   enabled = true,
   revision?: string,
 ) {
-  // Review summaries only carry the authored address. A component's
-  // local class cannot be counted by the global DOM and JSX queries.
+  const file = rule?.file.replaceAll('\\', '/');
+  const index = rule?.componentStyle?.index;
+  const scoped =
+    file &&
+    index !== undefined &&
+    rule?.componentStyle?.file.replaceAll('\\', '/') === file &&
+    rule.media === null;
+  const current = useSyncExternalStore(
+    editor.subscribe,
+    () => {
+      if (!scoped) return '';
+      const s = editor.getSnapshot();
+      return JSON.stringify([
+        s.previewDocumentId,
+        s.previewPath,
+        s.previewStylesRevision,
+        s.styleRulesRevision,
+        s.history?.revision,
+      ]);
+    },
+    () => '',
+  );
   const name =
-    rule && !/\.(?:vue|svelte|astro|module\.(?:css|scss))$/i.test(rule.file)
+    rule && (scoped || !/\.(?:vue|svelte|astro|module\.(?:css|scss))$/i.test(rule.file))
       ? /^\.([a-zA-Z_-][\w-]{0,255})$/.exec(rule.selector)?.[1]
       : undefined;
   const media = rule?.media ?? null;
   const [generation, setGeneration] = useState(0);
-  const key = JSON.stringify([rule?.file, name, media, revision, generation]);
+  const key = JSON.stringify([file, index, current, name, media, revision, generation]);
   const [found, setFound] = useState<{ key: string; result: Result }>();
   useEffect(() => {
     if (!enabled || !name) return;
     const controller = new AbortController();
-    void editor.classImpact(name, media, controller.signal).then((result) => {
-      if (!controller.signal.aborted) setFound({ key, result });
-    });
+    void editor
+      .classImpact(name, media, controller.signal, scoped ? { file, index } : undefined)
+      .then((result) => {
+        if (!controller.signal.aborted) setFound({ key, result });
+      });
     return () => controller.abort();
-  }, [editor, enabled, key, media, name]);
+  }, [editor, enabled, key, media, name, scoped, file, index]);
   return {
     name,
     result: enabled && found?.key === key ? found.result : undefined,
@@ -99,6 +121,15 @@ function Impact({
         </p>
       ) : !result ? (
         <p role="status">{t('Checking preview and source…')}</p>
+      ) : rule.componentStyle ? (
+        result.live ? (
+          <>
+            <PreviewImpact live={result.live} />
+            <p>{t('Current component scope only. Other pages are unverified.')}</p>
+          </>
+        ) : (
+          <p>{t('Unverified · Could not match the component stylesheet.')}</p>
+        )
       ) : (
         <>
           <PreviewImpact live={result.live} />

@@ -5,6 +5,7 @@ import { dirname, join, relative } from 'node:path';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { stripVTControlCharacters } from 'node:util';
 import { diagnose } from './doctor.js';
+import { frameworkPlan } from './framework-setup.js';
 import { planSetup } from './setup.js';
 import { applyInitFiles, readInitFile, unchangedInitFile, type InitFile } from './init-files.js';
 import {
@@ -25,6 +26,9 @@ function framework(project: Project) {
     )
   )
     return 'Next.js';
+  if (deps['@sveltejs/kit']) return 'SvelteKit';
+  if (deps['@solidjs/start']) return 'SolidStart';
+  if (deps.nuxt) return 'Nuxt';
   if (deps.astro) return 'Astro';
   if (deps.vite || deps['vite-plus']) return 'Vite';
 }
@@ -73,13 +77,20 @@ export async function init(directory: string, version: string) {
     const app = selected.directory;
     const label = framework(selected)!;
     print(`${relative(root.directory, app) || '.'} · ${label} · ${manager}`);
-    const plan = label !== 'Next.js' ? planSetup(app, true) : undefined;
+    let frameworkSetup: ReturnType<typeof frameworkPlan>;
+    try {
+      frameworkSetup = frameworkPlan(app);
+    } catch {
+      print('Cannot verify a static setup. Run tenaoshi doctor for manual steps.');
+    }
+    if (frameworkSetup) print(frameworkSetup.message);
+    const plan = !frameworkSetup && label !== 'Next.js' ? planSetup(app, true) : undefined;
     const setupChange = plan && 'change' in plan ? plan.change : undefined;
     const configFile = setupChange && readInitFile(setupChange.path);
     if (configFile && setupChange && !configFile.bytes.equals(Buffer.from(setupChange.source)))
       throw new Error('The project config changed while preparing the setup. Run init again.');
     if (plan) print(plan.message);
-    if (!plan?.ok)
+    if (!frameworkSetup && !plan?.ok)
       print(
         'Review the framework setup instructions: ' +
           manual +
@@ -110,7 +121,7 @@ export async function init(directory: string, version: string) {
           ? `Install the declared dependencies with ${manager} install.`
           : `Add tenaoshi@${version} to devDependencies using ${manager}. Update ${lockfiles[manager]}.`,
       );
-    if (!installed || setupChange) {
+    if (!installed || setupChange || frameworkSetup?.changes.length) {
       if (!/^(?:y|yes)$/i.test((await ask('Apply these changes? [y/N]')) ?? '')) {
         print('Canceled. No project files changed.');
         return true;
@@ -120,7 +131,14 @@ export async function init(directory: string, version: string) {
         configFile && setupChange
           ? [{ before: configFile, bytes: Buffer.from(setupChange.next) }]
           : [];
+      if (frameworkSetup) changes.push(...frameworkSetup.changes);
       const verify = () => {
+        if (
+          frameworkSetup &&
+          (!frameworkSetup.inputs.every(unchangedInitFile) ||
+            frameworkPlan(app)?.hash !== frameworkSetup.hash)
+        )
+          throw new Error('Framework files changed. Run init again.');
         controller.signal.throwIfAborted();
         if (setupChange) {
           const latest = planSetup(app, true);
@@ -198,7 +216,13 @@ export async function init(directory: string, version: string) {
     print(`[Tenaoshi] ${result.status}: ${result.message}`);
     if (app !== directory) print('Start from ' + app + '.');
     const exec = manager === 'npm' ? 'npx' : manager + ' exec';
-    if (label === 'Next.js')
+    if (label === 'Nuxt' || label === 'SvelteKit' || label === 'SolidStart')
+      print(
+        'Start the app in development mode, then run ' +
+          exec +
+          ' tenaoshi <app-port> in another terminal.',
+      );
+    else if (label === 'Next.js')
       print(
         `Run ${exec} next dev --webpack, then ${exec} tenaoshi <app-port> in another terminal.`,
       );

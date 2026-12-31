@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import {
   independentClassTokens,
   createRowWriter,
+  templateConstRow,
   inlineJsonRow,
   formattingWhitespace,
   indexSourceLines,
@@ -74,6 +75,73 @@ function elements(code: string, repeatedStarts?: Set<number>): any[] {
   return found.sort((a, b) => a.start - b.start);
 }
 
+export function svelteSlotOwner(
+  code: string,
+  line: number,
+  column: number,
+): string | null | undefined {
+  const root = parseTemplate(code);
+  const start = indexSourceLines(code).offsetAt(line, column);
+  let owner: string | null | undefined;
+  function visit(node: any, parent: string | null | undefined, plain: boolean) {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const child of node) visit(child, parent, plain);
+      return;
+    }
+    if (node.type === 'RegularElement' && node.start === start) {
+      if (parent === undefined) return;
+      const script = root.instance?.content;
+      owner = null;
+      if (
+        !plain ||
+        !parent ||
+        root.module ||
+        !script ||
+        node.attributes.some((a: any) => a.type !== 'Attribute' || a.name === 'slot') ||
+        node.fragment.nodes.length !== 1 ||
+        node.fragment.nodes[0].type !== 'Text'
+      )
+        return;
+      const [binding] = script.body;
+      if (
+        script.body.length === 1 &&
+        binding.type === 'ImportDeclaration' &&
+        binding.specifiers.length === 1 &&
+        binding.specifiers[0].type === 'ImportDefaultSpecifier' &&
+        binding.specifiers[0].local.name === parent &&
+        typeof binding.source.value === 'string' &&
+        /^\.\/[\w-]+\.svelte$/.test(binding.source.value)
+      )
+        owner = binding.source.value;
+      return;
+    }
+    if (node.type === 'IfBlock' && /\{@render\s+children/.test(code.slice(node.start, node.end)))
+      parent = null;
+    if (node.type === 'Component')
+      parent = parent === undefined && !node.attributes.length ? node.name : null;
+    else if (['SlotElement', 'SnippetBlock', 'SvelteComponent', 'SvelteSelf'].includes(node.type))
+      parent = null;
+    else if (node.type !== 'Fragment') {
+      if (parent !== undefined) parent = null;
+      plain &&=
+        node.type === 'RegularElement' && node.attributes.every((a: any) => a.type === 'Attribute');
+    }
+    for (const [key, child] of Object.entries(node))
+      if (!['attributes', 'expression', 'test', 'metadata'].includes(key))
+        visit(child, parent, plain);
+  }
+  visit(root.fragment, undefined, true);
+  return owner;
+}
+
+export function singleSvelteSlot(code: string) {
+  parseTemplate(code);
+  return /^\s*<script>\s*let\s*\{\s*children\s*\}\s*=\s*\$props\(\)\s*;?\s*<\/script>\s*<(article|section|div|main)>\s*\{@render\s+children\(\)\}\s*<\/\1>\s*$/.test(
+    code,
+  );
+}
+
 export function repeatedSvelteElement(code: string, line: number, column: number) {
   const starts = new Set<number>();
   elements(code, starts);
@@ -121,10 +189,11 @@ function rowMember(
 }
 
 // Only a single keyed leaf under static native ancestors has an unambiguous
-// correspondence with this inline array. Never follow variables or run expressions.
+// correspondence with the array. Never run expressions.
 export function svelteRow(code: string, line: number, column: number, key: string) {
   const offset = indexSourceLines(code).offsetAt(line, column);
-  let { nodes } = parseTemplate(code).fragment;
+  const root = parseTemplate(code);
+  let { nodes } = root.fragment;
   while (true) {
     const node = nodes.find((child) => child.start <= offset && offset < child.end);
     if (node?.type === 'RegularElement') {
@@ -144,7 +213,7 @@ export function svelteRow(code: string, line: number, column: number, key: strin
     }
     if (
       node?.type !== 'EachBlock' ||
-      node.expression.type !== 'ArrayExpression' ||
+      !['ArrayExpression', 'Identifier'].includes(node.expression.type) ||
       node.context?.type !== 'Identifier' ||
       node.context.name !== 'row' ||
       !node.key ||
@@ -176,6 +245,19 @@ export function svelteRow(code: string, line: number, column: number, key: strin
       !rowMember(text.expression, 'text')
     )
       return;
+    if (node.expression.type === 'Identifier') {
+      const script = root.instance?.content;
+      if (
+        root.module ||
+        !script ||
+        !('start' in script) ||
+        !('end' in script) ||
+        typeof script.start !== 'number' ||
+        typeof script.end !== 'number'
+      )
+        return;
+      return templateConstRow(code, script.start, script.end, node.expression.name, key);
+    }
     // Svelte supplies offsets on ESTree expressions, which the base types omit.
     if (!('start' in node.expression) || !('end' in node.expression)) return;
     const { start, end } = node.expression;
@@ -295,7 +377,14 @@ export function svelteStyleBinding(code: string, line: number, column: number): 
   if (!node) return;
   let binding: string | undefined;
   for (const attr of node.attributes) {
-    if (attr.type === 'Attribute' && attr.name === 'class') continue;
+    if (attr.type === 'ClassDirective') continue;
+    if (
+      attr.type === 'Attribute' &&
+      /^(?:class|id|title|role|(?:data|aria)-[\w-]+)$/.test(attr.name) &&
+      Array.isArray(attr.value) &&
+      attr.value.every((item: any) => item.type === 'Text')
+    )
+      continue;
     if (
       binding !== undefined ||
       attr.type !== 'StyleDirective' ||

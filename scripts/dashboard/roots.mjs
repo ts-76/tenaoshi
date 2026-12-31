@@ -114,6 +114,7 @@ export async function checkRoutes({ name, app, base, target, details }, page, ur
   await expect(heading).toHaveText('プロジェクト概要', { timeout: 15000 });
   assert.equal(await heading.evaluate(() => location.pathname), home);
   assert.equal(await heading.evaluate(() => performance.timeOrigin), start);
+  if (kit) await expect(frame.locator('[data-tenaoshi-selected]')).toHaveCount(0);
   await heading.click();
   await expect(field).toHaveValue('プロジェクト概要');
   assert.deepEqual(errors, []);

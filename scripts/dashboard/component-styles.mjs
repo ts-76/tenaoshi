@@ -11,10 +11,21 @@ export function componentStylesFixture({ name, target, src }) {
     read(css) + '\n.sample { width: 110px; }\n#overview .other { width: 173px; }\n',
   );
   const block = name === 'vue' ? '<style scoped>' : '<style>';
+  const host = join(src, name === 'astro' ? 'pages/index.astro' : 'App.' + name);
+  writeFileSync(
+    host,
+    read(host).replace('<Overview />', '<Overview /><div class="sample">Outside</div>') +
+      '\n' +
+      block +
+      '.sample { color: blue; }</style>\n',
+  );
   const prior = name === 'svelte' ? '' : block + '.workspace { color: green; }</style>\n';
   writeFileSync(
     target,
-    read(target).replace('<h1>', '<h2 class="other">External</h2><h1 class="sample">') +
+    read(target).replace(
+      '<h1>',
+      '<h2 class="other">External</h2><p class="sample">Inside</p><h1 class="sample">',
+    ) +
       '\n' +
       prior +
       block +
@@ -45,6 +56,11 @@ export async function checkComponentStyles({ app, src, target, name }, page, url
   await expect(page.locator('.declaration-trace [data-status="Applied"]')).toContainText(
     'Editable',
   );
+  await expect(frame.locator('.sample')).toHaveCount(3);
+  const local = page.locator('.property-details .shared-impact');
+  await local.locator('summary').click();
+  await expect(local).toContainText('2 class matches');
+  await expect(local).not.toContainText('Source candidates');
   await details.click();
   const other = frame.locator('header h2.other');
   await expect(other).toHaveCSS('width', '173px');
@@ -79,8 +95,9 @@ export async function checkComponentStyles({ app, src, target, name }, page, url
     await expect(dialog.locator('pre')).toHaveCount(1);
     const impact = dialog.locator('.shared-impact');
     await impact.locator('summary').click();
-    await expect(impact).toContainText('Unverified · Only simple global classes can be checked.');
-    await expect(impact).not.toContainText('Preview snapshot');
+    await expect(impact).toContainText('2 class matches');
+    await expect(impact).toContainText('Other pages are unverified.');
+    await expect(impact).not.toContainText('Source candidates');
     await expect(dialog.getByLabel('Diff for ' + key, { exact: true })).toContainText(
       'width: ' + value + 'px;',
     );

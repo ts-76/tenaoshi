@@ -6,6 +6,7 @@ import {
   independentClassTokens,
   createRowWriter,
   formattingWhitespace,
+  templateConstRow,
   inlineJsonRow,
   mergeInlineStyle,
 } from '@tenaoshi/core';
@@ -79,6 +80,74 @@ export function vueStructurePath(code: string, offset: number) {
     if (offset === start.offset) return path;
     children = node.children;
   }
+}
+
+// Undefined denotes ordinary markup. Null denotes a slot boundary whose
+// render count or binding cannot be verified. Built-ins have no child file.
+type SlotOwner = string | { fixedText: true } | null | undefined;
+
+export function vueSlotOwner(code: string, line: number, column: number): SlotOwner {
+  const { descriptor, errors } = parse(code);
+  const { template, scriptSetup } = descriptor;
+  if (!template?.ast || errors.length) return null;
+  let nodes = template.ast.children;
+  let parent: SlotOwner;
+  let plain = true;
+  while (true) {
+    const node = nodes.find((child) => {
+      const { start, end } = child.loc;
+      return (
+        (start.line < line || (start.line === line && start.column <= column)) &&
+        (end.line > line || (end.line === line && end.column > column))
+      );
+    });
+    if (!node || node.type !== 1) return parent === undefined ? undefined : null;
+    if (node.loc.start.line === line && node.loc.start.column === column) {
+      if (parent === undefined) return;
+      if (
+        !parent ||
+        !plain ||
+        node.tagType !== 0 ||
+        node.props.some((p) => p.type !== 6 || p.name === 'slot') ||
+        node.children.length !== 1 ||
+        node.children[0].type !== 2 ||
+        template.src
+      )
+        return null;
+      if (typeof parent === 'object') return parent;
+      if (descriptor.script || !scriptSetup || scriptSetup.src) return null;
+      const binding = /^\s*import\s+([A-Z]\w*)\s+from\s*(['"])(\.\/[\w-]+\.vue)\2\s*;?\s*$/.exec(
+        scriptSetup.content,
+      );
+      return binding?.[1] === parent ? binding[3] : null;
+    }
+    if (node.tagType === 1 || node.tagType === 2) {
+      if (parent !== undefined || node.tagType !== 1) return null;
+      if (node.tag === 'Transition' || node.tag === 'transition') {
+        if (node.children.length !== 1 || node.props.some((p) => p.type !== 6 || p.name !== 'name'))
+          return null;
+        parent = { fixedText: true };
+      } else parent = node.props.length ? null : node.tag;
+    } else if (parent !== undefined) parent = null;
+    plain &&= node.props.every((p) => p.type === 6);
+    nodes = node.children;
+  }
+}
+
+export function singleVueSlot(code: string) {
+  const { descriptor, errors } = parse(code);
+  if (
+    errors.length ||
+    !descriptor.template?.ast ||
+    descriptor.script ||
+    descriptor.scriptSetup ||
+    descriptor.template.src ||
+    descriptor.template.lang
+  )
+    return false;
+  return /^\s*<template>\s*<(article|section|div|main)>\s*<slot\s*\/>\s*<\/\1>\s*<\/template>\s*$/.test(
+    code,
+  );
 }
 
 export function repeatedVueElement(code: string, line: number, column: number) {
@@ -175,7 +244,17 @@ export function vueStyleBinding(code: string, line: number, column: number): str
   if (!node || node.tagType !== 0) return;
   let binding: string | undefined;
   for (const prop of node.props) {
-    if (prop.type === 6 && prop.name === 'class') continue;
+    if (prop.type === 6 && /^(?:class|id|title|role|(?:data|aria)-[\w-]+)$/.test(prop.name))
+      continue;
+    // readVueClass separately checks every candidate and rejects computed keys.
+    if (
+      prop.type === 7 &&
+      prop.name === 'bind' &&
+      prop.arg?.isStatic &&
+      prop.arg.content === 'class' &&
+      !prop.modifiers.length
+    )
+      continue;
     if (
       binding !== undefined ||
       prop.type !== 7 ||
@@ -254,8 +333,7 @@ export function listVueElements(code: string): { line: number; column: number }[
   return result;
 }
 
-// A deliberately small data language: the array is the v-for expression
-// itself. No scope lookup, script execution, aliases or runtime ordering.
+// Only accept the exact key and text projection of the same row.
 export function vueRow(code: string, line: number, column: number, key: string) {
   if (typeof key !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(key)) return;
   const { descriptor, errors } = parse(code);
@@ -302,15 +380,22 @@ export function vueRow(code: string, line: number, column: number, key: string) 
         bindings.add(prop.arg.content);
       else return;
     }
-    if (
-      !array ||
-      !bindings.has('key') ||
-      !bindings.has('data-row-key') ||
-      code[array.start.offset - 1] !== "'"
-    )
-      return;
+    if (!array || !bindings.has('key') || !bindings.has('data-row-key')) return;
     const prefix = /^row\s+in\s+/.exec(array.source)?.[0];
     if (!prefix || array.source.length > 32768) return;
+    const name = array.source.slice(prefix.length);
+    if (/^[A-Za-z_]\w*$/.test(name)) {
+      const setup = descriptor.scriptSetup;
+      if (
+        !setup ||
+        descriptor.script ||
+        setup.src ||
+        (setup.lang && !['js', 'ts'].includes(setup.lang))
+      )
+        return;
+      return templateConstRow(code, setup.loc.start.offset, setup.loc.end.offset, name, key);
+    }
+    if (code[array.start.offset - 1] !== "'") return;
     return inlineJsonRow(
       array.source.slice(prefix.length),
       array.start.offset + prefix.length,

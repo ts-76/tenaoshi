@@ -42,9 +42,9 @@ For the CLI, see the [standalone quick start](../packages/token-discovery/README
 
 ## Interactive setup
 
-Run `pnpm dlx tenaoshi init` in the app or workspace. In a workspace with several supported apps, select the app to edit. The command shows the dependency addition and, for supported Vite and Astro configs, the configuration diff before asking you to apply them.
+Run `pnpm dlx tenaoshi init` in the app or workspace. In a workspace with several supported apps, select the app to edit. The command shows the dependency addition and, for supported static configs, the configuration diff before asking you to apply them.
 
-Automatic dependency installation supports pnpm and npm. For Yarn, Bun, Next.js integration and dynamic configuration, follow the manual steps the command prints. Init leaves skill installation and MCP setup optional. On failure it restores its own unchanged manifest, lockfile and configuration edits. If another process changed a file during installation, init reports the file and preserves its current contents.
+Automatic dependency installation supports pnpm and npm. For Yarn, Bun and dynamic configuration, follow the manual steps the command prints. Init leaves skill installation and MCP setup optional. On failure it restores its own unchanged manifest, lockfile and configuration edits. If another process changed a file during installation, init reports the file and preserves its current contents.
 
 ## Check the app before starting
 
@@ -120,6 +120,19 @@ Only the apply command writes the config. It checks the reviewed file again and 
 - Astro uses `vite.plugins` in astro.config and can create the list or the nested object. Keep configurations with integrations manual.
 
 For the latter four frameworks, use literal settings and no custom root. Only direct calls without arguments to the default imports from `@tailwindcss/vite` and `vite-tsconfig-paths` are recognized as extra plugins. For dynamic options, duplicates, mixed frameworks or multiple files, check the active config manually and rerun `doctor`. Maintainers can reproduce cancellation, review, application, a second run, build and editing with `vp run test:dashboard --setup`.
+
+## Framework setup preview
+
+In a development build with framework setup support, run `pnpm exec tenaoshi setup` in the app directory. Inspect every proposed file, then run the printed `setup --apply <hash>` command. You can also use `init` to review the dependency and setup together. The CLI reads the sources without executing the config. If an input changes, review again. Run the development server and `pnpm exec tenaoshi <app-port>` separately. The doctor result can still be `review` after setup. Check the actual preview before adding anything else.
+
+| Framework          | Layout checked by the generator                                                                                                                                                                            |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Next.js App Router | One server layout in `app` or `src/app` with explicit HTML and body. Use a direct object export in next.config.js, .mjs or .ts. Custom webpack callbacks or overlapping Turbopack rules need manual setup. |
+| Nuxt 4             | Default app directory or literal `srcDir` of `app`, `src` or `.` with app.vue or pages/index.vue. The dev config registers a client plugin under the selected root.                                        |
+| SvelteKit          | Standard src tree, direct `sveltekit()`, plain app.html and one root layout script with `{@render children()}`. A single supported arrow handle can be composed with the development hook.                 |
+| SolidStart 2       | Default src or a literal appRoot with a Router using a Layout function, and a StartServer document in entry-server.                                                                                        |
+
+For wrappers, conflicting integrations or custom file layouts follow the manual instructions below. The [dashboard checks](DASHBOARD.md#framework-setup) describe the tested variants.
 
 ## Next.js App Router
 
@@ -217,10 +230,19 @@ and Undo on both pages. Keep the edits within one static subtree in one file.
 
 ### Additional checks on the development branch
 
-- **Bindings and repeated rows**. Vue and Svelte can edit one literal beside an interpolation. Astro and Solid require a whole literal. Keep dynamic class and style expressions in source. The [keyed Vue, Svelte, React, Astro and Solid examples](DASHBOARD.md#one-row) support a single data edit in Staged mode. Other shared rows stay protected.
-- **Classes and styles**. The [dynamic examples](DASHBOARD.md#dynamic-bindings) cover Vue, Svelte, Astro and Solid. Add a fixed class when the dynamic names are known and distinct. With only one fixed class and a conditional color, edit an existing external CSS width. Dynamic widths and ambiguous rules stay protected.
+The [page navigation checks](PROJECT-CHECKS.md#route-regressions) use Chromium 159.
+On each page, review one change at a time in Staged mode and check the original file after Undo.
+
+| Tested app                                                               | Verified across two pages                                                                                        | Limits                                                                                                                 |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Vue 3.5.48, Vue Router 5.7.7, Vite 8.4.6                                 | Edit text in single-root and fragment pages                                                                      | Select the native element inside the page. Router components receive no injected source attributes.                    |
+| Solid 1.9.21, TanStack Router 1.171.1, router plugin 1.170.3, Vite 8.4.6 | Edit text and CSS width with automatic splitting on or off                                                       | Tested with TSX in `src/routes`. Custom directories and split groups are unverified.                                   |
+| Astro 7.5.1                                                              | Edit literal text passed to a single static default slot and resize via an explicitly selected external CSS rule | Use a dedicated class with an existing width. Repeated or dynamic slots and structural edits across slots are blocked. |
+
+- **Bindings and repeated rows**. Vue and Svelte support a literal beside an interpolation and a reviewed literal passed through a single static default outlet. Astro and Solid also support one literal beside a simple frontmatter constant or signal getter respectively. Keep dynamic class and style expressions in source. The [keyed Vue, Svelte, React, Astro and Solid examples](DASHBOARD.md#one-row) support a single data edit in Staged mode. Other shared rows stay protected.
+- **Classes and styles**. The [dynamic examples](DASHBOARD.md#dynamic-bindings) cover Vue, Svelte, Astro and Solid. Add a fixed class when the dynamic names are known and distinct. Beside a conditional color, edit an independent external width or height. Dynamic dimensions and ambiguous rules stay protected. Use **New class** for a dedicated selector. Choose **Shared** deliberately to target a common class.
 - **Existing apps**. The [public starter checks](DASHBOARD.md#public-starters) used packed Tenaoshi with Vue, Svelte, Solid and Astro. Text, class, CSS and Undo passed. Heading deletion was allowed only in the Solid example.
-- **Astro**. Register the appropriate Astro integration and the Vite plugin once. For Vue, Svelte and Solid, select the child after `client:load` or scroll it into view for `client:visible`. Check the filename before applying. React text was tested with `client:load`. Child class and width checks cover both directives for all four integrations. Moving across an Island is refused.
+- **Astro**. Register the appropriate Astro integration and the Vite plugin once. Wait for the child to initialize before selecting it. [Island checks](DASHBOARD.md#islands) cover React, Vue, Svelte and Solid with load, visible, idle, media and only. Verify the source file before applying. Moving across an Island is refused.
 - **Routing**. Append `?previewPath=/board` to the isolated CLI editor URL for Next.js and SvelteKit or `?previewPath=/board/` for Nuxt and SolidStart. Match the [app base and source layout](DASHBOARD.md#routes-and-production). For SolidStart with `appRoot: 'client'`, also set `solidStartAppRoot: 'client'` on the stamping plugin. The local production checks cover Nitro node-server and SvelteKit adapter-node only.
 - **Environment**. On 2026-12-29 Firefox 159.0 and Playwright WebKit 27.2 each passed [nine baseline and twelve additional dashboard cases](DASHBOARD.md#browser-checks) including SSR routes and Astro Islands. Safari remains unverified. Chromium passed ten [smoke checks](DASHBOARD.md#version-checks) on each of Node.js 24.11.0 and 26.15.1, with different Vite versions.
 

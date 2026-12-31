@@ -141,6 +141,20 @@ test('component tags get no stamp, so a component root keeps the stamp from its 
   expect(stamped).toContain('<plan-list data-source=');
 });
 
+test('Vue Router components never forward a stamp to the matched page or link', async () => {
+  const { stampHTMLTemplate } = await import('../../packages/core/src/utils.js');
+  const tags =
+    '<router-view name="content" /><routerView /><router-link to="/">Home</router-link><routerLink />';
+  const template = '<template>\n' + tags + '\n<plan-list /><p>Page</p>\n</template>';
+  const stamped = stampHTMLTemplate(template, 'src/App.vue', 'data-origin', true);
+  expect(stamped).toContain(tags);
+  expect(stamped).toContain('<plan-list data-origin="src/App.vue:3:1" data-origin-revision="');
+  expect(stamped).toContain('<p data-origin="src/App.vue:3:14" data-origin-revision="');
+  for (const extension of ['html', 'svelte']) {
+    expect(stampHTMLTemplate(tags, 'App.' + extension)).toContain('<router-view data-source=');
+  }
+});
+
 test('inspects and moves a static style into one authored class and restores the template', async () => {
   const f = fixture();
   const original = source.replace(

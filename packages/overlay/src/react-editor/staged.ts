@@ -41,6 +41,13 @@ export interface StagedEdit {
         value: {
           componentStyle?: InspectorRule['componentStyle'];
           dynamicColor?: { file: string; line: number; column: number; expectedDigest: string };
+          astroSlot?: {
+            file: string;
+            line: number;
+            column: number;
+            expectedDigest: string;
+            layoutDigest: string;
+          };
           selector: string;
           media: string | null;
           property: string;
@@ -53,7 +60,15 @@ export interface StagedEdit {
         };
       }
     | { type: 'append-class'; value: string }
-    | { type: 'text'; value: string; wholeLiteral?: boolean; row?: { key: string; text: string } };
+    | {
+        type: 'text';
+        value: string;
+        wholeLiteral?: boolean;
+        renderedText?: string;
+        childDigest?: string;
+        astroLayoutDigest?: string;
+        row?: { key: string; text: string };
+      };
 }
 
 export interface PreviewTarget {
@@ -76,6 +91,7 @@ export interface StagedDestinationCheck {
   property: string;
   inline: boolean;
   dynamicColor?: string;
+  astroLayoutDigest?: string;
   liveRoute?: MixedStyleRoute;
   key: string;
   description: DestinationDescription;
@@ -249,11 +265,32 @@ export function createStagedChanges(options: {
             'This file changed since staging began. Discard the draft and edit the latest source.',
           );
         }
-        // The server can apply one component rule per file. Compare before
-        // coalescing edits, since two blocks can have the same selector.
+        // Check destination evidence before coalescing by selector.
         const previous = draft.edit.change;
         const a = previous.type === 'css-rule' ? previous.value : undefined;
         const b = edit.change.type === 'css-rule' ? edit.change.value : undefined;
+        if (
+          (a?.componentStyle || b?.componentStyle) &&
+          (!a?.componentStyle || draft.destinations?.length) &&
+          (!b?.componentStyle || destinations?.length)
+        ) {
+          const other = a?.componentStyle ? edit.change : previous;
+          if (a?.componentStyle && b?.componentStyle && a.selector !== b.selector) continue;
+          if (
+            other.type === 'text' &&
+            !other.row &&
+            !other.childDigest &&
+            !other.astroLayoutDigest &&
+            other.renderedText === undefined &&
+            ![...next.values()].some(
+              ({ edit: e }) =>
+                e.file === edit.file &&
+                e.change.type === 'text' &&
+                stagedEditKey(e) !== stagedEditKey(previous.type === 'text' ? draft.edit : edit),
+            )
+          )
+            continue;
+        }
         if (
           (a?.componentStyle || b?.componentStyle) &&
           (!a?.componentStyle ||
@@ -334,6 +371,15 @@ export function createStagedChanges(options: {
       affected.add(key);
     }
     const edits = [...next.values()].map((draft) => draft.edit);
+    // Apply rechecks a mixed literal against the current selection. Only one
+    // distinct target can meet that condition, even across different files.
+    if (
+      edits.filter(({ change }) => change.type === 'text' && change.renderedText !== undefined)
+        .length > 1
+    )
+      throw new Error(
+        'Select the first layer and apply its fixed text before editing another layer.',
+      );
     if (edits.length > MAX_STAGED_OPERATIONS) {
       throw new Error(
         `Review up to ${MAX_STAGED_OPERATIONS} staged edits before making more changes.`,
@@ -648,13 +694,18 @@ export function createStagedChanges(options: {
     stage,
     stageMany,
     cssTargets() {
-      const targets = new Map<string, { file: string; selector: string; media: string | null }>();
+      const targets = new Map<string, InspectorRule>();
       for (const {
         edit: { file, change },
       } of drafts.values()) {
         if (change.type !== 'css-rule') continue;
         const { selector, media } = change.value;
-        targets.set(JSON.stringify([file, selector, media]), { file, selector, media });
+        targets.set(JSON.stringify([file, selector, media]), {
+          file,
+          selector,
+          media,
+          ...(change.value.componentStyle && { componentStyle: change.value.componentStyle }),
+        });
       }
       return [...targets.values()];
     },

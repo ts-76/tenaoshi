@@ -1,14 +1,18 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   lstatSync,
+  statSync,
   readFileSync,
   realpathSync,
   renameSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
+import { frameworkPlan } from './framework-setup.js';
+import { writeInitFiles, unchangedInitFile } from './init-files.js';
 import { diagnose, inspectConfig, type ViteTarget } from './doctor.js';
 
 function manual(reason: string) {
@@ -84,6 +88,42 @@ export function planSetup(directory: string, beforeInstall = false) {
 
 export function setup(directory: string, approval?: string) {
   try {
+    let framework;
+    try {
+      framework = frameworkPlan(directory);
+    } catch {
+      return {
+        ok: false,
+        message: diagnose(directory).message + ' Run tenaoshi doctor for manual setup.',
+      };
+    }
+    if (framework) {
+      const { message, hash, changes, inputs, entry } = framework;
+      if (!changes.length) return { ok: !approval, message };
+      if (!approval)
+        return {
+          ok: true,
+          message: message + '\n\nTo apply this diff, run pnpm exec tenaoshi setup --apply ' + hash,
+        };
+      if (approval !== hash)
+        return { ok: false, message: 'Files changed. Run tenaoshi setup again.' };
+      // init can still install this dependency. Standalone setup only writes files.
+      try {
+        const resolve = createRequire(join(realpathSync(directory), 'package.json')).resolve;
+        if (!statSync(resolve(entry)).isFile()) throw new Error();
+      } catch {
+        return {
+          ok: false,
+          message:
+            'Cannot resolve ' + entry + '. Run tenaoshi init in the app before applying setup.',
+        };
+      }
+      writeInitFiles(changes, () => {
+        if (!inputs.every(unchangedInitFile) || frameworkPlan(directory)?.hash !== approval)
+          throw Error('Setup changed.');
+      });
+      return { ok: true, message: 'Updated framework setup. Run pnpm exec tenaoshi doctor.' };
+    }
     const plan = planSetup(directory);
     if (!('change' in plan) || !plan.change) return { ok: plan.ok, message: plan.message };
     const { path, file, source, next, hash, stat } = plan.change;

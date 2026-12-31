@@ -14,7 +14,13 @@ export {
   stampHTMLTemplate,
   formattingWhitespace,
 } from './utils.js';
-export { createRowWriter, inlineJsonRow, type RowReader } from './keyed-row.js';
+export {
+  literalArrayRow,
+  templateConstRow,
+  createRowWriter,
+  inlineJsonRow,
+  type RowReader,
+} from './keyed-row.js';
 export { indexSourceLines } from './source-lines.js';
 export { detectProjectMeta, detectProjectAdapters, type ProjectAdapters } from './detect.js';
 export {
@@ -80,7 +86,7 @@ export {
   type CanvasPlacement,
 } from './canvas-placement.js';
 
-export { inspectorRules, type InspectorRule } from './inspector-rules.js';
+export { componentSelector, inspectorRules, type InspectorRule } from './inspector-rules.js';
 
 export type {
   Annotation,

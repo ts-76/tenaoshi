@@ -30,8 +30,8 @@ a cell edit. This check cannot detect arbitrary DOM changes made by page scripts
 
 For [component styles](DASHBOARD.md#component-styles), select an existing rule in
 the component file. For [dynamic bindings](DASHBOARD.md#dynamic-bindings), keep
-the expression intact. Only independent fixed classes and an existing external
-width beside a conditional color are covered by the additional checks.
+the expression intact. Additional checks cover independent fixed classes and existing external
+width or height beside a conditional color.
 
 ## Checking a selection
 
@@ -46,7 +46,7 @@ The editor warns about shared rows even when a filter leaves one visible
 result. The writer checks Vue `v-for`, Svelte `each` bodies, common JSX
 iteration patterns (including `.map()` and `<For>`) and elements inside Astro
 expressions before saving. For [five exact keyed list shapes](DASHBOARD.md#one-row),
-Staged mode can change one verified string in the inline array. Otherwise
+Staged mode can change one verified string in the inline array or a single-use local const array. Otherwise
 change the data or shared template in source.
 Custom rendering helpers and reuse across component instances cannot always
 be inferred from one source file. A static class restriction concerns the

@@ -8,7 +8,7 @@ import {
   type MutationOperation,
 } from '../../packages/server/src/mutation-service.js';
 import { HistoryStore } from '../../packages/server/src/history-manager.js';
-import { externalColorWidth } from '../../packages/overlay/src/react-editor/dynamic-color.js';
+import { externalWidthAllowed } from '../../packages/overlay/src/react-editor/dynamic-color.js';
 import type { DestinationContext } from '../../packages/overlay/src/react-editor/style-destinations.js';
 
 const roots: string[] = [];
@@ -80,11 +80,11 @@ test.each(fixtures)(
       inlineHas: () => false,
       cssHas: () => true,
     };
-    expect(externalColorWidth(context, 'width')).toBe(true);
-    expect(externalColorWidth(context, 'color')).toBe(false);
-    expect(externalColorWidth({ ...context, cascadeIncomplete: true }, 'width')).toBe(false);
+    expect(externalWidthAllowed(context, 'width')).toBe(true);
+    expect(externalWidthAllowed(context, 'color')).toBe(false);
+    expect(externalWidthAllowed({ ...context, cascadeIncomplete: true }, 'width')).toBe(false);
     expect(
-      externalColorWidth({ ...context, rules: [destination, { ...destination }] }, 'width'),
+      externalWidthAllowed({ ...context, rules: [destination, { ...destination }] }, 'width'),
     ).toBe(false);
     const staged = service.beginStaged();
     service.captureStaged(staged, [op]);
@@ -177,4 +177,69 @@ test('a changed stylesheet invalidates approval even if the class and width stil
   expect(read('style.css')).toBe(changed);
   expect(read(file)).toBe(code);
   expect(history.getState().stack).toHaveLength(0);
+});
+
+test.each(fixtures)(
+  '%s checks inactive class dimensions including changes during review',
+  async (file, code) => {
+    const binding = file.endsWith('vue')
+      ? ':class="{lit:on}"'
+      : file.endsWith('svelte')
+        ? 'class:lit={on}'
+        : file.endsWith('astro')
+          ? 'class:list={{lit:on}}'
+          : 'classList={{lit:on}}';
+    const source = code.replace('class="card"', 'id="title" class="label card" ' + binding);
+    const sheet = '.card { width: 120px; height: 60px; } .lit { width: 90px; }';
+    const { service, op, ref, read, write, history } = project(file, source, sheet);
+    const caps = service.inspectStyleSources(file, ref).capabilities;
+    expect(caps?.dynamicColor).toBe(true);
+    expect(caps?.conflictingDimensions).toEqual(['width']);
+    expect((await service.preview([op])).success).toBe(false);
+    op.change.value.property = 'height';
+    const draft = service.beginStaged();
+    service.captureStaged(draft, [op]);
+    const { reviewed } = service.reviewStaged(draft, [op]);
+    expect(reviewed).toBeDefined();
+    write('other.css', '.lit { block-size: 4px; }');
+    expect((await service.execute('changed', [op], reviewed)).success).toBe(false);
+    expect(history.getState().stack).toHaveLength(0);
+    expect(read('style.css')).toBe(sheet);
+    write('other.css', '.lit { color: red; }');
+    expect((await service.execute('save', [op], reviewed)).success).toBe(true);
+    expect(read('style.css')).toBe(sheet.replace('60px', '235px'));
+    expect(read(file)).toBe(source);
+    expect((await service.restoreHistory('undo', history, 'undo')).success).toBe(true);
+    expect(read('style.css')).toBe(sheet);
+  },
+);
+
+test.each([
+  ['.little', false],
+  ['.lit-more', false],
+  ['.footer[class]', false],
+  ['.lit[class]', true],
+  ['[class][class~="lit"]', true],
+  ['[class~="little"]', false],
+  ['[class~="lit"]', true],
+  ['[class ~= "LIT" i]', true],
+  ['[class="card lit"]', true],
+  ['.other:is(.lit, .elsewhere)', true],
+  ['[class*="li"]', true],
+] as const)('inactive class token lit and %s', async (selector, conflict) => {
+  const [file, code] = fixtures[0];
+  const source = code.replace('class="card"', 'class="card" :class="{lit:on}"');
+  const { service, op, ref, write, read, history } = project(file, source);
+  const staged = service.beginStaged();
+  service.captureStaged(staged, [op]);
+  const { reviewed } = service.reviewStaged(staged, [op]);
+  expect(reviewed).toBeDefined();
+  write('other.css', selector + ' { width: 90px !important }');
+  expect(service.inspectStyleSources(file, ref).capabilities?.conflictingDimensions).toEqual(
+    conflict ? ['width'] : [],
+  );
+  expect((await service.preview([op])).success).toBe(!conflict);
+  expect((await service.execute('apply', [op], reviewed)).success).toBe(!conflict);
+  expect(read('style.css')).toBe(conflict ? css : css.replace('120px', '235px'));
+  expect(history.getState().stack).toHaveLength(conflict ? 0 : 1);
 });

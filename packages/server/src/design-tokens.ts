@@ -98,7 +98,11 @@ export function scanDesignTokens(paths: ProjectPaths, className?: string) {
     if (className) {
       const tree = parse(code, { sourceType: 'unambiguous', plugins: ['jsx', 'typescript'] });
       traverseFast(tree, (node) => {
-        if (node.type !== 'JSXAttribute' || node.name.name !== 'className') return;
+        if (
+          node.type !== 'JSXAttribute' ||
+          (node.name.name !== 'className' && node.name.name !== 'class')
+        )
+          return;
         const value =
           node.value?.type === 'JSXExpressionContainer' ? node.value.expression : node.value;
         if (value?.type !== 'StringLiteral' || !value.value.split(/\s+/).includes(className))
@@ -346,7 +350,7 @@ export function scanDesignTokens(paths: ProjectPaths, className?: string) {
           remaining -= size;
           const code = fs.readFileSync(absolute, 'utf8');
           if (className) {
-            if (code.includes('className')) scan(file, code);
+            if (code.includes('class')) scan(file, code);
             continue;
           }
           if (

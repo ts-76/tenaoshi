@@ -95,10 +95,10 @@ export function verifyProduction({ app, name }) {
   console.log(name, 'PASS: production assets contain no editor markers');
 }
 
-export function verifyNextProduction({ app }) {
+export function verifyNextProduction({ app, turbo }) {
   execFileSync(
     process.execPath,
-    [join(app, 'node_modules/next/dist/bin/next'), 'build', '--turbopack'],
+    [join(app, 'node_modules/next/dist/bin/next'), 'build', turbo ? '--turbopack' : '--webpack'],
     {
       cwd: app,
       stdio: 'inherit',
@@ -112,7 +112,12 @@ export function verifyNextProduction({ app }) {
     // Flight serializes the layout's undefined defer prop even when absent from the DOM.
     assert.doesNotMatch(html, /data-source(?:-revision)?[=\\"]|data-tenaoshi[\w-]*=|__tenaoshi/);
   }
-  console.log('next PASS: production routes without editor stamps');
+  checkBundle(join(app, '.next/static'));
+  console.log(
+    'next',
+    turbo ? 'Turbopack' : 'webpack',
+    'PASS: production routes and client assets without editor stamps',
+  );
 }
 
 export function assertClean(source, file) {

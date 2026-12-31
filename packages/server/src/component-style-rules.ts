@@ -72,20 +72,15 @@ export function transformComponentRules(
   code: string,
   digest: string,
   changes: (ComponentRule & { property: string; value: string })[],
+  markup = code,
 ) {
-  const first = changes[0];
-  const { block, css, source } = locate(file, code, digest, first);
+  const grouped = new Map<number, typeof changes>();
+  const seen = new Set<string>();
   for (const change of changes) {
-    const ref = change.componentStyle;
+    const { block, source } = locate(file, code, digest, change);
+    const key = [block.index, source.ruleOffset, change.property].join(':');
     if (
-      !ref ||
-      ref.file !== file ||
-      ref.index !== block.index ||
-      ref.expectedDigest !== digest ||
-      ref.line !== source.componentStyle.line ||
-      ref.column !== source.componentStyle.column ||
-      change.selector !== first.selector ||
-      change.media !== null ||
+      seen.has(key) ||
       !Object.hasOwn(source.declarations, change.property) ||
       typeof change.value !== 'string' ||
       change.value.includes('<') ||
@@ -93,14 +88,33 @@ export function transformComponentRules(
         (key) => !['componentStyle', 'selector', 'media', 'property', 'value'].includes(key),
       )
     )
-      throw new Error(
-        'UNSUPPORTED_OPERATION: Change only existing declarations in one component rule.',
-      );
+      throw new Error('UNSUPPORTED_OPERATION: Choose distinct existing component declarations.');
+    seen.add(key);
+    const group = grouped.get(block.index) ?? [];
+    group.push(change);
+    grouped.set(block.index, group);
   }
-  const next = transformCssRules(css, changes);
-  const result = code.slice(0, block.start) + next + code.slice(block.end);
-  const checked = componentStyleBlocks(file, result).find((item) => item.index === block.index);
-  if (!checked || checked.start !== block.start || checked.end !== block.start + next.length)
+  // Resolve every edit against the original. Text may have moved a block,
+  // so use its parser index and verify its content before replacing it.
+  const original = componentStyleBlocks(file, code);
+  const blocks = componentStyleBlocks(file, markup);
+  if (!changes.length || blocks.length !== original.length)
     throw new Error('INVALID_OUTPUT: The component style boundaries changed.');
+  let result = markup;
+  for (const block of blocks.sort((a, b) => b.start - a.start)) {
+    const old = original.find((item) => item.index === block.index);
+    const css = markup.slice(block.start, block.end);
+    if (!old || css !== code.slice(old.start, old.end))
+      throw new Error('INVALID_OUTPUT: Markup overlaps a component style.');
+    const edits = grouped.get(block.index);
+    if (!edits) continue;
+    const next = transformCssRules(css, edits);
+    result = result.slice(0, block.start) + next + result.slice(block.end);
+    const checked = componentStyleBlocks(file, result).find((item) => item.index === block.index);
+    if (!checked || checked.start !== block.start || checked.end !== block.start + next.length)
+      throw new Error('INVALID_OUTPUT: The component style boundaries changed.');
+    grouped.delete(block.index);
+  }
+  if (grouped.size) throw new Error('INVALID_OUTPUT: A component style is missing.');
   return result;
 }
