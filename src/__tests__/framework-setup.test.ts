@@ -71,6 +71,28 @@ async function exercise(dep: string, files: Record<string, string>) {
 }
 const layout =
   'export default function Layout({children}){return <html lang="en"><body>{children}</body></html>}';
+test.each([
+  ['next', 'next-loader', { 'next.config.js': 'module.exports = {};', 'app/layout.jsx': layout }],
+  [
+    'nuxt',
+    'vite-plugin',
+    {
+      'nuxt.config.ts': 'export default defineNuxtConfig({})',
+      'app/app.vue': '<template>Home</template>',
+    },
+  ],
+] as const)('standalone %s setup requires a resolvable %s at apply', (dep, entry, files) => {
+  const f = fixture(dep, files);
+  const plan = frameworkPlan(f.root)!;
+  expect(setup(f.root).message).toContain(plan.hash);
+  expect(setup(f.root, plan.hash)).toMatchObject({
+    ok: false,
+    message: expect.stringContaining('tenaoshi/' + entry),
+  });
+  for (const [file, code] of Object.entries(files)) expect(f.read(file)).toBe(code);
+  for (const { before } of plan.changes)
+    if (!before.exists) expect(existsSync(before.path)).toBe(false);
+});
 test.each(['app', 'src/app'])(
   'Next keeps %s server layout and client signal separate',
   async (root) => {
