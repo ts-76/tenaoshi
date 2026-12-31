@@ -22,7 +22,7 @@ async function read(path, format = 'json') {
 }
 
 async function verify() {
-  const metadata = await read('/' + PACKAGE);
+  const metadata = await read('/' + encodeURIComponent(PACKAGE));
   if (metadata) lastLatest = metadata['dist-tags']?.latest ?? 'missing';
   const record = metadata?.versions?.[VERSION];
   if (!record) return false;
@@ -40,7 +40,11 @@ async function verify() {
     Buffer.from(provenance.bundle.dsseEnvelope.payload, 'base64').toString(),
   );
   assert.ok(
-    subject.some((s) => s.name === `pkg:npm/${PACKAGE}@${VERSION}` && s.digest.sha512 === DIGEST),
+    subject.some(
+      (s) =>
+        s.name === `pkg:npm/${PACKAGE.replace(/^@/, '%40')}@${VERSION}` &&
+        s.digest.sha512 === DIGEST,
+    ),
   );
   assert.ok(predicate.runDetails.metadata.invocationId.startsWith(invocation));
   assert.ok(

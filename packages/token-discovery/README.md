@@ -774,7 +774,7 @@ The project pair and adoption flags can be combined in one JSON report. Choose y
 
 ## Verify the standalone package
 
-From the repository root run `vp run test:token-package`. To retain the verified archive, run `node scripts/check-token-package.mjs /tmp/token-discovery.tgz` with an unused output path. The manual **Verify token discovery package** workflow retains the tarball and SHA-512 checksum for seven days. Both paths build from source, install into a temporary project and verify TypeScript, ESM and all three CLIs. They also run `npm publish --dry-run --offline --ignore-scripts` on the same archive and check its package ID and integrity against the original pack result. Neither publishes to npm.
+From the repository root run `vp run test:token-package`. To retain the verified archive, run `node scripts/check-token-package.mjs /tmp/token-discovery.tgz` with an unused output path. Run **Release design system package** with the version field empty for verification only. It retains the tarball and SHA-512 checksum for seven days. Both paths build from source, install into a temporary project and verify TypeScript, ESM and all three CLIs. They also run `npm publish --dry-run --offline --ignore-scripts` on the same archive and check its package ID and integrity against the original pack result. Neither verification mode publishes to npm.
 
 For a workflow artifact, extract the ZIP and run `shasum -a 512 -c token-discovery.tgz.sha512` in the extracted directory. Compare the checksum with the summary of the reviewed workflow run before installing the tarball. The offline check cannot verify npm scope permissions or version availability. Check both separately before releasing this package independently of the editor.
 
