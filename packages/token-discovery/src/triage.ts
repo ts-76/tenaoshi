@@ -42,8 +42,8 @@ export type TriagedCandidate = Candidate & {
   variable?: string;
   /** Number of sites that can reference the variable and suit its name. */
   suited: number;
-  /** Uses that the suggested token suits and can replace. Missing after an incomplete scan. */
-  replaceable?: number;
+  /** Properties of the uses that can be rewritten. Missing after an incomplete scan. */
+  replaceable?: string[];
   target?: TriageTarget;
   /** Neighboring multiples of four pixels that the project already uses. */
   steps?: { value: string; count: number; variable?: string }[];
@@ -170,6 +170,19 @@ function reusableVariables(sources: CssSource[], plan: TokenPlan) {
       if (tokenSuitsProperty(name, usable.get(name)!, property))
         suited.set(name, (suited.get(name) ?? 0) + 1);
   return { variables: new Map([...names].filter(([, name]) => usable.has(name))), suited };
+}
+
+/**
+ * Count the uses that the migration selects for a candidate. A use stays as it is when the
+ * name describes another purpose, so pass the current name after the user edits it.
+ */
+export function countReplaceable(
+  item: TriagedCandidate,
+  name = item.action === 'merge' && item.target ? item.target.name : item.name,
+) {
+  if (item.action === 'reuse') return item.suited;
+  return item.replaceable?.filter((property) => tokenSuitsProperty(name, item.category, property))
+    .length;
 }
 
 /** Properties of the uses that a new token can replace, by the rules of the migration itself. */
@@ -386,9 +399,6 @@ export function triage(
             definitions: [],
           },
         ));
-    // The migration leaves a use alone when the name describes another purpose.
-    const reference = current === 'merge' && targetName ? targetName : name;
-    const uses = replaceable && (replaceable.get(key) ?? []);
     return {
       ...item,
       key,
@@ -399,13 +409,7 @@ export function triage(
       name,
       ...(variable ? { variable } : {}),
       suited: (variable && suited.get(variable)) || 0,
-      ...(uses
-        ? {
-            replaceable: uses.filter((property) =>
-              tokenSuitsProperty(reference, item.category, property),
-            ).length,
-          }
-        : {}),
+      ...(replaceable ? { replaceable: replaceable.get(key) ?? [] } : {}),
       ...(target && targetName
         ? {
             target: {

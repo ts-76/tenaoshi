@@ -2325,6 +2325,7 @@ test('an agent lists open token decisions and suggests choices for review', asyn
     total: 1,
     candidates: [{ key: 'spacing:2em', reason: 'relative', uses: 2 }],
   });
+  expect(listed.candidates[0].replaceable).toBe(2);
   const choice = { key: 'spacing:2em', action: 'ignore', reason: '文字に合わせた余白です' };
   const invalid = await f.tool('propose_token_choices', {
     revision: listed.revision,

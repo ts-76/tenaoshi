@@ -109,6 +109,7 @@ import { planTokenMigration } from './migration.js';
 import { triage, type TriageChoice } from './triage.js';
 export {
   addTriagedTokens,
+  countReplaceable,
   tokenSuitsProperty,
   variableTokens,
   type TriageAction,

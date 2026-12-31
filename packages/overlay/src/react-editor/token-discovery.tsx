@@ -1,12 +1,13 @@
 import { Sparkles } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
-import type {
-  Occurrence,
-  TokenCategory,
-  TriageAction,
-  TriageAdvice,
-  TriagedCandidate,
+import {
+  countReplaceable,
+  type Occurrence,
+  type TokenCategory,
+  type TriageAction,
+  type TriageAdvice,
+  type TriagedCandidate,
 } from '@tenaoshi/design-system';
 import { useMessages } from './language.js';
 import type { TokenPick } from './token-picks.js';
@@ -71,21 +72,21 @@ const groups: { action: TriageAction; title: string; detail: string }[] = [
 const selectable = new Set<TriageAction>(['reuse', 'create', 'merge']);
 const validName = /^--[A-Za-z_][\w-]{0,61}$/;
 
-function Reason({ item }: { item: TriagedCandidate }) {
+function Reason({ item, replaceable }: { item: TriagedCandidate; replaceable?: number }) {
   const t = useMessages();
-  if ((item.action === 'create' || item.action === 'merge') && item.replaceable !== undefined) {
-    if (!item.replaceable)
+  if ((item.action === 'create' || item.action === 'merge') && replaceable !== undefined) {
+    if (!replaceable)
       return (
         <small>
           {t('No use can be replaced automatically. Save the draft and edit the source yourself.')}
         </small>
       );
-    if (item.replaceable < item.sites.length)
+    if (replaceable < item.sites.length)
       return (
         <small>
           {t(
             '{0} of {1} uses are selected. Others serve another purpose or need manual editing.',
-            item.replaceable,
+            replaceable,
             item.sites.length,
           )}
         </small>
@@ -179,6 +180,7 @@ function DiscoveryRow({
   label,
   name,
   targetName,
+  replaceable,
   rename,
   checked,
   check,
@@ -191,6 +193,7 @@ function DiscoveryRow({
   label: string;
   name: string;
   targetName?: string;
+  replaceable?: number;
   rename: (name: string) => void;
   checked: boolean;
   check: (checked: boolean) => void;
@@ -242,7 +245,11 @@ function DiscoveryRow({
           ) : item.action === 'reuse' ? (
             <span>var({item.variable})</span>
           ) : null}
-          {item.drafted ? <small>{t('In draft')}</small> : <Reason item={item} />}
+          {item.drafted ? (
+            <small>{t('In draft')}</small>
+          ) : (
+            <Reason item={item} replaceable={replaceable} />
+          )}
         </div>
         <button
           type="button"
@@ -369,13 +376,17 @@ export function DiscoveryList({
   );
   const advice = new Map(discovery.advice.map((row) => [row.key, row]));
   const nameOf = (item: TriagedCandidate) => names[item.key] ?? item.name;
+  const targetNameOf = (item: TriagedCandidate) =>
+    item.target && (names[item.target.key] ?? item.target.name);
+  const replaceableNow = (item: TriagedCandidate) =>
+    countReplaceable(item, item.action === 'merge' ? targetNameOf(item) : nameOf(item));
   // A choice made for one action does not carry over to another.
   const checkKey = (key: string, action: TriageAction) => action + ' ' + key;
   const available = (item: TriagedCandidate) => selectable.has(item.action) && !item.drafted;
   const checked = (item: TriagedCandidate) =>
     available(item) &&
     (checks[checkKey(item.key, item.action)] ??
-      (item.action !== 'merge' && (item.action !== 'create' || item.replaceable !== 0)));
+      (item.action !== 'merge' && (item.action !== 'create' || countReplaceable(item) !== 0)));
   function check(items: TriagedCandidate[], value: boolean) {
     const next = { ...checks };
     for (const item of items) if (available(item)) next[checkKey(item.key, item.action)] = value;
@@ -414,7 +425,7 @@ export function DiscoveryList({
                 name: '',
                 target: {
                   key: item.target!.key,
-                  name: names[item.target!.key] ?? item.target!.name,
+                  name: targetNameOf(item)!,
                 },
               },
             ]
@@ -427,7 +438,7 @@ export function DiscoveryList({
   // Saving first and then finding nothing to replace would look like a failure.
   const manual =
     selected.length > 0 &&
-    selected.every((item) => item.action !== 'reuse' && item.replaceable === 0);
+    selected.every((item) => item.action !== 'reuse' && replaceableNow(item) === 0);
   const all = candidates.filter(available);
   return (
     <div className="discovery">
@@ -561,7 +572,8 @@ export function DiscoveryList({
                 resolve={(adopt) => settle([item.key], adopt)}
                 label={labels[item.category]}
                 name={nameOf(item)}
-                targetName={item.target && (names[item.target.key] ?? item.target.name)}
+                targetName={targetNameOf(item)}
+                replaceable={replaceableNow(item)}
                 rename={(name) => setNames({ ...names, [item.key]: name })}
                 checked={checked(item)}
                 check={(value) => check([item], value)}

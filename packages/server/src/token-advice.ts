@@ -1,4 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/server';
+import { countReplaceable } from '@tenaoshi/design-system';
 import { z } from 'zod';
 import type { AnnotationStore } from './annotation-store.js';
 import { tokenRevision } from './token-draft.js';
@@ -90,7 +91,7 @@ export function registerTokenAdvice(server: McpServer, store: AnnotationStore) {
             count: item.target.count,
           },
           uses: item.sites.length,
-          replaceable: item.replaceable,
+          replaceable: countReplaceable(item),
           examples: item.sites.slice(0, 5).map(({ file, line, selector, property, value }) => ({
             file,
             line,

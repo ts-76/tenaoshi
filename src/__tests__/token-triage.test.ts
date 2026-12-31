@@ -1,6 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 import {
   addTriagedTokens,
+  countReplaceable,
   organizeTokens,
   planTokenMigration,
   tokenSuitsProperty,
@@ -187,11 +188,16 @@ test('reports how many uses a new token can replace', () => {
   const { candidates } = triageTokens(sources);
   const find = (key: string) => candidates.find((item) => item.key === key);
   // Combined values still deserve a token, but only a person can edit them.
-  expect(find('spacing:12px')).toMatchObject({ action: 'create', replaceable: 0 });
-  expect(find('spacing:16px')).toMatchObject({ action: 'create', replaceable: 0 });
-  expect(find('spacing:8px')).toMatchObject({ action: 'create', replaceable: 1 });
+  for (const [key, count] of [
+    ['spacing:12px', 0],
+    ['spacing:16px', 0],
+    ['spacing:8px', 1],
+  ] as const) {
+    expect(find(key)?.action).toBe('create');
+    expect(countReplaceable(find(key)!)).toBe(count);
+  }
   // Vue styles are readable, but the migration does not write them.
-  expect(find('font-size:18px')?.replaceable ?? 0).toBe(0);
+  expect(find('font-size:18px')?.replaceable ?? []).toEqual([]);
 });
 
 test('replaces only the picked values when several share a token', () => {
@@ -213,13 +219,24 @@ test('replaces only the picked values when several share a token', () => {
   expect(replaced()).toEqual(['12px', '13px', '20px', '12px']);
 });
 
-test('counts only the uses that the suggested name describes', () => {
+test('counts the same uses that the migration selects for the current name', () => {
   const { sources, plan, find } = scan('.a{color:#123456}.b{background-color:#123456}');
   const item = find('color:#123456')!;
-  const draft = addTriagedTokens(plan, [], [{ key: item.key, name: item.name }]);
-  const selected = startingSelection(planTokenMigration(sources, plan, draft), [
-    { key: item.key, name: item.name },
+  expect(item).toMatchObject({ action: 'create', name: '--color-surface' });
+  const count = (name: string) => {
+    const draft = addTriagedTokens(plan, [], [{ key: item.key, name }]);
+    const migration = planTokenMigration(sources, plan, draft);
+    const selected = startingSelection(migration, [{ key: item.key, name }]).size;
+    expect(countReplaceable(item, name)).toBe(selected);
+    return selected;
+  };
+  expect(countReplaceable(item)).toBe(1);
+  expect(['--color-surface', '--color-text', '--color-border', '--brand'].map(count)).toEqual([
+    1, 1, 0, 2,
   ]);
-  expect(item).toMatchObject({ action: 'create', name: '--color-surface', replaceable: 1 });
-  expect(selected.size).toBe(item.replaceable);
+  // An existing variable counts by its own name, not by the name of a new token.
+  const existing = scan(':root{--brand:#123456}.a{color:#123456}.b{background-color:#123456}');
+  const reused = existing.find('color:#123456')!;
+  expect(reused.action).toBe('reuse');
+  expect(countReplaceable(reused)).toBe(2);
 });
