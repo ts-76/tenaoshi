@@ -372,6 +372,7 @@ body {
   cursor: grab;
 }
 .layer-row:hover .layer-grip,
+.layer-row[data-hovered='true'] .layer-grip,
 .layer-row:focus-within .layer-grip,
 .layer-row[data-dragged='true'] .layer-grip {
   opacity: 1;
@@ -1037,26 +1038,18 @@ input.inspector-swatch:not(:disabled) {
   border-radius: 4px;
   cursor: pointer;
 }
-/* Take unused controls out of the flow so the name gets the full row. */
+/* Keep the select button and tool hit areas stable across hover. Let only
+   the label use the spare space while both toggles are hidden. */
 @media (hover: hover) {
   .layer-scroll[data-show-tools='false']
-    .layer-row:not(:hover, :focus-within, [data-dragged='true'])
-    :is(.layer-toggle[data-affected='false'], .layer-grip) {
-    position: absolute;
-    inset-block: 0;
-    inset-inline-end: 0;
-    inline-size: 22px;
-    opacity: 0;
-  }
-  .layer-scroll[data-show-tools='false']
-    .layer-row:not(:hover, :focus-within, [data-dragged='true'])
+    .layer-row:not(:hover, :focus-within, [data-hovered='true'], [data-dragged='true']) {
     .layer-toggle[data-affected='false'] {
-    inset-inline-end: 22px;
-  }
-  .layer-scroll[data-show-tools='false']
-    .layer-row:not(:hover, :focus-within, [data-dragged='true'])
-    .layer-toggle[data-affected='false']:has(+ .layer-toggle) {
-    inset-inline-end: 44px;
+      opacity: 0;
+    }
+    &:not(:has(.layer-toggle[data-affected='true'])) .layer-label {
+      margin-inline-end: -44px;
+      pointer-events: none;
+    }
   }
 }
 .layer-toggle:hover {

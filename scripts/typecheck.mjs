@@ -78,6 +78,7 @@ const typingsResult = spawnSync(
     '--types',
     'node',
     ...typings,
+    path.join(root, 'src/__tests__/project-meta.types.ts'),
   ],
   {
     cwd: root,

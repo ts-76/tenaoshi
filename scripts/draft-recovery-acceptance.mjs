@@ -15,10 +15,18 @@ const original = `import React from 'react';
 import { createRoot } from 'react-dom/client';
 import './app.css';
 import moduleStyles from './draft.module.css';
+// Share each button source across instances without making the button itself
+// a protected list expression. The test needs editable, unsaved CSS fields.
+function ModuleTwin({ name }) {
+  return <button className={moduleStyles.target}>{name}</button>;
+}
+function Twin({ name, differentRules }) {
+  return <button className={differentRules && name === 'Second twin' ? 'alternate' : 'target'}>{name}</button>;
+}
 function ModuleTargets() {
   return <main>
     {['First module twin', 'Second module twin'].map(name => (
-      <button key={name} className={moduleStyles.target}>{name}</button>
+      <ModuleTwin key={name} name={name} />
     ))}
     <span id="alternate-module-class" className={moduleStyles.alternate} hidden />
   </main>;
@@ -26,7 +34,7 @@ function ModuleTargets() {
 function TwinTargets({ differentRules }) {
   return <main>
     {['First twin', 'Second twin'].map(name => (
-      <button key={name} className={differentRules && name === 'Second twin' ? 'alternate' : 'target'}>{name}</button>
+      <Twin key={name} name={name} differentRules={differentRules} />
     ))}
   </main>;
 }
@@ -682,6 +690,7 @@ try {
     twinInputs.map((field) => field.value),
     ['160', '175'],
   );
+  assert.equal(new Set(twinInputs.map((field) => field.target.source)).size, 1);
   assert.equal(new Set(twinInputs.map((field) => field.target.instanceId)).size, 2);
   await twins.reload();
   await getButton('Review recovered draft', twins).click();

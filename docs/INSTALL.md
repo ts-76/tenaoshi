@@ -53,7 +53,7 @@ Run `pnpm exec tenaoshi doctor` in the installed app. Before installation, run
 The check reads the manifest and standard config files without evaluating
 project code, installing skills, starting a server or writing files.
 
-- `configured` (exit 0) means the declared packages resolve and a static Vite or Astro plugin list calls the imported `tenaoshiSourceStamping()`. Run the first edit to verify the live app.
+- `configured` (exit 0) means Tenaoshi and the dev server resolve and a static Vite or Astro plugin list starts with one direct `tenaoshiSourceStamping()` call. Run the first edit to verify the live app.
 - `missing` means you should check the app directory, installed dependencies or plugin setup as indicated.
 - `unsupported` means no supported project was detected here. Check the app directory inside a workspace. Next.js needs the App Router.
 - `review` means the CLI needs a manual check. Inspect aliased or wrapped plugins, options, custom configs and Next.js settings before changing them.
@@ -130,9 +130,35 @@ In another terminal in the same app directory run `pnpm run editor`. If Next sta
 
 ### Existing Next.js apps
 
-If needed, run `pnpm add -D tenaoshi` in the app directory. Merge the [webpack rule](../examples/next-app/next.config.js) into your config. Add the development attribute from the [root layout](../examples/next-app/app/layout.jsx) together with [PreviewReady](../examples/next-app/app/preview-ready.jsx). The editor waits for the client effect before touching the hydrated page. Adding only the attribute leaves it waiting.
+If needed, run `pnpm add -D tenaoshi` in the app directory. Merge the corresponding development rule for [Turbopack or webpack](../examples/next-app/next.config.js) into your config. Add the development attribute from the [root layout](../examples/next-app/app/layout.jsx) together with [PreviewReady](../examples/next-app/app/preview-ready.jsx). The editor waits for the client effect before touching the hydrated page. Adding only the attribute leaves it waiting.
 
-Start `pnpm exec next dev --webpack` and run `pnpm exec tenaoshi 3000` in another terminal, using the actual app port. No Vite plugin is needed. Turbopack and production builds are outside this integration. The loader stamps host elements with coordinates and a hash when JSX matches the original file. Component calls are skipped. If the source location or content cannot be verified, reload and reselect before editing.
+Start `pnpm exec next dev --turbopack` (`pnpm run dev:turbo` in the example) and confirm that the Next.js banner says `Turbopack`. For webpack use `pnpm exec next dev --webpack` (`pnpm run dev`). Run `pnpm exec tenaoshi 3000` in another terminal, using the actual app port. No Vite plugin is needed. Keep the rule development-only. If another loader changes JSX first or your Turbopack version lacks the required rule conditions, use the webpack setup. The loader stamps host elements with coordinates and a hash when JSX matches the original file. Component calls are skipped. If the source location or content cannot be verified, reload and reselect before editing.
+
+For layer insertion, import one stylesheet directly in the component. A static App Router page can also import the only global CSS file if Tenaoshi can trace relative imports and re-exports from that page to the selected component. Ambiguous page imports block insertion. Files under `_next/static` are generated output and cannot receive edits.
+
+## Nuxt and SvelteKit
+
+Install `tenaoshi` as a development dependency in the app. Preserve your existing options and register the plugin once. Use `pnpm exec tenaoshi doctor` for the manual checks. Run `pnpm run dev` and, from the same app root in a second terminal, `pnpm exec tenaoshi <app-port>`. Substitute the port printed by the app. Open the editor URL printed by the CLI. These examples use the isolated local preview at the app's real route.
+
+- **Nuxt** — In [nuxt.config.mjs](../scripts/dashboard/apps/nuxt/nuxt.config.mjs), add `tenaoshiSourceStamping({ editor: false, projectRoot: fileURLToPath(new URL('.', import.meta.url)) })` first in `vite.plugins`. Import `fileURLToPath` from `node:url` and `tenaoshiSourceStamping` from `tenaoshi/vite-plugin`. The absolute project root must contain the Vite root and match the CLI directory. Keep `srcDir` unchanged. Merge the development-only `data-tenaoshi-defer` attribute into `app.head.htmlAttrs` and put the [mounted hook](../scripts/dashboard/apps/nuxt/app/plugins/tenaoshi.client.js) in `<srcDir>/plugins/`. Nitro serves the app without an additional plugin.
+- **SvelteKit** — Add `tenaoshiSourceStamping({ editor: false })` before `sveltekit()` in [Vite](../scripts/dashboard/apps/sveltekit/vite.config.mjs). Pair the development-only `data-tenaoshi-defer` attribute from [hooks.server.js](../scripts/dashboard/apps/sveltekit/src/hooks.server.js) with the development hooks from the [root layout](../scripts/dashboard/apps/sveltekit/src/routes/+layout.svelte). Merge only the imports and hooks into an existing layout. The first navigation enables editing after hydration. Later navigations drop the previous selection and refresh Layers. Keep the deployment adapter unchanged. Generated files, `+server` routes, `*.server.*` and `lib/server/` are outside editing scope.
+
+Select a static heading, edit it and undo. Follow a link in Preview, switch back to Select and check the source file before editing again. See the [versioned Chromium coverage](DASHBOARD.md#current-coverage). The same [static template limits](TEMPLATE-EDITING.md) apply as in Vue and Svelte.
+
+## SolidStart 2.2.6
+
+For a local Vite 8.4.6 SSR app with Solid 1.9.21 and `@solidjs/router` 1.0.3, put
+`tenaoshiSourceStamping({ editor: false })` before `solidStart()` in the
+[Vite config](../scripts/dashboard/apps/solidstart/vite.config.mjs). SolidStart
+already loads the Solid plugin. Merge the development-only HTML attribute
+from [entry-server.jsx](../scripts/dashboard/apps/solidstart/src/entry-server.jsx)
+and the matching [router hooks](../scripts/dashboard/apps/solidstart/src/app.jsx)
+into your existing layout.
+
+Check `pnpm exec tenaoshi doctor`, then run `pnpm exec vite` and
+`pnpm exec tenaoshi <app-port>` in separate terminals at the app root.
+Open the CLI's editor URL. [Verified operations and limits](DASHBOARD.md#solidstart-226)
+cover static JSX and TSX headings on the initial page and a client-side route.
 
 ## Add to an existing app
 
@@ -148,6 +174,18 @@ export default defineConfig({
 });
 ```
 
+Keep your existing imports and options. Configure Vue, Svelte, Solid and static HTML manually.
+
+| App      | Example framework import                                | `plugins`                              |
+| -------- | ------------------------------------------------------- | -------------------------------------- |
+| React    | `import react from '@vitejs/plugin-react'`              | `[tenaoshiSourceStamping(), react()]`  |
+| Vue      | `import vue from '@vitejs/plugin-vue'`                  | `[tenaoshiSourceStamping(), vue()]`    |
+| Svelte 5 | `import { svelte } from '@sveltejs/vite-plugin-svelte'` | `[tenaoshiSourceStamping(), svelte()]` |
+| Solid    | `import solid from 'vite-plugin-solid'`                 | `[tenaoshiSourceStamping(), solid()]`  |
+| HTML     | —                                                       | `[tenaoshiSourceStamping()]`           |
+
+The React sample uses Vite’s built-in JSX transform and needs no `react()` call. For mixed React and Solid, put `/** @jsxImportSource solid-js */` or `/** @jsxImportSource react */` at the top of each JSX or TSX file. Set a default in `tenaoshi.config.json` with `{"jsxFramework":"solid"}` or `{"jsxFramework":"react"}`. A file directive takes priority. A root tsconfig alone cannot authorize Solid edits in a mixed project.
+
 In Astro, add it to `vite.plugins` in `astro.config.mjs`.
 
 ```js
@@ -159,7 +197,21 @@ export default defineConfig({
 });
 ```
 
+Run `pnpm exec tenaoshi doctor`. For `review`, check the active config for a single registration at the start of the array and verify the JSX settings in mixed projects. After startup, edit a static heading, check its source and preview, then undo. See [dashboard coverage](DASHBOARD.md#current-coverage).
+
 Start the development server and open the URL printed after `[Tenaoshi] Editor:`. The usual Vite address is `http://127.0.0.1:5173/__tenaoshi/`. In the default local setup, the editor uses a loopback IP and the preview uses `localhost` so they have separate browser origins. The plugin runs during development. Add the generated `tenaoshi-components.json` index to `.gitignore` if you want to keep it local.
+
+In Vue, Nuxt, Svelte, Astro and static HTML, select a static heading and choose **New class in style.css** if the project loads that stylesheet. In Staged mode, review the class and CSS rule together. To resize the heading later, choose that rule and verify that only the CSS changes. The dashboard covers ordinary external CSS, including separate stylesheets on the Nuxt board and details page. It does not verify scoped style blocks or styles inside Astro Islands.
+
+In Solid and SolidStart, add frames and text in normal flow. Reorder siblings, move a child to a different parent or delete it within the same static JSX subtree. Positioned insertion and moves across components or dynamic expressions are outside this scope.
+
+### Additional checks on the development branch
+
+- **Bindings and repeated rows**. Vue and Svelte can edit one literal beside an interpolation. Astro and Solid require a whole literal. Keep dynamic class and style expressions in source. Only the [keyed inline Vue example](DASHBOARD.md#one-row) supports a single data edit, in Staged mode. Other shared rows stay protected.
+- **Existing apps**. The [public starter checks](DASHBOARD.md#public-starters) used packed Tenaoshi with Vue, Svelte, Solid and Astro. Text, class, CSS and Undo passed. Heading deletion was allowed only in the Solid example.
+- **Astro**. Register the appropriate Astro integration and the Vite plugin once. For Vue, Svelte and Solid, select the child after `client:load` or scroll it into view for `client:visible`. Check the filename before applying. React was tested with `client:load`. Moving across an Island is refused.
+- **Routing**. Append `?previewPath=/board` to the isolated CLI editor URL for Next.js and SvelteKit or `?previewPath=/board/` for Nuxt and SolidStart. Match the [app base and source layout](DASHBOARD.md#routes-and-production). For SolidStart with `appRoot: 'client'`, also set `solidStartAppRoot: 'client'` on the stamping plugin. The local production checks cover Nitro node-server and SvelteKit adapter-node only.
+- **Environment**. On 2026-12-29 Firefox 159.0 and Playwright WebKit 27.2 each passed nine [dashboard cases](DASHBOARD.md#browser-checks). Safari remains unverified. Chromium passed ten [smoke checks](DASHBOARD.md#version-checks) on each of Node.js 24.11.0 and 26.15.1, with different Vite versions.
 
 ## Separate editor process
 

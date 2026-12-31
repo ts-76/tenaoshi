@@ -42,6 +42,8 @@ Run the artifact check after building. The [test guide](src/__tests__/README.md)
 
 After building, install both browsers with `vp exec playwright install chromium firefox` and run `vp run test:acceptance` for the full CI suite. To reproduce one CI job, use e.g. `TENAOSHI_ACCEPTANCE_SHARD=editing vp run test:acceptance`. List the available jobs with `node scripts/run-acceptance.mjs --matrix`. Each entry in that script belongs to one CI shard. Keep port-sensitive checks marked `serial` so they run alone after the parallel checks on their runner.
 
+For the optional [nine-setup dashboard comparison](docs/DASHBOARD.md), run `vp run test:dashboard` after building and installing Chromium. Pass a setup name to run just one, e.g. `vp run test:dashboard vue`.
+
 ## Release notes
 
 Add the release version, UTC publication date, and English and Japanese notes to

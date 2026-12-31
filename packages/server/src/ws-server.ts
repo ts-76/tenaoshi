@@ -21,6 +21,7 @@ import { homedir } from 'node:os';
 import { getEditorHTML, getLivePreviewHTML, livePreviewWindowPath } from '@tenaoshi/overlay';
 import {
   buildComponentTree,
+  detectProjectAdapters,
   TenaoshiConfig,
   DEFAULT_CONFIG,
   loadTailwindTheme,
@@ -413,6 +414,7 @@ export class TenaoshiServer {
     this.projectPaths = new ProjectPaths(projectRoot);
     this.dependencies = new DependencyIndex(this.projectPaths);
     this.mutations = new MutationService(this.projectPaths.root, {
+      jsxFramework: config.jsxFramework,
       onPersist: (diffs, operations, annotationIds, guided) => {
         if (!diffs.length) return;
         const receipt = this.history.push(
@@ -674,6 +676,13 @@ export class TenaoshiServer {
                 hosted: !!this.hosted,
                 workspaceId: createHash('sha256').update(this.projectPaths.root).digest('hex'),
                 previewOrigin,
+                // SSR routers hydrate against location.pathname. Only the isolated
+                // preview can serve the real app root without hiding the editor.
+                previewAtRoot:
+                  !!previewOrigin &&
+                  ['nuxt', 'sveltekit', 'solidstart'].includes(
+                    detectProjectAdapters(this.projectPaths.root).metaFramework,
+                  ),
                 annotationsUrl: annotationListener ? '/__tenaoshi/api/annotations' : undefined,
                 playground: process.env.TENAOSHI_PLAYGROUND === '1',
               }),
@@ -1158,6 +1167,7 @@ export class TenaoshiServer {
                     file,
                     { line, column, expectedDigest },
                     message.owners,
+                    message.rowKey,
                   );
                   ws.send(
                     JSON.stringify({ type: 'style-sources', requestId, success: true, sources }),

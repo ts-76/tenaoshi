@@ -5,6 +5,7 @@ import {
   motionPresets,
   writeTailwindMotion,
 } from './tailwind-motion.js';
+import { vueRow } from '@tenaoshi/adapter-vue';
 import { inspectMotion, writeMotion } from './css-motion.js';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -18,16 +19,17 @@ import {
   inspectUsage,
   cssModuleSources,
   listWorkspaceObjects,
-  inspectInlineStyles,
-  inspectJsxClasses,
   stylexPropertyValues,
   stylexSources,
-  tailwindClassProperties,
-  transformJSXBatch,
   updateClassString,
   type JSXMutation,
 } from '@tenaoshi/ast-writer';
 import {
+  adapterWriteRefusal,
+  blockedSource,
+  detectProjectAdapters,
+  selectSourceAdapter,
+  type JsxFramework,
   motionUtility,
   generatedStylesheetReason,
   isGeneratedStylesheet,
@@ -52,21 +54,21 @@ import {
   type StyleSources,
   type TailwindTheme,
 } from '@tenaoshi/core';
-import { readAstroClassAt } from '@tenaoshi/adapter-astro';
-import { readSvelteClassAt } from '@tenaoshi/adapter-svelte';
-import { readVueClass } from '@tenaoshi/adapter-vue';
 import { parse } from '@babel/parser';
 import type { HistoryStore } from './history-manager.js';
 import { importImage, validateImage, scanImages } from './image-assets.js';
-import { cvaSourceLoader, remapCvaSource, resolveCvaImport } from './cva-sources.js';
+import { cvaSourceLoader, remapCvaSource } from './cva-sources.js';
+import { nextPageStylesheet } from './next-page-styles.js';
+import { resolveRelativeModule } from './relative-module.js';
 import { ProjectPaths } from './project-paths.js';
 import { sourcePreview } from './source-preview.js';
 import { gitCheckout, matchStagedTarget } from './staged-source.js';
 import {
-  inspectTemplateInlineStyles,
-  isTemplateFile,
-  transformTemplateBatch,
-} from './template-mutations.js';
+  sourceCapabilities,
+  sourceWriterFor,
+  type SourceWriter,
+  type SourceWriterOptions,
+} from './source-writer.js';
 import {
   editableStylesheet,
   inspectCssRule,
@@ -114,6 +116,35 @@ export interface MutationOperation extends Pick<
   hash?: string;
   historyLabel?: string;
   change: JSXMutation['change'];
+}
+
+// Allow literal classes and plain stylesheet insertion. Positioned layers
+// can restyle the parent, and module or variant edits use React bindings.
+function supportsSolidEdit(op: MutationOperation) {
+  const { change } = op;
+  const representation = op.authoringRepresentation ?? change.authoringRepresentation;
+  if (change.cvaTarget || change.variant || representation === 'inline') return false;
+  if (change.type === 'text' || change.type === 'append-class' || change.type === 'multi-class')
+    return true;
+  if (change.type === 'class') return !!change.property;
+  if (change.type === 'style') return representation === 'tailwind';
+  if (
+    change.detached ||
+    change.x !== undefined ||
+    change.y !== undefined ||
+    change.parentX !== undefined ||
+    change.parentY !== undefined ||
+    change.flow?.position ||
+    change.flow?.translate
+  )
+    return false;
+  if (['delete', 'reorder-sibling', 'reparent'].includes(change.type)) return true;
+  return (
+    change.type === 'insert' &&
+    (change.elementType === 'text' || change.elementType === 'frame') &&
+    change.styleTarget?.kind === 'stylesheet' &&
+    !moduleStylesheet.test(change.styleTarget.file)
+  );
 }
 
 export interface MutationResult {
@@ -204,32 +235,6 @@ function cssModuleSelector(local: string): string {
   );
 }
 
-function templateClasses(file: string, code: string, line: number, column: number) {
-  const extension = path.extname(file).toLowerCase();
-  let classes: string | null;
-  try {
-    classes =
-      extension === '.vue'
-        ? readVueClass(code, `vue:${line}:${column}`)
-        : extension === '.svelte'
-          ? readSvelteClassAt(code, line, column)
-          : readAstroClassAt(code, line, column);
-  } catch {
-    return '';
-  }
-  return classes ?? '';
-}
-
-function templateClassProperties(classes: string, theme: TailwindTheme) {
-  if (!classes) return [];
-  // Feed the already extracted literal to the JSX utility classifier without reinterpreting it as code.
-  const literal = JSON.stringify(classes);
-  return tailwindClassProperties(`<div className={${literal}} />`, 1, 1, theme).map((entry) => ({
-    ...entry,
-    origin: 'literal' as const,
-  }));
-}
-
 interface BufferState {
   file: string;
   before: string;
@@ -270,6 +275,7 @@ export class MutationService {
   constructor(
     projectRoot: string,
     private readonly options: {
+      jsxFramework?: JsxFramework;
       rename?: typeof fs.renameSync;
       onPersist?: (
         diffs: { file: string; before: string; after: string }[],
@@ -403,7 +409,7 @@ export class MutationService {
         }
         if (latest.digest === op.expectedDigest) proposed.push(op);
         else if (op.change.cvaTarget) block('dependency', source.file);
-        else if (strict) block('overlap', source.file);
+        else if (strict || op.change.row) block('overlap', source.file);
         else if (!reason) {
           const match = matchStagedTarget(source.file, source.before, latest.before, op);
           if (typeof match === 'string') block(match, source.file);
@@ -602,7 +608,7 @@ export class MutationService {
 
   private stylesheetCandidates(
     file: string,
-    imports: ReturnType<typeof inspectJsxClasses>['imports'],
+    imports: ReturnType<SourceWriter['inspectClasses']>['imports'],
     used: Set<string>,
   ) {
     return imports.flatMap(({ importPath, binding }): StylesheetCandidate[] => {
@@ -990,9 +996,17 @@ export class MutationService {
       (code, digest, canonical) => {
         if (digest !== target?.expectedDigest)
           throw new SourceError('STALE_DIGEST', 'Reload the source and select the layer again.');
-        return isTemplateFile(canonical)
-          ? inspectTemplateInlineStyles(canonical, code, target.line, target.column)
-          : inspectInlineStyles(code, target.line, target.column);
+        const selection = selectSourceAdapter(
+          canonical,
+          code,
+          detectProjectAdapters(this.projectRoot),
+          this.options.jsxFramework,
+        );
+        return sourceWriterFor(canonical, selection.adapter === 'solid').inspectInlineStyles(
+          code,
+          target.line,
+          target.column,
+        );
       },
     );
   }
@@ -1122,6 +1136,7 @@ export class MutationService {
     file: string,
     target: { line: number; column: number; expectedDigest: string },
     owners?: unknown,
+    rowKey?: string,
   ): StyleSources {
     const { line, column, expectedDigest } = target;
     const { digest, sources } = this.inspectSource(
@@ -1149,21 +1164,14 @@ export class MutationService {
             return minWidth !== null && Number.isFinite(minWidth) ? [{ name, minWidth }] : [];
           })
           .sort((a, b) => a.minWidth - b.minWidth);
-        const jsx = !isTemplateFile(canonical);
-        const info = jsx ? inspectJsxClasses(code, line, column) : undefined;
-        const literal = jsx ? '' : templateClasses(canonical, code, line, column);
-        const staticClasses = info?.staticClasses ?? [
-          ...new Set(literal.split(/\s+/).filter(Boolean)),
-        ];
-        const used = info?.usedClasses ?? new Set(staticClasses);
-        const stylesheets = info ? this.stylesheetCandidates(canonical, info.imports, used) : [];
-        const tag =
-          info?.tag ??
-          code
-            .split(/\r?\n/)
-            [line - 1]?.slice(column - 1)
-            .match(/^<([\w:.-]+)/)?.[1] ??
-          'layer';
+        const project = detectProjectAdapters(this.projectRoot);
+        const selection = selectSourceAdapter(canonical, code, project, this.options.jsxFramework);
+        const writer = sourceWriterFor(canonical, selection.adapter === 'solid');
+        const jsx = writer.syntax === 'jsx' && selection.adapter !== 'solid';
+        const info = writer.inspectClasses(code, line, column);
+        const { staticClasses, usedClasses: used, tag } = info;
+        const stylesheets =
+          writer.syntax === 'jsx' ? this.stylesheetCandidates(canonical, info.imports, used) : [];
         const modules = jsx ? cssModuleSources(code, line, column) : [];
         const moduleKeys = modules
           .filter((ref) => ref.editable && !ref.conditional)
@@ -1171,21 +1179,28 @@ export class MutationService {
             name: ref.local,
             file: path.resolve(path.dirname(canonical), ref.importPath),
           }));
+        const refusal = adapterWriteRefusal(selection, project);
+        const capabilities = refusal
+          ? blockedSource(refusal)
+          : sourceCapabilities(writer, info, selection.adapter === 'solid');
+        if (writer.syntax === 'vue' && capabilities.scope === 'shared' && rowKey) {
+          const row = vueRow(code, line, column, rowKey);
+          if (row) capabilities.row = { key: rowKey, text: row.text };
+        }
         const sources: Omit<StyleSources, 'digest'> = {
+          capabilities,
           tailwind: {
             available,
             version: theme.version,
             breakpoints,
-            classes: jsx
-              ? tailwindClassProperties(code, line, column, theme)
-              : templateClassProperties(literal, theme),
+            classes: info.classProperties(theme),
           },
           staticClasses,
           dedicatedClasses: this.dedicatedClassNames(staticClasses, moduleKeys),
           stylesheets,
           suggestedClass: suggestClass(
             tag,
-            info?.component ?? '',
+            info.component,
             used,
             Math.floor(MAX_STAGED_OPERATIONS / 2),
           ),
@@ -1340,7 +1355,7 @@ export class MutationService {
   private cvaImportMatches(entry: CvaImportResolution) {
     try {
       return (
-        resolveCvaImport(entry.from, entry.specifier, (file) => this.resolveFile(file)) ===
+        resolveRelativeModule(entry.from, entry.specifier, (file) => this.resolveFile(file)) ===
         entry.file
       );
     } catch {
@@ -1410,7 +1425,7 @@ export class MutationService {
               ? selected.imports.find(
                   (entry) => entry.from === from && entry.specifier === specifier,
                 )?.file
-              : resolveCvaImport(from, specifier, (candidate) => candidate);
+              : resolveRelativeModule(from, specifier, (candidate) => candidate);
             if (expected !== file)
               throw new SourceError(
                 'STALE_DIGEST',
@@ -1538,6 +1553,35 @@ export class MutationService {
     const cvaEdits = restorationContents
       ? new Map()
       : this.prepareCvaEdits(operations, targets, buffers, originals);
+    const solidFiles = new Set<string>();
+    // Stamps and previews can outlive a config change. Recheck the whole batch,
+    // including any external cva definition, before persisting any file.
+    // Undo/redo restores exact snapshots and never selects a JSX writer.
+    if (!restorationContents || operations.some((op) => op.change.type === 'replace-source')) {
+      let project: ReturnType<typeof detectProjectAdapters> | undefined;
+      for (const buffer of buffers.values()) {
+        if (editableStylesheet.test(buffer.file)) continue;
+        project ??= detectProjectAdapters(this.projectRoot);
+        const selection = selectSourceAdapter(
+          buffer.file,
+          buffer.before,
+          project,
+          this.options.jsxFramework,
+        );
+        const refusal = adapterWriteRefusal(selection, project);
+        if (refusal) throw new Error('UNSUPPORTED_OPERATION: ' + refusal);
+        if (selection.adapter === 'solid') solidFiles.add(buffer.file);
+        if (
+          selection.adapter === 'solid' &&
+          (cvaEdits.has(buffer.file) ||
+            operations.some((op, index) => targets[index] === buffer && !supportsSolidEdit(op)))
+        ) {
+          throw new Error(
+            'UNSUPPORTED_OPERATION: Solid JSX supports static text, class edits and single in-flow structure actions.',
+          );
+        }
+      }
+    }
     const selectionRemaps: MutationResult['selectionRemaps'] = [];
     const deletedSourceIds: string[] = [];
     for (const file of cvaEdits.keys()) {
@@ -1562,6 +1606,7 @@ export class MutationService {
         }
       }
     }
+    const verifyStyleTargets: (() => void)[] = [];
     const structuralRules = new Map<
       string,
       (CssRuleTarget & { property: string; value: string; createBase: boolean })[]
@@ -1571,7 +1616,7 @@ export class MutationService {
       if (restorationContents) {
         buffer.after = restorationContents[targets.indexOf(buffer)];
         if (styleSheet) parseStylesheet(buffer.after, buffer.file);
-        else if (!isTemplateFile(buffer.file))
+        else if (sourceWriterFor(buffer.file).syntax === 'jsx')
           parse(buffer.after, { sourceType: 'module', plugins: ['jsx', 'typescript'] });
         continue;
       }
@@ -1649,10 +1694,25 @@ export class MutationService {
         }
       }
       const theme = this.options.theme?.() ?? loadTailwindTheme(this.projectRoot);
-      const structureStyles: NonNullable<
-        NonNullable<Parameters<typeof transformJSXBatch>[2]>['structureStyles']
-      > = (op, tag, styles, existing) => {
-        const destination = op.change.styleTarget;
+      const writer = sourceWriterFor(buffer.file, solidFiles.has(buffer.file));
+      const structureStyles: SourceWriterOptions['structureStyles'] = (
+        op,
+        tag,
+        styles,
+        existing,
+      ) => {
+        let destination = op.change.styleTarget;
+        if (destination?.kind === 'next-page') {
+          const { bundle } = destination;
+          const resolve = () =>
+            nextPageStylesheet(this.paths, bundle, buffer.file, PREVIEW_SOURCE_BYTES);
+          const file = resolve();
+          verifyStyleTargets.push(() => {
+            if (resolve() !== file)
+              throw new SourceError('STALE_DIGEST', 'The page stylesheet changed.');
+          });
+          destination = { kind: 'stylesheet', file };
+        }
         if (!destination) return inlineStyleDisabled();
         if (destination.kind === 'tailwind') {
           const className = Object.entries(styles).reduce(
@@ -1673,7 +1733,7 @@ export class MutationService {
           throw new Error('INVALID_TARGET: Choose a CSS or SCSS stylesheet.');
         this.assertWritableStylesheet(file);
         const candidateFile = path.relative(this.projectRoot, file).split(path.sep).join('/');
-        const info = inspectJsxClasses(buffer.before, op.line, op.column);
+        const info = writer.inspectClasses(buffer.before, op.line, op.column);
         const candidates = this.stylesheetCandidates(buffer.file, info.imports, info.usedClasses);
         const candidate = candidates.find((item) => item.file === candidateFile);
         const module = candidate?.module || moduleStylesheet.test(file);
@@ -1743,27 +1803,11 @@ export class MutationService {
         if (dedicated) return;
         return module ? { binding: candidate!.binding!, key: moduleKey } : { className };
       };
-      const transformed = isTemplateFile(buffer.file)
-        ? transformTemplateBatch(
-            buffer.file,
-            buffer.before,
-            edits.map((edit) => ({
-              ...edit,
-              change: {
-                ...edit.change,
-                authoringRepresentation:
-                  edit.authoringRepresentation ?? edit.change.authoringRepresentation,
-                breakpoint: edit.breakpoint ?? edit.change.breakpoint,
-                pseudoState: edit.pseudoState ?? edit.change.pseudoState,
-              },
-            })),
-            theme,
-          )
-        : transformJSXBatch(buffer.before, edits, {
-            theme,
-            structureStyles,
-            refuseInline: inlineStyleDisabled,
-          });
+      const transformed = writer.transform(buffer.before, edits, {
+        theme,
+        structureStyles,
+        refuseInline: inlineStyleDisabled,
+      });
       buffer.after = transformed.code;
       if (preview && buffer.file !== inspectFile) continue;
       const newDigest = contentDigest(buffer.after);
@@ -1791,7 +1835,7 @@ export class MutationService {
       const buffer = buffers.get(file)!;
       buffer.after = transformCssRules(buffer.after, rules, file);
     }
-    return { buffers, selectionRemaps, deletedSourceIds, cvaEdits };
+    return { buffers, selectionRemaps, deletedSourceIds, cvaEdits, verifyStyleTargets };
   }
 
   private apply(
@@ -1841,6 +1885,11 @@ export class MutationService {
           'The source review has expired. Review the draft again.',
         );
       checkCheckout();
+      if (
+        operations.some((op) => op.change.row !== undefined) &&
+        (!reviewed || operations.length !== 1 || !/\.vue$/i.test(operations[0].filePath))
+      )
+        throw new Error('UNSUPPORTED_OPERATION: Review and approve one keyed Vue row at a time.');
       if (!reviewed && operations.some((op) => op.change.cvaTarget))
         throw new SourceError(
           'STALE_DIGEST',
@@ -1923,6 +1972,7 @@ export class MutationService {
       for (const buffer of buffers.values()) {
         if (!buffer.temporary) continue;
         checkCheckout();
+        for (const verify of prepared.verifyStyleTargets) verify();
         if (prepared.cvaEdits.has(buffer.file)) {
           if (
             operations.some((op) =>

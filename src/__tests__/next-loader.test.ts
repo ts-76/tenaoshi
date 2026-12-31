@@ -1,5 +1,5 @@
 import { test, expect } from 'vite-plus/test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import nextLoader from '../../packages/vite-plugin/src/next-loader.js';
@@ -96,5 +96,38 @@ test("an app's own data-source attribute does not stop the Next build", () => {
     expect(output).toMatch(/<b data-source="page\.jsx:1:\d+:[a-f0-9]{8}"/);
   } finally {
     rmSync(rootContext, { recursive: true, force: true });
+  }
+});
+
+test('Next never stamps missing, generated or out-of-project modules', () => {
+  const temp = mkdtempSync(join(tmpdir(), 'next-loader-'));
+  try {
+    const rootContext = join(temp, 'project');
+    mkdirSync(rootContext);
+    const source = 'export default () => <h1>Generated</h1>';
+    const files = [join(temp, 'other.jsx'), join(rootContext, 'missing.jsx')];
+    writeFileSync(files[0], source);
+    for (const folder of ['.next', '_next', 'node_modules', 'dist', 'out']) {
+      mkdirSync(join(rootContext, folder));
+      const file = join(rootContext, folder, 'page.jsx');
+      writeFileSync(file, source);
+      files.push(file);
+    }
+    for (const resourcePath of files) {
+      const result = nextLoader.call(
+        {
+          rootContext,
+          resourcePath,
+          mode: 'development',
+          callback() {
+            throw new Error('Unexpected source stamp: ' + resourcePath);
+          },
+        },
+        source,
+      );
+      expect(result).toBe(source);
+    }
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
   }
 });

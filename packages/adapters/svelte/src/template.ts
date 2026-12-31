@@ -13,7 +13,33 @@ function parseTemplate(code: string) {
   return compiler.parse(code, { modern: true });
 }
 
-function elements(code: string): any[] {
+/** Only direct children of native markup can share a static edit region.
+ * Do not descend through blocks, snippets, components or directives. */
+export function svelteStructurePath(code: string, offset: number) {
+  const path: { start: number; end: number; tag: string }[] = [];
+  let { nodes } = parseTemplate(code).fragment;
+  while (true) {
+    const node = nodes.find((child) => child.start <= offset && offset < child.end);
+    if (
+      !node ||
+      node.type !== 'RegularElement' ||
+      node.attributes.some(
+        (attr) =>
+          attr.type !== 'Attribute' ||
+          attr.name === 'data-source' ||
+          attr.name === 'slot' ||
+          !Array.isArray(attr.value) ||
+          attr.value.some((part) => part.type !== 'Text'),
+      )
+    )
+      return [];
+    path.push({ start: node.start, end: node.end, tag: node.name });
+    if (node.start === offset) return path;
+    nodes = node.fragment.nodes;
+  }
+}
+
+function elements(code: string, repeatedStarts?: Set<number>): any[] {
   let root: any;
   try {
     root = parseTemplate(code);
@@ -21,20 +47,30 @@ function elements(code: string): any[] {
     throw new Error('UNSUPPORTED_OPERATION: A valid Svelte component is required.');
   }
   const found: any[] = [];
-  const walk = (node: any) => {
+  const walk = (node: any, repeated = false) => {
     if (!node || typeof node !== 'object') return;
     if (Array.isArray(node)) {
-      node.forEach(walk);
+      node.forEach((child) => walk(child, repeated));
       return;
     }
-    if (node.type === 'RegularElement') found.push(node);
+    if (node.type === 'RegularElement') {
+      found.push(node);
+      if (repeated) repeatedStarts?.add(node.start);
+    }
     for (const [key, child] of Object.entries(node)) {
       // Attributes and expressions hold no template elements.
-      if (!['attributes', 'expression', 'test', 'metadata'].includes(key)) walk(child);
+      if (!['attributes', 'expression', 'test', 'metadata'].includes(key))
+        walk(child, repeated || (node.type === 'EachBlock' && key === 'body'));
     }
   };
   walk(root.fragment);
   return found.sort((a, b) => a.start - b.start);
+}
+
+export function repeatedSvelteElement(code: string, line: number, column: number) {
+  const starts = new Set<number>();
+  elements(code, starts);
+  return starts.has(indexSourceLines(code).offsetAt(line, column));
 }
 
 function target(code: string, line: number, column: number): any | null {
@@ -104,6 +140,20 @@ function setAttribute(
   const previous = current?.value ?? '';
   const value = next(previous);
   if (value === previous) return code;
+  if (name === 'class') {
+    // A directive can remove its token even when the literal class contains it.
+    const before = new Set(previous.split(/\s+/));
+    const after = new Set(value?.split(/\s+/));
+    if (
+      node.attributes.some(
+        (item: any) =>
+          item.type === 'ClassDirective' && before.has(item.name) !== after.has(item.name),
+      )
+    )
+      throw new Error(
+        'UNSUPPORTED_OPERATION: Preserve the dynamic Svelte class directive in source.',
+      );
+  }
   if (value === null)
     return current
       ? replace(
@@ -163,17 +213,29 @@ export function setSvelteStyleAt(
   return setAttribute(code, line, column, 'style', (current) => mergeInlineStyle(current, styles));
 }
 
-export function setSvelteTextAt(code: string, line: number, column: number, text: string): string {
+export function setSvelteTextAt(
+  code: string,
+  line: number,
+  column: number,
+  text: string,
+  literal?: (value: string, whole: boolean) => void,
+): string {
   const node = target(code, line, column);
   if (!node) throw new Error(`NODE_NOT_FOUND: No template element exists at ${line}:${column}.`);
+  if (node.attributes.some((item: any) => item.type === 'SpreadAttribute'))
+    throw new Error('UNSUPPORTED_OPERATION: Text may come from a spread attribute.');
   const literals = node.fragment.nodes.filter(
     (child: any) => child.type === 'Text' && child.data.trim(),
   );
   if (literals.length !== 1)
     throw new Error('UNSUPPORTED_OPERATION: Select one literal text segment.');
+  const nodes = node.fragment.nodes;
+  literal?.(
+    literals[0].data.trim(),
+    nodes.every((child: any) => child === literals[0] || child.type === 'Comment'),
+  );
   const raw = code.slice(literals[0].start, literals[0].end);
-  const nodes = node.fragment.nodes,
-    index = nodes.indexOf(literals[0]);
+  const index = nodes.indexOf(literals[0]);
   const [lead, trail] = formattingWhitespace(raw, {
     before: index > 0,
     after: index < nodes.length - 1,

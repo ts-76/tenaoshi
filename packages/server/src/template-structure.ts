@@ -1,6 +1,17 @@
 import type { JSXMutation } from '@tenaoshi/ast-writer';
-import { sectioningTags, textTags, forbiddenFrameAncestor, hasTagAttribute } from '@tenaoshi/core';
+import {
+  indexSourceLines,
+  staticStructureReason,
+  sectioningTags,
+  textTags,
+  forbiddenFrameAncestor,
+  hasTagAttribute,
+} from '@tenaoshi/core';
 
+type Bounds = { start: number; end: number; tag: string };
+/** Native elements on the direct path from a document root to the target. */
+export type StructurePath = (code: string, offset: number) => Bounds[];
+type Region = Bounds & { ancestors: string[] };
 type Point = { line: number; column: number };
 type ElementRange = Point & {
   tag: string;
@@ -12,42 +23,30 @@ type ElementRange = Point & {
 type Edit = Pick<JSXMutation, 'line' | 'column' | 'change'>;
 const containers = new Set([...sectioningTags, 'main']);
 const leaves = new Set([...textTags, 'button', 'a', 'b', 'i', 'code']);
+class UnsupportedStructure extends Error {}
 function refuse(): never {
-  throw new Error(
-    'UNSUPPORTED_OPERATION: Choose explicitly closed static elements in one template. Edit components, bindings and control flow in source.',
-  );
+  throw new UnsupportedStructure('UNSUPPORTED_OPERATION: ' + staticStructureReason);
+}
+
+const markupToken = () =>
+  /<\/([a-z][a-z0-9]*)\s*>|<([a-z][a-z0-9]*)((?:\s+(?:class|style|id|title|href|type|role|aria-[a-z-]+|data-[a-z-]+)\s*=\s*(?:"[^"{}<>]*"|'[^'{}<>]*'))*)\s*>|[^<{}]+/y;
+
+// HTML ancestors outside the editable region must obey the same attribute rules.
+export function staticHtmlOpening(code: string, start: number, end: number) {
+  const token = markupToken();
+  token.lastIndex = start;
+  const match = token.exec(code);
+  return !!match?.[2] && token.lastIndex === end && !hasTagAttribute(match[3], 'data-source');
 }
 
 // Recognize a closed subset of markup, never skip an unfamiliar token. Adapter
 // coordinates must agree with every opening tag before and after the splice.
-function ranges(code: string, format: string, list: (s: string) => Point[]) {
+function ranges(code: string, all: Point[], region: Region) {
   const nodes: ElementRange[] = [];
   const stack: ElementRange[] = [];
-  const token =
-    /<\/([a-z][a-z0-9]*)\s*>|<([a-z][a-z0-9]*)((?:\s+(?:class|style|id|title|href|type|role|aria-[a-z-]+|data-[a-z-]+)\s*=\s*(?:"[^"{}<>]*"|'[^'{}<>]*'))*)\s*>|[^<{}]+/y;
-  let offset = 0;
-  let limit = code.length;
-  if (format === 'Vue') {
-    const open = /^\s*<template>/.exec(code);
-    const end = /<\/template>\s*$/.exec(code);
-    if (!open || !end) refuse();
-    offset = open[0].length;
-    limit = end.index;
-  }
-  if (format === 'HTML') {
-    // Keep the document shell immutable. Only parse the explicitly delimited body.
-    const shell =
-      /^\s*(?:<!doctype html>\s*)?<html(?: lang="[a-zA-Z-]+")?>\s*(?:<head>\s*(?:<meta charset="utf-8">\s*)?(?:<title>[^<{}]*<\/title>\s*)?<\/head>\s*)?<body>/i.exec(
-        code,
-      );
-    if (shell) {
-      const end = /<\/body>\s*<\/html>\s*$/i.exec(code);
-      if (!end) refuse();
-      offset = shell[0].length;
-      limit = end.index;
-    } else offset = /^\s*<!doctype html>/i.exec(code)?.[0].length ?? 0;
-  }
-  const start = offset;
+  const token = markupToken();
+  const { start, end: limit } = region;
+  let offset = start;
   while (offset < limit) {
     token.lastIndex = offset;
     const match = token.exec(code);
@@ -64,6 +63,7 @@ function ranges(code: string, format: string, list: (s: string) => Point[]) {
       if (parent && !containers.has(parent.tag)) refuse();
       if (!parent && nodes.length) refuse();
       if (hasTagAttribute(attrs, 'data-source')) refuse();
+      if (region.ancestors.some((name) => forbiddenFrameAncestor(tag, name))) refuse();
       for (const ancestor of stack) if (forbiddenFrameAncestor(tag, ancestor.tag)) refuse();
       const node = { tag, start: offset, close: 0, end: 0, parent, line: 0, column: 0 };
       nodes.push(node);
@@ -72,32 +72,76 @@ function ranges(code: string, format: string, list: (s: string) => Point[]) {
     offset = token.lastIndex;
   }
   if (stack.length || !nodes.length) refuse();
-  const points = list(
-    format === 'HTML' && start
-      ? code.slice(0, start).replace(/[^\n]/g, ' ') + code.slice(start, limit)
-      : code,
-  );
+  const { offsetAt } = indexSourceLines(code);
+  const points = all.filter(({ line, column }) => {
+    const index = offsetAt(line, column);
+    return index >= start && index < limit;
+  });
   if (points.length !== nodes.length) refuse();
-  const lines = [0];
-  for (let i = 0; i < code.length; i++) if (code[i] === '\n') lines.push(i + 1);
   for (const [i, point] of points.entries()) {
     const node = nodes[i];
-    if (lines[point.line - 1] + point.column - 1 !== node.start) refuse();
+    if (offsetAt(point.line, point.column) !== node.start) refuse();
     node.line = point.line;
     node.column = point.column;
   }
+  if (nodes[0].start !== start || nodes[0].end !== limit || nodes[0].tag !== region.tag) refuse();
   return nodes;
+}
+
+// Choose the largest explicitly closed static subtree that contains the target.
+// Only the compiler can establish that the path crosses no component or control block.
+function editableTree(
+  source: string,
+  points: Point[],
+  line: number,
+  column: number,
+  path: StructurePath,
+) {
+  const offset = indexSourceLines(source).offsetAt(line, column);
+  const candidates = path(source, offset);
+  const ancestors: string[] = [];
+  for (const candidate of candidates) {
+    const region = { ...candidate, ancestors };
+    try {
+      const nodes = ranges(source, points, region);
+      if (nodes.some((node) => node.start === offset)) return { nodes, region };
+    } catch (error) {
+      if (!(error instanceof UnsupportedStructure)) throw error;
+    }
+    if (!containers.has(candidate.tag)) break;
+    ancestors.push(candidate.tag);
+  }
+  return refuse();
+}
+
+export function templateStructureAt(
+  source: string,
+  list: (s: string) => Point[],
+  line: number,
+  column: number,
+  path: StructurePath,
+) {
+  try {
+    const node = editableTree(source, list(source), line, column, path).nodes.find(
+      (item) => item.line === line && item.column === column,
+    );
+    return { directChild: !!node?.parent, insertable: !!node && containers.has(node.tag) };
+  } catch {
+    // Text and class edits can still be safe outside the structural subset.
+    return { directChild: false, insertable: false };
+  }
 }
 
 export function editTemplateStructure(
   source: string,
   edits: Edit[],
-  format: string,
   list: (s: string) => Point[],
+  path: StructurePath,
 ) {
   if (edits.length !== 1) refuse();
   const { line, column, change } = edits[0];
-  const before = ranges(source, format, list);
+  const original = list(source);
+  const { nodes: before, region } = editableTree(source, original, line, column, path);
   const at = (line: number, column: number) =>
     before.find((node) => node.line === line && node.column === column) ?? refuse();
   const reference = (id?: string) => {
@@ -182,7 +226,17 @@ export function editTemplateStructure(
       copy(Math.max(dest, target.end), source.length);
     }
   }
-  const after = ranges(code, format, list);
+  const delta = code.length - source.length;
+  const current = { ...region, end: region.end + delta };
+  if (
+    !path(code, current.start).some(
+      (node) =>
+        node.start === current.start && node.end === current.end && node.tag === current.tag,
+    )
+  )
+    refuse();
+  const updated = list(code);
+  const after = ranges(code, updated, current);
   const remaps = after.flatMap(({ start, tag, line, column }) => {
     const old = origins.get(start);
     if (!old) return [];
@@ -202,6 +256,28 @@ export function editTemplateStructure(
     after.length !== origins.size + Number(change.type === 'insert')
   )
     refuse();
+  // Preserve selection remaps for the unchanged prefix and shifted suffix too.
+  const { offsetAt } = indexSourceLines(source);
+  const next = indexSourceLines(code);
+  const outside = new Set(
+    updated
+      .map(({ line, column }) => next.offsetAt(line, column))
+      .filter((offset) => offset < current.start || offset >= current.end),
+  );
+  for (const { line, column } of original) {
+    const start = offsetAt(line, column);
+    if (start >= region.start && start < region.end) continue;
+    const moved = start < region.start ? start : start + delta;
+    if (!outside.delete(moved)) refuse();
+    remaps.push({
+      oldLine: line,
+      oldColumn: column,
+      oldHash: '00000000',
+      newHash: '00000000',
+      newCoordinates: next.positionAt(moved),
+    });
+  }
+  if (outside.size) refuse();
   const removed =
     change.type === 'delete'
       ? before

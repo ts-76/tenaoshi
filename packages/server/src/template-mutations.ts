@@ -1,9 +1,20 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
-import { editTemplateStructure } from './template-structure.js';
+import { htmlRepairReason, htmlSource } from './html-source.js';
+import { editTemplateStructure, type StructurePath } from './template-structure.js';
 import { layoutStyles, updateClassString, type JSXMutation } from '@tenaoshi/ast-writer';
-import { camelToKebab, kebabToCamel, type TailwindTheme } from '@tenaoshi/core';
 import {
+  camelToKebab,
+  kebabToCamel,
+  sourceSyntax,
+  sharedSourceReason,
+  type SourceSyntax,
+  type TailwindTheme,
+} from '@tenaoshi/core';
+import {
+  editVueRow,
   listVueElements,
+  vueStructurePath,
+  repeatedVueElement,
   readVueClass,
   readVueStyle,
   editVueStyle,
@@ -12,6 +23,9 @@ import {
 } from '@tenaoshi/adapter-vue';
 import {
   listAstroElements,
+  inAstroExpression,
+  astroStructurePath,
+  astroPositions,
   readAstroClassAt,
   readAstroStyleAt,
   setAstroClassAt,
@@ -20,6 +34,8 @@ import {
 } from '@tenaoshi/adapter-astro';
 import {
   listSvelteElements,
+  svelteStructurePath,
+  repeatedSvelteElement,
   readSvelteClassAt,
   readSvelteStyleAt,
   setSvelteClassAt,
@@ -29,17 +45,11 @@ import {
 import postcss from 'postcss';
 
 type Edit = Pick<JSXMutation, 'line' | 'column' | 'change'>;
-type Remap = {
-  oldLine: number;
-  oldColumn: number;
-  oldHash: string;
-  newHash: string;
-  newCoordinates: { line: number; column: number };
-};
-
 /** How one template language finds an element by the position of its opening tag and rewrites it. */
-interface TemplateWriter {
+export interface TemplateWriter {
   label: string;
+  structurePath: StructurePath;
+  repeated(code: string, line: number, column: number): boolean;
   list(code: string): { line: number; column: number }[];
   readClass(code: string, line: number, column: number): string | null;
   setClass(code: string, line: number, column: number, classes: string): string;
@@ -50,23 +60,34 @@ interface TemplateWriter {
     column: number,
     edit: (value: string) => string | null,
   ): string;
-  setText(code: string, line: number, column: number, text: string): string;
+  setText(
+    code: string,
+    line: number,
+    column: number,
+    text: string,
+    literal?: (value: string, whole: boolean) => void,
+  ): string;
 }
 
 const vueId = (line: number, column: number) => `vue:${line}:${column}`;
-const writers: Record<string, TemplateWriter> = {
-  '.vue': {
+export const templateWriters: Record<Exclude<SourceSyntax, 'jsx'>, TemplateWriter> = {
+  vue: {
     label: 'Vue',
+    structurePath: vueStructurePath,
+    repeated: repeatedVueElement,
     list: listVueElements,
     readClass: (code, line, column) => readVueClass(code, vueId(line, column)),
     setClass: (code, line, column, classes) =>
       updateVueSFCClass(code, vueId(line, column), classes),
     readStyle: (code, line, column) => readVueStyle(code, vueId(line, column)),
     editStyle: (code, line, column, edit) => editVueStyle(code, vueId(line, column), edit),
-    setText: (code, line, column, text) => updateVueSFCText(code, vueId(line, column), text),
+    setText: (code, line, column, text, literal) =>
+      updateVueSFCText(code, vueId(line, column), text, literal),
   },
-  '.svelte': {
+  svelte: {
     label: 'Svelte',
+    structurePath: svelteStructurePath,
+    repeated: repeatedSvelteElement,
     list: listSvelteElements,
     readClass: readSvelteClassAt,
     setClass: setSvelteClassAt,
@@ -74,18 +95,22 @@ const writers: Record<string, TemplateWriter> = {
     editStyle: editSvelteStyleAt,
     setText: setSvelteTextAt,
   },
-  '.astro': {
+  astro: {
     label: 'Astro',
-    list: listAstroElements,
+    repeated: inAstroExpression,
+    structurePath: astroStructurePath,
+    list: astroPositions,
     readClass: readAstroClassAt,
     setClass: setAstroClassAt,
     readStyle: readAstroStyleAt,
     editStyle: editAstroStyleAt,
-    setText: setAstroTextAt,
+    setText: (code, line, column, text) => setAstroTextAt(code, line, column, text),
   },
   // Plain HTML uses the same tag scanner; it has no expressions, so braces in text are literal.
-  '.html': {
+  html: {
     label: 'HTML',
+    structurePath: (code, offset) => htmlSource(code).structurePath(code, offset),
+    repeated: () => false,
     list: listAstroElements,
     readClass: readAstroClassAt,
     setClass: setAstroClassAt,
@@ -94,16 +119,6 @@ const writers: Record<string, TemplateWriter> = {
     setText: (code, line, column, text) => setAstroTextAt(code, line, column, text, true),
   },
 };
-
-function writerFor(file: string): TemplateWriter | undefined {
-  const extension = Object.keys(writers).find((item) => file.toLowerCase().endsWith(item));
-  return extension ? writers[extension] : undefined;
-}
-
-/** Whether edits to this file go through a template writer instead of the JSX writer. */
-export function isTemplateFile(file: string): boolean {
-  return !!writerFor(file);
-}
 
 function parseInlineDeclarations(style: string) {
   const unsupported = () =>
@@ -131,12 +146,11 @@ function parseInlineDeclarations(style: string) {
 }
 
 export function inspectTemplateInlineStyles(
-  file: string,
+  writer: TemplateWriter,
   code: string,
   line: number,
   column: number,
 ) {
-  const writer = writerFor(file)!;
   const style = writer.readStyle(code, line, column);
   if (style === null)
     throw new Error(`NODE_NOT_FOUND: No template element exists at ${line}:${column}.`);
@@ -185,24 +199,25 @@ function removeTemplateStyles(style: string, keys: unknown, removeEmptyAttribute
   return printed.slice(printed.indexOf('{') + 1, -1);
 }
 
-/** Apply class, style, layout and text edits to a Vue, Svelte, Astro or HTML template. Structural edits stay JSX-only. */
 export function transformTemplateBatch(
   file: string,
   source: string,
   edits: Edit[],
   theme: TailwindTheme,
-): { code: string; removed: { line: number; column: number }[]; remaps: Remap[] } {
-  const writer = writerFor(file);
-  if (!writer)
+) {
+  const syntax = sourceSyntax(file);
+  if (!syntax || syntax === 'jsx')
     throw new Error(
       'UNSUPPORTED_OPERATION: Tenaoshi cannot save edits to this file type yet. Edit it in source.',
     );
+  const writer = templateWriters[syntax];
   if (
     edits.some(({ change }) =>
       ['insert', 'delete', 'reorder-sibling', 'reparent'].includes(change.type),
     )
   )
-    return editTemplateStructure(source, edits, writer.label, writer.list);
+    return editTemplateStructure(source, edits, writer.list, writer.structurePath);
+  const checkHTML = syntax === 'html' ? htmlSource(source).valid : undefined;
   const before = writer.list(source);
   let code = source;
   // Later positions first: an edit never moves a target that is still to come.
@@ -211,6 +226,18 @@ export function transformTemplateBatch(
     if (!before.some((node) => node.line === line && node.column === column)) {
       throw new Error(`NODE_NOT_FOUND: No template element exists at ${line}:${column}.`);
     }
+    if (checkHTML && !checkHTML(line, column))
+      throw new Error('UNSUPPORTED_OPERATION: ' + htmlRepairReason);
+    if (change.row !== undefined) {
+      if (syntax !== 'vue' || change.type !== 'text' || !change.row || edits.length !== 1)
+        throw new Error('UNSUPPORTED_OPERATION: Review one keyed Vue row at a time.');
+      code = editVueRow(code, line, column, change.row.key, change.row.text, change.value);
+      continue;
+    }
+    if (writer.repeated(source, line, column))
+      throw new Error('UNSUPPORTED_OPERATION: ' + sharedSourceReason);
+    // A dynamic style can override the proposed utility or external rule.
+    if (change.type !== 'text') writer.readStyle(code, line, column);
     const readClass = () => writer.readClass(code, line, column) ?? '';
     const tailwind = (values: Record<string, unknown>) => {
       const current = readClass();
@@ -287,7 +314,10 @@ export function transformTemplateBatch(
       case 'text':
         if (typeof change.value !== 'string')
           throw new Error('INVALID_OPERATION: Text must be a string.');
-        code = writer.setText(code, line, column, change.value);
+        code = writer.setText(code, line, column, change.value, (_, whole) => {
+          if (!whole && change.wholeLiteral === false)
+            throw new Error('UNSUPPORTED_OPERATION: Edit the fixed text in Properties.');
+        });
         break;
       default:
         throw new Error(

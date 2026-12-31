@@ -12,3 +12,5 @@ export {
   editAstroStyleAt,
   setAstroTextAt,
 } from './template.js';
+
+export { analyzeAstro, astroStructurePath, astroPositions, inAstroExpression } from './source.js';

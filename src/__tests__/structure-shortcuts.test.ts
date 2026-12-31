@@ -800,6 +800,42 @@ test.each(['tailwind.config.js', 'tailwind.config.ts', 'App.tsx'])(
   },
 );
 
+test.each(['same stamps', 'different file', 'moved child'])(
+  'Undo checks all template stamps before re-enabling selection without a render: %s',
+  async (scenario) => {
+    const path = '/fixture/pages/details.vue';
+    const child = { ...layer('child', 7, 'h1'), id: path + ':2:7' };
+    const layers = [{ ...layer('main', 1, 'main', [child]), id: path + ':2:1' }];
+    const f = connect(layers);
+    try {
+      f.server({ type: 'HISTORY_UPDATE', currentIndex: 0, stack: [{}] });
+      const undo = f.editor.changeHistory('undo');
+      f.server({
+        type: 'status',
+        transactionId: f.sent.at(-1).transactionId,
+        success: true,
+        changedFiles: [{ path, newDigest: 'before' }],
+      });
+      await undo;
+      f.preview({ type: 'tenaoshi:dom-tree', tree: layers, rendered: false });
+      f.select(child);
+      expect(f.editor.getSnapshot().selection).toBeNull();
+      const gap = scenario === 'moved child' ? ' ' : '';
+      const tree = buildComponentTree(
+        `<template>\n<main>${gap}<h1>Details</h1></main>\n</template>`,
+        scenario === 'different file' ? '/fixture/other/details.vue' : path,
+      );
+      f.server({ type: 'tree', file: path, requestedFile: path, digest: 'before', tree });
+      f.select(child);
+      expect(f.editor.getSnapshot().selection?.source).toBe(
+        scenario === 'same stamps' ? child.id : undefined,
+      );
+    } finally {
+      f.stop();
+    }
+  },
+);
+
 test.each(['locked', 'repeated', 'different parents'])(
   'blocks unsafe batch operations on %s selections',
   async (scenario) => {
@@ -993,3 +1029,86 @@ test('a new canvas selection cancels a pending automatic selection', () => {
     f.stop();
   }
 });
+
+test.each([
+  'verified',
+  'pending selection',
+  'missing remap',
+  'missing digest',
+  'wrong digest',
+  'old digest',
+  'wrong instance',
+  'repeated',
+])(
+  'a same-position template remount needs a unique layer and saved revision (%s)',
+  async (scenario) => {
+    const path = '/fixture/App.svelte';
+    const before = 'a'.repeat(64);
+    const after = 'b'.repeat(64);
+    const selected = { ...layer('selected', 7), id: path + ':1:7' };
+    const moved = { ...selected, instanceId: 'new' };
+    const f = connect([selected]);
+    try {
+      f.preview({
+        type: 'tenaoshi:overlay',
+        source: selected.id,
+        instanceId: selected.instanceId,
+        sourceDigest: before,
+        computedStyles: { tagName: 'span', display: 'block' },
+      });
+      f.server({ type: 'tree', file: path, requestedFile: path, digest: before });
+      const save = f.editor.writeText(f.editor.getSnapshot().selection!, 'updated');
+      const tree = scenario === 'repeated' ? [moved, { ...moved, instanceId: 'copy' }] : [moved];
+      const child = { ...layer('child', 12), id: path + ':1:12' };
+      if (scenario === 'pending selection') {
+        tree.push(child);
+        f.editor.jsxSelection(child.id);
+      }
+      f.preview({ type: 'tenaoshi:dom-tree', tree, rendered: true });
+      f.preview({
+        type: 'tenaoshi:clear-selection',
+        ambiguousInstanceId: selected.instanceId,
+        remountedTemplate:
+          scenario === 'missing digest'
+            ? undefined
+            : {
+                instanceId: scenario === 'wrong instance' ? 'other' : moved.instanceId,
+                digest:
+                  scenario === 'wrong digest'
+                    ? 'c'.repeat(64)
+                    : scenario === 'old digest'
+                      ? before
+                      : after,
+              },
+      });
+      f.server({
+        type: 'status',
+        transactionId: f.sent.at(-1).batchId,
+        success: true,
+        changedFiles: [{ path, newDigest: after }],
+        selectionRemaps:
+          scenario === 'missing remap'
+            ? []
+            : [
+                {
+                  oldSourceId: selected.id,
+                  oldHash: '00000000',
+                  newHash: '00000000',
+                  newCoordinates: { line: 1, column: 7 },
+                },
+              ],
+      });
+      await save;
+      const selections = f.posted.filter(
+        (message) => message.type === 'tenaoshi:select-element-by-id',
+      );
+      if (scenario === 'verified')
+        expect(selections).toMatchObject([{ id: moved.id, instanceId: moved.instanceId }]);
+      else if (scenario === 'pending selection')
+        expect(selections).toMatchObject([{ id: child.id, instanceId: child.instanceId }]);
+      else expect(selections).toEqual([]);
+    } finally {
+      f.stop();
+    }
+  },
+);

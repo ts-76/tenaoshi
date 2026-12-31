@@ -17,6 +17,7 @@
   "dependencies": {
     "@babel/parser": "^8.1.9",
     "@babel/types": "^8.1.8",
+    "@tenaoshi/adapter-astro": "workspace:^",
     "@tenaoshi/core": "workspace:^",
     "@tenaoshi/server": "workspace:^",
     "magic-string": "^1.4.5"

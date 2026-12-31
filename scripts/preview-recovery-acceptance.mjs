@@ -32,7 +32,7 @@ createRoot(document.getElementById('root')).render(<main>
 `;
 let app, editor, browser;
 let brokenRouteAvailable = false;
-let acknowledgeRepair;
+let acknowledgeChange;
 async function reservePort() {
   const reservation = createPortReservation();
   await new Promise((resolve, reject) =>
@@ -52,8 +52,8 @@ async function startApp(port) {
       {
         name: 'preview-recovery-fixture',
         handleHotUpdate({ file: updated }) {
-          if (updated === file && acknowledgeRepair) {
-            acknowledgeRepair();
+          if (updated === file && acknowledgeChange) {
+            acknowledgeChange();
             return [];
           }
         },
@@ -175,6 +175,20 @@ try {
     );
   };
 
+  async function writeWithoutReload(contents) {
+    // Wait for Vite to invalidate the module without racing a second HMR navigation.
+    let observed = false;
+    acknowledgeChange = () => {
+      observed = true;
+    };
+    try {
+      await writeFile(file, contents);
+      assert.equal(await pollPreview(() => observed, Boolean), true);
+    } finally {
+      acknowledgeChange = undefined;
+    }
+  }
+
   async function retryAfterRepair() {
     // An automatic retry must not be able to satisfy this manual retry check.
     await page
@@ -206,16 +220,8 @@ try {
       (async () => {
         try {
           await requested;
-          let observed = false;
-          // Vite has invalidated the module by the time its update hook runs.
-          // Suppress the competing HMR reload so only the editor retry is measured.
-          acknowledgeRepair = () => {
-            observed = true;
-          };
-          await writeFile(file, source);
-          assert.equal(await pollPreview(() => observed, Boolean), true);
+          await writeWithoutReload(source);
         } finally {
-          acknowledgeRepair = undefined;
           repaired.resolve();
         }
       })(),
@@ -324,13 +330,14 @@ try {
   const bootError = page.waitForEvent('pageerror', (error) =>
     error.message.includes('Fixture startup failed'),
   );
-  await writeFile(
-    file,
+  await writeWithoutReload(
     source.replace(
       'createRoot(document',
       "throw new Error('Fixture startup failed');\ncreateRoot(document",
     ),
   );
+  // The repaired frame may not have reconnected its HMR socket yet.
+  await (await previewFrame()).evaluate(() => location.reload());
   await bootError;
   const emptyRoot = frame.locator('#root:not(:has(> *))');
   await emptyRoot.waitFor();

@@ -47,7 +47,9 @@ describe('served scripts', () => {
       setAttribute: (name: string, value: string) => attributes.set(name, value),
       removeAttribute: (name: string) => attributes.delete(name),
       closest: (selector: string) =>
-        /contenteditable|data-tenaoshi-bridge/.test(selector) ? null : el,
+        selector === 'astro-island[ssr]' || /contenteditable|data-tenaoshi-bridge/.test(selector)
+          ? null
+          : el,
       getBoundingClientRect: () => ({
         left: 10,
         top: 10,
@@ -140,6 +142,21 @@ describe('served scripts', () => {
       );
     return { messages, listeners, el, observers, flush, click, stamped, document };
   }
+
+  test.each(bridges)('the %s waits for Island hydration before selection', (_name, script) => {
+    const { messages, el, flush, click } = runBridge(script(), 'Box');
+    const closest = el.closest;
+    const selected = () => messages.some((m) => m.type === 'tenaoshi:overlay' && !m.isHover);
+    el.closest = (selector: string) =>
+      selector === 'astro-island[ssr]' ? { tagName: 'ASTRO-ISLAND' } : closest(selector);
+    click();
+    flush();
+    expect(selected()).toBe(false);
+    el.closest = closest;
+    click();
+    flush();
+    expect(selected()).toBe(true);
+  });
 
   test.each(bridges)(
     'the %s does not select a div when a sibling button stamp becomes shared',

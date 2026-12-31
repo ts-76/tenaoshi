@@ -15,6 +15,7 @@
     "dev": "tsc --watch"
   },
   "dependencies": {
+    "@astrojs/compiler": "4.0.0",
     "@tenaoshi/core": "workspace:^"
   },
   "devDependencies": {

@@ -233,7 +233,7 @@ export function setAstroTextAt(
 ): string {
   const tag = target(code, line, column);
   if (!tag) throw new Error(`NODE_NOT_FOUND: No template element exists at ${line}:${column}.`);
-  if (tag.attributes.some((item) => item.name.startsWith('set:')))
+  if (tag.spread || tag.attributes.some((item) => item.name.startsWith('set:')))
     throw new Error('UNSUPPORTED_OPERATION: Text is controlled by a directive.');
   const close = code.indexOf('<', tag.end);
   const raw = close < 0 ? '' : code.slice(tag.end, close);

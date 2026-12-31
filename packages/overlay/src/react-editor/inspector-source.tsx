@@ -1115,6 +1115,8 @@ export function useInspectorSource(
           recovery: { label: 'Switch to Instant', run: () => editor.staged.setMode('instant') },
         }),
       };
+    const restriction = scope.sources?.capabilities?.blocked.style;
+    if (restriction) return { kind: 'shared', message: t(restriction), source };
     if (!destination)
       return {
         kind: 'scope',
@@ -1361,7 +1363,9 @@ export function useInspectorSource(
     sourceControl,
     sourcePending: !scope.ready,
     sourceKey,
-    textEditable: inlineSource?.textEditable === true,
+    textEditable:
+      (inlineSource?.textEditable === true || scope.sources?.capabilities?.scope === 'single') &&
+      !scope.sources?.capabilities?.blocked.text,
   };
 }
 

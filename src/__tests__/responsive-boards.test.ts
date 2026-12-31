@@ -13,6 +13,7 @@ import {
   responsiveBoards,
   validPageLayout,
   comparisonUrl,
+  initialPreviewPath,
 } from '../../packages/overlay/src/react-editor/responsive-boards.js';
 
 test('presets keep their display order when the active board changes', () => {
@@ -23,6 +24,19 @@ test('presets keep their display order when the active board changes', () => {
     ).toEqual([1280, 768, 390]);
   }
   expect(responsiveBoards(1280, 'custom', 601).map((b) => b.width)).toEqual([1280, 768, 390, 601]);
+});
+
+test('CLI startup accepts only simple local route segments', () => {
+  expect(initialPreviewPath('?previewPath=/board/one/')).toBe('/board/one/');
+  for (const path of [
+    '//example.org',
+    '/%2e%2e/admin',
+    '/%5Cexternal',
+    '/__tenaoshi/ws',
+    'https://other.test',
+    '/a%23b',
+  ])
+    expect(initialPreviewPath('?previewPath=' + path)).toBeUndefined();
 });
 
 test('comparison frames stay on the configured preview origin and proxy path', () => {

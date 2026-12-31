@@ -13,12 +13,38 @@ source. The project-wide JSX inline scanner skips these template files.
 | Vue    | Native element inside the SFC template        | Component tags get no stamp. Refuse dynamic style bindings and structural changes in v-if and v-for. |
 | Svelte | Native element in markup                      | Leave namespaced tags alone. Refuse dynamic style bindings and structural changes in each blocks.    |
 | Astro  | Native element at the stamped source position | Refuse dynamic style bindings and structural changes inside a map expression.                        |
-| HTML   | Static page in a project without a framework  | A framework mount page gets no stamps. Browser repairs can change parentage.                         |
+| HTML   | Static page in a project without a framework  | A framework mount page gets no stamps. Reject ambiguous positions after HTML parser repairs.         |
 
 Run `vp test src/__tests__/template-scope.test.ts` and the four
 `src/__tests__/<format>-transactions.test.ts` suites for the fixture evidence.
 These are source transactions. They do not establish a one-to-one mapping
 between a live repeated row and a template node.
+
+The [dashboard](DASHBOARD.md#current-coverage) also checks staged class creation
+and external CSS width edits in Chromium. Svelte class directives retain control of
+their own tokens. For example, a static class can be added beside `class:active`,
+but adding `active` itself is refused. For HTML, the server checks the parsed
+source before editing a target. A copied formatting element or a child moved out
+of a table by the parser is unsafe. An implicit `tbody` alone does not block
+a cell edit. This check cannot detect arbitrary DOM changes made by page scripts.
+
+## Checking a selection
+
+Open **Unavailable edits** in the inspector for the selected element. The
+inspector reads restrictions for text, class, style, insertion, deletion and
+movement with the style sources. An available action can still require a
+specific destination, compatible parent, approval or a current file revision.
+For example, a static heading in a document containing a table and a script
+can have editable text even though structural changes are unavailable.
+
+The editor warns about shared rows even when a filter leaves one visible
+result. The writer checks Vue `v-for`, Svelte `each` bodies, common JSX
+iteration patterns (including `.map()` and `<For>`) and elements inside Astro
+expressions before saving. Change the data or shared template in source.
+Custom rendering helpers and reuse across component instances cannot always
+be inferred from one source file. A static class restriction concerns the
+whole attribute. Existing property-specific edits still require a proven
+destination and must preserve dynamic expressions.
 
 ## Static structure editing
 
@@ -28,12 +54,12 @@ child. Text inserts `<span>New text</span>`. Delete removes a child and its
 subtree. Drag a layer before or after a sibling or into another supported
 container in the same file. Undo restores the original source, including whitespace.
 
-| Format | Accepted input for structure changes                                                                         |
-| ------ | ------------------------------------------------------------------------------------------------------------ |
-| Vue    | One plain `<template>` block around one static root                                                          |
-| Svelte | One static root without script, style or control blocks                                                      |
-| Astro  | One static root without frontmatter or expressions                                                           |
-| HTML   | One root in a fragment or a simple document body. The optional head can contain a UTF-8 charset and a title. |
+| Format | Accepted input for structure changes                                                                    |
+| ------ | ------------------------------------------------------------------------------------------------------- |
+| Vue    | A static subtree in an HTML template, including SFCs with script setup, scoped CSS and dynamic siblings |
+| Svelte | A static subtree in Svelte 5 markup, including components with script, style and sibling control blocks |
+| Astro  | A static subtree separate from frontmatter, expressions, slots, scripts and Islands                     |
+| HTML   | One static root in a fragment, or a static subtree inside explicitly closed `html` and `body` elements  |
 
 Use explicit closing tags, quoted static attributes and a single tree.
 Containers include `main`, `div`, `section`, `article`, `aside`, `nav`,
@@ -47,15 +73,29 @@ such as `p`, `button`, headings or `span`. For example:
 </main>
 ```
 
-The whole template must fit this subset. Unknown tags, comments, directives,
+The editor uses the largest supported static subtree around the selected target.
+The path to that tree must follow native elements with static attributes.
+Moves must stay inside the same tree. The root of a static subtree can
+receive new children but cannot itself be removed or moved. A dynamic
+sibling outside this tree is preserved.
+
+In an HTML document, a table or script may sit outside the edited tree.
+For example, a static `header` next to a table can accept a new child even
+when the enclosing `main` cannot. The parser must match the original tag
+ranges, parent path and sibling order. A browser repair that moves content
+out of a table or duplicates a start tag can make the target ambiguous.
+The editor rejects such targets. This check covers the parsed markup and
+cannot predict later DOM changes by page scripts.
+
+Inside the tree, unknown tags, comments, directives,
 expressions, self-closing tags, mixed content and components block structural
 saves. Keep the root in place. Canvas drawing, grouping and moving between
 files are outside this scope. A refused edit leaves all files and history untouched.
 
 The writer checks source positions against the format adapter, copies original
 source ranges and reparses the result. Tests compare exact diffs, follow nested
-children through moves, and restore the original bytes with Undo. The hosted
-Chromium suite exercises insertion, reordering, deletion and three Undo steps on plain HTML. It also verifies selection, insertion and Undo on a standalone Astro page under `src/pages/`.
+children through moves, and restore the original bytes with Undo. The [dashboard suite](DASHBOARD.md#current-coverage) checks all four
+formats through Layers. The hosted Chromium suite exercises insertion, reordering, deletion and three Undo steps on plain HTML. It also verifies selection, insertion and Undo on a standalone Astro page under `src/pages/`.
 
 ## Read-only quality experiment
 

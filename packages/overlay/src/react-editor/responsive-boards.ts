@@ -81,6 +81,15 @@ export function responsiveBoards(
 }
 
 // Preserve the proxy prefix and never resolve a page-supplied path as an origin.
+export function initialPreviewPath(search: string) {
+  const path = new URLSearchParams(search).get('previewPath');
+  return path &&
+    /^\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\/?$/.test(path) &&
+    !path.startsWith('/__tenaoshi')
+    ? path
+    : undefined;
+}
+
 export function comparisonUrl(previewUrl: string, path: string, suffix = '') {
   const base = new URL(previewUrl);
   if (!path.startsWith('/') || path.startsWith('//') || path.includes('\\')) return previewUrl;

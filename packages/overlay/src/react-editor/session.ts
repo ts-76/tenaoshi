@@ -12,6 +12,7 @@ import {
   camelToKebab,
   sectioningTags,
   motionUtility,
+  nextPageEntry,
   markLayerCopy,
   assetPaste,
   editorShortcut,
@@ -40,7 +41,7 @@ import {
 } from '@tenaoshi/core';
 import { arrangement, type Arrangement, type LayerBox } from './arrange.js';
 import { workspace } from './workspace.js';
-import { comparisonUrl, matchingWidths } from './responsive-boards.js';
+import { comparisonUrl, initialPreviewPath, matchingWidths } from './responsive-boards.js';
 import { createMutationTransport } from '../mutation-transport.js';
 import { createSourceMapping, type SelectionRemap } from '../source-mapping.js';
 import {
@@ -221,6 +222,12 @@ export function createEditorSession(
   const preview = new URL(config.previewUrl, location.origin);
   if (config.hosted && ['127.0.0.1', '[::1]'].includes(preview.hostname))
     preview.hostname = 'localhost';
+  // Keep the configured isolated proxy origin. Routers need the real pathname at hydration.
+  const initialPath =
+    !config.hosted && preview.origin !== location.origin && preview.hostname === 'localhost'
+      ? initialPreviewPath(location.search)
+      : undefined;
+  if (initialPath) preview.pathname = '/';
   const socketUrl = new URL(config.hosted ? '/__tenaoshi/ws' : '/', location.href);
   socketUrl.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const mapping = createSourceMapping();
@@ -319,7 +326,10 @@ export function createEditorSession(
     selectedStyles: {},
     hovered: null,
     previewReady: false,
-    previewPath: '/',
+    previewPath: initialPath ?? '/',
+    ...(initialPath && {
+      previewReload: { revision: 0, url: comparisonUrl(preview.href, initialPath) },
+    }),
     previewScroll: { x: 0, y: 0 },
     previewScrolling: false,
     styleRulesRevision: 0,
@@ -349,7 +359,19 @@ export function createEditorSession(
       sharing.invalidate();
     const previousProtection = snapshot.protection;
     const wasMultiple = snapshot.selectedIds.length > 1;
+    const previous = snapshot;
     snapshot = { ...snapshot, ...change };
+    if (
+      previous.selection?.instanceId !== snapshot.selection?.instanceId ||
+      previous.selection?.source !== snapshot.selection?.source ||
+      previous.selection?.previewDigest !== snapshot.selection?.previewDigest ||
+      previous.previewPath !== snapshot.previewPath ||
+      previous.styleRulesRevision !== snapshot.styleRulesRevision ||
+      snapshot.selectedIds.length !== 1 ||
+      !snapshot.sourceReady ||
+      snapshot.connection !== 'ready'
+    )
+      snapshot.sourceCapabilities = undefined;
     if (
       snapshot.componentScopeChoice &&
       (snapshot.componentScopeChoice.instanceId !== snapshot.selection?.instanceId ||
@@ -854,21 +876,32 @@ export function createEditorSession(
   function savedReplacement(
     previous: Selection,
     event: 'refresh' | 'ambiguous',
+    remount?: { instanceId: string; digest: string },
   ): Layer | undefined {
     const before = sourceRef(previous.previewSource);
     const after = sourceRef(previous.source);
-    if (
-      !before ||
-      !after?.hash ||
-      before.file !== after.file ||
-      // Only a normal refresh can confirm a save at the original position.
-      (before.line === after.line &&
-        before.column === after.column &&
-        (event === 'ambiguous' || before.hash === after.hash))
-    )
-      return;
+    if (!before || !after?.hash || before.file !== after.file) return;
     const matches = findLayers(snapshot.layers, previous.source);
     if (matches.length !== 1) return;
+    if (before.line === after.line && before.column === after.column) {
+      if (event === 'ambiguous') {
+        // Template remaps use a placeholder hash. A coordinate alone cannot
+        // prove that an element at the same position belongs to this save.
+        if (
+          !remount ||
+          remount.instanceId !== matches[0].instanceId ||
+          !/\.(svelte|vue|astro|html)$/i.test(after.file) ||
+          after.hash !== '00000000' ||
+          !previous.previewDigest ||
+          previous.previewDigest === remount.digest ||
+          !/^[a-f0-9]{64}$/.test(remount.digest) ||
+          selectionRevision?.instanceId !== previous.instanceId ||
+          selectionRevision.digest !== remount.digest ||
+          digests.get(after.file) !== remount.digest
+        )
+          return;
+      } else if (before.hash === after.hash) return;
+    }
     const candidate = sourceRef(matches[0].id);
     if (candidate && (!candidate.hash || candidate.hash === after.hash)) return matches[0];
   }
@@ -880,12 +913,19 @@ export function createEditorSession(
   function releaseRestoredFile(file: string, tree: unknown) {
     if (!restoredFiles.has(file) || !Array.isArray(tree)) return;
     const authored = new Set<string>();
-    // Tree ids are `line:L:col:C:hash` with a zero-based column; page stamps use one-based columns.
+    // Template trees use page stamps. JSX tree ids have a zero-based column.
+    const template = /\.(svelte|vue|astro|html)$/i.test(file);
     const collect = (nodes: { id?: unknown; children?: unknown }[]) =>
       nodes.forEach((node) => {
-        const position =
-          typeof node.id === 'string' ? /^line:(\d+):col:(\d+)(?::|$)/.exec(node.id) : null;
-        if (position) authored.add(`${position[1]}:${Number(position[2]) + 1}`);
+        if (typeof node.id === 'string') {
+          if (template) {
+            const ref = sourceRef(node.id);
+            if (ref?.file === file) authored.add(`${ref.line}:${ref.column}`);
+          } else {
+            const position = /^line:(\d+):col:(\d+)(?::|$)/.exec(node.id);
+            if (position) authored.add(`${position[1]}:${Number(position[2]) + 1}`);
+          }
+        }
         if (Array.isArray(node.children)) collect(node.children);
       });
     collect(tree);
@@ -1664,6 +1704,8 @@ export function createEditorSession(
               ? data.computedStyles.tagName
               : 'Element',
           text: typeof data.textContent === 'string' ? data.textContent : undefined,
+          rowKey:
+            typeof data.rowKey === 'string' && data.rowKey.length <= 64 ? data.rowKey : undefined,
           textEditable: data.textEditable === true,
           applicationText: data.applicationText === true,
           sharedInstances: findLayers(snapshot.layers, source, true).length,
@@ -1703,7 +1745,10 @@ export function createEditorSession(
           layerPath(snapshot.layers, previous.instanceId)
         )
           return;
-        restore = savedReplacement(previous, 'ambiguous');
+        // A template remount can also replace the previously selected parent.
+        // Do not let its recovery override the result of a move or insertion.
+        if (!selectAfterRender && !restoringStructure())
+          restore = savedReplacement(previous, 'ambiguous', data.remountedTemplate);
       }
       menuAfterSelect = undefined;
       update({
@@ -1748,6 +1793,19 @@ export function createEditorSession(
         typeof data.altKey === 'boolean'
       ) {
         canvasDragListeners.forEach((listener) => listener(data));
+      }
+    } else if (data.type === 'tenaoshi:check-inline-text') {
+      const target = snapshot.selection;
+      if (
+        target &&
+        data.epoch === inlineEditEpoch &&
+        data.documentId === snapshot.previewDocumentId &&
+        data.instanceId === target.instanceId &&
+        data.source === target.previewSource &&
+        typeof data.text === 'string' &&
+        Number.isInteger(data.requestId)
+      ) {
+        void checkInlineText(target, data);
       }
     } else if (data.type === 'tenaoshi:inline-text-edit') {
       if (
@@ -1873,6 +1931,16 @@ export function createEditorSession(
       if (target.sharedInstances !== 1)
         throw new Error('Select a layer with its own source to stage edits.');
       const edit = { ...selectedEdit(target), change };
+      // Replacing textContent would discard the live interpolation during review.
+      if (
+        change.type === 'text' &&
+        snapshot.sourceCapabilities?.literalText !== undefined &&
+        (snapshot.sourceCapabilities.mixedText ||
+          snapshot.sourceCapabilities.literalText !== target.text)
+      ) {
+        staged.stageMany([{ edit }]);
+        return;
+      }
       await staged.stage(edit, {
         source: target.previewSource,
         instanceId: target.instanceId,
@@ -2133,10 +2201,12 @@ export function createEditorSession(
   async function readStyleSources(target: Selection, signal?: AbortSignal) {
     const { file, line, column, expectedDigest, hash } = selectedSource(target);
     const revision = snapshot.styleRulesRevision;
+    const path = snapshot.previewPath;
     const sources = await inspectStyleSources(
       { file, line, column, expectedDigest, hash },
       target.owners,
       signal,
+      target.rowKey,
     );
     const current = selectedSource(target);
     if (
@@ -2151,6 +2221,14 @@ export function createEditorSession(
       throw new Error('Tenaoshi could not read the current style sources.');
     }
     if (sources.editScopes) scopeRevisions.set(sources, revision);
+    if (
+      !signal?.aborted &&
+      path === snapshot.previewPath &&
+      revision === snapshot.styleRulesRevision &&
+      snapshot.selectedIds.length === 1 &&
+      JSON.stringify(snapshot.sourceCapabilities) !== JSON.stringify(sources.capabilities)
+    )
+      update({ sourceCapabilities: sources.capabilities });
     return sources;
   }
 
@@ -2158,6 +2236,7 @@ export function createEditorSession(
     ref: ElementEditRef,
     componentOwners?: ComponentOwner[],
     signal?: AbortSignal,
+    rowKey?: string,
   ) {
     const { file, line, column, expectedDigest } = ref;
     const owners = componentOwners?.map((owner) => {
@@ -2173,6 +2252,7 @@ export function createEditorSession(
       'server',
       {
         type: 'inspect-style-sources',
+        ...(rowKey && { rowKey }),
         file,
         line,
         column,
@@ -2466,6 +2546,14 @@ export function createEditorSession(
       styleRules(instanceId),
     ]);
     if (sources.tailwind.available) return { kind: 'tailwind' } as const;
+    const pages = preview.stylesheets?.filter((file) => nextPageEntry(file)) ?? [];
+    if (pages.length) {
+      if (sources.stylesheets.length > 1 || (!sources.stylesheets.length && pages.length !== 1))
+        throw new Error(
+          'Cannot identify one Next.js page stylesheet. Import CSS in the component.',
+        );
+      if (!sources.stylesheets.length) return { kind: 'next-page', bundle: pages[0] } as const;
+    }
     const matchedRules = authoredCssRules(preview.rules, sources, frame?.clientWidth ?? 0).map(
       ({ rule }) => rule,
     );
@@ -2953,6 +3041,8 @@ export function createEditorSession(
         traceCssProperties,
       );
     if (visibleScopeStillCurrent) context = await readCurrentDestination();
+    const restriction = context.sources?.capabilities?.blocked.style;
+    if (restriction) throw new Error(translate(restriction));
     const inline =
       target.inlineStyle !== undefined || properties.some(context.inlineHas)
         ? await inspectInline(ref, target.inlineStyle)
@@ -3544,7 +3634,30 @@ export function createEditorSession(
     originalText?: string,
     wholeLiteral = false,
   ) {
-    const mirror = !snapshot.stagedMode && canEditCanvasSelection(snapshot, target);
+    const restrictions = snapshot.sourceCapabilities;
+    if (!wholeLiteral && restrictions?.mixedText)
+      throw new Error(translate('Edit the fixed text in Properties.'));
+    const row = restrictions?.row;
+    if (
+      wholeLiteral &&
+      row &&
+      snapshot.stagedMode &&
+      row.key === target.rowKey &&
+      row.text === target.text &&
+      !snapshot.hasDraft
+    ) {
+      staged.stageMany([
+        { edit: { ...selectedEdit(target), change: { type: 'text', value, row } } },
+      ]);
+      return;
+    }
+    if (restrictions?.blocked.text && (wholeLiteral || restrictions.scope === 'shared'))
+      throw new Error(translate(restrictions.blocked.text));
+    const mirror =
+      !snapshot.stagedMode &&
+      canEditCanvasSelection(snapshot, target) &&
+      !restrictions?.mixedText &&
+      (restrictions?.literalText === undefined || restrictions.literalText === target.text);
     if (mirror)
       sendToComparisonBoards({
         type: 'tenaoshi:optimistic-text',
@@ -3572,6 +3685,46 @@ export function createEditorSession(
           true,
         );
     }
+  }
+
+  async function checkInlineText(
+    target: Selection,
+    request: { requestId: number; documentId: string; epoch: number; text: string },
+  ) {
+    const current = () =>
+      request.epoch === inlineEditEpoch &&
+      request.documentId === snapshot.previewDocumentId &&
+      snapshot.selection?.instanceId === target.instanceId &&
+      snapshot.selection.source === target.source &&
+      snapshot.selection.previewDigest === target.previewDigest;
+    // The first click requests the tree. The double-click can arrive before its reply.
+    if (!snapshot.sourceReady) {
+      const ref = sourceRef(target.source);
+      if (!ref || !(await layerRevision(ref.file)) || !current() || !snapshot.sourceReady) return;
+    }
+    const capabilities =
+      snapshot.sourceCapabilities ??
+      (await readStyleSources(target).catch(() => undefined))?.capabilities;
+    if (!current()) return;
+    const allowed =
+      canEditCanvasSelection(snapshot, target) &&
+      !capabilities?.blocked.text &&
+      !capabilities?.mixedText &&
+      capabilities?.literalText === request.text;
+    sendToPreview({
+      type: 'tenaoshi:checked-inline-text',
+      requestId: request.requestId,
+      documentId: request.documentId,
+      allowed,
+    });
+    if (!allowed)
+      reportActionError(
+        translate(
+          capabilities?.mixedText
+            ? 'Edit the fixed text in Properties.'
+            : 'Select one literal text segment.',
+        ),
+      );
   }
 
   async function saveCanvasText(edit: {
@@ -3888,6 +4041,8 @@ export function createEditorSession(
         throw new Error('These layers need distinct source elements in the same file.');
       }
       const selected = snapshot.selection;
+      if (selected?.instanceId === move.id && snapshot.sourceCapabilities?.blocked.move)
+        throw new Error(translate(snapshot.sourceCapabilities.blocked.move));
       const restoreFlowEdits = async (): Promise<StagedEdit[]> => {
         if (!selected || selected.instanceId !== move.id || (!flow?.position && !flow?.translate))
           return [];
@@ -4004,7 +4159,12 @@ export function createEditorSession(
   }
 
   function structureTargets(action: StructureAction) {
-    if (snapshot.selectionLocked) return;
+    if (
+      snapshot.selectionLocked ||
+      snapshot.sourceCapabilities?.scope === 'shared' ||
+      (action === 'delete' && snapshot.sourceCapabilities?.blocked.delete)
+    )
+      return;
     const { selection, selectedIds, layers, contextMenu } = snapshot;
     if (
       !canInsert(snapshot) ||
@@ -4295,6 +4455,12 @@ export function createEditorSession(
         throw new Error('Choose an authored container to insert a layer.');
       }
       const template = /\.(vue|svelte|astro|html)$/i.test(ref.file);
+      if (selected && snapshot.sourceCapabilities?.blocked.insert) {
+        const reason = translate(snapshot.sourceCapabilities.blocked.insert);
+        update({ historyNotice: 'UNSUPPORTED_OPERATION: ' + reason });
+        reportActionError(reason);
+        return;
+      }
       if (template && (!selected || (tool !== 'frame' && tool !== 'text')))
         throw new Error(
           'Select a static container in Layers and use Insert inside with Frame or Text.',

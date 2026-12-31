@@ -11,7 +11,7 @@ function parse(...args: Parameters<typeof parseSFC>): ReturnType<typeof parseSFC
 }
 
 // compiler-sfc 3.5 template AST locations refer to the complete authored SFC.
-function target(code: string, id: string): any {
+function target(code: string, id: string, onMatch?: (repeated: boolean) => void): any {
   const parsed = parse(code);
   if (parsed.errors.length || !parsed.descriptor.template?.ast)
     throw new Error('UNSUPPORTED_OPERATION: A valid HTML Vue template is required.');
@@ -19,8 +19,9 @@ function target(code: string, id: string): any {
     throw new Error('UNSUPPORTED_OPERATION: Template preprocessors are not supported.');
   const coordinates = id.match(/^.*?:(\d+):(\d+)(?::[a-fA-F0-9]+)?$/);
   const matches: any[] = [];
-  function walk(node: any) {
+  function walk(node: any, repeated = false) {
     if (node.type === 1) {
+      repeated ||= node.props.some((p: any) => p.type === 7 && p.name === 'for');
       const stamped = node.props.some(
         (p: any) => p.type === 6 && p.name === 'data-source' && p.value?.content === id,
       );
@@ -28,9 +29,12 @@ function target(code: string, id: string): any {
         coordinates &&
         node.loc.start.line === Number(coordinates[1]) &&
         node.loc.start.column === Number(coordinates[2]);
-      if (stamped || located) matches.push(node);
+      if (stamped || located) {
+        matches.push(node);
+        onMatch?.(repeated);
+      }
     }
-    for (const child of node.children || []) walk(child);
+    for (const child of node.children || []) walk(child, repeated);
   }
   walk(parsed.descriptor.template.ast);
   if (matches.length > 1)
@@ -38,6 +42,46 @@ function target(code: string, id: string): any {
   if (matches.length === 0) return null;
   return matches[0];
 }
+/** Stop at directives, components and slots. Never treat descendants of a
+ * conditional or repeated component as an independent static subtree. */
+export function vueStructurePath(code: string, offset: number) {
+  const { descriptor, errors } = parse(code);
+  const template = descriptor.template;
+  if (
+    errors.length ||
+    !template?.ast ||
+    template.src ||
+    (template.lang && template.lang !== 'html')
+  )
+    return [];
+  const path: { start: number; end: number; tag: string }[] = [];
+  let children = template.ast.children;
+  while (true) {
+    const node = children.find(
+      (child) => child.loc.start.offset <= offset && offset < child.loc.end.offset,
+    );
+    if (
+      !node ||
+      node.type !== 1 ||
+      node.tagType !== 0 ||
+      node.props.some((prop) => prop.type !== 6 || prop.name === 'data-source')
+    )
+      return [];
+    const { start, end } = node.loc;
+    path.push({ start: start.offset, end: end.offset, tag: node.tag });
+    if (offset === start.offset) return path;
+    children = node.children;
+  }
+}
+
+export function repeatedVueElement(code: string, line: number, column: number) {
+  let shared = false;
+  target(code, `vue:${line}:${column}`, (repeated) => {
+    shared = repeated;
+  });
+  return shared;
+}
+
 function escape(value: string) {
   return value
     .replace(/&/g, '&amp;')
@@ -115,16 +159,30 @@ export function editVueStyle(
 ): string {
   return attribute(code, id, 'style', edit);
 }
-export function updateVueSFCText(code: string, id: string, text: string): string {
+export function updateVueSFCText(
+  code: string,
+  id: string,
+  text: string,
+  literal?: (value: string, whole: boolean) => void,
+): string {
   const node = target(code, id);
   if (node === null) return code;
-  if (node.props.some((p: any) => p.type === 7 && ['text', 'html', 'pre'].includes(p.name)))
+  if (
+    node.props.some(
+      (p: any) =>
+        p.type === 7 &&
+        (['text', 'html', 'pre'].includes(p.name) ||
+          (p.name === 'bind' &&
+            (!p.arg?.isStatic || ['innerHTML', 'textContent'].includes(p.arg.content)))),
+    )
+  )
     throw new Error('UNSUPPORTED_OPERATION: Text is controlled by a directive.');
   const literals = node.children.filter((child: any) => child.type === 2 && child.content.trim());
   if (literals.length !== 1)
     throw new Error('UNSUPPORTED_OPERATION: Select one literal text segment.');
   const child = literals[0],
     raw = child.loc.source;
+  literal?.(child.content.trim(), node.children.length === 1);
   const index = node.children.indexOf(child);
   const [lead, trail] = formattingWhitespace(raw, {
     before: index > 0,
@@ -150,4 +208,122 @@ export function listVueElements(code: string): { line: number; column: number }[
   };
   if (ast) walk(ast);
   return result;
+}
+
+// A deliberately small data language: the array is the v-for expression
+// itself. No scope lookup, script execution, aliases or runtime ordering.
+export function vueRow(code: string, line: number, column: number, key: string) {
+  if (typeof key !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(key)) return;
+  const { descriptor, errors } = parse(code);
+  if (
+    errors.length ||
+    !descriptor.template?.ast ||
+    descriptor.template.src ||
+    descriptor.template.lang
+  )
+    return;
+  let nodes = descriptor.template.ast.children;
+  while (true) {
+    const node = nodes.find(
+      (n) =>
+        n.type === 1 &&
+        (n.loc.start.line < line || (n.loc.start.line === line && n.loc.start.column <= column)) &&
+        (n.loc.end.line > line || (n.loc.end.line === line && n.loc.end.column > column)),
+    );
+    if (node?.type !== 1 || node.tagType !== 0) return;
+    if (node.loc.start.line !== line || node.loc.start.column !== column) {
+      if (node.props.some((p) => p.type !== 6)) return;
+      nodes = node.children;
+      continue;
+    }
+    const child = node.children[0];
+    if (
+      node.children.length !== 1 ||
+      child.type !== 5 ||
+      child.content.loc.source.trim() !== 'row.text' ||
+      node.props.length !== 3
+    )
+      return;
+    let array;
+    const bindings = new Set<string>();
+    for (const prop of node.props) {
+      if (prop.type !== 7 || prop.modifiers.length || !prop.exp) return;
+      if (prop.name === 'for' && !prop.arg) array = prop.exp.loc;
+      else if (
+        prop.name === 'bind' &&
+        prop.arg?.type === 4 &&
+        prop.arg.isStatic &&
+        prop.exp.loc.source === 'row.id'
+      )
+        bindings.add(prop.arg.content);
+      else return;
+    }
+    if (
+      !array ||
+      !bindings.has('key') ||
+      !bindings.has('data-row-key') ||
+      code[array.start.offset - 1] !== "'"
+    )
+      return;
+    const prefix = /^row\s+in\s+/.exec(array.source)?.[0];
+    if (!prefix || array.source.length > 32768 || /[<>&']/.test(array.source)) return;
+    const raw = array.source.slice(prefix.length);
+    // Require canonical JSON so duplicate fields and computed keys cannot
+    // disappear during parsing. The offset comes from the serialized prefix.
+    let rows;
+    try {
+      rows = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    if (!Array.isArray(rows) || JSON.stringify(rows) !== raw) return;
+    const seen = new Set<string>();
+    let result;
+    let offset = array.start.offset + prefix.length + 1;
+    for (const item of rows) {
+      if (
+        !item ||
+        Object.keys(item).join() !== 'id,text' ||
+        typeof item.id !== 'string' ||
+        !/^[A-Za-z0-9_-]{1,64}$/.test(item.id) ||
+        seen.has(item.id) ||
+        typeof item.text !== 'string' ||
+        !item.text ||
+        item.text.trim() !== item.text
+      )
+        return;
+      seen.add(item.id);
+      const serialized = JSON.stringify(item);
+      if (item.id === key) {
+        const end = offset + serialized.length - 1;
+        result = { text: item.text, start: end - JSON.stringify(item.text).length, end };
+      }
+      offset += serialized.length + 1;
+    }
+    return result;
+  }
+}
+
+export function editVueRow(
+  code: string,
+  line: number,
+  column: number,
+  key: string,
+  previous: string,
+  value: string,
+) {
+  const row = vueRow(code, line, column, key);
+  if (
+    !row ||
+    row.text !== previous ||
+    typeof value !== 'string' ||
+    !value ||
+    value.trim() !== value ||
+    /[<>&']/.test(value)
+  )
+    throw new Error('UNSUPPORTED_OPERATION: Choose one unchanged keyed row with plain text.');
+  const next = replace(code, row.start, row.end, JSON.stringify(value));
+  if (vueRow(next, line, column, key)?.text !== value)
+    throw new Error('UNSUPPORTED_OPERATION: The row key could not be verified.');
+  return next;
 }

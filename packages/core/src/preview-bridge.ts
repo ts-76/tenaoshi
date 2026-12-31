@@ -260,6 +260,16 @@ export function tenaoshiBridge(
   }
   var interactionMode = false;
   var inlineEditEpoch = 0;
+  var inlineRequest = 0;
+  var pendingInline;
+  document.addEventListener(
+    'pointerdown',
+    function () {
+      pendingInline?.(false);
+    },
+    true,
+  );
+  var routeEpoch = 0;
   var editorShortcuts = false;
   var commandPaletteFocus = null;
   if (document.documentElement) {
@@ -460,10 +470,16 @@ export function tenaoshiBridge(
       typeof el.className === 'string' ? el.className : el.getAttribute('class') || ''
     ).trim();
   }
+  // An Astro island may replace its server markup during hydration.
+  function pendingIsland(el) {
+    return el && el.closest && el.closest('astro-island[ssr]');
+  }
+
   function serializeDOMNode(el, depth) {
     if (!el || el.nodeType !== 1) return null;
     clearCopiedHide(el);
-    if (SKIP_TAGS[el.tagName]) return null;
+    if (SKIP_TAGS[el.tagName] || (el.tagName === 'ASTRO-ISLAND' && el.hasAttribute('ssr')))
+      return null;
     if (el.hasAttribute('data-tenaoshi-bridge')) return null;
     if (el.id === '__tenaoshi_styles__') return null;
     var id = getElId(el);
@@ -617,6 +633,22 @@ export function tenaoshiBridge(
     sendAnnotationViewport(true);
   });
 
+  // A router can retain the layout while replacing the page. Cancel pending
+  // inline edits and selection recovery before the old nodes disappear.
+  window.addEventListener('tenaoshi:navigate', function () {
+    routeEpoch++;
+    window.__tenaoshi_inline_editing__?.blur();
+    var marked = document.querySelectorAll('[__TENAOSHI_SELECTED_ATTR__]');
+    for (var i = 0; i < marked.length; i++) marked[i].removeAttribute('__TENAOSHI_SELECTED_ATTR__');
+    selected = null;
+    selectedSlot = null;
+    workbenchDrag.setTarget(null, '', 0);
+    postToEditor({ type: 'tenaoshi:clear-selection', fromPointer: true }, '*');
+  });
+  window.addEventListener('tenaoshi:navigated', function () {
+    sendDOMTree(true);
+  });
+
   function sendDOMTree(rendered, stylesChanged) {
     selectionTreeDirty = true;
     var body = document.body;
@@ -718,6 +750,7 @@ export function tenaoshiBridge(
       var src = selected.getAttribute('__TENAOSHI_SOURCE_ATTR__');
       var replacement = null;
       var ambiguousInstanceId;
+      var remountedTemplate;
       if (src && selectedSlot && selectedSlot.uniqueSource === src) {
         // Unrelated stamps can change during a reorder. Match the selected source first.
         var matches = 0;
@@ -737,6 +770,13 @@ export function tenaoshiBridge(
         if (newSlot && matches === 0) replacement = slot;
         else if (!slot || (newSlot && replacement && replacement !== slot)) {
           if (!replacement || !sameFileStamps(src, all)) {
+            // A component reload can reset a filter and change the row count.
+            // Let the editor verify a new, unique node against the exact saved revision.
+            if (replacement && replacement.tagName === selected.tagName) {
+              var digest = replacement.getAttribute('__TENAOSHI_SOURCE_ATTR__-revision');
+              if (digest)
+                remountedTemplate = { instanceId: elementInstances.identify(replacement), digest };
+            }
             ambiguousInstanceId = selectedSlot.id;
             replacement = null;
           }
@@ -779,7 +819,11 @@ export function tenaoshiBridge(
       } else {
         selected = replacement;
         if (selected) selected.setAttribute('__TENAOSHI_SELECTED_ATTR__', '');
-        else postToEditor({ type: 'tenaoshi:clear-selection', ambiguousInstanceId }, '*');
+        else
+          postToEditor(
+            { type: 'tenaoshi:clear-selection', ambiguousInstanceId, remountedTemplate },
+            '*',
+          );
       }
     }
     if (hovered && hovered.isConnected === false) {
@@ -1035,6 +1079,7 @@ export function tenaoshiBridge(
       );
       return;
     }
+    if (pendingIsland(el)) return;
     if (type === 'tenaoshi:element-selected') rememberSlot(el);
     var r = el.getBoundingClientRect();
     var cs = window.getComputedStyle(el);
@@ -1142,6 +1187,7 @@ export function tenaoshiBridge(
         applicationText:
           (el instanceof HTMLElement && el.isContentEditable) ||
           !!el.closest('input, textarea, select, [role~="textbox"]'),
+        rowKey: el.getAttribute('data-row-key'),
         textContent: getElementTextContent(el),
       },
       '*',
@@ -1170,6 +1216,7 @@ export function tenaoshiBridge(
   }
 
   function selectPointerElement(target, isShift) {
+    if (pendingIsland(target)) return;
     if (!isShift) {
       var old = document.querySelectorAll('[__TENAOSHI_SELECTED_ATTR__]');
       for (var i = 0; i < old.length; i++) {
@@ -1325,7 +1372,7 @@ export function tenaoshiBridge(
 
   document.addEventListener(
     'dblclick',
-    function (e) {
+    async function (e) {
       if (interactionMode || e.target.isContentEditable) return;
       var el = resolveElementAtPoint(e.clientX, e.clientY);
       if (el) {
@@ -1351,6 +1398,48 @@ export function tenaoshiBridge(
         ) {
           var originalText = el.textContent;
           var editEpoch = inlineEditEpoch;
+          var editRoute = routeEpoch;
+          // An interpolation can render into the very same text node as its literal.
+          var stamp = el.getAttribute('__TENAOSHI_SOURCE_ATTR__') || '';
+          if (/\.(vue|svelte):\d+:\d+/i.test(stamp)) {
+            pendingInline?.(false);
+            var requestId = ++inlineRequest;
+            var allowed = await new Promise(function (resolve) {
+              var timer = setTimeout(function () {
+                finish(false);
+              }, 5000);
+              function finish(result) {
+                clearTimeout(timer);
+                pendingInline = null;
+                resolve(result);
+              }
+              pendingInline = finish;
+              postToEditor(
+                {
+                  type: 'tenaoshi:check-inline-text',
+                  requestId,
+                  documentId: previewDocumentId,
+                  epoch: editEpoch,
+                  instanceId: elementInstances.identify(el),
+                  source: stamp,
+                  text: textVal,
+                },
+                '*',
+              );
+            });
+            if (
+              !allowed ||
+              interactionMode ||
+              selected !== el ||
+              !el.isConnected ||
+              editEpoch !== inlineEditEpoch ||
+              editRoute !== routeEpoch ||
+              el.textContent !== originalText ||
+              el.getAttribute('__TENAOSHI_SOURCE_ATTR__') !== stamp ||
+              blockedLayers.has(elementInstances.identify(el))
+            )
+              return;
+          }
           var originalContentEditable = el.getAttribute('contenteditable');
           el.contentEditable = 'plaintext-only';
           el.focus();
@@ -1387,7 +1476,7 @@ export function tenaoshiBridge(
               (el.getAttribute && el.getAttribute('__TENAOSHI_SOURCE_ATTR__')) || getElId(el);
             // Let the editor apply the preview only after accepting this edit's session.
             if (el.textContent !== originalText) el.textContent = originalText;
-            if (editEpoch !== inlineEditEpoch) return;
+            if (editEpoch !== inlineEditEpoch || editRoute !== routeEpoch) return;
             if (newText !== (originalText ? originalText.trim() : '')) {
               // The edit is trimmed, but an edge space that separates the text from adjacent page text is a word break.
               var value = newText,
@@ -3018,6 +3107,11 @@ export function tenaoshiBridge(
       postToEditor({ type: 'tenaoshi:query-result', id: e.data.id, result: answer }, '*');
       return;
     }
+    if (e.data.type === 'tenaoshi:checked-inline-text') {
+      if (e.data.requestId === inlineRequest && e.data.documentId === previewDocumentId)
+        pendingInline?.(e.data.allowed === true);
+      return;
+    }
     if (e.data.type === 'tenaoshi:set-inline-edit-epoch') {
       inlineEditEpoch = e.data.epoch;
       return;
@@ -3122,7 +3216,7 @@ export function tenaoshiBridge(
         ? elementInstances.find(e.data.instanceId)
         : resolveElementById(e.data.id);
       var isShift = e.data.isShift;
-      if (el) {
+      if (el && !pendingIsland(el)) {
         if (!isShift) {
           var old = document.querySelectorAll('[__TENAOSHI_SELECTED_ATTR__]');
           for (var i = 0; i < old.length; i++) {
@@ -3332,6 +3426,7 @@ export function tenaoshiBridge(
           record.type !== 'attributes' ||
           record.attributeName === '__TENAOSHI_SOURCE_ATTR__' ||
           record.attributeName === 'class' ||
+          record.attributeName === 'ssr' ||
           record.attributeName === 'data-gl-name'
         )
           treeDirty = true;

@@ -21,7 +21,8 @@ pnpm add -D tenaoshi
 pnpm が `ERR_PNPM_IGNORED_BUILDS` で停止した場合は、[esbuild のバージョンを確認して導入を再開](docs/INSTALL.ja.md#err_pnpm_ignored_builds)してください。
 
 - **Vite・Astro** では [プラグインを追加](docs/INSTALL.ja.md#既存のアプリに導入する)して開発サーバーを起動し、ターミナルの `[Tenaoshi] Editor:` に続く URL を開きます。
-- **Next.js App Router** では [webpack とプレビューの設定](docs/INSTALL.ja.md#nextjs-app-router)を追加し、開発サーバーとエディターを別々に起動します。
+- **Next.js App Router** では [Turbopack または webpack とプレビューの設定](docs/INSTALL.ja.md#nextjs-app-router)を追加し、開発サーバーとエディターを別々に起動します。
+- **Nuxt・SvelteKit** では [Vite と初期化の設定](docs/INSTALL.ja.md#nuxt-と-sveltekit)を追加し、エディターを別に起動します。
 
 [React サンプルで試す](docs/INSTALL.ja.md#最初の編集)と、ボタンの幅を 180px から 240px に変更し、CSS に保存されるところまで確認できます。
 
@@ -48,13 +49,14 @@ pnpm が `ERR_PNPM_IGNORED_BUILDS` で停止した場合は、[esbuild のバー
 
 レイヤーが一覧に表示できない深さに移動すると、一時非表示は解除されます。同じ DOM 要素ならロックは維持され、一覧の上にある **Unlock nested layer** で解除できます。再読み込みや要素の置き換え時には、同じソースから作られた行でも両方の設定を解除します。
 
-| 対象                                | クラス・固定テキスト | フレーム挿入・並べ替え・親の変更 |
-| ----------------------------------- | -------------------- | -------------------------------- |
-| React JSX/TSX                       | 対応                 | 対応                             |
-| Vue・Svelte・Astro                  | 対応                 | 静的な構造のみ                   |
-| 素の HTML（フレームワーク未検出時） | 対応                 | 静的な構造のみ                   |
+| 対象                                | クラス・固定テキスト          | フレーム挿入・並べ替え・親の変更 |
+| ----------------------------------- | ----------------------------- | -------------------------------- |
+| React JSX/TSX                       | 対応                          | 対応                             |
+| Solid JSX/TSX                       | 静的な `class` と固定テキスト | 同じ静的な範囲内の通常フローのみ |
+| Vue・Svelte・Astro                  | 静的な部分                    | 静的な部分のみ                   |
+| 素の HTML（フレームワーク未検出時） | 静的な部分                    | 静的な部分のみ                   |
 
-Vue・Svelte・Astro・HTML では、静的なコンテナを Layers で選び、Frame または Text の **Insert inside** でスタイルなしの子要素を追加できます。子の削除、同じファイル内での並べ替えと親の変更にも対応します。ルートが1つで、終了タグが明示されたテンプレートが対象です。条件分岐、繰り返し、スクリプトなどがある場合は保存を拒否します。[形式別の制限と例](docs/TEMPLATE-EDITING.md#static-structure-editing)
+Vue・Svelte・Astro では、同じファイルにスクリプトや繰り返しがあっても、それらから独立した静的な範囲を編集できます。Layers で明示的な終了タグのあるコンテナを選び、Frame または Text の **Insert inside** で子要素を追加します。移動と削除は同じ静的な範囲内に限ります。HTML でも、原本とブラウザーで親子関係が一致すれば、表やスクリプトの隣にある静的なヘッダーを編集できます。[形式別の制限](docs/TEMPLATE-EDITING.md#static-structure-editing)・[共通サンプルでの検証範囲](docs/DASHBOARD.md#current-coverage)
 
 テンプレートでは対応する Tailwind クラスで移動とサイズ変更もできます。対応するレイヤーを選んで `Shift+A` を押すと、Flexbox を使った自動レイアウトを追加できます。**Hug** は内容に合わせて大きさを決め、**Fill** は対応するレイアウトで空き領域を使います。
 

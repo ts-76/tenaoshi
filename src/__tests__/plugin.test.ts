@@ -243,3 +243,104 @@ describe('JSX source stamping', () => {
     });
   });
 });
+
+describe('Vite source boundaries', () => {
+  test('server and browser use the same authored positions, only the browser registers HMR', async () => {
+    const plugin = tenaoshiSourceStamping({ editor: false }) as any;
+    await plugin.configResolved({ root: '/project', command: 'serve' });
+    const transform = plugin.transform.handler;
+    const source = 'export const Card = () => (\n  <button>Save</button>\n);';
+    const file = '/project/src/Card.tsx';
+    const client = transform(source, file + '?t=1234');
+    const server = transform(source, file, { ssr: true });
+    const digest = createHash('sha256').update(source).digest('hex');
+    expect(server.code).toContain(`Card.tsx:2:3" data-source-revision="${digest}"`);
+    expect(server.code).not.toContain('import.meta.hot');
+    expect(client.code.startsWith(server.code)).toBe(true);
+    expect(client.map.sourcesContent).toEqual([source]);
+    expect(client.map.toString()).toBe(server.map.toString());
+    expect(client.code.match(/hot\.on\('vite:afterUpdate'/g)).toHaveLength(1);
+    expect(client.code).toContain("hot.off('vite:afterUpdate', __tenaoshiAfterUpdate)");
+    expect(transform(client.code, file)).toBeNull();
+
+    for (const id of [
+      '\0' + file,
+      'virtual:Card.tsx',
+      file + '?raw',
+      file + '?t=1&url',
+      '/project/src/Page.astro?astro&type=script',
+      '/project/src/Card.vue?vue&type=template',
+      '/project/src/Card.svelte?svelte&type=style',
+      '/project/dist/Card.tsx',
+      '/project/.nuxt/Card.tsx',
+      '/project/.svelte-kit/Card.tsx',
+      '/outside/Card.tsx',
+    ])
+      expect(transform(source, id), id).toBeNull();
+  });
+
+  test('reprocessing HTML and Astro never adds another bridge', async () => {
+    const plugin = tenaoshiSourceStamping() as any;
+    await plugin.configResolved({ root: '/project', command: 'serve' });
+    const code = '<html><head></head><body><p>OK</p></body></html>';
+    const page = (html: string) =>
+      plugin.transformIndexHtml.handler(html, { filename: '/project/index.html' });
+    const astro = (html: string) =>
+      plugin.transform.handler(html, '/project/src/pages/index.astro').code;
+    for (const render of [page, astro]) {
+      const first = render(code);
+      expect(first).toContain('__tenaoshi_initialized__');
+      expect(first).toContain('data-source-revision');
+      expect(render(first)).toBe(first);
+    }
+  });
+
+  test('dev rejects generated code even under a real filename, production omits editing code', async () => {
+    const { tmpdir } = await import('node:os');
+    const { build, createServer } = await import('vite');
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), 'tenaoshi-stamp-')));
+    const source = 'export const Card = () => <button>Save</button>; console.log(Card);';
+    const file = path.join(root, 'Card.tsx');
+    try {
+      fs.writeFileSync(file, source);
+      fs.writeFileSync(
+        path.join(root, 'index.html'),
+        '<html><head></head><body><script type="module" src="/Card.tsx"></script></body></html>',
+      );
+      const plugin = tenaoshiSourceStamping({ editor: false }) as any;
+      const server = await createServer({
+        root,
+        configFile: false,
+        logLevel: 'silent',
+        plugins: [plugin],
+        server: { middlewareMode: true, hmr: false },
+      });
+      try {
+        expect(plugin.transform.handler('// compiled\n' + source, file)).toBeNull();
+        expect(plugin.transform.handler(source, path.join(root, 'Missing.tsx'))).toBeNull();
+        for (const ssr of [true, false]) {
+          const transformed = await server.transformRequest('/Card.tsx', { ssr });
+          expect(transformed?.code).toContain('Card.tsx:1:27');
+        }
+      } finally {
+        await server.close();
+      }
+      await build({
+        root,
+        configFile: false,
+        logLevel: 'silent',
+        plugins: [tenaoshiSourceStamping()],
+      });
+      const dist = path.join(root, 'dist');
+      const output = fs
+        .readdirSync(dist, { recursive: true, encoding: 'utf8' })
+        .filter((file) => /\.(js|html)$/.test(file))
+        .map((file) => fs.readFileSync(path.join(dist, file), 'utf8'))
+        .join('\n');
+      expect(output).toContain('Save');
+      expect(output).not.toMatch(/data-source|__tenaoshi|vite:afterUpdate/);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

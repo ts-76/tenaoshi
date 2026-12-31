@@ -1,0 +1,73 @@
+name: Dashboard compatibility
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '35 3 * * 1'
+
+permissions:
+  contents: read
+
+env:
+  VP_GIT_HOOKS: 0
+
+jobs:
+  browsers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: voidzero-dev/setup-vp@v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: true
+          run-install: '{ args: ["--frozen-lockfile"] }'
+      - run: vp run build
+      - run: vp exec playwright install --with-deps ${{ matrix.browser }}
+      - name: Check alternative browsers
+        if: matrix.browser != 'chromium'
+        run: vp run test:dashboard react vue svelte astro solid sveltekit
+        env:
+          TENAOSHI_DASHBOARD_BROWSER: ${{ matrix.browser }}
+
+      - name: Check dynamic bindings and keyed lists
+        if: matrix.browser == 'chromium'
+        run: vp run test:dashboard --dynamic
+      - name: Check router bases and layouts
+        if: matrix.browser == 'chromium'
+        run: |
+          vp run test:dashboard --base
+          vp run test:dashboard --layout
+      - name: Check packed editor with pinned public starters
+        if: matrix.browser == 'chromium'
+        run: vp run test:dashboard --upstream
+
+  runtimes:
+    name: Node ${{ matrix.node }} (${{ matrix.mode }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - node: '24.11.0'
+            mode: --compat
+          - node: '26.15.1'
+            mode: --compat-vite8
+    steps:
+      - uses: actions/checkout@v7
+      - uses: voidzero-dev/setup-vp@v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: true
+          run-install: '{ args: ["--frozen-lockfile"] }'
+      - run: vp run build
+      - run: vp exec playwright install --with-deps chromium
+      - name: Resolve app runtime
+        run: vp env exec --node ${{ matrix.node }} node --version
+      - name: Check locked applications
+        run: vp env exec --node ${{ matrix.node }} node scripts/dashboard-acceptance.mjs ${{ matrix.mode }}

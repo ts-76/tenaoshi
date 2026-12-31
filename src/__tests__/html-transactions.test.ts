@@ -214,3 +214,147 @@ test('inspects and moves a static style into one authored class and restores the
   expect(f.read()).toBe(original);
   expect(fs.readFileSync(sheet, 'utf8')).toBe(css);
 });
+
+test.each([
+  ['<table><h1>Moved</h1></table>', '<h1>'],
+  ['<p><b>First<i>Nested</b>Second</i></p>', '<i>'],
+  ['<p>Before<div>Moved</div></p>', '<div>'],
+])('rejects ambiguous HTML positions after browser recovery: %s', async (markup, tag) => {
+  const f = fixture();
+  const html = source.replace('<main class="p-2">', '<main class="p-2">見出し' + markup);
+  fs.writeFileSync(path.join(f.root, 'index.html'), html);
+  const edit = {
+    ...f.operation('ambiguous', '<main', { type: 'append-class', value: 'selected' }),
+    expectedDigest: contentDigest(html),
+    column: html.split('\n')[line - 1].indexOf(tag) + 1,
+  };
+  const blocked = f.service.inspectStyleSources('index.html', edit).capabilities!.blocked;
+  expect(blocked.class).toContain('Check the nesting');
+  expect(blocked.style).toBe(blocked.class);
+  const result = await f.service.execute('ambiguous', [edit]);
+  expect(result.success).toBe(false);
+  expect(result.error).toContain(blocked.class!);
+  expect(f.read()).toBe(html);
+  expect(f.store.getState().stack).toEqual([]);
+});
+
+test('HTML repairs elsewhere and an implicit tbody do not block unambiguous edits', async () => {
+  const f = fixture();
+  const markup = '<p>Intro<h1>Title</h1><table><tr><td>Cell</td></tr></table><p>A<div>B</div></p>';
+  const html = source.replace('<main class="p-2">', '<main class="p-2">' + markup);
+  fs.writeFileSync(path.join(f.root, 'index.html'), html);
+  const edits = ['<h1>', '<td>'].map((tag) => ({
+    ...f.operation(tag, '<main', { type: 'append-class', value: 'selected' }),
+    expectedDigest: contentDigest(html),
+    column: html.split('\n')[line - 1].indexOf(tag) + 1,
+  }));
+  const result = await f.service.execute('valid', edits);
+  expect(result.success, result.error).toBe(true);
+  expect(f.read()).toBe(
+    html.replace('<h1>', '<h1 class="selected">').replace('<td>', '<td class="selected">'),
+  );
+  expect((await f.service.restoreHistory('undo', f.store, 'undo')).success).toBe(true);
+  expect(f.read()).toBe(html);
+});
+
+const staticHeader = '<header><h1>Title</h1><p>Intro</p><div></div></header>';
+const table = '<table><tr><td>Cell</td></tr></table>';
+
+function structureFixture(markup: string) {
+  const f = fixture();
+  const html = source.replace(source.split('\n')[line - 1], markup);
+  fs.writeFileSync(path.join(f.root, 'index.html'), html);
+  const column = (marker: string) => {
+    const offset = markup.indexOf(marker);
+    expect(offset).toBeGreaterThanOrEqual(0);
+    return offset + 1;
+  };
+  return {
+    ...f,
+    html,
+    ref: (marker: string) => 'index.html:' + line + ':' + column(marker),
+    op: (marker: string, change: MutationOperation['change']) => ({
+      ...f.operation(marker, marker, change),
+      expectedDigest: contentDigest(html),
+      column: column(marker),
+    }),
+  };
+}
+
+test('edits only the closed HTML subtree beside a table and script and remaps later nodes', async () => {
+  const f = structureFixture(
+    '<main>日本😀' + staticHeader + table + '<script>run()</script></main>',
+  );
+  const cases: [string, MutationOperation['change'], string][] = [
+    [
+      '<header>',
+      { type: 'insert', elementType: 'text' },
+      staticHeader.replace('</header>', '<span>New text</span></header>'),
+    ],
+    [
+      '<h1>',
+      { type: 'reorder-sibling', siblingId: f.ref('<p>'), position: 'after' },
+      '<header><p>Intro</p><h1>Title</h1><div></div></header>',
+    ],
+    [
+      '<h1>',
+      { type: 'reparent', parentId: f.ref('<div>') },
+      '<header><p>Intro</p><div><h1>Title</h1></div></header>',
+    ],
+    ['<p>', { type: 'delete' }, staticHeader.replace('<p>Intro</p>', '')],
+  ];
+  for (const [tag, change, expected] of cases) {
+    const op = f.op(tag, change);
+    const blocked = f.service.inspectStyleSources('index.html', op).capabilities!.blocked;
+    expect(
+      blocked[change.type === 'insert' ? 'insert' : change.type === 'delete' ? 'delete' : 'move'],
+    ).toBeUndefined();
+    const saved = await f.service.execute(change.type, [op]);
+    expect(saved.success, saved.error).toBe(true);
+    expect(f.read()).toBe(f.html.replace(staticHeader, expected));
+    const cell = saved.selectionRemaps.find((remap) => remap.oldSourceId === f.ref('<td>'));
+    expect(cell?.newCoordinates).toEqual({
+      line,
+      column: f.read().split('\n')[line - 1].indexOf('<td>') + 1,
+    });
+    expect((await f.service.restoreHistory('undo-' + change.type, f.store, 'undo')).success).toBe(
+      true,
+    );
+    expect(f.read()).toBe(f.html);
+  }
+});
+
+test('refuses deleting the HTML region root and moving across its boundary', async () => {
+  const f = structureFixture('<main>' + staticHeader + table + '<aside></aside></main>');
+  const ops = [
+    f.op('<header>', { type: 'delete' }),
+    f.op('<main>', { type: 'insert', elementType: 'text' }),
+    f.op('<h1>', { type: 'reparent', parentId: f.ref('<aside>') }),
+    f.op('<p>', { type: 'reorder-sibling', siblingId: f.ref('<aside>'), position: 'before' }),
+  ];
+  for (const op of ops) {
+    const saved = await f.service.execute(op.change.type, [op]);
+    expect(saved.error).toMatch(/^UNSUPPORTED_OPERATION:/);
+    expect(f.read()).toBe(f.html);
+    expect(f.store.getState().stack).toEqual([]);
+  }
+});
+
+test.each([
+  '<table>' + staticHeader + '</table>',
+  '<p>Before' + staticHeader + '</p>',
+  '<p>Before' + staticHeader + table + '</p>',
+  '<main>' + staticHeader + table,
+  '<main data-source="other">' + staticHeader + table + '</main>',
+  '<main class=unquoted>' + staticHeader + table + '</main>',
+  '<main :class="classes">' + staticHeader + table + '</main>',
+  '<my-page>' + staticHeader + '</my-page>',
+])('blocks structure edits after an HTML repair or ambiguous ancestor: %s', async (markup) => {
+  const f = structureFixture(markup);
+  const op = f.op('<h1>', { type: 'delete' });
+  expect(f.service.inspectStyleSources('index.html', op).capabilities!.blocked.delete).toBeTruthy();
+  const saved = await f.service.execute('unsafe', [op]);
+  expect(saved.success).toBe(false);
+  expect(f.read()).toBe(f.html);
+  expect(f.store.getState().stack).toEqual([]);
+});

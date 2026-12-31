@@ -1,0 +1,216 @@
+import { execFileSync } from 'node:child_process';
+import {
+  accessSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+} from 'node:fs';
+import { createInterface } from 'node:readline/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium, firefox, webkit } from 'playwright';
+import {
+  prepare,
+  repo,
+  setups,
+  useMixedComponent,
+  useNuxtRoot,
+  usePageStylesheet,
+} from './dashboard/fixtures.mjs';
+import {
+  verifySsrProduction,
+  verifyNextProduction,
+  verifyProduction,
+  verifySetup,
+} from './dashboard/production.mjs';
+import { withServers } from './dashboard/servers.mjs';
+import { verifyDashboard } from './dashboard/verify.mjs';
+
+import { dynamicFixture, checkDynamic } from './dashboard/dynamic.mjs';
+import { installPacked, upstreamFixture, checkUpstream } from './dashboard/upstream.mjs';
+import { islandFixture, checkIslands } from './dashboard/islands.mjs';
+import { configureRoutes, checkRoutes } from './dashboard/roots.mjs';
+const engines = { chromium, firefox, webkit };
+const engine = process.env.TENAOSHI_DASHBOARD_BROWSER ?? 'chromium';
+if (!Object.hasOwn(engines, engine)) throw new Error('Unsupported dashboard browser: ' + engine);
+const requested = process.argv.slice(2);
+const mode = requested[0]?.startsWith('--') ? requested.shift() : undefined;
+const manual = mode === '--manual';
+const upstream = mode === '--upstream';
+const routes = mode === '--base' || mode === '--layout';
+const dynamic = mode === '--dynamic';
+const modern = mode === '--compat-vite8';
+const compat = modern || mode === '--compat';
+if (mode && !manual && !upstream && !routes && !dynamic && !compat)
+  throw new Error('Unknown dashboard mode: ' + mode);
+if (manual && requested.length !== 1) throw new Error('Pass --manual followed by one app.');
+
+function supportedApps() {
+  const routed = ['next', 'nuxt', 'sveltekit', 'solidstart'];
+  const templates = ['vue', 'svelte', 'solid', 'astro'];
+  if (routes) return routed;
+  if (dynamic || upstream) return templates;
+  if (compat) return ['react', ...templates, ...routed];
+  return Object.keys(setups);
+}
+const supported = supportedApps();
+const names = requested.length ? [...new Set(requested)] : supported;
+if (names.some((name) => !supported.includes(name)))
+  throw new Error('Expected one or more of ' + supported.join(', '));
+
+function variants(app) {
+  if (compat && app.name === 'next') return [app, { ...app, turbo: true }];
+  if (compat && app.name === 'nuxt') return [{ ...app, srcDir: 'app' }];
+  if (mode) return [app];
+  switch (app.name) {
+    case 'next':
+      return [app, { ...app, turbo: true }, { ...app, pageStylesheet: true }];
+    case 'nuxt':
+      return ['app', 'src/', '.'].map((srcDir) => ({ ...app, srcDir }));
+    case 'solid':
+    case 'solidstart':
+      return [app, { ...app, tsx: true }];
+    case 'vue':
+    case 'svelte':
+      return [app, { ...app, mixed: true }];
+    default:
+      return [app];
+  }
+}
+
+function dashboardCheck(project) {
+  if (routes) return checkRoutes;
+  if (project.island) return checkIslands;
+  if (upstream) return checkUpstream;
+  if (dynamic) return checkDynamic;
+  return verifyDashboard;
+}
+
+for (const file of ['cli.js', 'vite-plugin.js', 'next-loader.cjs'])
+  accessSync(join(repo, 'dist', file));
+
+const root = realpathSync(mkdtempSync(join(tmpdir(), 'tenaoshi-dashboard-')));
+const controller = new AbortController();
+let browser;
+function interrupt() {
+  controller.abort();
+  void browser?.close();
+}
+process.on('SIGINT', interrupt);
+process.on('SIGTERM', interrupt);
+try {
+  const projects = prepare(root, names, modern);
+  console.log('Installing frozen dashboard dependencies on', process.version, names);
+  execFileSync('vp', ['install', '--frozen-lockfile'], {
+    cwd: root,
+    stdio: 'inherit',
+    timeout: 180000,
+  });
+  // Resolve the public plugin and loader exports from this checkout's build.
+  symlinkSync(
+    upstream ? installPacked(root) : repo,
+    join(root, 'node_modules/tenaoshi'),
+    'junction',
+  );
+  if (manual) {
+    const [project] = projects;
+    if (project.name === 'nuxt') useNuxtRoot({ ...project, srcDir: 'app' });
+    if (project.island) islandFixture(project);
+    await withServers(project, controller.signal, async (url, editor) => {
+      console.log('Temporary sources:', project.app, '\nApp:', url, '\nEditor:', editor);
+      const input = createInterface({ input: process.stdin, output: process.stdout });
+      input.on('SIGINT', interrupt);
+      try {
+        await input.question('Press Enter to stop and discard the copy. ', {
+          signal: controller.signal,
+        });
+      } finally {
+        input.close();
+      }
+    });
+  } else await runChecks(projects);
+} finally {
+  try {
+    await browser?.close();
+  } finally {
+    rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+
+async function runChecks(projects) {
+  // macOS Nightly can fail at startup if a user has never opened Firefox.
+  const isolated = engine === 'firefox' && process.platform === 'darwin';
+  const home = join(root, 'browser-home');
+  // Create these first so macOS does not add deny-delete ACLs to the temporary home.
+  if (isolated) {
+    for (const path of ['Library/Application Support/Firefox/Profiles', 'Documents', 'Downloads'])
+      mkdirSync(join(home, path), { recursive: true });
+  }
+  browser = await engines[engine].launch({
+    handleSIGINT: false,
+    handleSIGTERM: false,
+    env: isolated
+      ? { ...process.env, HOME: home, CFFIXED_USER_HOME: home, TMPDIR: home }
+      : undefined,
+  });
+  console.log('Dashboard runtime:', process.version, engine, browser.version());
+  for (const project of projects.flatMap(variants)) {
+    controller.signal.throwIfAborted();
+    const label = project.srcDir
+      ? 'nuxt (' + project.srcDir + ')'
+      : project.turbo
+        ? 'next (Turbopack)'
+        : project.pageStylesheet
+          ? 'next (page CSS only)'
+          : project.tsx
+            ? project.name + ' (TSX)'
+            : project.name + (project.mixed ? ' (same component)' : '');
+    console.log('Checking dashboard:', label);
+    let phase = 'setup';
+    try {
+      if (project.srcDir) useNuxtRoot(project);
+      if (project.tsx) {
+        for (const field of ['target', 'details']) {
+          if (!project[field]) continue;
+          const tsx = project[field].replace(/\.jsx$/, '.tsx');
+          renameSync(project[field], tsx);
+          project[field] = tsx;
+        }
+      }
+      if (project.pageStylesheet) usePageStylesheet(project);
+      if (project.mixed) project.target = useMixedComponent(project);
+      if (project.island) islandFixture(project);
+      if (routes) configureRoutes(project, mode);
+      else if (upstream) upstreamFixture(project, root);
+      else if (dynamic) dynamicFixture(project);
+      else if (!project.cli) verifySetup(project);
+      if (!mode && (!project.cli || project.name === 'solidstart')) verifyProduction(project);
+      phase = 'server startup';
+      await withServers(project, controller.signal, async (url, editor) => {
+        phase = 'browser';
+        const page = await browser.newPage({
+          locale: 'en-US',
+          viewport: { width: 1560, height: 960 },
+        });
+        try {
+          const check = dashboardCheck(project);
+          await check(project, page, url, editor, { compat });
+        } finally {
+          await page.close();
+        }
+      });
+      phase = 'production';
+      if (project.turbo && !compat) verifyNextProduction(project);
+      if (!mode && (project.srcDir === 'app' || project.name === 'sveltekit'))
+        await verifySsrProduction(project, browser, controller.signal);
+    } catch (error) {
+      console.error('FAIL:', label, phase, error);
+      if (project.name === 'next') prepare(root, ['next']);
+      process.exitCode = 1;
+    }
+  }
+  controller.signal.throwIfAborted();
+}

@@ -6,6 +6,12 @@ import * as t from '@babel/types';
 import { parse as recastParse } from 'recast';
 import { printTsx, tsxParser } from './tsx-parser.js';
 import { mutateStructure, structuralKinds, type StructuralChange } from './structure.js';
+import {
+  solidDynamicContext,
+  solidOwnText,
+  solidStaticClass,
+  solidStructureRoot,
+} from './solid.js';
 import { mutateProp } from './props.js';
 import { layoutStyles } from './layout.js';
 import {
@@ -25,6 +31,7 @@ import {
 import { spliceChanges } from './splice.js';
 import { mutateStylex, printStylexEdits, stylexSources } from './stylex.js';
 import {
+  sharedSourceReason,
   mutationVariants,
   splitClassVariants,
   defaultTailwindTheme,
@@ -1127,12 +1134,15 @@ function reportsProperty(
   return !!ALSO_SETS[property]?.test(name) && (property !== 'translate' || theme.version !== 3);
 }
 
+type ClassAttribute = 'class' | 'className';
+
 /** Report statically identifiable utilities on the JSX element at a 1-based source location. */
 export function tailwindClassProperties(
   code: string,
   line: number,
   column: number,
   theme: TailwindTheme = DEFAULT_THEME,
+  attribute: ClassAttribute = 'className',
 ): TailwindClassProperty[] {
   const ast = babelParse(code, { sourceType: 'module', plugins: ['jsx', 'typescript'] });
   const result: TailwindClassProperty[] = [];
@@ -1148,8 +1158,7 @@ export function tailwindClassProperties(
       const { loc, attributes } = path.node;
       if (loc?.start.line !== line || loc.start.column !== column - 1) return;
       for (const attr of attributes) {
-        if (!t.isJSXAttribute(attr) || !t.isJSXIdentifier(attr.name, { name: 'className' }))
-          continue;
+        if (!t.isJSXAttribute(attr) || !t.isJSXIdentifier(attr.name, { name: attribute })) continue;
         if (t.isStringLiteral(attr.value)) {
           attr.value.value
             .split(/\s+/)
@@ -1177,13 +1186,47 @@ export function tailwindClassProperties(
   return result;
 }
 
+function repeatedJsxElement(
+  path: NodePath<t.JSXOpeningElement> | NodePath<t.JSXElement>,
+  attribute: ClassAttribute,
+) {
+  return !!path.findParent(({ node }) => {
+    if (attribute === 'class' && solidDynamicContext(node)) return true;
+    if (t.isLoop(node)) return true;
+    if (t.isJSXElement(node)) return t.isJSXIdentifier(node.openingElement.name, { name: 'For' });
+    if (!t.isCallExpression(node) && !t.isOptionalCallExpression(node)) return false;
+    const callee = node.callee;
+    if (!t.isMemberExpression(callee) && !t.isOptionalMemberExpression(callee)) return false;
+    const method =
+      t.isIdentifier(callee.property) && !callee.computed
+        ? callee.property.name
+        : t.isStringLiteral(callee.property)
+          ? callee.property.value
+          : '';
+    return (
+      ['map', 'flatMap', 'forEach', 'reduce', 'reduceRight'].includes(method) ||
+      (method === 'from' && t.isIdentifier(callee.object, { name: 'Array' }))
+    );
+  });
+}
+
 /** The selected element and the file's authored names used for class suggestions. */
-export function inspectJsxClasses(code: string, line: number, column: number) {
+export function inspectJsxClasses(
+  code: string,
+  line: number,
+  column: number,
+  attribute: ClassAttribute = 'className',
+) {
   const ast = tsxParser.parse(code);
   const usedClasses = new Set<string>();
   let staticClasses: string[] = [];
   let tag = '';
   let component = '';
+  let repeated = false;
+  let classEditable = false;
+  let directChild = false;
+  let solidStaticStructure = false;
+  let textEditable = false;
   const imports = ast.program.body.flatMap((node) => {
     if (!t.isImportDeclaration(node) || node.importKind === 'type') return [];
     const binding = node.specifiers.find(
@@ -1220,6 +1263,23 @@ export function inspectJsxClasses(code: string, line: number, column: number) {
       classes.forEach(({ name }) => usedClasses.add(name));
       const start = path.node.loc?.start;
       if (start?.line !== line || start.column + 1 !== column) return;
+      const element = path.parentPath;
+      if (t.isJSXElement(element.node)) {
+        repeated = repeatedJsxElement(path, attribute);
+        try {
+          classLiteral(getStaticAttribute(path.node, attribute, path.scope));
+          classEditable = attribute !== 'class' || solidStaticClass(path.node);
+        } catch {
+          // A property-specific edit may still target a static part of an expression.
+        }
+        textEditable =
+          hasWholeLiteralText(element.node) && (attribute !== 'class' || solidOwnText(path.node));
+        if (attribute === 'class') {
+          const root = solidStructureRoot(element);
+          solidStaticStructure = !!root;
+          directChild = !!root && root !== element.node;
+        } else directChild = t.isJSXElement(element.parent) || t.isJSXFragment(element.parent);
+      }
       staticClasses = [...new Set(classes.filter((item) => item.always).map((item) => item.name))];
       const { name } = path.node;
       tag = code.slice(name.start!, name.end!);
@@ -1240,7 +1300,18 @@ export function inspectJsxClasses(code: string, line: number, column: number) {
     },
   });
   if (!tag) throw new Error(`NODE_NOT_FOUND: No JSX element exists at ${line}:${column}.`);
-  return { staticClasses, usedClasses, tag, component, imports };
+  return {
+    staticClasses,
+    usedClasses,
+    tag,
+    component,
+    imports,
+    repeated,
+    classEditable,
+    directChild,
+    ...(attribute === 'class' && { solidStaticStructure }),
+    textEditable,
+  };
 }
 
 /** Whether a spread is the rest of an object that already took `name` out, as in `({ className, ...props })`. */
@@ -1671,9 +1742,10 @@ function mutateClass(
   theme: TailwindTheme = DEFAULT_THEME,
   scope?: BindingScope,
   variant?: VariantOption,
+  attribute: ClassAttribute = 'className',
 ): string {
   const openingEl = node.openingElement;
-  const classAttr = getStaticAttribute(openingEl, 'className', scope);
+  const classAttr = getStaticAttribute(openingEl, attribute, scope);
   const expression = t.isJSXExpressionContainer(classAttr?.value)
     ? classAttr.value.expression
     : null;
@@ -1705,9 +1777,7 @@ function mutateClass(
   if (literal) {
     literal.value = newVal;
   } else {
-    openingEl.attributes.push(
-      t.jsxAttribute(t.jsxIdentifier('className'), t.stringLiteral(newVal)),
-    );
+    openingEl.attributes.push(t.jsxAttribute(t.jsxIdentifier(attribute), t.stringLiteral(newVal)));
   }
   return newVal;
 }
@@ -1724,6 +1794,7 @@ export interface JSXMutation extends MutationScope {
       scope?: string;
       layoutPosition?: string;
       wholeLiteral?: boolean;
+      row?: { key: string; text: string };
       removeEmptyAttribute?: boolean;
       /** Edit one cva variant option instead of the element's own classes. */
       variant?: VariantOption;
@@ -1753,6 +1824,7 @@ export function transformJSXBatch(
     ) => { className: string } | { binding: string; key: string } | undefined;
     refuseInline?: () => never;
   } = {},
+  attribute: ClassAttribute = 'className',
 ) {
   const theme = options.theme ?? DEFAULT_THEME;
   const ast = recastParse(source, { parser: tsxParser });
@@ -1778,9 +1850,15 @@ export function transformJSXBatch(
           (op.change?.type === 'style' &&
             (op.authoringRepresentation ?? op.change.authoringRepresentation) === 'tailwind'),
       );
-  if (structural.length && operations.length !== 1 && !restyleBeforeMove) {
-    throw new Error('UNSUPPORTED_OPERATION: A structural action must have its own transaction.');
+  if (structural.length && operations.length !== 1) {
+    if (attribute === 'class')
+      throw new Error('UNSUPPORTED_OPERATION: Save Solid JSX structure changes separately.');
+    if (!restyleBeforeMove)
+      throw new Error('UNSUPPORTED_OPERATION: A structural action must have its own transaction.');
   }
+  const repeated = new Set<t.JSXElement>();
+  let referencesRepeated = false;
+  let solidRegion: Set<t.JSXElement> | undefined;
   const resolve = (id: string): t.JSXElement => {
     const local = typeof id === 'string' && id.match(/^line:(\d+):col:(\d+)(?::([a-fA-F0-9]+))?$/);
     const full = typeof id === 'string' && id.match(/^.*?:(\d+):(\d+)(?::([a-fA-F0-9]+))?$/);
@@ -1798,6 +1876,9 @@ export function transformJSXBatch(
         match[3]
     )
       throw new Error('STALE_NODE: The referenced node changed.');
+    if (solidRegion && !solidRegion.has(nodes[index]))
+      throw new Error('UNSUPPORTED_OPERATION: Keep Solid JSX edits inside one static subtree.');
+    if (repeated.has(nodes[index])) referencesRepeated = true;
     return nodes[index];
   };
   const targets = operations.map((op) => {
@@ -1825,19 +1906,29 @@ export function transformJSXBatch(
       (attr) =>
         t.isJSXSpreadAttribute(attr) ||
         (t.isJSXAttribute(attr) &&
-          t.isJSXIdentifier(attr.name, { name: 'className' }) &&
+          t.isJSXIdentifier(attr.name, { name: attribute }) &&
           t.isJSXExpressionContainer(attr.value) &&
           !t.isStringLiteral(attr.value.expression)),
     );
   });
-  if (needsScope) {
-    const targetSet = new Set(targets);
-    traverse(ast, {
-      JSXElement(path: { node: t.JSXElement; scope: BindingScope }) {
-        if (targetSet.has(path.node)) scopes.set(path.node, path.scope);
-      },
-    });
-  }
+  const targetSet = new Set(targets);
+  traverse(ast, {
+    noScope: !needsScope,
+    JSXElement(path: NodePath<t.JSXElement>) {
+      const selected = targetSet.has(path.node);
+      if (selected && attribute === 'class' && solidDynamicContext(path.node))
+        throw new Error('UNSUPPORTED_OPERATION: Choose an intrinsic Solid JSX element.');
+      if (selected && attribute === 'class' && structural.length) {
+        const root = solidStructureRoot(path);
+        if (!root || (root === path.node && structural[0].change.type !== 'insert'))
+          throw new Error('UNSUPPORTED_OPERATION: Keep Solid JSX edits inside one static subtree.');
+        solidRegion = new Set(jsxNodes(root));
+      }
+      if (selected && needsScope) scopes.set(path.node, path.scope);
+      if ((selected || structural.length) && repeatedJsxElement(path, attribute))
+        repeated.add(path.node);
+    },
+  });
   const stylexEdits = new Map<t.ObjectProperty, Set<string>>();
   operations.forEach((op, index) => {
     const scope = scopes.get(targets[index]);
@@ -1847,6 +1938,15 @@ export function transformJSXBatch(
       pseudoState: op.pseudoState ?? op.change.pseudoState,
       authoringRepresentation: op.authoringRepresentation ?? op.change.authoringRepresentation,
     };
+    if (
+      attribute === 'class' &&
+      change.type !== 'text' &&
+      change.type !== 'insert' &&
+      !solidStaticClass(targets[index].openingElement)
+    )
+      throw new Error(
+        'UNSUPPORTED_OPERATION: Solid JSX requires a static class without classList or spreads.',
+      );
     const variants = mutationVariants(change, [...theme.breakpoints.keys()]);
     if (variants.length && !['class', 'multi-class', 'style', 'layout'].includes(change.type)) {
       throw new Error('UNSUPPORTED_OPERATION: This style scope needs an authored stylesheet.');
@@ -1876,6 +1976,7 @@ export function transformJSXBatch(
             theme,
             scope,
             change.variant,
+            attribute,
           );
         break;
       case 'style':
@@ -1890,6 +1991,7 @@ export function transformJSXBatch(
               theme,
               scope,
               change.variant,
+              attribute,
             );
         } else mutateStyle(targets[index], change.value, scope);
         break;
@@ -1951,16 +2053,16 @@ export function transformJSXBatch(
           opening.attributes.some(
             (attr) =>
               t.isJSXSpreadAttribute(attr) ||
-              (t.isJSXIdentifier(attr.name, { name: 'className' }) &&
+              (t.isJSXIdentifier(attr.name, { name: attribute }) &&
                 /(?:^|[:\s])!?animate-/.test(classLiteral(attr)!.value)),
           )
         )
           throw Error('Choose an element with static classes and no animation utility.');
-        appendLayerClasses(targets[index], 'motion-safe:animate-' + change.value, scope);
+        appendLayerClasses(targets[index], 'motion-safe:animate-' + change.value, scope, attribute);
         break;
       }
       case 'append-class':
-        appendLayerClass(targets[index], change.value, scope);
+        appendLayerClass(targets[index], change.value, scope, attribute);
         break;
       case 'append-module-class':
         appendModuleClass(targets[index], change.value, scope);
@@ -1980,6 +2082,7 @@ export function transformJSXBatch(
               theme,
               scope,
               change.variant,
+              attribute,
             );
         } else mutateStyle(targets[index], styles, scope);
         break;
@@ -2012,12 +2115,17 @@ export function transformJSXBatch(
               theme,
               scope,
               change.variant,
+              attribute,
             );
         break;
       case 'text':
         if (typeof change.value !== 'string')
           throw new Error('INVALID_OPERATION: Text must be a string.');
-        if (change.wholeLiteral && !hasWholeLiteralText(targets[index])) {
+        if (
+          (attribute === 'class' || change.wholeLiteral) &&
+          (!hasWholeLiteralText(targets[index]) ||
+            (attribute === 'class' && !solidOwnText(targets[index].openingElement)))
+        ) {
           throw new Error(
             'UNSUPPORTED_OPERATION: Only text authored as one literal can be edited here.',
           );
@@ -2042,14 +2150,24 @@ export function transformJSXBatch(
               const existing = node === targets[index];
               if (existing && change.styleTarget?.kind === 'tailwind') {
                 for (const [property, value] of Object.entries(styles)) {
-                  mutateClass(node, property, value, undefined, undefined, theme, scope);
+                  mutateClass(
+                    node,
+                    property,
+                    value,
+                    undefined,
+                    undefined,
+                    theme,
+                    scope,
+                    undefined,
+                    attribute,
+                  );
                 }
                 return;
               }
               const target = options.structureStyles!(op, name.name, styles, existing);
               if (!target) return;
               if ('binding' in target) appendModuleClass(node, target, scope);
-              else appendLayerClasses(node, target.className, scope);
+              else appendLayerClasses(node, target.className, scope, attribute);
             }),
           options.refuseInline,
         );
@@ -2064,6 +2182,9 @@ export function transformJSXBatch(
         }
     }
   });
+  // Preserve specific placement errors, but never print a mutation of a shared row.
+  if (referencesRepeated || targets.some((node) => repeated.has(node)))
+    throw new Error('UNSUPPORTED_OPERATION: ' + sharedSourceReason);
   const code = stylexEdits.size
     ? printStylexEdits(source, ast, stylexEdits, printEdited)
     : printEdited(source, ast);
@@ -2188,7 +2309,12 @@ function staticInlineStyles(node: t.JSXElement, scope?: BindingScope) {
   return { attr, expression: value.expression, properties };
 }
 
-export function inspectInlineStyles(source: string, line: number, column: number) {
+export function inspectInlineStyles(
+  source: string,
+  line: number,
+  column: number,
+  attribute: ClassAttribute = 'className',
+) {
   const ast = babelParse(source, { sourceType: 'module', plugins: ['jsx', 'typescript'] });
   let result:
     | { declarations: Record<string, string>; textEditable: boolean; staticClasses?: string[] }
@@ -2204,7 +2330,7 @@ export function inspectInlineStyles(source: string, line: number, column: number
       result = { declarations, textEditable: hasWholeLiteralText(path.node) };
       if (inline) {
         try {
-          const attr = getStaticAttribute(path.node.openingElement, 'className', path.scope);
+          const attr = getStaticAttribute(path.node.openingElement, attribute, path.scope);
           result.staticClasses = classLiteral(attr)?.value.split(/\s+/).filter(Boolean) ?? [];
         } catch {
           /* A dynamic className cannot be assumed to apply on every render. */
@@ -2320,30 +2446,42 @@ function removeInlineStyles(
   }
 }
 
-function appendLayerClass(node: t.JSXElement, name: unknown, scope?: BindingScope) {
+function appendLayerClass(
+  node: t.JSXElement,
+  name: unknown,
+  scope: BindingScope | undefined,
+  attribute: ClassAttribute,
+) {
   if (typeof name !== 'string' || name.length > 127 || !/^[a-zA-Z_][\w-]*$/.test(name)) {
     throw new Error('INVALID_VALUE: Expected a simple layer class.');
   }
-  appendLayerClasses(node, name, scope);
+  appendLayerClasses(node, name, scope, attribute);
 }
 
-function appendLayerClasses(node: t.JSXElement, names: string, scope?: BindingScope) {
+function appendLayerClasses(
+  node: t.JSXElement,
+  names: string,
+  scope: BindingScope | undefined,
+  attribute: ClassAttribute,
+) {
   const opening = node.openingElement;
   if (!t.isJSXIdentifier(opening.name) || !/^[a-z]/.test(opening.name.name)) {
     throw new Error('UNSUPPORTED_OPERATION: Choose an intrinsic JSX element to add a class.');
   }
   if (
     opening.attributes.some(
-      (attr) => t.isJSXAttribute(attr) && t.isJSXIdentifier(attr.name, { name: 'class' }),
+      (attr) =>
+        t.isJSXAttribute(attr) &&
+        t.isJSXIdentifier(attr.name, { name: attribute === 'className' ? 'class' : 'className' }),
     )
   ) {
     throw new Error(
       'UNSUPPORTED_OPERATION: Move styles manually on elements authored with a class attribute.',
     );
   }
-  const attr = getStaticAttribute(opening, 'className', scope);
+  const attr = getStaticAttribute(opening, attribute, scope);
   if (!attr) {
-    opening.attributes.push(t.jsxAttribute(t.jsxIdentifier('className'), t.stringLiteral(names)));
+    opening.attributes.push(t.jsxAttribute(t.jsxIdentifier(attribute), t.stringLiteral(names)));
     return;
   }
   const expression = t.isJSXExpressionContainer(attr.value) ? attr.value.expression : attr.value;

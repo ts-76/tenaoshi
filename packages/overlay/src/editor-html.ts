@@ -48,6 +48,7 @@ export function getEditorHTML(
     workspaceId?: string;
     hosted: boolean;
     previewOrigin?: string;
+    previewAtRoot?: boolean;
     annotationsUrl?: string;
     playground?: boolean;
   },
@@ -56,7 +57,10 @@ export function getEditorHTML(
     token,
     workspaceId: options.workspaceId,
     hosted: options.hosted,
-    previewUrl: options.hosted ? '/' : (options.previewOrigin || '') + '/__tenaoshi_proxy__/',
+    previewUrl: options.hosted
+      ? '/'
+      : (options.previewOrigin || '') +
+        (options.previewOrigin && options.previewAtRoot ? '/' : '/__tenaoshi_proxy__/'),
     livePreviewOrigin: options.hosted ? undefined : livePreviewOrigin(config),
     viewport: config.defaultViewport,
     gitEnabled: !config.remoteAccess,

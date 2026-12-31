@@ -121,6 +121,7 @@ export interface Selection {
   text?: string;
   textEditable: boolean;
   applicationText?: boolean;
+  rowKey?: string;
   sharedInstances: number;
 }
 
@@ -143,6 +144,7 @@ export interface EditorSnapshot {
   reconcilingPreview?: boolean;
   layers: Layer[];
   selection: Selection | null;
+  sourceCapabilities?: import('@tenaoshi/core').SourceCapabilities;
   selectedIds: string[];
   selectedStyles: Record<string, Selection['styles'] & Pick<Selection, 'inlineStyle'>>;
   hovered: string | null;

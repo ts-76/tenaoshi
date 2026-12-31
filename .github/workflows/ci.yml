@@ -117,14 +117,67 @@ jobs:
           TENAOSHI_ACCEPTANCE_SHARD: ${{ matrix.shard }}
         run: vp run test:acceptance
 
+  dashboard:
+    name: Dashboard (${{ matrix.app }})
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app:
+          [
+            react,
+            vue,
+            svelte,
+            astro,
+            astro-react,
+            astro-vue,
+            astro-svelte,
+            astro-solid,
+            solid,
+            html,
+            next,
+            nuxt,
+            sveltekit,
+            solidstart,
+          ]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: voidzero-dev/setup-vp@v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: true
+          run-install: '{ args: ["--frozen-lockfile"] }'
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: editor-bundle
+          path: ${{ runner.temp }}
+
+      - name: Restore verified build
+        run: tar -xf "$RUNNER_TEMP/editor.tar"
+
+      - name: Install Chromium
+        run: vp exec playwright install --with-deps chromium
+
+      - name: Check output scanner against contaminated bundles
+        if: matrix.app == 'sveltekit'
+        run: vp exec node --test scripts/dashboard/production.test.mjs
+
+      - name: Check setup, production assets, editing and Undo
+        timeout-minutes: 10
+        run: vp run test:dashboard ${{ matrix.app }}
+
   # Keep the existing check name and fail it even if a prerequisite was skipped.
   validate:
     name: Test & Build
-    needs: [build, acceptance]
+    needs: [build, acceptance, dashboard]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
-      - name: Require the build and every browser shard
+      - name: Require the build, browser shards and dashboards
         run: |
           test "${{ needs.build.result }}" = success
           test "${{ needs.acceptance.result }}" = success
+          test "${{ needs.dashboard.result }}" = success

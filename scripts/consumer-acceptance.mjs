@@ -143,6 +143,31 @@ function h(tag, attrs, ...children) {
   const { tenaoshiSourceStamping } = await import(
     pathToFileURL(requireConsumer.resolve('tenaoshi/vite-plugin'))
   );
+  // Exercise the tarball entry without installing app compilers next to it.
+  for (const [name, runtime, filename, code] of [
+    ['react', 'react', 'Card.jsx', 'export const Card = () => <p>Hi</p>'],
+    ['solid', 'solid-js', 'Card.tsx', 'export const Card = () => <p class="card">Hi</p>'],
+    ['vue', 'vue', 'Card.vue', '<template><p>Hi</p></template>'],
+    ['svelte', 'svelte', 'Card.svelte', '<p>Hi</p>'],
+    ['astro', 'astro', 'Card.astro', '---\nconst title = "Hi";\n---\n<p>{title}</p>'],
+    ['html', 'vite', 'index.html', '<p>Hi</p>'],
+  ]) {
+    const dir = path.join(temp, name);
+    fs.mkdirSync(dir);
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ dependencies: { [runtime]: '*' } }),
+    );
+    const stamp = tenaoshiSourceStamping({ editor: false });
+    await stamp.configResolved({ command: 'serve', root: dir });
+    const id = path.join(dir, filename);
+    const output =
+      name === 'html'
+        ? stamp.transformIndexHtml.handler(code, { filename: id })
+        : stamp.transform.handler(code, id)?.code;
+    assert.match(output, /<p[^>]* data-source="/, name);
+    console.log('PASS: packaged Vite plugin stamps', filename);
+  }
   // Serve one page without Vite's HTML transform to exercise Tenaoshi's standalone bridge.
   const standalonePage = {
     name: 'standalone-selection-fixture',
@@ -350,6 +375,10 @@ function h(tag, attrs, ...children) {
   await waitForStyles(reactButton, { 'flex-direction': 'column' });
   // CSS can render before Properties finishes refreshing the matching rules.
   // Keyboard presses need an enabled target, even after waitForStyles succeeds.
+  await page
+    .getByRole('group', { name: 'Direction', exact: true })
+    .getByRole('button', { name: 'Vertical', exact: true, pressed: true, disabled: false })
+    .waitFor();
   await page.getByRole('button', { name: 'Wrap', exact: true, disabled: false }).press('Space');
   await waitForStyles(reactButton, { 'flex-wrap': 'wrap' });
   const alignmentGrid = page.getByRole('group', { name: 'Alignment', exact: true });
@@ -1936,7 +1965,10 @@ document.body.append(<section className="inspector-test-grid">
   );
 
   await mode.selectOption('staged');
+  let savedColumns = 'minmax(0, 1fr)';
   for (const trackSize of ['40px 1fr', '50px 1fr']) {
+    // The file can change before the inspector re-reads the selected media rule.
+    await columns.and(page.locator('input:enabled[value="' + savedColumns + '"]')).waitFor();
     const beforeCssDraft = fs.readFileSync(inspectorCss, 'utf8');
     await columns.fill(trackSize);
     await columns.press('Enter');
@@ -1950,6 +1982,7 @@ document.body.append(<section className="inspector-test-grid">
       (css) => css.includes('grid-template-columns: ' + trackSize),
       'inspector.css',
     );
+    savedColumns = trackSize;
   }
   await mode.selectOption('instant');
   console.log(

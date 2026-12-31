@@ -127,7 +127,41 @@ export interface SuggestedClass {
   moduleAlternatives?: string[];
 }
 
+export const sharedSourceReason =
+  'This source can render multiple rows. Edit the data or the shared template in source.';
+export const staticStructureReason =
+  'Choose explicitly closed static elements in one template. Edit components, bindings and control flow in source.';
+export type SourceAction = 'text' | 'class' | 'style' | 'insert' | 'delete' | 'move';
+
+/** Per-element restrictions. Destination, placement and revision checks still apply to each edit. */
+export interface SourceCapabilities {
+  scope: 'single' | 'shared';
+  /** The single authored segment, without adjacent interpolations. */
+  literalText?: string;
+  mixedText?: boolean;
+  row?: { key: string; text: string };
+  blocked: Partial<Record<SourceAction, string>>;
+}
+
+export function blockedSource(
+  reason: string,
+  scope: SourceCapabilities['scope'] = 'single',
+): SourceCapabilities {
+  return {
+    scope,
+    blocked: {
+      text: reason,
+      class: reason,
+      style: reason,
+      insert: reason,
+      delete: reason,
+      move: reason,
+    },
+  };
+}
+
 export interface StyleSources {
+  capabilities?: SourceCapabilities;
   /** Content digest of the JSX file the sources were read from. */
   digest: string;
   tailwind: {
@@ -191,7 +225,16 @@ export interface AppendModuleClassChange {
 }
 
 /** Where a structural edit puts the styles of the element it creates or changes. */
-export type StructureStyleTarget = { kind: 'tailwind' } | { kind: 'stylesheet'; file: string };
+export type StructureStyleTarget =
+  | { kind: 'tailwind' }
+  | { kind: 'stylesheet'; file: string }
+  | { kind: 'next-page'; bundle: string };
+
+/** Only static App Router routes have an unambiguous webpack URL here. */
+export function nextPageEntry(bundle: string) {
+  if (typeof bundle !== 'string' || bundle.length > 2048) return;
+  return /^\/?_next\/static\/css\/app\/((?:[\w-]+\/)*page)\.css$/.exec(bundle)?.[1];
+}
 
 export const styleStatePattern = new RegExp(
   `(?<![\\\\:]):(${styleStates.join('|')})(?![\\w-])`,
@@ -220,6 +263,8 @@ export function isGeneratedStylesheet(file: string): boolean {
   const parts = file.split(/[\\/]/);
   const name = parts.pop()?.split(/[?#]/, 1)[0] ?? '';
   const directories = parts.map((part) => part.toLowerCase());
+  if (directories.some((part, index) => part === '_next' && directories[index + 1] === 'static'))
+    return true;
   if (directories.some((part) => generatedStyleDirectories.has(part) || part.startsWith('.cache')))
     return true;
   if (!directories.some((part) => ['assets', 'static', 'chunks'].includes(part))) return false;

@@ -1,21 +1,21 @@
 // Modified from Glide 2.0.4 (Apache-2.0) by ts-76.
 import { Plugin } from 'vite';
-import * as path from 'path';
+import { realpathSync } from 'node:fs';
+import { isAbsolute, relative, sep } from 'node:path';
+import { authoredSource, projectSource } from './authored-source.js';
 import {
   loadConfigFromDisk,
-  detectProjectMeta,
+  sourceSyntax,
+  detectProjectAdapters,
+  type ProjectAdapters,
   DEFAULT_CONFIG,
   buildBridgeScript,
-  stampHTMLTemplate as stampTemplate,
   type TenaoshiConfig,
 } from '@tenaoshi/core';
 import { TenaoshiServer } from '@tenaoshi/server';
-import { stampJSX } from './stamp-jsx.js';
-
-function normalizePath(filePath: string, rootDir: string): string {
-  const relativePath = path.relative(rootDir, filePath);
-  return relativePath.replace(/\\/g, '/');
-}
+import { stampSource } from './stamp-source.js';
+import { isSolidStartPage } from './solid-start.js';
+import { injectPageBridge, injectAstroBridge } from './bridge-output.js';
 
 export { buildBridgeScript } from '@tenaoshi/core';
 
@@ -23,11 +23,23 @@ export { buildBridgeScript } from '@tenaoshi/core';
  * `editor: false` skips serving the editor at /__tenaoshi/, for projects that run
  * the tenaoshi command instead.
  */
-export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plugin {
+export function tenaoshiSourceStamping(
+  options: {
+    editor?: boolean;
+    /** Absolute source root shared with the CLI when Nuxt serves a nested srcDir. */
+    projectRoot?: string;
+    /** Match SolidStart's appRoot when the routes directory moves with it. */
+    solidStartAppRoot?: string;
+  } = {},
+): Plugin {
   let isDev = false;
-  let configReady: Promise<unknown> = Promise.resolve();
+  let serving = false;
+  let configReady: Promise<void> = Promise.resolve();
   let rootDir = process.cwd();
-  let stampPages = false;
+  const solidRoot = options.solidStartAppRoot ?? 'src';
+  if (!/^[\w-]+(?:\/[\w-]+)*$/.test(solidRoot))
+    throw new Error('Tenaoshi solidStartAppRoot must be a relative directory inside the project.');
+  let project: ProjectAdapters;
   /** Stops the attached editor once; set while one is running. */
   let stopEditor: (() => Promise<void>) | null = null;
   let tenaoshiConfig: TenaoshiConfig = DEFAULT_CONFIG;
@@ -38,32 +50,15 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
     DEFAULT_CONFIG.snapThresholdPx,
   );
 
-  const stampHTMLTemplate = (code: string, filepath: string) =>
-    stampTemplate(code, filepath, tenaoshiConfig.sourceAttribute, true);
-
-  /**
-   * Stamp the authored elements of a page, but not <html>, <head> or <body>. Scripts add
-   * elements to those at runtime; with a stamp there, each such element would look like
-   * an authored one and the editor could not tell the user that it has no source.
-   */
-  function stampPage(html: string, filepath: string): string {
-    const stamped = stampHTMLTemplate(html, filepath);
-    const end = (pattern: RegExp) => {
-      const match = pattern.exec(stamped);
-      return match ? match.index + match[0].length : 0;
-    };
-    const scaffold = end(/<body\b[^>]*>/i) || end(/<\/head\s*>/i) || end(/<html\b[^>]*>/i);
-    const sourceAttribute = tenaoshiConfig.sourceAttribute.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const stamp = new RegExp(
-      ` ${sourceAttribute}="[^"]*:\\d+:\\d+"(?: ${sourceAttribute}-revision="[a-f0-9]{64}")?`,
-      'g',
-    );
-    return stamped.slice(0, scaffold).replace(stamp, '') + stamped.slice(scaffold);
-  }
+  const stamp = (code: string, file: string, target: 'page' | 'module') => {
+    if (serving ? !authoredSource(rootDir, file, code) : !projectSource(rootDir, file)) return null;
+    return stampSource(code, file, { rootDir, project, config: tenaoshiConfig }, target);
+  };
 
   return {
     name: 'vite-plugin-tenaoshi-source-stamping',
     enforce: 'pre',
+    apply: 'serve',
 
     // Remove X-Frame-Options so Tenaoshi can embed the app in an iframe.
     // Different ports = different origins; browsers refuse the iframe if this header is set.
@@ -83,15 +78,17 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
     configResolved(config) {
       isDev = config.command === 'serve';
       rootDir = config.root || process.cwd();
-      // In a project with no UI framework the HTML pages are the source, so their elements get stamps.
-      // With a framework, index.html is only a mount point and stays unmapped.
-      try {
-        stampPages = detectProjectMeta(rootDir).framework === 'unknown';
-      } catch {
-        stampPages = false;
+      if (options.projectRoot !== undefined) {
+        if (!isAbsolute(options.projectRoot))
+          throw new Error('Tenaoshi projectRoot must be absolute.');
+        const root = realpathSync(options.projectRoot);
+        const local = relative(root, realpathSync(rootDir));
+        if (isAbsolute(local) || local.split(sep)[0] === '..')
+          throw new Error('Tenaoshi projectRoot must contain the Vite root.');
+        rootDir = root;
       }
-      // Load tenaoshi.config.ts from the user's project root synchronously.
-      // jiti is used under the hood by loadConfigFromDisk — no await needed at plugin init time.
+      project = detectProjectAdapters(rootDir);
+      // Vite must await explicit JSX settings before the first transform.
       try {
         configReady = loadConfigFromDisk(rootDir)
           .then((cfg) => {
@@ -109,9 +106,12 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
       } catch {
         /* use defaults */
       }
+      return configReady;
     },
 
     configureServer(server) {
+      if (!isDev) return;
+      serving = true;
       // ── EDITOR AT /__tenaoshi/ ──────────────────────────────────────────────
       // Tenaoshi's server attaches to this dev server: the editor, its assets and
       // its socket share the app's origin, so the preview needs no proxy and
@@ -150,11 +150,10 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
         // Vite's server.close() does not always emit 'close' on the HTTP server (for example
         // when it never listened), so closeBundle below stops the editor as well.
         let stopped: Promise<void> | null = null;
-        stopEditor = () =>
+        const stop = () =>
           (stopped ??= tenaoshi.then((instance) => instance.stop()).catch(() => {}));
-        httpServer.once('close', () => {
-          stopEditor?.();
-        });
+        stopEditor = stop;
+        httpServer.once('close', stop);
       }
 
       // ── IFRAME EMBEDDING FIX ─────────────────────────────────────────────
@@ -213,10 +212,6 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
       });
     },
 
-    /**
-     * Inject the development bridge. Layout is persisted in authored source.
-     * This runs entirely in the browser with no Node.js imports.
-     */
     /** Vite runs this when the dev server closes; stop the editor's watchers with it. */
     async closeBundle() {
       const stop = stopEditor;
@@ -228,22 +223,10 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
       // 'pre' gives the page as it is on disk, so stamped positions match the source file.
       order: 'pre',
       handler(html: string, ctx?: { filename?: string }) {
-        if (!isDev) return html;
+        if (!isDev || html.includes(bridgeScript)) return html;
         // Stamp before the bridge goes in: the bridge script would move every later line.
-        const page =
-          stampPages && ctx?.filename
-            ? stampPage(html, normalizePath(ctx.filename, rootDir))
-            : html;
-        // A replacer function inserts the script literally; a replacement string would expand `$'` and `$&`.
-        const head = /<head(\s[^>]*)?>/i;
-        if (stampPages && !head.test(page)) {
-          // A fragment can omit head. Keep the doctype before any injected script.
-          return page.replace(
-            /^\s*(?:<!doctype\s+html>\s*)?(?:<html(?:\s[^>]*)?>)?/i,
-            (prefix) => prefix + '<script>' + bridgeScript + '</script>',
-          );
-        }
-        return page.replace(head, (tag) => `${tag}<script>${bridgeScript}</script>`);
+        const page = ctx?.filename ? (stamp(html, ctx.filename, 'page')?.code ?? html) : html;
+        return injectPageBridge(page, bridgeScript, !project.frameworks.length);
       },
     },
 
@@ -251,37 +234,44 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
       // 'pre' runs this before other plugins compile the file. Astro's own plugin comes first in
       // the plugin list; without this, the stamper saw compiled JavaScript and wrote wrong positions.
       order: 'pre',
-      handler(code: string, id: string) {
-        // Only stamp in development mode (command === 'serve')
-        if (!isDev) return null;
-
-        const cleanId = id.split('?')[0];
-        // Skip Astro virtual script/style modules — these contain extracted
-        // TypeScript/CSS, not HTML templates. Stamping them would corrupt
-        // TS generics like Omit<T> or NodeListOf<E>.
-        if (id.includes('?astro&type=script') || id.includes('?astro&type=style')) {
-          return null;
+      handler(code: string, id: string, options) {
+        if (!isDev || id.includes('\0') || !isAbsolute(id)) return null;
+        // Vite cache keys preserve source bytes. Other queries can denote
+        // virtual scripts, styles, raw assets or compiled template fragments.
+        const [cleanId, query, extra] = id.split('?', 3);
+        if (extra !== undefined) return null;
+        if (query && !/^(?:t=\d+|v=[\da-f]+)(?:&(?:t=\d+|v=[\da-f]+))*$/i.test(query)) {
+          // The route query is safe only before tree shaking and with the
+          // dev server's authoredSource check on the unmodified input.
+          if (
+            !serving ||
+            project.metaFramework !== 'solidstart' ||
+            !project.frameworks.includes('solid') ||
+            !isSolidStartPage(rootDir, cleanId, query, solidRoot)
+          )
+            return null;
         }
-        if (cleanId.includes('node_modules')) {
-          return null;
+        const grammar = sourceSyntax(cleanId);
+        if (!grammar || (grammar === 'jsx' && !/\.[jt]sx$/i.test(cleanId))) return null;
+        if (grammar === 'astro' && code.includes(bridgeScript)) return { code, map: null };
+        const result = stamp(code, cleanId, 'module');
+        if (!result) return null;
+        const { syntax, projectFile, map } = result;
+        let output = result.code;
+        if (syntax === 'jsx') {
+          if (output === code) return null;
+          if (!options?.ssr) output += hmrInjection;
         }
+        if (syntax === 'astro' && result.page)
+          output = injectAstroBridge(output, projectFile, bridgeScript, result.page);
+        return { code: output, map };
+      },
+    },
+  };
+}
 
-        const isJSX = /\.[jt]sx$/.test(cleanId);
-        const isHTML = cleanId.endsWith('.html');
-        const isVue = cleanId.endsWith('.vue');
-        const isSvelte = cleanId.endsWith('.svelte');
-        const isAstro = cleanId.endsWith('.astro');
-
-        if (!isJSX && !isHTML && !isVue && !isSvelte && !isAstro) {
-          return null;
-        }
-
-        if (isJSX) {
-          const result = stampJSX(code, cleanId, tenaoshiConfig.sourceAttribute);
-
-          // Only return the stamped code — bridge is injected via transformIndexHtml
-          const hmrInjection = `
-  if (import.meta.hot && window !== window.top) {
+const hmrInjection = `
+  if (import.meta.hot && typeof window !== 'undefined' && window !== window.top) {
     const __tenaoshiAfterUpdate = function() {
       if (window.__tenaoshi_refresh_pending__) return;
       window.__tenaoshi_refresh_pending__ = true;
@@ -305,40 +295,3 @@ export function tenaoshiSourceStamping(options: { editor?: boolean } = {}): Plug
     });
   }
   `;
-          return {
-            code: result.code + hmrInjection,
-            map: result.map,
-          };
-        }
-
-        // For HTML, Vue, Svelte, and Astro templates, stamp them using stampHTMLTemplate
-        if (isHTML || isVue || isSvelte || isAstro) {
-          const relativePath = normalizePath(cleanId, rootDir);
-          let stampedCode = stampHTMLTemplate(code, relativePath);
-          // Astro renders its pages itself and never calls transformIndexHtml, so the bridge goes
-          // into the page or layout that has the <head>. It is added after stamping: the stamps
-          // hold positions in the file on disk. `is:inline` keeps Astro from processing the script.
-          if (isAstro) {
-            const script = `<script is:inline>${bridgeScript}</script>`;
-            const head = /<head(\s[^>]*)?>/;
-            if (head.test(stampedCode)) {
-              stampedCode = stampedCode.replace(head, (tag) => tag + script);
-            } else if (
-              relativePath.startsWith('src/pages/') &&
-              /^\s*<[a-z][a-z0-9]*(?:\s|>)/.test(code)
-            ) {
-              // Astro supplies the document shell for a standalone native root.
-              // Never prepend markup to frontmatter or inject into reused components.
-              stampedCode = script + stampedCode;
-            }
-          }
-          return {
-            code: stampedCode,
-            map: null,
-          };
-        }
-        return null;
-      },
-    },
-  };
-}

@@ -73,6 +73,7 @@ test('distinguishes Pages Router from an App Router needing manual checks', () =
   project('next');
   expect(diagnose(root).status).toBe('unsupported');
   write('src/app/layout.jsx', '');
+  expect(diagnose(root).message).toContain('--turbopack');
   expect(diagnose(root)).toMatchObject({
     status: 'review',
     message: expect.stringContaining('--webpack'),
@@ -328,3 +329,74 @@ test.each(['// Policy: avoid @ts-ignore', '/* @ts-ignore\n * example */'])(
     expect(setup(root).ok).toBe(true);
   },
 );
+
+test.each([
+  ['vue', '@vitejs/plugin-vue', 'framework'],
+  ['svelte', '@sveltejs/vite-plugin-svelte', '{svelte as framework}'],
+  ['solid-js', 'vite-plugin-solid', 'framework'],
+])(
+  'checks direct %s transforms and order without rewriting the config',
+  (runtime, moduleName, binding) => {
+    project();
+    write(
+      'package.json',
+      JSON.stringify({
+        dependencies: { vite: '*', tenaoshi: '*', [runtime]: '*', [moduleName]: '*' },
+      }),
+    );
+    const config = (list: string) =>
+      plugin +
+      'import ' +
+      binding +
+      ' from "' +
+      moduleName +
+      '";export default {plugins:[' +
+      list +
+      ']}';
+    write('vite.config.ts', config('stamp(),framework()'));
+    expect(diagnose(root).status).toBe('configured');
+    for (const list of [
+      'framework(),stamp()',
+      'stamp()',
+      'stamp(),framework(),stamp()',
+      'stamp(),...plugins',
+      'framework()',
+    ]) {
+      const source = config(list);
+      write('vite.config.ts', source);
+      expect(diagnose(root)).toMatchObject({
+        status: 'review',
+        message: expect.stringContaining('first in plugins'),
+      });
+      expect(diagnose(root).message).toContain(moduleName);
+      expect(setup(root).ok).toBe(false);
+      expect(setup(root, 'a'.repeat(64)).ok).toBe(false);
+      expect(readFileSync(join(root, 'vite.config.ts'), 'utf8')).toBe(source);
+    }
+  },
+);
+
+test('does not offer the React automatic setup in mixed JSX or host configs', () => {
+  for (const dep of ['solid-js', 'vue', 'svelte', '@sveltejs/kit', 'nuxt', '@solidjs/start']) {
+    const read = reactProject('export default {}');
+    write(
+      'package.json',
+      JSON.stringify({ dependencies: { react: '*', vite: '*', tenaoshi: '*', [dep]: '*' } }),
+    );
+    if (dep === 'solid-js') expect(diagnose(root).message).toContain('@jsxImportSource');
+    expect(setup(root).ok).toBe(false);
+    expect(read()).toBe('export default {}');
+  }
+});
+
+test.each([
+  ['nuxt', 'projectRoot'],
+  ['@sveltejs/kit', '+layout.svelte'],
+  ['@solidjs/start', 'before solidStart()'],
+])('requests manual verification of %s host setup', (name, requirement) => {
+  write('package.json', JSON.stringify({ devDependencies: { [name]: '*' } }));
+  const result = diagnose(root);
+  expect(result.status).toBe('review');
+  expect(result.message).toContain(requirement);
+  expect(result.message).toContain('tenaoshi <app-port>');
+});

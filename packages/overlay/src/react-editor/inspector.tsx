@@ -358,7 +358,9 @@ function TextRow(context: FieldContext) {
   const { editor, selection, disabled } = context;
   const t = useMessages();
 
-  const [value, showPendingText] = useOptimistic(selection.text ?? '');
+  const [value, showPendingText] = useOptimistic(
+    editor.getSnapshot().sourceCapabilities?.literalText ?? selection.text ?? '',
+  );
   const [draft, setDraft] = usePropertyDraft(context, 'text');
   const [error, apply, pending] = useActionState(async (_: string | null, next: string) => {
     try {
@@ -736,9 +738,11 @@ function InsertPanel({ editor, snapshot }: Pick<InspectorProps, 'editor' | 'snap
           </div>
         )}
         <p className="panel-message">
-          {template
-            ? t('Use Frame or Text to append an unstyled child inside a static container.')
-            : t('Draw on the canvas or select a parent in Layers to append a child.')}
+          {snapshot.sourceCapabilities?.blocked.insert
+            ? t(snapshot.sourceCapabilities.blocked.insert)
+            : template
+              ? t('Use Frame or Text to append an unstyled child inside a static container.')
+              : t('Draw on the canvas or select a parent in Layers to append a child.')}
         </p>
         {snapshot.canvasParent !== undefined ? (
           <p className="panel-message" role="status">
@@ -880,9 +884,37 @@ function InspectorView({ editor, snapshot, styleScope, hasHeader = true }: Inspe
               textEditable={textEditable}
             />
           </Fragment>
+          <UnavailableEdits snapshot={snapshot} footer />
         </div>
       )}
     </>
+  );
+}
+
+function UnavailableEdits({ snapshot, footer = false }: { snapshot: Snapshot; footer?: boolean }) {
+  const t = useMessages();
+  const blocked = snapshot.sourceCapabilities?.blocked;
+  if (!blocked || !Object.keys(blocked).length) return null;
+  // Keep editable properties in place when only layer-tree operations are unavailable.
+  const treeOnly = Object.keys(blocked).every((key) => key === 'move' || key === 'delete');
+  if (treeOnly !== footer) return null;
+  const labels = {
+    text: 'Text',
+    class: 'Class',
+    style: 'Style',
+    insert: 'Insert',
+    delete: 'Delete',
+    move: 'Move',
+  };
+  return (
+    <details className={footer ? 'inspector-section panel-message' : 'panel-message'}>
+      <summary>{t('Unavailable edits')}</summary>
+      {Object.entries(blocked).map(([key, reason]) => (
+        <p key={key}>
+          <strong>{t(labels[key as keyof typeof labels])}</strong> · {t(reason)}
+        </p>
+      ))}
+    </details>
   );
 }
 
@@ -897,6 +929,7 @@ function SelectionSummary({
 }) {
   const t = useMessages();
   const { selection } = context;
+  const blocked = snapshot.sourceCapabilities?.blocked;
   return (
     <section className="selection-summary" aria-label={t('Selected layer')}>
       <TagRow
@@ -905,10 +938,24 @@ function SelectionSummary({
           context.disabled ||
           snapshot.hasDraft ||
           Boolean(snapshot.insertTool) ||
-          selection.sharedInstances !== 1
+          selection.sharedInstances !== 1 ||
+          snapshot.sourceCapabilities?.scope === 'shared'
         }
       />
-      {selection.sharedInstances > 1 && (
+      {snapshot.sourceCapabilities?.row &&
+      snapshot.sourceCapabilities.row.key === selection.rowKey &&
+      snapshot.sourceCapabilities.row.text === selection.text ? (
+        snapshot.stagedMode ? (
+          <TextRow {...context} disabled={context.disabled || snapshot.hasDraft} />
+        ) : (
+          <p className="panel-message">{t('Use Staged mode to review one keyed row.')}</p>
+        )
+      ) : snapshot.sourceCapabilities?.scope === 'shared' && blocked?.text ? (
+        <p className="panel-message">{t(blocked.text)}</p>
+      ) : (
+        <UnavailableEdits snapshot={snapshot} />
+      )}
+      {selection.sharedInstances > 1 && snapshot.sourceCapabilities?.scope !== 'shared' && (
         <p className="panel-message">
           {selection.sharedInstances} layers share this source.{' '}
           {(styleScope.preferred === 'auto' || styleScope.preferred === 'tailwind') &&

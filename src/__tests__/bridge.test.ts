@@ -17,6 +17,33 @@ describe('Bridge Script Syntax & Integrity', () => {
     expect(() => new vm.Script(scriptCode)).not.toThrow();
   });
 
+  test('SSR markup remains uneditable until the host signals hydration', () => {
+    const listeners: string[] = [];
+    const messages: unknown[] = [];
+    const window = {
+      top: {},
+      parent: { postMessage: (message: unknown) => messages.push(message) },
+      addEventListener(name: string, _listener: unknown, options: unknown) {
+        expect(options).toEqual({ once: true });
+        listeners.push(name);
+      },
+    };
+    const document = {
+      documentElement: { hasAttribute: (name: string) => name === 'data-tenaoshi-defer' },
+      querySelector: () => null,
+    };
+    const script = buildBridgeScript(
+      'data-source',
+      'data-tenaoshi-hover',
+      'data-tenaoshi-selected',
+      5,
+    );
+    new vm.Script(script).runInNewContext({ window, document });
+    expect(listeners).toEqual(['tenaoshi:hydrated']);
+    expect(window).not.toHaveProperty('__tenaoshi_initialized__');
+    expect(messages).toEqual([]);
+  });
+
   test('the serialized bridge cannot be mistaken for document insertion points', () => {
     const script = buildTenaoshiBridgeInlineScript(DEFAULT_CONFIG);
     expect(script).not.toMatch(/<\/?(?:html|head|body)\b/i);
