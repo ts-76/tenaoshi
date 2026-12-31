@@ -280,3 +280,15 @@ test('never offers merges that contradict each other', () => {
     { light: 'color:#142536', merge: merges.map(({ key }) => key) },
   ]);
 });
+
+test('compares a dense palette without repeating the same searches', () => {
+  // Every shade is close to every other one, so a naive search visits all chains.
+  const css = Array.from({ length: 40 }, (_, i) => {
+    const digits = ((i * 37) % 125).toString(5).padStart(3, '0');
+    const color = '#' + [...digits].map((digit) => 4 + digit).join('');
+    return Array.from({ length: i + 2 }, (_, j) => `.c${i}-${j}{color:${color}}`).join('');
+  }).join('');
+  const targets = scan(css).candidates.flatMap(({ target }) => (target ? [target.key] : []));
+  expect(targets).toHaveLength(39);
+  expect(new Set(targets).size).toBe(1);
+});

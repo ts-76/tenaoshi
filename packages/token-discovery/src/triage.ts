@@ -213,39 +213,45 @@ export function variableTokens(plan: TokenPlan, names: string[]): DraftToken[] {
   });
 }
 
-function mergeTarget(
-  item: Candidate,
-  entry: ScaleEntry | undefined,
+/** Find the value that each candidate can align with. A dense palette asks for the same ones often. */
+function mergeTargets(
   listed: Map<string, Candidate>,
   variables: Map<string, string>,
   plan: TokenPlan,
 ) {
-  if (!entry?.group) return;
-  if (item.category === 'spacing')
-    return entry.group === entry.key
-      ? undefined
-      : plan.entries.find((other) => other.key === entry.group);
-  // A shade that others can align with stays where it is. Otherwise A → B → C would ask the
-  // draft to keep B and to merge it away.
-  if (item.category !== 'color' || variables.has(entry.key)) return;
-  let best: ScaleEntry | undefined;
-  let closest = Infinity;
-  for (const other of plan.entries) {
-    if (other === entry || other.category !== 'color' || other.group !== entry.group) continue;
-    if (!variables.has(other.key) && (!listed.has(other.key) || other.count <= entry.count))
-      continue;
-    const distance = difference(entry.value, other.value);
-    // Repeated shades are usually deliberate, and so are tints of white and black.
-    const identical = distance <= 4;
-    if (!identical && (item.sites.length > 1 || /^#(?:ffffff|000000)$/.test(other.value))) continue;
-    if (identical && item.definitions.length) continue;
-    const middle = !variables.has(other.key) && listed.get(other.key);
-    if (distance < closest && !(middle && mergeTarget(middle, other, listed, variables, plan))) {
+  const entries = new Map(plan.entries.map((entry) => [entry.key, entry]));
+  const known = new Map<string, ScaleEntry | undefined>();
+  function targetOf(item: Candidate) {
+    const key = keyOf(item);
+    if (!known.has(key)) known.set(key, find(item, entries.get(key)));
+    return known.get(key);
+  }
+  function find(item: Candidate, entry?: ScaleEntry) {
+    if (!entry?.group || item.utility) return;
+    if (item.category === 'spacing')
+      return entry.group === entry.key ? undefined : entries.get(entry.group);
+    // A shade that others can align with stays where it is. Otherwise A → B → C would ask the
+    // draft to keep B and to merge it away.
+    if (item.category !== 'color' || variables.has(entry.key)) return;
+    let best: ScaleEntry | undefined;
+    let closest = Infinity;
+    for (const other of plan.entries) {
+      if (other === entry || other.category !== 'color' || other.group !== entry.group) continue;
+      const middle = listed.get(other.key);
+      if (!variables.has(other.key) && (!middle || other.count <= entry.count)) continue;
+      const distance = difference(entry.value, other.value);
+      // Repeated shades are usually deliberate, and so are tints of white and black.
+      const identical = distance <= 4;
+      if (!identical && (item.sites.length > 1 || /^#(?:ffffff|000000)$/.test(other.value)))
+        continue;
+      if (identical && item.definitions.length) continue;
+      if (distance >= closest || (middle && targetOf(middle))) continue;
       best = other;
       closest = distance;
     }
+    return best;
   }
-  return best;
+  return targetOf;
 }
 
 export function triage(
@@ -259,6 +265,7 @@ export function triage(
   const entries = new Map(plan.entries.map((entry) => [entry.key, entry]));
   const listed = new Map(candidates.map((item) => [keyOf(item), item]));
   const { variables, suited } = reusableVariables(sources, plan);
+  const targetOf = mergeTargets(listed, variables, plan);
   const items = [...candidates];
   // A candidate can also be a single value that happens to equal an unrelated variable.
   const repeated = (key: string) => (listed.get(key)?.sites.length ?? 0) > 1;
@@ -266,7 +273,7 @@ export function triage(
   for (const item of groups) {
     const key = keyOf(item);
     if (item.utility || listed.has(key)) continue;
-    const target = mergeTarget(item, entries.get(key), listed, variables, plan);
+    const target = targetOf(item);
     if (target && (repeated(target.key) || variables.has(target.key))) items.push(item);
   }
   const drafted = new Set(
@@ -331,8 +338,7 @@ export function triage(
       : ['decide', 'scale'];
   }
   const rows = items.map((item) => {
-    const entry = entries.get(keyOf(item));
-    const target = item.utility ? undefined : mergeTarget(item, entry, listed, variables, plan);
+    const target = targetOf(item);
     const [action, reason] = classify(item, target);
     return { item, target, action, reason };
   });
