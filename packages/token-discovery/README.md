@@ -128,7 +128,19 @@ const report = analyzeTokens([
 console.log(report.usage.percent, report.spacing.base); // 33 8
 ```
 
-`triageTokens(sources, { plan, draft, choices })` returns the same candidates with one recommended next step in `action`: `reuse` an existing variable, `create` a token, `merge` into a nearby value, `decide` or `ignore`. `reason` explains the recommendation, and `actions` lists the available alternatives. `countReplaceable(candidate, name)` counts the uses that the name suits and `planTokenMigration` can rewrite. It uses the suggested name by default. The rest serve another purpose or, like `padding: 12px 16px`, need manual edits. One-off values appear only when they are close to a repeated value or an existing variable. Pass reviewed candidates to `addTriagedTokens(plan, draft, additions)` to get a validated draft. Neither function changes source files. Recommendations are heuristics, so review names, purposes and visual differences first.
+For migration suggestions, pass `triageTokens` the same `{ file, css }` objects as `organizeTokens`. The `css` field holds the source text, including for SCSS and JSX files.
+
+```js
+import { countReplaceable, triageTokens } from '@tenaoshi/design-system';
+
+const { candidates } = triageTokens([
+  { file: 'app.css', css: '.card { padding: 8px } .badge { padding: 8px }' },
+]);
+const [spacing] = candidates;
+console.log(spacing.action, spacing.name, countReplaceable(spacing)); // create --space-8 2
+```
+
+`triageTokens(sources, { plan, draft, choices })` recommends one next step in `action` for each candidate. It can suggest reusing a variable (`reuse`), creating a token (`create`), aligning a nearby value (`merge`), leaving the decision to you (`decide`) or skipping the value (`ignore`). `reason` explains the recommendation, and `actions` lists the available alternatives. `countReplaceable(candidate, name)` counts the uses that the name suits and `planTokenMigration` can rewrite. It uses the suggested name by default. The rest serve another purpose or, like `padding: 12px 16px`, need manual edits. One-off values appear only when they are close to a repeated value or an existing variable. Pass reviewed candidates to `addTriagedTokens(plan, draft, additions)` to get a validated draft. Neither function changes source files. Recommendations are heuristics, so review names, purposes and visual differences first.
 
 `analyzeTokens` takes the same input and limits as `discoverTokens`. It includes single-use values. Check `limited` and `skipped` before comparing projects.
 
