@@ -1,12 +1,17 @@
 import { CoverageBar } from './token-audit.js';
-import { useEffect, useState } from 'react';
-import type { Coverage, MigrationPatch, planTokenMigration } from '@tenaoshi/design-system';
+import { useEffect, useRef, useState } from 'react';
+import {
+  type Coverage,
+  type MigrationPatch,
+  type planTokenMigration,
+} from '@tenaoshi/design-system';
 import type { SourcePreviewFile } from '@tenaoshi/core';
 import { Button } from '@astryxdesign/core/Button';
 import type { EditorConfig } from '../editor-html.js';
 import type { ImpactContext } from './page-impact.js';
 import { CssComparison } from './css-comparison.js';
 import { SourceDiff } from './staged-controls.js';
+import { startingSelection, type TokenPick } from './token-picks.js';
 import { detailError, useMessages } from './language.js';
 
 type Scan = Omit<ReturnType<typeof planTokenMigration>, 'preview'> & { snapshot: string };
@@ -86,9 +91,12 @@ async function post(config: EditorConfig, body: object, signal?: AbortSignal) {
   if (!response.ok) throw new Error(result.error || 'Token migration failed.');
   return result;
 }
-function LiteralMigration({
+/** Replaces literals with saved tokens and with existing `variables` that need no draft. */
+export function LiteralMigration({
   config,
   revision,
+  variables,
+  chosen,
   context,
   disabled,
   pending,
@@ -96,6 +104,9 @@ function LiteralMigration({
 }: {
   config: EditorConfig;
   revision: string;
+  variables?: string[];
+  /** Values picked on the previous screen. Without them, every saved token applies. */
+  chosen?: TokenPick[];
   context: ImpactContext;
   disabled: boolean;
   pending: (busy: boolean) => void;
@@ -104,20 +115,61 @@ function LiteralMigration({
   const t = useMessages();
   const [scan, setScan] = useState<Scan>();
   const [destination, setDestination] = useState('');
+  const [sitesOpen, setSitesOpen] = useState(false);
   const [selection, setSelection] = useState(new Map<number, number>());
-  const [review, setReview] = useState<Review>();
+  const [review, setReview] = useState<Review & { key: string }>();
   const [error, setError] = useState('');
   useEffect(() => {
     const controller = new AbortController();
-    post(config, { action: 'scan-token-migration', revision }, controller.signal)
-      .then((result) => {
-        if (!controller.signal.aborted) setScan(result);
+    post(config, { action: 'scan-token-migration', revision, variables }, controller.signal)
+      .then((result: Scan) => {
+        if (controller.signal.aborted) return;
+        setScan(result);
+        setSelection(startingSelection(result, chosen));
       })
       .catch((reason) => {
         if (!controller.signal.aborted) setError(reason.message);
       });
     return () => controller.abort();
-  }, [config, revision]);
+  }, [config, revision, variables, chosen]);
+  const first = scan?.sites[selection.keys().next().value ?? 0]?.file ?? '';
+  const target =
+    destination ||
+    scan?.home ||
+    (scan?.destinations.includes(first) ? first : (scan?.destinations[0] ?? ''));
+  const key = JSON.stringify([revision, variables, scan?.snapshot, target, [...selection]]);
+  // The diff follows the selection, so reviewing takes no extra step.
+  const current = review?.key === key ? review : undefined;
+  const body = {
+    action: 'migrate-draft',
+    revision,
+    variables,
+    snapshot: scan?.snapshot,
+    destination: target,
+    choices: [...selection],
+  };
+  const request = useRef(body);
+  useEffect(() => {
+    request.current = body;
+  });
+  const ready = !!scan && !!target && selection.size > 0;
+  useEffect(() => {
+    if (!ready) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      post(config, request.current, controller.signal)
+        .then((result: Review) => {
+          if (!controller.signal.aborted) setReview({ ...result, key });
+        })
+        .catch((reason) => {
+          if (!controller.signal.aborted) setError(String(reason));
+        });
+    }, 200);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [config, ready, key]);
   if (!scan) return <p role="status">{error ? detailError(error) : t('Scanning CSS…')}</p>;
   const exclusions = <Exclusions counts={scan.excluded} />;
   if (!scan.sites.length || !scan.destinations.length)
@@ -132,20 +184,14 @@ function LiteralMigration({
       </>
     );
   const targets = new Map(scan.targets.map((row) => [row.name, row]));
-  const first = scan.sites[selection.keys().next().value ?? 0].file;
   const groups = new Map<string, number[]>();
   scan.sites.forEach(({ file }, i) => {
     const list = groups.get(file) ?? [];
     list.push(i);
     groups.set(file, list);
   });
-  const body = {
-    action: 'migrate-draft',
-    revision,
-    snapshot: scan.snapshot,
-    destination: destination || (scan.destinations.includes(first) ? first : scan.destinations[0]),
-    choices: [...selection],
-  };
+  const direct = scan.sites.flatMap((site, i) => (site.options.length === 1 ? [i] : []));
+  const files = new Set([...selection.keys()].map((i) => scan.sites[i].file));
   function select(indices: number[], option: number) {
     const next = new Map(selection);
     for (const i of indices) {
@@ -153,16 +199,15 @@ function LiteralMigration({
       else next.set(i, option);
     }
     setSelection(next);
-    setReview(undefined);
     setError('');
   }
   async function submit() {
+    if (!current) return;
     pending(true);
     setError('');
     try {
-      const result = await post(config, { ...body, review: review?.review });
-      if (review) done();
-      else setReview(result);
+      await post(config, { ...body, review: current.review });
+      done();
     } catch (reason) {
       setReview(undefined);
       setError(String(reason));
@@ -172,88 +217,129 @@ function LiteralMigration({
   }
   return (
     <div className="token-migration">
-      <label>
-        {t('New definitions in')}
-        <select
-          disabled={disabled}
-          value={body.destination}
-          onChange={(e) => {
-            setDestination(e.target.value);
-            setReview(undefined);
-            setError('');
+      <p>
+        {t(
+          'Replacing {0} declarations in {1} files. Original values remain as fallbacks.',
+          selection.size,
+          files.size,
+        )}
+      </p>
+      {scan.destinations.length > 1 && (
+        <label>
+          {t('New definitions in')}
+          <select
+            disabled={disabled}
+            value={target}
+            onChange={(e) => {
+              setDestination(e.target.value);
+              setError('');
+            }}
+          >
+            {scan.destinations.map((file) => (
+              <option key={file}>{file}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      {exclusions}
+      <details className="migration-sites" open={sitesOpen || !selection.size}>
+        <summary
+          onClick={(e) => {
+            e.preventDefault();
+            setSitesOpen(!(sitesOpen || !selection.size));
           }}
         >
-          {scan.destinations.map((file) => (
-            <option key={file}>{file}</option>
-          ))}
-        </select>
-      </label>
-      <p>{t('Choose a shared stylesheet. Original values remain as fallbacks.')}</p>
-      {exclusions}
-      {[...groups].map(([file, indices]) => {
-        const single = indices.filter((i) => scan.sites[i].options.length === 1);
-        return (
-          <fieldset key={file} disabled={disabled}>
-            <legend>
-              <label>
-                <input
-                  type="checkbox"
-                  disabled={!single.length}
-                  checked={!!single.length && single.every((i) => selection.has(i))}
-                  onChange={(e) => select(single, e.target.checked ? 0 : -1)}
-                />
-                {file} · {indices.filter((i) => selection.has(i)).length}/{indices.length}
-              </label>
-            </legend>
-            {single.length !== indices.length && (
-              <p>{t('Choose individually · {0}', indices.length - single.length)}</p>
-            )}
-            {indices.map((i) => {
-              const site = scan.sites[i];
-              return (
-                <div key={i}>
-                  <label>
-                    <span>
-                      {site.line} · {site.selector} · {site.property}: {site.before}
-                    </span>
-                    <select
-                      value={selection.get(i) ?? -1}
-                      onChange={(e) => select([i], Number(e.target.value))}
-                    >
-                      <option value={-1}>{t('Keep original')}</option>
-                      {site.options.map((name, j) => (
-                        <option value={j} key={name}>
-                          {name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  {site.options.length > 1 && (
-                    <CompareTargets rows={site.options.map((name) => targets.get(name)!)} />
-                  )}
-                </div>
-              );
-            })}
-          </fieldset>
-        );
-      })}
+          {t('Choose what to replace · {0} of {1}', selection.size, scan.sites.length)}
+        </summary>
+        <div className="organize-actions">
+          <button
+            type="button"
+            disabled={disabled || direct.every((i) => selection.has(i))}
+            onClick={() => select(direct, 0)}
+          >
+            {t('Select all')}
+          </button>
+          <button
+            type="button"
+            disabled={disabled || !selection.size}
+            onClick={() => setSelection(new Map())}
+          >
+            {t('Clear')}
+          </button>
+        </div>
+        {[...groups].map(([file, indices]) => {
+          const single = indices.filter((i) => scan.sites[i].options.length === 1);
+          return (
+            <fieldset key={file} disabled={disabled}>
+              <legend>
+                <label>
+                  <input
+                    type="checkbox"
+                    disabled={!single.length}
+                    checked={!!single.length && single.every((i) => selection.has(i))}
+                    onChange={(e) => select(single, e.target.checked ? 0 : -1)}
+                  />
+                  {file} · {indices.filter((i) => selection.has(i)).length}/{indices.length}
+                </label>
+              </legend>
+              {single.length !== indices.length && (
+                <p>{t('Choose individually · {0}', indices.length - single.length)}</p>
+              )}
+              {indices.map((i) => {
+                const site = scan.sites[i];
+                return (
+                  <div key={i}>
+                    <label>
+                      <span>
+                        {site.line} · {site.selector} · {site.property}: {site.before}
+                      </span>
+                      <select
+                        value={selection.get(i) ?? -1}
+                        onChange={(e) => select([i], Number(e.target.value))}
+                      >
+                        <option value={-1}>{t('Keep original')}</option>
+                        {site.options.map((name, j) => (
+                          <option value={j} key={name}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {site.options.length > 1 && (
+                      <CompareTargets rows={site.options.map((name) => targets.get(name)!)} />
+                    )}
+                  </div>
+                );
+              })}
+            </fieldset>
+          );
+        })}
+      </details>
       {error && <p role="alert">{detailError(error)}</p>}
-      {review && (
+      {ready && !current && !error && <p role="status">{t('Preparing the diff…')}</p>}
+      {current && (
         <>
-          <h3>{t('Projected token coverage')}</h3>
-          <CoverageBar label={t('Before')} data={review.coverage.before} />
-          <CoverageBar label={t('After')} data={review.coverage.after} />
-          <SourceDiff files={review.files} />
-          {review.patch.replacements.some((r) => r.contextual) ? (
+          {!chosen && (
+            <>
+              <h3>{t('Projected token coverage')}</h3>
+              <CoverageBar label={t('Before')} data={current.coverage.before} />
+              <CoverageBar label={t('After')} data={current.coverage.after} />
+            </>
+          )}
+          <SourceDiff files={current.files} />
+          {current.patch.replacements.some((r) => r.contextual) ? (
             <p>{t('Review nested or conditional styles in the source diff.')}</p>
-          ) : review.patch.replacements.every((r) => /\.css$/i.test(r.file)) ? (
+          ) : current.patch.replacements.every((r) => /\.css$/i.test(r.file)) ? (
             <CssComparison
-              migration={review.patch}
+              key={current.review}
+              migration={current.patch}
               revision={0}
               path={context.path}
               previewUrl={context.editor.previewUrl}
               previewSuffix={context.editor.getSnapshot().previewSuffix ?? ''}
-              verify={async (signal) => (await post(config, body, signal)).review === review.review}
+              verify={async (signal) =>
+                (await post(config, body, signal)).review === current.review
+              }
             />
           ) : (
             <p>{t('CSS comparison requires CSS-only changes.')}</p>
@@ -264,8 +350,9 @@ function LiteralMigration({
         <p>{t('Replace {0} declarations · Undo as one change', selection.size)}</p>
         <Button
           size="sm"
-          label={t(review ? 'Apply changes' : 'Review changes')}
-          isDisabled={disabled || !selection.size}
+          variant="primary"
+          label={t('Apply changes')}
+          isDisabled={disabled || !current}
           onClick={() => void submit()}
         />
       </div>

@@ -43,6 +43,9 @@ const srgb = converter('rgb');
 const json = (value: unknown) => JSON.stringify(value, null, 2);
 const file = (name: string, content: string): TokenFile => ({ name, content: content + '\n' });
 
+/** Values that a CSS custom property can hold as they are. */
+export const scalar =
+  /^(?:#[\da-f]{3,8}|(?:rgb|oklch)\([\d.e+% /-]+\)|[\d.]+(?:px|rem|em|%|vh|vw|ch)?|--[\w-]+|\$[\w-]+)$/i;
 export function expand(plan: TokenPlan, tokens: DraftToken[]) {
   validateTokenDraft(plan, tokens);
   if (!tokens.length) throw new Error('Save a non-empty token draft first.');
@@ -66,12 +69,7 @@ export function expand(plan: TokenPlan, tokens: DraftToken[]) {
         const value = suffix ? entry.value.split(' / ')[index] : entry.value;
         if (!value || value === '–') continue;
         // A caller can supply a plan manually. Accept only scalar CSS syntax.
-        if (
-          !/^(?:#[\da-f]{3,8}|(?:rgb|oklch)\([\d.e+% /-]+\)|[\d.]+(?:px|rem|em|%|vh|vw|ch)?|--[\w-]+|\$[\w-]+)$/i.test(
-            value,
-          )
-        )
-          throw new Error('Invalid scale value: ' + name);
+        if (!scalar.test(value)) throw new Error('Invalid scale value: ' + name);
         const ref =
           token.level === 'primitive'
             ? undefined

@@ -24,6 +24,9 @@ When the Tenaoshi MCP tools are available, choose the workflow that matches the 
 - For “Why do these buttons look different?” ask the user to select 2–20 layers. Pass `preview.revision` to `compare_selected_styles`. Map each row's values to `selectedIds` in order. Explain measured differences separately from suspected causes. An empty result covers only the reported properties. Refresh context on a stale revision.
 - For a submitted batch, use the supplied ID with `begin_annotation_batch`. Use `get_annotation_batch` for inspection only. Propose changes through `report_annotation_results` and leave application to the user's diff review. Never start a queued job just because it appears in context.
 
+- For design system work call `review_token_candidates` and read every page with the same revision. Inspect the example locations before judging. Suggest a decision for candidates whose action is `decide`, better names and near values that look unintentional through `propose_token_choices`. The user accepts each one in **Design system → Discover**. For semantic roles or a complete draft use `analyze_design_tokens`, then `propose_design_tokens`. The user reviews it in **Organize**. Neither tool changes source files.
+- Combined values such as `padding: 12px 14px` stay outside the editor's migration. Edit them in source only when the user asks. Match each part to a saved token or variable with the same value and purpose, keep the original value as the `var()` fallback and show the list before editing.
+
 For direct source edits requested outside the annotation workflow, use the guidance below.
 
 ## Find the element

@@ -43,7 +43,11 @@ import {
   summarizeTokens,
   auditTokens,
   auditRules,
-  discoverTokens,
+  triageTokens,
+  variableTokens,
+  type TriageAdvice,
+  type TriageChoice,
+  type TriagedCandidate,
   analyzeTokens,
   organizeTokens,
   exportTokens,
@@ -141,6 +145,9 @@ interface WorkspaceAnnotations {
   tokenPolicy?: TokenPolicy;
   tokenBrands?: BrandSet;
   tokenProposal?: DraftToken[];
+  tokenTriage?: Record<string, TriageChoice>;
+  tokenAdvice?: TriageAdvice[];
+  tokenAdviceAt?: number;
   version: 1;
   annotations: Annotation[];
   batches: BatchRecord[];
@@ -1009,33 +1016,43 @@ export class AnnotationStore {
     return { applied: true };
   }
 
-  private migrationSnapshot(revision: string) {
+  private migrationSnapshot(revision: string, variables?: string[]) {
     const sources: { file: string; css: string }[] = [];
     const current = this.organizeTokens(sources);
-    if (current.revision !== revision) throw new Error('Token plan changed. Reopen Organize.');
-    const snapshot = contentDigest(JSON.stringify([revision, sources]));
+    if (current.revision !== revision)
+      throw new Error(
+        variables ? 'Source changed. Reopen Discover.' : 'Token plan changed. Reopen Organize.',
+      );
+    const drafted = new Set(current.draft.map((row) => row.name));
+    const added = variables?.filter((name) => !drafted.has(name)) ?? [];
+    const tokens = [...current.draft, ...variableTokens(current.plan, added)];
+    const snapshot = contentDigest(JSON.stringify([revision, sources, variables]));
     return {
       snapshot,
       sources,
-      rules: auditRules(current.plan, current.draft),
-      ...planTokenMigration(sources, current.plan, current.draft),
+      rules: auditRules(current.plan, tokens),
+      ...planTokenMigration(sources, current.plan, tokens),
     };
   }
 
-  scanTokenMigration(revision: string) {
-    const { snapshot, sites, destinations, excluded, targets } = this.migrationSnapshot(revision);
-    return { snapshot, sites, destinations, excluded, targets };
+  scanTokenMigration(revision: string, variables?: string[]) {
+    const { snapshot, sites, home, destinations, excluded, targets } = this.migrationSnapshot(
+      revision,
+      variables,
+    );
+    return { snapshot, sites, home, destinations, excluded, targets };
   }
 
   async migrateDraft(input: {
     revision: string;
     snapshot: string;
+    variables?: string[];
     choices: [number, number][];
     destination: string;
     review?: string;
   }) {
     const prepare = () => {
-      const current = this.migrationSnapshot(input.revision);
+      const current = this.migrationSnapshot(input.revision, input.variables);
       if (current.snapshot !== input.snapshot) throw new Error('Source changed. Reopen Migrate.');
       const { changes, patch } = current.preview(input.choices, input.destination);
       const replacements = changes.map(({ file, before, content }) => ({
@@ -1307,14 +1324,106 @@ export class AnnotationStore {
   }
 
   discoverTokens() {
-    const status = { skipped: 0, limited: false };
-    const result = discoverTokens(projectCss(this.paths, status, 'discovery'), {
+    const sources: { file: string; css: string }[] = [];
+    const { plan, draft, revision } = this.organizeTokens(sources);
+    const state = this.load();
+    const { candidates, limited } = triageTokens(sources, {
       maxOccurrences: 2000,
+      plan,
+      draft,
+      choices: state.tokenTriage,
     });
+    const items = new Map(candidates.map((item) => [item.key, item]));
     return {
-      candidates: result.candidates,
-      skipped: status.skipped + result.skipped,
-      limited: status.limited || result.limited,
+      candidates,
+      limited,
+      skipped: plan.skipped,
+      plan,
+      tokens: draft,
+      revision,
+      proposal: !!state.tokenProposal,
+      adviceAt: state.tokenAdviceAt ?? null,
+      // Drop suggestions that a source edit or a draft has already settled.
+      advice: (state.tokenAdvice ?? []).filter(({ key, action }) => {
+        const item = items.get(key);
+        return !!item && !item.drafted && item.actions.includes(action);
+      }),
+    };
+  }
+
+  /** Keep manual choices until they match the recommendation again. */
+  saveTriage(choices: (TriageChoice & { key: string })[]) {
+    const { candidates } = this.discoverTokens();
+    const items = this.triageItems(candidates, choices);
+    this.change((state) => {
+      state.tokenTriage = this.mergeTriage(state.tokenTriage, choices, items);
+      const changed = new Set(choices.map(({ key }) => key));
+      state.tokenAdvice = state.tokenAdvice?.filter(({ key }) => !changed.has(key));
+    });
+    return this.discoverTokens();
+  }
+
+  private triageItems(candidates: TriagedCandidate[], choices: (TriageChoice & { key: string })[]) {
+    const items = new Map(candidates.map((item) => [item.key, item]));
+    for (const { key, action } of choices)
+      if (!items.get(key)?.actions.includes(action))
+        throw new Error('Source changed. Reopen Discover.');
+    return items;
+  }
+
+  private mergeTriage(
+    saved: Record<string, TriageChoice> | undefined,
+    choices: (TriageChoice & { key: string })[],
+    items: Map<string, TriagedCandidate>,
+  ) {
+    const next = new Map(Object.entries(saved ?? {}));
+    for (const { key, action, name } of choices) {
+      if (action === items.get(key)!.recommended && !name) next.delete(key);
+      else next.set(key, { action, ...(name ? { name } : {}) });
+    }
+    return Object.fromEntries(next);
+  }
+
+  proposeTriage(revision: string, advice: TriageAdvice[]) {
+    const current = this.discoverTokens();
+    if (current.revision !== revision)
+      throw new Error('Source or draft changed. Call review_token_candidates again.');
+    if (new Set(advice.map(({ key }) => key)).size !== advice.length)
+      throw new Error('Suggest one action per candidate.');
+    const items = new Map(current.candidates.map((item) => [item.key, item]));
+    for (const { key, action } of advice) {
+      const item = items.get(key);
+      if (!item) throw new Error('Unknown candidate: ' + key);
+      if (item.drafted) throw new Error('Already in the draft: ' + key);
+      if (!item.actions.includes(action))
+        throw new Error('Unavailable action for ' + key + '. Use: ' + item.actions.join(', '));
+    }
+    this.change((state) => {
+      state.tokenAdvice = advice;
+      state.tokenAdviceAt = Date.now();
+    });
+    return advice.length;
+  }
+
+  resolveAdvice(keys: string[], adopt: boolean) {
+    const { advice } = this.discoverTokens();
+    const selected = new Set(keys);
+    const chosen = advice.filter(({ key }) => selected.has(key));
+    if (adopt)
+      return this.saveTriage(chosen.map(({ key, action, name }) => ({ key, action, name })));
+    this.change((state) => {
+      state.tokenAdvice = state.tokenAdvice?.filter(({ key }) => !selected.has(key));
+    });
+    return this.discoverTokens();
+  }
+
+  /** Counts for a waiting editor. Reading them must not scan the project. */
+  agentResults() {
+    const { tokenAdvice, tokenAdviceAt, tokenProposal } = this.load();
+    return {
+      advice: tokenAdvice?.length ?? 0,
+      adviceAt: tokenAdviceAt ?? null,
+      proposal: !!tokenProposal,
     };
   }
 

@@ -6,16 +6,32 @@ import {
   type AuditFilter,
 } from './token-dashboard.js';
 import { TokenAuditPanel } from './token-audit.js';
-import { TokenMigration } from './token-migration.js';
+import { LiteralMigration, TokenMigration } from './token-migration.js';
 import { TokenExport } from './token-export.js';
 import { TokenOrganizer, type Organizer } from './token-organizer.js';
-import type { BrandSet, TokenPolicy, DraftToken } from '@tenaoshi/design-system';
+import {
+  addTriagedTokens,
+  type BrandSet,
+  type TokenPolicy,
+  type DraftToken,
+  type TriageAction,
+} from '@tenaoshi/design-system';
 import { AnalysisPanel } from './token-analysis.js';
 import type { TokenAnalysis } from '@tenaoshi/design-system';
-import { DiscoveryList, type Discovery } from './token-discovery.js';
+import { DiscoveryList, type Discovery, type TokenSelection } from './token-discovery.js';
+import type { TokenPick } from './token-picks.js';
+import { AgentBar, useAgentActivity, type AgentTask } from './agent-link.js';
 import { PageImpact, type ImpactContext } from './page-impact.js';
 import { useMessages, detailError } from './language.js';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { WorkspaceNav, type WorkspacePage } from './token-workspace.js';
 import { ComponentExplorer } from './component-explorer.js';
@@ -487,6 +503,7 @@ function useTokenReview(config: EditorConfig, disabled: boolean) {
       dialog.current?.querySelector<HTMLSelectElement>('.token-export select')?.focus();
     }
   }, [draftView]);
+  const [shown, setShown] = useState(false);
   const [setup, setSetup] = useState(false);
   const [organizer, setOrganizer] = useState<Organizer>();
   const [rows, setRows] = useState<DraftToken[]>([]);
@@ -502,6 +519,7 @@ function useTokenReview(config: EditorConfig, disabled: boolean) {
     (!dirty || window.confirm(t('Discard unsaved token changes?')));
   const [analysis, setAnalysis] = useState<TokenAnalysis>();
   const [discovery, setDiscovery] = useState<Discovery>();
+  const [picked, setPicked] = useState<{ variables?: string[]; chosen: TokenPick[] }>();
   const [duplicates, setDuplicates] = useState<Duplicates>();
 
   const [token, setToken] = useState<Token>();
@@ -573,6 +591,14 @@ function useTokenReview(config: EditorConfig, disabled: boolean) {
         showList();
         setDashboard(result);
         if (destination === 'components' || destination === 'history') setSection(destination);
+        else if (destination === 'discover')
+          setDiscovery(await post({ action: 'discover-tokens' }));
+        else if (destination === 'organize') {
+          setOrganizer(result.organizer);
+          setRows(result.organizer.draft);
+          setPolicy(result.organizer.policy);
+          setBrands(result.organizer.brands);
+        }
       } else if (mode === 'organize') {
         clearPage();
         setOrganizer(result);
@@ -609,6 +635,79 @@ function useTokenReview(config: EditorConfig, disabled: boolean) {
     }
   }
 
+  async function post(body: object) {
+    const response = await fetch(config.annotationsUrl!, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + config.token, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Could not load tokens.');
+    return result;
+  }
+  async function updateDiscovery(update: () => Promise<Discovery>) {
+    if (pending || disabled) return;
+    setPending(true);
+    setError('');
+    try {
+      setDiscovery(await update());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load tokens.');
+    } finally {
+      setPending(false);
+    }
+  }
+  function chooseActions(keys: string[], action: TriageAction) {
+    const choices = keys.map((key) => ({ key, action }));
+    void updateDiscovery(() => post({ action: 'save-triage', choices }));
+  }
+  function resolveAdvice(keys: string[], adopt: boolean) {
+    void updateDiscovery(() => post({ action: 'resolve-advice', keys, adopt }));
+  }
+  function refreshDiscovery() {
+    void updateDiscovery(() => post({ action: 'discover-tokens' }));
+  }
+  /** Save the picked tokens and carry the same picks over to the source review. */
+  function saveSelection({ additions, reused }: TokenSelection, review: boolean) {
+    const variables = reused.length ? reused.map(({ name }) => name) : undefined;
+    void updateDiscovery(async () => {
+      if (additions.length) {
+        const current: Organizer = await post({ action: 'organize-tokens' });
+        // Saving a draft would discard a proposal that nobody has reviewed.
+        if (current.proposal) throw new Error('Review the token proposal in Organize first.');
+        const draft = addTriagedTokens(current.plan, current.draft, additions);
+        const { revision } = await post({
+          action: 'save-token-draft',
+          revision: current.revision,
+          tokens: draft,
+          brands: current.brands,
+          policy: current.policy,
+        });
+        if (dashboard) setDashboard({ ...dashboard, organizer: { ...current, draft, revision } });
+        const next = await post({ action: 'discover-tokens' });
+        if (review) {
+          const names = new Map(
+            draft.flatMap((row) => (row.level === 'primitive' ? [[row.light, row.name]] : [])),
+          );
+          setPicked({
+            variables,
+            chosen: [
+              ...reused,
+              ...additions.flatMap(({ key, target }): TokenPick[] => {
+                const name = names.get(target?.key ?? key);
+                return name ? [{ key, name }] : [];
+              }),
+            ],
+          });
+        }
+        return next;
+      }
+      const next = await post({ action: 'discover-tokens' });
+      if (review && variables) setPicked({ variables, chosen: reused });
+      return next;
+    });
+  }
+
   function showList() {
     setDashboard(undefined);
     clearPage();
@@ -624,6 +723,7 @@ function useTokenReview(config: EditorConfig, disabled: boolean) {
     setBrands(null);
     setAnalysis(undefined);
     setDiscovery(undefined);
+    setPicked(undefined);
     setDuplicates(undefined);
     setToken(undefined);
     setMigrating(false);
@@ -713,13 +813,25 @@ function useTokenReview(config: EditorConfig, disabled: boolean) {
     canLeave,
     analysis,
     discovery,
+    picked,
+    setPicked,
+    chooseActions,
+    resolveAdvice,
+    saveSelection,
+    refreshDiscovery,
     editing: !!token || migrating || !!duplicates,
     canReview: !!target && (!!duplicates || !!value.trim()),
-    open(workspace = false) {
+    open(workspace = false, page?: WorkspacePage) {
       showList();
       setScan(undefined);
       dialog.current?.showModal();
-      void request(workspace ? 'dashboard' : 'scan');
+      setShown(true);
+      void request(workspace ? 'dashboard' : 'scan', page);
+    },
+    shown,
+    closed() {
+      setShown(false);
+      showList();
     },
     findDuplicates() {
       reset();
@@ -735,12 +847,87 @@ function useTokenReview(config: EditorConfig, disabled: boolean) {
   };
 }
 
+export type DesignTokensHandle = { open: (page: WorkspacePage) => void };
+
+function agentTask(page: WorkspacePage, scanned: boolean): AgentTask | undefined {
+  if (!scanned || page === 'history' || page === 'Export') return;
+  return page === 'analyze' ? 'discover' : page;
+}
+
+/** Ask for help with the current page, and bring results in as soon as they arrive. */
+function TokenAgent({
+  review,
+  config,
+  page,
+  disabled,
+  connect,
+}: {
+  review: TokenReview;
+  config: EditorConfig;
+  page: WorkspacePage;
+  disabled: boolean;
+  connect: () => void;
+}) {
+  const t = useMessages();
+  const { discovery, organizer, dirty, pending } = review;
+  const task = agentTask(page, !!(discovery || organizer || review.analysis || review.dashboard));
+  const activity = useAgentActivity(config, review.shown && !!task);
+  const stale =
+    !!discovery &&
+    !!activity &&
+    (activity.adviceAt !== discovery.adviceAt || activity.proposal !== discovery.proposal);
+  const { refreshDiscovery } = review;
+  const refresh = useRef(refreshDiscovery);
+  useEffect(() => {
+    refresh.current = refreshDiscovery;
+  });
+  const adviceAt = activity?.adviceAt;
+  const proposal = activity?.proposal;
+  useEffect(() => {
+    // One attempt per arrival. A failed scan must not turn into a loop.
+    if (stale && !pending) refresh.current();
+    // oxlint-disable-next-line react/exhaustive-deps -- Scan results must not retrigger this.
+  }, [adviceAt, proposal, pending]);
+  // The list shows its own suggestions, so a second bar would repeat them.
+  if (!task || review.picked || discovery?.advice.length) return null;
+  const load = () => {
+    if (review.canLeave()) void review.request('organize', 'organize');
+  };
+  const arrived =
+    activity?.proposal && (discovery || (organizer && !organizer.proposal) || review.overview)
+      ? { text: t('AI proposed a token draft'), label: t('Review in Organize'), open: load }
+      : activity?.advice && !discovery
+        ? {
+            text: t('AI suggested {0} token choices', activity.advice),
+            label: t('Review in Discover'),
+            open: () => {
+              if (review.canLeave()) void review.request('discover');
+            },
+          }
+        : undefined;
+  return (
+    <AgentBar
+      key={task}
+      task={task}
+      activity={activity}
+      arrived={arrived}
+      disabled={disabled || pending || (dirty && !!arrived && !organizer)}
+      setup={connect}
+    />
+  );
+}
+
 export function DesignTokens({
+  ref,
+  connect,
   impactContext,
   config,
   disabled,
   allow,
 }: {
+  ref?: Ref<DesignTokensHandle>;
+  /** Open the steps that connect a coding agent. */
+  connect: () => void;
   impactContext: ImpactContext;
   allow: (id: string) => void;
   config: EditorConfig;
@@ -750,6 +937,13 @@ export function DesignTokens({
 
   const [query, setQuery] = useState('');
   const review = useTokenReview(config, disabled);
+  useImperativeHandle(ref, () => ({
+    open(target) {
+      if (disabled) return;
+      setQuery('');
+      review.open(true, target);
+    },
+  }));
   const {
     dialog,
     scan,
@@ -794,7 +988,7 @@ export function DesignTokens({
       />
       <dialog
         className={'staged-dialog token-dialog' + (review.dashboard ? ' token-workspace' : '')}
-        onClose={review.showList}
+        onClose={review.closed}
         ref={dialog}
         aria-label={t('Design tokens')}
         onCancel={(e) => {
@@ -815,6 +1009,13 @@ export function DesignTokens({
             />
           )}
           <div className="staged-review" aria-busy={pending} key={page}>
+            <TokenAgent
+              review={review}
+              config={config}
+              page={page}
+              disabled={disabled}
+              connect={connect}
+            />
             {review.dashboard && review.section && (
               <fieldset className="token-dashboard" disabled={pending || disabled}>
                 {review.section === 'components' ? (
@@ -950,7 +1151,39 @@ export function DesignTokens({
             {review.discovery && (
               <>
                 <ScanNotice scan={review.discovery} />
-                <DiscoveryList candidates={review.discovery.candidates} />
+                {review.picked && (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      label={t('Back to candidates')}
+                      isDisabled={pending}
+                      onClick={() => review.setPicked(undefined)}
+                    />
+                    <LiteralMigration
+                      config={config}
+                      revision={review.discovery.revision}
+                      variables={review.picked.variables}
+                      chosen={review.picked.chosen}
+                      context={impactContext}
+                      disabled={disabled || pending}
+                      pending={review.setPending}
+                      done={() => dialog.current?.close()}
+                    />
+                  </>
+                )}
+                {/* Stay mounted so that edited names and selections survive a review. */}
+                <div hidden={!!review.picked}>
+                  <DiscoveryList
+                    discovery={review.discovery}
+                    disabled={disabled || pending}
+                    choose={review.chooseActions}
+                    resolve={review.resolveAdvice}
+                    save={(selection) => review.saveSelection(selection, false)}
+                    proceed={(selection) => review.saveSelection(selection, true)}
+                    open={(target) => void review.request('organize', target)}
+                  />
+                </div>
               </>
             )}
             {scan &&
@@ -1040,7 +1273,7 @@ function TokenHeader({ review }: { review: TokenReview }) {
                 : review.analysis
                   ? t('Project styles · read-only')
                   : review.discovery
-                    ? t('Repeated values and matches with existing definitions')
+                    ? t('Repeated values sorted by what to do next')
                     : duplicates
                       ? t('Only adjacent identical declarations can be removed.')
                       : token

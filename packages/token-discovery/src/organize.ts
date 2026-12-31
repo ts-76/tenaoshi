@@ -31,7 +31,7 @@ export type TokenPlan = {
   limited: boolean;
 };
 
-function namedScale(name: string): ScaleKind | undefined {
+export function namedScale(name: string): ScaleKind | undefined {
   const key = name.replace(/^(--|\$)/, '');
   if (/^(space|spacing|gap|padding)(-|$)/i.test(key)) return 'spacing';
   if (/^(radius|rounded|border-radius)(-|$)/i.test(key)) return 'radius';

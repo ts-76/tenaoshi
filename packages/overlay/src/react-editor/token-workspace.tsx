@@ -39,6 +39,8 @@ export function WorkspaceNav({
   select: (page: WorkspacePage) => void;
 }) {
   const t = useMessages();
+  const locked = !count || dirty;
+  const reason = t('Save a draft to use Audit, Migrate and Export.');
   return (
     <nav className="workspace-nav" aria-label={t('Design system')}>
       <strong>{t('Design system')}</strong>
@@ -50,7 +52,8 @@ export function WorkspaceNav({
             key={id}
             aria-label={t('Workspace') + ' · ' + t(label)}
             aria-current={current === id ? 'page' : undefined}
-            disabled={disabled || (requiresDraft && (!count || dirty))}
+            disabled={disabled || (requiresDraft && locked)}
+            title={requiresDraft && locked ? reason : undefined}
             onClick={() => {
               if (current !== id) select(id);
             }}
@@ -66,6 +69,7 @@ export function WorkspaceNav({
           </button>
         );
       })}
+      {locked && <p>{reason}</p>}
     </nav>
   );
 }

@@ -18,6 +18,7 @@ import { createSourceMapping } from '../source-mapping.js';
 
 const commands = [
   ['review', 'Command', 'Review staged changes'],
+  ['ai', 'Command', 'Work with AI'],
   ['undo', 'Command', 'Undo'],
   ['redo', 'Command', 'Redo'],
   ['frame', 'Command', 'Insert frame'],

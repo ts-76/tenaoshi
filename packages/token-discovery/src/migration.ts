@@ -6,6 +6,8 @@ import { categoryOf, values } from './values.js';
 import type { CssSource, DraftToken, TokenPlan } from './index.js';
 
 export type MigrationSite = {
+  /** Scale key of the literal, such as `spacing:12px`. */
+  key: string;
   file: string;
   line: number;
   selector: string;
@@ -17,9 +19,19 @@ export type MigrationSite = {
   contextual?: true;
 };
 export type MigrationPatch = {
-  replacements: (Omit<MigrationSite, 'options'> & { after: string })[];
+  replacements: (Omit<MigrationSite, 'key' | 'options'> & { after: string })[];
   definitions?: { file: string; rules: string[] };
 };
+
+/** Whether a literal can become `var(name, literal)`. Arbitrary utilities allow fewer names. */
+export function fitsReference(name: string, { property, before }: Use) {
+  if (('var(' + name + ', ' + before + ')').length > 128) return false;
+  // Tailwind reads underscores as spaces.
+  return (
+    !property.includes('[') || (!name.includes('_') && property.length + name.length + 7 <= 128)
+  );
+}
+export type Use = Pick<MigrationSite, 'property' | 'before'>;
 
 const light = ':root, [data-theme="light"]';
 const dark = '[data-theme="dark"]';
@@ -128,13 +140,13 @@ export function planTokenMigration(sources: CssSource[], plan: TokenPlan, tokens
   const sites: MigrationSite[] = [];
   type Span = { start: number; end: number; kind: 'css' | 'style' | 'utility' };
   const spans: Span[] = [];
-  function optionsFor(property: string, raw: string) {
+  function optionsFor(property: string, raw: string, utility?: string) {
     const category = categoryOf(property);
     if (!category || (category !== 'color' && /\s/.test(raw))) return;
-    const [value] = values(category, raw);
-    return candidates
-      .get(category + ':' + value)
-      ?.filter((name) => ('var(' + name + ', ' + raw + ')').length <= 128);
+    const key = category + ':' + values(category, raw)[0];
+    const use = { property: utility ?? property, before: raw };
+    const options = candidates.get(key)?.filter((name) => fitsReference(name, use));
+    return options?.length ? { key, options } : undefined;
   }
   for (const [file, source] of originals) {
     if (/\.scss$/i.test(file) && !/\.module\.scss$/i.test(file))
@@ -142,7 +154,6 @@ export function planTokenMigration(sources: CssSource[], plan: TokenPlan, tokens
     if (!/\.[jt]sx$/i.test(file)) continue;
     scanJsx(file, source, (site, raw, utility, _, span) => {
       if (!span || utility || raw.length > 128) return;
-      let options = optionsFor(site.property, raw);
       if (span.kind === 'utility') {
         // Preserve variants. Limit this to unambiguous, single-value arbitrary utilities.
         if (
@@ -151,19 +162,21 @@ export function planTokenMigration(sources: CssSource[], plan: TokenPlan, tokens
           )
         )
           return;
-        options = options?.filter(
-          (name) => !name.includes('_') && site.value.length + name.length + 7 <= 128,
-        );
       }
-      if (!options?.length) return;
+      const match = optionsFor(
+        site.property,
+        raw,
+        span.kind === 'utility' ? site.value : undefined,
+      );
+      if (!match) return;
       sites.push({
+        ...match,
         file,
         line: site.line,
         selector: site.selector,
         property: span.kind === 'utility' ? site.value : site.property,
         before: raw,
         important: false,
-        options,
       });
       spans.push(span);
     });
@@ -240,8 +253,8 @@ export function planTokenMigration(sources: CssSource[], plan: TokenPlan, tokens
         excluded.dynamic++;
         return;
       }
-      const options = optionsFor(prop, decl.value);
-      if (!options?.length) {
+      const match = optionsFor(prop, decl.value);
+      if (!match) {
         excluded.unmatched++;
         return;
       }
@@ -249,13 +262,13 @@ export function planTokenMigration(sources: CssSource[], plan: TokenPlan, tokens
         path.length > 1 ||
         parent.nodes!.some((node) => node.type !== 'decl' && node.type !== 'comment');
       sites.push({
+        ...match,
         file,
         line: decl.source!.start!.line,
         selector: path.reverse().join(' > '),
         property: prop,
         before: decl.value,
         important: !!decl.important,
-        options,
         ...(contextual ? { contextual: true } : {}),
       });
       spans.push({ start, end, kind: 'css' });
@@ -263,6 +276,13 @@ export function planTokenMigration(sources: CssSource[], plan: TokenPlan, tokens
   }
 
   const destinations = [...sheets.keys()].filter((file) => /\.css$/i.test(file));
+  // New variables belong next to the ones that the project already defines globally.
+  const globals = new Map<string, number>();
+  for (const list of definitions.values())
+    for (const { file, selector } of list)
+      if (selector === ':root' || selector === light)
+        globals.set(file, (globals.get(file) ?? 0) + 1);
+  const home = [...globals].sort((a, b) => b[1] - a[1])[0]?.[0];
   function preview(choices: [number, number][], destination: string) {
     const selected = new Set<number>();
     const needed = new Set<string>();
@@ -286,7 +306,7 @@ export function planTokenMigration(sources: CssSource[], plan: TokenPlan, tokens
       include(name);
       const after = 'var(' + name + ', ' + site.before + ')';
       if (after.length > 128) throw new Error('Token reference is too long.');
-      const { options: _, ...target } = site;
+      const { key: _key, options: _options, ...target } = site;
       patch.replacements.push({ ...target, after });
       const span = spans[index];
       const text =
@@ -332,6 +352,7 @@ export function planTokenMigration(sources: CssSource[], plan: TokenPlan, tokens
   }
   return {
     sites,
+    home,
     destinations,
     targets: rows.filter((row) => usable(row.name)),
     excluded,

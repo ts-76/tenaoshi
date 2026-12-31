@@ -38,6 +38,14 @@ export function registerEditorPrompts(server: McpServer) {
           'For 2–20 selected layers call compare_selected_styles with preview.revision. Otherwise ask me to adjust the selection. Map differences to selectedIds in order and report only measured properties. Do not edit files.',
       ),
   );
+  server.registerPrompt(
+    'organize_design_system',
+    { description: 'Suggest token names and decisions for the project styles.' },
+    () =>
+      request(
+        'Call review_token_candidates and read every page with the same revision. Inspect the example source locations. Suggest a decision for every candidate whose action is decide, point out near values that look unintentional, and improve names that do not describe the purpose. Submit concise reasons with propose_token_choices so that I can adopt them in Discover. Do not edit files.',
+      ),
+  );
   const argsSchema = z.strictObject({ batchId: z.uuid().describe('Submitted Tenaoshi batch ID') });
   server.registerPrompt(
     'fix_annotations',

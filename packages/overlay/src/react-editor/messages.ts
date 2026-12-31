@@ -1341,10 +1341,6 @@ export const japanese: Readonly<Record<string, string>> = {
   'Corner radius': '角丸',
   'Font weight': '文字の太さ',
   'No token candidates found.': 'トークン候補がありません。',
-  'Candidate type': '候補の種類',
-  'All candidates': 'すべての候補',
-  'Matching variables': '既存変数と一致',
-  'Repeated literals': '繰り返し使われる固定値',
   'Same value · check scope': '同じ値の定義（適用範囲を要確認）',
   'Theme definitions': 'テーマの定義',
   'Source locations': '使用箇所',
@@ -1353,8 +1349,139 @@ export const japanese: Readonly<Record<string, string>> = {
   'Value, variable, selector or file': '値・変数・セレクター・ファイル名',
   'No matching candidates.': '一致する候補がありません。',
   '{0} occurrences': '{0}件',
-  'Repeated values and matches with existing definitions':
-    '繰り返し使われる値と既存の定義に一致する値',
+  'Repeated values sorted by what to do next': '繰り返し使われる値を、次の対応ごとに分けています',
+  'Use an existing variable': '既存の変数に置き換える',
+  'A variable already holds the same value.': '同じ値の変数がすでにあります。',
+  'Create a token': '新しくトークンにする',
+  'Used in several places without a matching variable. Check the names before adding.':
+    '複数の場所で使われ、対応する変数がありません。名前を確認して追加してください。',
+  'Align with a nearby value': '近い値にそろえる',
+  'Slightly different from another value. Select those without an intentional difference.':
+    '別の値とわずかに違います。意図した差でないものを選んでください。',
+  'Decide whether to keep': '残すか決める',
+  'The source alone does not show whether to keep these values.':
+    'ソースだけでは、残すべき値か判断できません。',
+  'No action needed': '対応しない',
+  'A token would add little for these values.': 'トークンにする利点が少ない値です。',
+  'Changed by you': '手動で変更',
+  '{0} of {1} uses are selected. Others serve another purpose or need manual editing.':
+    '{1}か所中{0}か所を選択します。残りは用途が違うか、手での編集が必要です。',
+  'Combined values such as “{0}” need manual editing. Variable: {1}':
+    '「{0}」のように組み合わせた指定は、手で編集してください。変数: {1}',
+  '{0} has the same value but may serve another purpose.':
+    '{0} と同じ値ですが、用途が違う可能性があります。',
+  '{0} has the same value but cannot be applied automatically.':
+    '{0} と同じ値ですが、自動では置き換えられません。',
+  'Close to sizes already in use: {0}': '近い段階の値: {0}',
+  'The size depends on where it is used.': '使う場所によって大きさが変わる単位です。',
+  'Already managed by Tailwind.': 'Tailwind で管理されています。',
+  'Only removes a value.': '値がないことを示す指定です。',
+  'Draws a circle or pill.': '円や丸い形を描くための指定です。',
+  'Used by one selector only.': '1つのセレクターだけで使われています。',
+  'Only the number matches {0}.': '{0} と数値が同じだけです。',
+  'No use can be replaced automatically. Save the draft and edit the source yourself.':
+    '自動で置き換えられる箇所がありません。下書きに保存し、ソースは手で編集してください。',
+  'These values need manual editing. Save them as a draft to use the tokens.':
+    '手での編集が必要な値です。トークンにするには、下書きだけ保存してください。',
+  'Use variable': '変数に置き換える',
+  'Create token': 'トークンにする',
+  'Align to {0}': '{0} にそろえる',
+  'Decide later': 'あとで決める',
+  'No action': '対応しない',
+  'Next step': '対応',
+  '{0} uses': '{0}か所',
+  '{0} items': '{0}件',
+  'Review replacements': '置き換えの差分を確認',
+  'Use a new name starting with -- for each token.':
+    'トークンごとに、-- で始まるまだ使われていない名前を付けてください。',
+  'Edit in Organize': '整理で編集',
+  'Back to candidates': '候補に戻る',
+  Clear: '選択を解除',
+  'Recommended only': 'おすすめに戻す',
+  '{0} selected': '{0}件を選択中',
+  '{0} of {1} selected': '{1}件中{0}件を選択',
+  'Apply to all {0}': '{0}件にまとめて適用',
+  'Save draft only': '下書きだけ保存',
+  'Review its replacements': '置き換え箇所を確認',
+  'Replacing {0} declarations in {1} files. Original values remain as fallbacks.':
+    '{1}ファイルの{0}か所を置き換えます。元の値もフォールバックとして残ります。',
+  'Choose what to replace · {0} of {1}': '置き換える箇所を選ぶ（{1}か所中{0}か所）',
+  'Preparing the diff…': '差分を作成中…',
+  Accept: '採用',
+  Dismiss: '見送る',
+  'Accept all': 'すべて採用',
+  'Dismiss all': 'すべて見送る',
+  'AI suggested {0} choices. Accepted ones are selected below.':
+    'AIから{0}件の提案があります。採用したものは、下の一覧で選択済みになります。',
+  AI: 'AI',
+  'Ask AI': 'AIに依頼',
+  'Connect AI': 'AIを接続',
+  'Connect and ask AI': 'AIの接続と依頼',
+  'Work with AI': 'AIに任せる',
+  'Your coding agent proposes changes. You review them here before they apply.':
+    '普段のコーディングエージェントが変更を提案します。適用する前に、ここで内容を確認できます。',
+  'Waiting for your review': '確認待ち',
+  Review: '確認',
+  '{0} annotation proposals to review': '注釈への変更案・{0}件',
+  '{0} token suggestions to review': 'トークンの提案・{0}件',
+  'A token draft to review': 'トークンの下書き案',
+  Connection: '接続',
+  'Checking…': '確認中…',
+  'Connected · last used {0}': '接続を確認済み・最終利用 {0}',
+  'Ready. No agent has connected since startup.':
+    '準備できています。起動後に接続したエージェントはまだありません。',
+  'Not connected': '未接続',
+  'Coding agent': '使っているエージェント',
+  'In a terminal, create a shared token. Restart your dev server from that terminal.':
+    'ターミナルで接続用のトークンを作り、同じターミナルから開発サーバーを起動し直します。',
+  'In the project folder, register Tenaoshi. Review the change and answer y.':
+    'プロジェクトのフォルダーで Tenaoshi を登録します。変更内容を確認して y と答えます。',
+  'Start the agent from a terminal with the same token, then ask it to check.':
+    '同じトークンを設定したターミナルからエージェントを起動し、接続の確認を頼みます。',
+  'Copy request': '依頼文をコピー',
+  'What to ask': '頼めること',
+  'Change the selected layer': '選択した要素を直す',
+  'Describe the change to {0}. You review the diff before it applies.':
+    '「{0}」をどう直したいかを書きます。適用前に差分を確認できます。',
+  'Select a layer on the canvas first.': '先にキャンバスで要素を選んでください。',
+  'Describe the change': '内容を書く',
+  'Explain the audit findings': '監査の指摘を説明してもらう',
+  'Compare the selected layers': '選択した要素を比べる',
+  'Explains why layers that should match look different. Select 2–20 layers first.':
+    'そろうはずの要素が違って見える原因を調べます。先に2〜20個の要素を選んでください。',
+  'Organize the design system': 'デザインシステムを整理する',
+  'Names tokens and suggests a decision for each open value.':
+    'トークンに名前を付け、迷う値をどう扱うか提案します。',
+  'Ask AI to decide and name': '判断と名付けをAIに任せる',
+  'Reads how each value is used, then suggests decisions and names here.':
+    '使われ方を調べて、残すかどうかと名前をこの画面に提案します。',
+  'Ask AI to add semantic tokens': '用途別のトークンをAIに提案してもらう',
+  'Adds roles such as text, surface and action to the saved draft for your review.':
+    '保存した下書きに、文字・背景・操作などの用途別トークンを加える案を作ります。',
+  'Ask AI to find components to combine': 'まとめられるコンポーネントを探してもらう',
+  'Compares similar components and proposes a plan. It does not edit files.':
+    '似たコンポーネントを比べて、進め方を提案します。ファイルは変更しません。',
+  'Ask AI to explain the findings': '指摘の原因と優先順位を説明してもらう',
+  'Groups the findings by cause and suggests what to fix first.':
+    '指摘を原因ごとにまとめ、先に直すべきものを提案します。',
+  'Ask AI to replace the remaining values': '残った値の置き換えをAIに任せる',
+  'Handles combined values such as “padding: 12px 14px” that this screen cannot replace.':
+    '「padding: 12px 14px」のように、この画面で置き換えられない指定を扱います。',
+  'Nothing changes until you accept it.': '採用するまで何も変わりません。',
+  'Connect a coding agent first. Setup takes three steps.':
+    '先にコーディングエージェントを接続してください。設定は3ステップです。',
+  'The agent is working. Results appear here.': 'エージェントが作業中です。結果はここに届きます。',
+  'Copied. Paste it into your coding agent. Results appear here.':
+    'コピーしました。エージェントに貼り付けると、結果がここに届きます。',
+  'AI proposed a token draft': 'AIからトークンの下書き案が届きました',
+  'AI suggested {0} token choices': 'AIから{0}件の提案が届きました',
+  'Review in Organize': '整理で確認',
+  'Review in Discover': '候補の画面で確認',
+  'Review the token proposal in Organize first.':
+    '先に「整理」でトークンの提案を確認してください。',
+  'Source changed. Reopen Discover.': 'ソースが更新されました。候補を読み込み直してください。',
+  'Save a draft to use Audit, Migrate and Export.':
+    '監査・移行・書き出しは、下書きを保存すると使えます。',
   'Find duplicate CSS': 'CSSの重複を検索',
   'Only adjacent identical declarations can be removed.':
     '同じブロックで連続する同一の宣言だけを削除できます。',

@@ -173,6 +173,8 @@ If the preview is blank, check that the app URL works directly. If you can selec
 
 Run `pnpm exec tenaoshi install-skills` to install the bundled [editing](../skills/tenaoshi/SKILL.md), [setup](../skills/tenaoshi-setup/SKILL.md) and [component registry](../skills/tenaoshi-component-segregator/SKILL.md) skills. The installer uses `.agents/skills/` by default and also copies to `.claude/skills/` when it detects Claude Code. Use `--agent agents`, `--agent claude` or `--agent all` to choose.
 
+In the editor, **AI** in the top bar shows the connection state, setup commands for your client and requests you can copy. It lists results that wait for your review.
+
 To connect an MCP client, supply a value for `TENAOSHI_MCP_TOKEN` in the environment of the editor process. Configure the client for HTTP at the editor origin plus `/__tenaoshi/mcp`, with that value as its bearer token. Use **Copy agent prompt** in **Annotations** to queue the selected notes and copy their request.
 
 ### Read the active preview
@@ -214,6 +216,7 @@ Call `search_design_tokens` with `{"query":"#abcdef"}` to find tokens by name or
 
 Three read-only tools support design system reviews.
 
+- `review_token_candidates` lists repeated values with the recommended next step, its reason and example uses. Filter with `action`, for example `decide`. `propose_token_choices` sends an action, an optional name and a reason per `key` with the same `revision`. Accept or dismiss them in **Design system → Discover**. Source files and the saved draft stay unchanged.
 - `suggest_design_tokens` accepts `minUses` (default 2) or a `brand` such as `#365acf` for theme generation. Send the returned `revision` and `tokens` to `propose_design_tokens` for review.
 - `audit_design_system` returns coverage, health and accessibility findings.
 - `list_design_versions` lists saved versions newest first and the current brand names. Use `compare_design_versions` with two saved versions or `compare_design_brands` with two current brand names as `from` and `to`. The read-only comparisons return 25 differences per page with `offset`, count breaking changes across all pages and omit policy details. Restart brand comparisons if the revision changes.

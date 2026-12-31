@@ -345,18 +345,39 @@ async function runAcceptance() {
 
   await tokens.getByLabel('Token category').selectOption('spacing');
   const search = tokens.getByRole('searchbox');
-  await tokens.getByLabel('Candidate type').selectOption('matched');
   await search.fill('--inset');
-  await tokens.locator('summary').filter({ hasText: '12px' }).click();
+  await tokens.getByRole('button', { name: '12px · Source locations' }).click();
   await tokens.getByText(':root · --space: 12px').waitFor();
   await tokens.getByText(':root · --inset: 12px').waitFor();
   await tokens.getByText('small · padding: 12px').waitFor();
-  await tokens.getByLabel('Candidate type').selectOption('new');
   await search.fill('absent.css');
   await tokens.getByText('No matching candidates.').waitFor();
   await search.fill('small');
-  await tokens.locator('summary').filter({ hasText: '7px' }).click();
+  await tokens.getByRole('button', { name: '7px · Source locations' }).click();
   assert.equal(await tokens.getByText('small · margin: 7px').count(), 2);
+  const nextStep = tokens.getByLabel('Next step · 7px', { exact: true });
+  const recommended = await nextStep.inputValue();
+  await nextStep.selectOption(recommended === 'decide' ? 'ignore' : 'decide');
+  await tokens.getByText('Changed by you').waitFor();
+  await nextStep.selectOption(recommended);
+  await tokens.getByText('Changed by you').waitFor({ state: 'hidden' });
+  // A suggestion arrives while the list is open and changes nothing until it is accepted.
+  const triaged = await tool('review_token_candidates', {});
+  const suggested = triaged.candidates.find(
+    (item) => item.category === 'spacing' && item.value === '7px',
+  );
+  const advised = recommended === 'ignore' ? 'decide' : 'ignore';
+  await tool('propose_token_choices', {
+    revision: triaged.revision,
+    choices: [{ key: suggested.key, action: advised, reason: 'Used for one caption' }],
+  });
+  await tokens.getByText('Used for one caption').waitFor();
+  assert.equal(await nextStep.inputValue(), recommended);
+  await tokens.getByRole('button', { name: 'Accept', exact: true }).click();
+  await tokens.getByText('Used for one caption').waitFor({ state: 'hidden' });
+  assert.equal(await nextStep.inputValue(), advised);
+  await nextStep.selectOption(recommended);
+  await tokens.getByText('Changed by you').waitFor({ state: 'hidden' });
   assert.equal(await tokens.getByRole('button', { name: 'Review change' }).count(), 0);
   await tokens.getByRole('button', { name: 'All tokens' }).click();
   await tokens.getByRole('button', { name: 'Analyze' }).click();
@@ -1747,8 +1768,12 @@ async function runAcceptance() {
   await page.route('**/*', migrationFixture);
   await migrationType.selectOption('literal');
   const choices = tokens.locator('.token-migration fieldset').filter({ hasText: 'choices.css' });
-  await choices.getByRole('checkbox').check();
   const inputs = choices.locator('select');
+  // Unambiguous matches start selected. The list stays closed until someone needs it.
+  await inputs.first().waitFor({ state: 'attached' });
+  assert.equal(await inputs.first().isVisible(), false);
+  await tokens.getByText('Choose what to replace · 1 of 2').click();
+  assert.ok(await choices.getByRole('checkbox').isChecked());
   assert.equal(await inputs.first().inputValue(), '0');
   assert.equal(await inputs.last().inputValue(), '-1');
   await choices.getByText('Compare 2 targets').click();
@@ -1767,8 +1792,6 @@ async function runAcceptance() {
     'PASS: choose ambiguous migration targets individually and inspect empty scan reasons',
   );
   await migrationType.selectOption('literal');
-  await tokens.getByLabel(/tokens.css · 0/).check();
-  await tokens.getByRole('button', { name: 'Review changes', exact: true }).click();
   await tokens.getByLabel('Diff for tokens.css').waitFor();
   assert.equal(await readFile(tokensFile, 'utf8'), tokenCss);
   const coverage = async (name) =>
@@ -2858,7 +2881,9 @@ async function runAcceptance() {
   assert.ok(await page.getByRole('button', { name: 'Annotate layer', exact: true }).isDisabled());
   await captureAcceptance(page, 'proposal-applied');
   runDiagnostics.step('Undo proposal and verify restored files');
-  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  const undoButton = page.getByRole('button', { name: 'Undo', exact: true });
+  const undoPosition = await undoButton.boundingBox();
+  await undoButton.click();
   await heading.waitFor();
   assert.equal(await readFile(filename, 'utf8'), original);
 
@@ -2868,6 +2893,9 @@ async function runAcceptance() {
     await page.getByRole('button', { name: 'Annotation 2, Done', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Review changes', exact: true }).waitFor();
   }
+  await page.locator('.agent-trigger[data-waiting="true"]').waitFor();
+  // A second click at the same place must not hit Redo.
+  assert.deepEqual(await undoButton.boundingBox(), undoPosition);
   await captureAcceptance(page, 'proposal-undone');
   console.log('PASS: static JSX order, text and CSS comparison, close, apply and Undo');
   if (visualAcceptance) {
@@ -2875,6 +2903,14 @@ async function runAcceptance() {
     return;
   }
   runDiagnostics.step('remaining proposal and sharing regressions');
+  // A fresh editor finds the waiting proposal without opening Annotations first.
+  await page.reload();
+  await heading.waitFor();
+  await page.getByRole('button', { name: 'Work with AI', exact: true }).click();
+  const agentHub = page.getByRole('dialog', { name: 'Work with AI', exact: true });
+  await agentHub.getByText('1 annotation proposals to review', { exact: true }).waitFor();
+  await agentHub.getByRole('button', { name: 'Review', exact: true }).click();
+  await page.getByRole('button', { name: 'Annotation 2, Done', exact: true }).waitFor();
   const extra = join(root, 'Whitespace.tsx');
   const jsx = `const view = <p style={{background:'${'x'.repeat(161)}',background:'red','--label':'visible','--label':' ','--label':'" "','--label':''}} />`;
   await writeFile(extra, jsx);
