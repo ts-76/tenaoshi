@@ -1177,6 +1177,8 @@ export class MutationService {
             continue;
           }
           if (!entry.isFile() || !pattern.test(file)) continue;
+          // This generated snapshot can lag behind Undo and must not consume the author scan budget.
+          if (dir === this.projectRoot && entry.name === 'tenaoshi-components.json') continue;
           budget -= fs.statSync(file).size;
           if (budget < 0) return false;
           visit(fs.readFileSync(file, 'utf8'), file);
@@ -1189,13 +1191,11 @@ export class MutationService {
   }
 
   private occupiedClasses(stem: string) {
-    const registry = path.join(this.projectRoot, 'tenaoshi-components.json');
     const names = new Set<string>();
     const complete = this.visitAuthorFiles(
       /\.(?:[cm]?[jt]sx?|vue|svelte|astro|html|mdx?|css|scss|less|sass|json)$/i,
-      (source, file) => {
-        // The generated registry can still list a removed class until its watcher catches up.
-        if (file === registry || !source.includes(stem)) return;
+      (source) => {
+        if (!source.includes(stem)) return;
         for (const [token] of source.matchAll(/(?<![</\w-])[\w-]+/g))
           if (token.startsWith(stem)) names.add(token);
       },
