@@ -821,6 +821,44 @@ test.each(['List.js', 'List.ts'])(
   },
 );
 
+test.each([
+  '<Transition><p>Ready</p></Transition>',
+  '<transition name="fade">\n  <p class="status">Ready</p>\n</transition>',
+])('Vue edits one fixed native child of %s', async (markup) => {
+  const file = 'App.vue';
+  const source = '<template><main>' + markup + '</main></template>';
+  const f = project(file, source);
+  const op = f.op(file, '<p', { type: 'text', value: 'Done' });
+  const capabilities = f.service.inspectStyleSources(file, op).capabilities!;
+  expect(capabilities.blocked.text).toBeUndefined();
+  expect(capabilities.blocked.class).toBeTruthy();
+  expect((await f.service.preview([op])).success).toBe(true);
+  expect(f.read()).toBe(source);
+  expect((await f.service.execute('save', [op])).success).toBe(true);
+  expect(f.read()).toBe(source.replace('Ready', 'Done'));
+  expect((await f.service.restoreHistory('undo', f.history, 'undo')).success).toBe(true);
+  expect(f.read()).toBe(source);
+  const edit = f.op(file, '<p', { type: 'class', property: 'padding', value: 16 });
+  expect((await f.service.preview([edit])).success).toBe(false);
+});
+
+test.each([
+  '<Transition><p>Ready</p><p>Other</p></Transition>',
+  '<Transition><p v-if="ok">Ready</p></Transition>',
+  '<Transition><p>Ready {{ value }}</p></Transition>',
+  '<Transition><div><p>Ready</p></div></Transition>',
+  '<Card><Transition><p>Ready</p></Transition></Card>',
+  '<TransitionGroup><p>Ready</p></TransitionGroup>',
+  '<Transition v-for="item in items"><p>Ready</p></Transition>',
+])('Vue keeps unverified transition content read-only: %s', async (markup) => {
+  const source = '<template>' + markup + '</template>';
+  const f = project('App.vue', source);
+  const op = f.op('App.vue', '<p', { type: 'text', value: 'Done' });
+  expect(f.service.inspectStyleSources('App.vue', op).capabilities?.blocked.text).toBeTruthy();
+  expect((await f.service.preview([op])).success).toBe(false);
+  expect(f.read()).toBe(source);
+});
+
 test.each(['vue', 'svelte'])('%s binds one literal to a checked single-use slot', async (ext) => {
   const file = 'App.' + ext,
     child = 'Card.' + ext;
