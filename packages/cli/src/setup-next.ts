@@ -69,6 +69,7 @@ export function nextSetup({ read, write, only, inputs }: SetupFiles) {
     loader +
     '] },';
   const edits: [number, string][] = [];
+  if (config.endsWith('.ts')) edits.push([object.end!, " satisfies import('next').NextConfig"]);
   if (rules) edits.push([rules.start! + 1, rule]);
   else if (turbo) edits.push([turbo.start! + 1, 'rules: {' + rule + '},']);
   else edits.push([start, 'turbopack: { rules: {' + rule + '} },']);
