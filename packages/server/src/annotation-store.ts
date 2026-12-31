@@ -43,7 +43,9 @@ import {
   summarizeTokens,
   auditTokens,
   auditRules,
-  discoverTokens,
+  triageTokens,
+  variableTokens,
+  type TriageChoice,
   analyzeTokens,
   organizeTokens,
   exportTokens,
@@ -141,6 +143,7 @@ interface WorkspaceAnnotations {
   tokenPolicy?: TokenPolicy;
   tokenBrands?: BrandSet;
   tokenProposal?: DraftToken[];
+  tokenTriage?: Record<string, TriageChoice>;
   version: 1;
   annotations: Annotation[];
   batches: BatchRecord[];
@@ -1009,33 +1012,41 @@ export class AnnotationStore {
     return { applied: true };
   }
 
-  private migrationSnapshot(revision: string) {
+  private migrationSnapshot(revision: string, variables?: string[]) {
     const sources: { file: string; css: string }[] = [];
     const current = this.organizeTokens(sources);
-    if (current.revision !== revision) throw new Error('Token plan changed. Reopen Organize.');
-    const snapshot = contentDigest(JSON.stringify([revision, sources]));
+    if (current.revision !== revision)
+      throw new Error(
+        variables ? 'Source changed. Reopen Discover.' : 'Token plan changed. Reopen Organize.',
+      );
+    const tokens = variables ? variableTokens(current.plan, variables) : current.draft;
+    const snapshot = contentDigest(JSON.stringify([revision, sources, variables]));
     return {
       snapshot,
       sources,
-      rules: auditRules(current.plan, current.draft),
-      ...planTokenMigration(sources, current.plan, current.draft),
+      rules: auditRules(current.plan, tokens),
+      ...planTokenMigration(sources, current.plan, tokens),
     };
   }
 
-  scanTokenMigration(revision: string) {
-    const { snapshot, sites, destinations, excluded, targets } = this.migrationSnapshot(revision);
+  scanTokenMigration(revision: string, variables?: string[]) {
+    const { snapshot, sites, destinations, excluded, targets } = this.migrationSnapshot(
+      revision,
+      variables,
+    );
     return { snapshot, sites, destinations, excluded, targets };
   }
 
   async migrateDraft(input: {
     revision: string;
     snapshot: string;
+    variables?: string[];
     choices: [number, number][];
     destination: string;
     review?: string;
   }) {
     const prepare = () => {
-      const current = this.migrationSnapshot(input.revision);
+      const current = this.migrationSnapshot(input.revision, input.variables);
       if (current.snapshot !== input.snapshot) throw new Error('Source changed. Reopen Migrate.');
       const { changes, patch } = current.preview(input.choices, input.destination);
       const replacements = changes.map(({ file, before, content }) => ({
@@ -1307,15 +1318,27 @@ export class AnnotationStore {
   }
 
   discoverTokens() {
-    const status = { skipped: 0, limited: false };
-    const result = discoverTokens(projectCss(this.paths, status, 'discovery'), {
+    const sources: { file: string; css: string }[] = [];
+    const { plan, draft, revision } = this.organizeTokens(sources);
+    const { candidates, limited } = triageTokens(sources, {
       maxOccurrences: 2000,
+      plan,
+      draft,
+      choices: this.load().tokenTriage,
     });
-    return {
-      candidates: result.candidates,
-      skipped: status.skipped + result.skipped,
-      limited: status.limited || result.limited,
-    };
+    return { candidates, limited, skipped: plan.skipped, revision, draft: draft.length };
+  }
+
+  /** Keep a manual choice until it matches the recommendation again. */
+  saveTriage(key: string, action: TriageChoice['action']) {
+    const item = this.discoverTokens().candidates.find((candidate) => candidate.key === key);
+    if (!item?.actions.includes(action)) throw new Error('Source changed. Reopen Discover.');
+    this.change((state) => {
+      const { [key]: _, ...choices } = state.tokenTriage ?? {};
+      if (action !== item.recommended) choices[key] = { action };
+      state.tokenTriage = choices;
+    });
+    return this.discoverTokens();
   }
 
   cssDuplicates() {

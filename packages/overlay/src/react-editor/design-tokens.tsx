@@ -6,13 +6,19 @@ import {
   type AuditFilter,
 } from './token-dashboard.js';
 import { TokenAuditPanel } from './token-audit.js';
-import { TokenMigration } from './token-migration.js';
+import { LiteralMigration, TokenMigration } from './token-migration.js';
 import { TokenExport } from './token-export.js';
 import { TokenOrganizer, type Organizer } from './token-organizer.js';
-import type { BrandSet, TokenPolicy, DraftToken } from '@tenaoshi/design-system';
+import {
+  addTriagedTokens,
+  type BrandSet,
+  type TokenPolicy,
+  type DraftToken,
+  type TriageAction,
+} from '@tenaoshi/design-system';
 import { AnalysisPanel } from './token-analysis.js';
 import type { TokenAnalysis } from '@tenaoshi/design-system';
-import { DiscoveryList, type Discovery } from './token-discovery.js';
+import { DiscoveryList, type Discovery, type TokenAddition } from './token-discovery.js';
 import { PageImpact, type ImpactContext } from './page-impact.js';
 import { useMessages, detailError } from './language.js';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -502,6 +508,7 @@ function useTokenReview(config: EditorConfig, disabled: boolean) {
     (!dirty || window.confirm(t('Discard unsaved token changes?')));
   const [analysis, setAnalysis] = useState<TokenAnalysis>();
   const [discovery, setDiscovery] = useState<Discovery>();
+  const [variables, setVariables] = useState<string[]>();
   const [duplicates, setDuplicates] = useState<Duplicates>();
 
   const [token, setToken] = useState<Token>();
@@ -609,6 +616,49 @@ function useTokenReview(config: EditorConfig, disabled: boolean) {
     }
   }
 
+  async function post(body: object) {
+    const response = await fetch(config.annotationsUrl!, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + config.token, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Could not load tokens.');
+    return result;
+  }
+  async function updateDiscovery(update: () => Promise<Discovery>) {
+    if (pending || disabled) return;
+    setPending(true);
+    setError('');
+    try {
+      setDiscovery(await update());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load tokens.');
+    } finally {
+      setPending(false);
+    }
+  }
+  function chooseAction(key: string, choice: TriageAction) {
+    void updateDiscovery(() => post({ action: 'save-triage', key, choice }));
+  }
+  function addTokens(additions: TokenAddition[]) {
+    void updateDiscovery(async () => {
+      const current: Organizer = await post({ action: 'organize-tokens' });
+      // Saving a draft would discard a proposal that nobody has reviewed.
+      if (current.proposal) throw new Error('Review the token proposal in Organize first.');
+      const draft = addTriagedTokens(current.plan, current.draft, additions);
+      const { revision } = await post({
+        action: 'save-token-draft',
+        revision: current.revision,
+        tokens: draft,
+        brands: current.brands,
+        policy: current.policy,
+      });
+      if (dashboard) setDashboard({ ...dashboard, organizer: { ...current, draft, revision } });
+      return post({ action: 'discover-tokens' });
+    });
+  }
+
   function showList() {
     setDashboard(undefined);
     clearPage();
@@ -624,6 +674,7 @@ function useTokenReview(config: EditorConfig, disabled: boolean) {
     setBrands(null);
     setAnalysis(undefined);
     setDiscovery(undefined);
+    setVariables(undefined);
     setDuplicates(undefined);
     setToken(undefined);
     setMigrating(false);
@@ -713,6 +764,10 @@ function useTokenReview(config: EditorConfig, disabled: boolean) {
     canLeave,
     analysis,
     discovery,
+    variables,
+    setVariables,
+    chooseAction,
+    addTokens,
     editing: !!token || migrating || !!duplicates,
     canReview: !!target && (!!duplicates || !!value.trim()),
     open(workspace = false) {
@@ -950,7 +1005,37 @@ export function DesignTokens({
             {review.discovery && (
               <>
                 <ScanNotice scan={review.discovery} />
-                <DiscoveryList candidates={review.discovery.candidates} />
+                {review.variables && (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      label={t('Back to candidates')}
+                      isDisabled={pending}
+                      onClick={() => review.setVariables(undefined)}
+                    />
+                    <LiteralMigration
+                      config={config}
+                      revision={review.discovery.revision}
+                      variables={review.variables}
+                      context={impactContext}
+                      disabled={disabled || pending}
+                      pending={review.setPending}
+                      done={() => dialog.current?.close()}
+                    />
+                  </>
+                )}
+                {/* Stay mounted so that edited names and selections survive a review. */}
+                <div hidden={!!review.variables}>
+                  <DiscoveryList
+                    discovery={review.discovery}
+                    disabled={disabled || pending}
+                    choose={review.chooseAction}
+                    add={review.addTokens}
+                    reuse={review.setVariables}
+                    open={(target) => void review.request('organize', target)}
+                  />
+                </div>
               </>
             )}
             {scan &&
@@ -1040,7 +1125,7 @@ function TokenHeader({ review }: { review: TokenReview }) {
                 : review.analysis
                   ? t('Project styles · read-only')
                   : review.discovery
-                    ? t('Repeated values and matches with existing definitions')
+                    ? t('Repeated values sorted by what to do next')
                     : duplicates
                       ? t('Only adjacent identical declarations can be removed.')
                       : token

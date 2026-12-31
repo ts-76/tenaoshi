@@ -1,6 +1,11 @@
 import { CoverageBar } from './token-audit.js';
 import { useEffect, useState } from 'react';
-import type { Coverage, MigrationPatch, planTokenMigration } from '@tenaoshi/design-system';
+import {
+  tokenSuitsProperty,
+  type Coverage,
+  type MigrationPatch,
+  type planTokenMigration,
+} from '@tenaoshi/design-system';
 import type { SourcePreviewFile } from '@tenaoshi/core';
 import { Button } from '@astryxdesign/core/Button';
 import type { EditorConfig } from '../editor-html.js';
@@ -86,9 +91,11 @@ async function post(config: EditorConfig, body: object, signal?: AbortSignal) {
   if (!response.ok) throw new Error(result.error || 'Token migration failed.');
   return result;
 }
-function LiteralMigration({
+/** Replaces literals with saved tokens, or with existing `variables` that need no draft. */
+export function LiteralMigration({
   config,
   revision,
+  variables,
   context,
   disabled,
   pending,
@@ -96,6 +103,7 @@ function LiteralMigration({
 }: {
   config: EditorConfig;
   revision: string;
+  variables?: string[];
   context: ImpactContext;
   disabled: boolean;
   pending: (busy: boolean) => void;
@@ -109,15 +117,26 @@ function LiteralMigration({
   const [error, setError] = useState('');
   useEffect(() => {
     const controller = new AbortController();
-    post(config, { action: 'scan-token-migration', revision }, controller.signal)
-      .then((result) => {
-        if (!controller.signal.aborted) setScan(result);
+    post(config, { action: 'scan-token-migration', revision, variables }, controller.signal)
+      .then((result: Scan) => {
+        if (controller.signal.aborted) return;
+        setScan(result);
+        if (!variables) return;
+        // The values are identical, so only uses with a different purpose need a decision.
+        const categories = new Map(result.targets.map((row) => [row.name, row.category]));
+        const suited = result.sites.flatMap(({ options, property }, i) =>
+          options.length === 1 &&
+          tokenSuitsProperty(options[0], categories.get(options[0])!, property)
+            ? [[i, 0] as [number, number]]
+            : [],
+        );
+        setSelection(new Map(suited));
       })
       .catch((reason) => {
         if (!controller.signal.aborted) setError(reason.message);
       });
     return () => controller.abort();
-  }, [config, revision]);
+  }, [config, revision, variables]);
   if (!scan) return <p role="status">{error ? detailError(error) : t('Scanning CSS…')}</p>;
   const exclusions = <Exclusions counts={scan.excluded} />;
   if (!scan.sites.length || !scan.destinations.length)
@@ -142,6 +161,7 @@ function LiteralMigration({
   const body = {
     action: 'migrate-draft',
     revision,
+    variables,
     snapshot: scan.snapshot,
     destination: destination || (scan.destinations.includes(first) ? first : scan.destinations[0]),
     choices: [...selection],
@@ -172,24 +192,34 @@ function LiteralMigration({
   }
   return (
     <div className="token-migration">
-      <label>
-        {t('New definitions in')}
-        <select
-          disabled={disabled}
-          value={body.destination}
-          onChange={(e) => {
-            setDestination(e.target.value);
-            setReview(undefined);
-            setError('');
-          }}
-        >
-          {scan.destinations.map((file) => (
-            <option key={file}>{file}</option>
-          ))}
-        </select>
-      </label>
-      <p>{t('Choose a shared stylesheet. Original values remain as fallbacks.')}</p>
-      {exclusions}
+      {variables ? (
+        <p>
+          {t(
+            'Uses that suit the variable are selected. The value stays the same, and the original remains as a fallback.',
+          )}
+        </p>
+      ) : (
+        <>
+          <label>
+            {t('New definitions in')}
+            <select
+              disabled={disabled}
+              value={body.destination}
+              onChange={(e) => {
+                setDestination(e.target.value);
+                setReview(undefined);
+                setError('');
+              }}
+            >
+              {scan.destinations.map((file) => (
+                <option key={file}>{file}</option>
+              ))}
+            </select>
+          </label>
+          <p>{t('Choose a shared stylesheet. Original values remain as fallbacks.')}</p>
+        </>
+      )}
+      {!variables && exclusions}
       {[...groups].map(([file, indices]) => {
         const single = indices.filter((i) => scan.sites[i].options.length === 1);
         return (
@@ -240,9 +270,13 @@ function LiteralMigration({
       {error && <p role="alert">{detailError(error)}</p>}
       {review && (
         <>
-          <h3>{t('Projected token coverage')}</h3>
-          <CoverageBar label={t('Before')} data={review.coverage.before} />
-          <CoverageBar label={t('After')} data={review.coverage.after} />
+          {!variables && (
+            <>
+              <h3>{t('Projected token coverage')}</h3>
+              <CoverageBar label={t('Before')} data={review.coverage.before} />
+              <CoverageBar label={t('After')} data={review.coverage.after} />
+            </>
+          )}
           <SourceDiff files={review.files} />
           {review.patch.replacements.some((r) => r.contextual) ? (
             <p>{t('Review nested or conditional styles in the source diff.')}</p>

@@ -826,3 +826,43 @@ test('saved typography remains auditable and exportable after adopting plain CSS
     store.saveTokenDraft(organizer.revision, [{ ...type, light: 'font-size:99px' }]),
   ).toThrow(/Missing scale/);
 });
+
+test('applies an existing variable from Discover without saving a draft', async () => {
+  const f = fixture();
+  f.write('theme.css', ':root{--surface:#fff}\n');
+  const css = '.a{background:#fff}\n.b{color:#fff}\n';
+  f.write('a.css', css);
+  const { candidates, revision } = f.store.discoverTokens();
+  expect(candidates[0]).toMatchObject({ action: 'reuse', variable: '--surface', suited: 1 });
+  const variables = ['--surface'];
+  const { snapshot, sites } = f.store.scanTokenMigration(revision, variables);
+  expect(sites.map((site) => site.property)).toEqual(['background', 'color']);
+  const input = {
+    revision,
+    snapshot,
+    variables,
+    destination: 'theme.css',
+    choices: [[0, 0]] as [number, number][],
+  };
+  // The review belongs to this variable selection, not to the saved draft.
+  await expect(f.store.migrateDraft({ ...input, variables: undefined })).rejects.toThrow();
+  const { review } = await f.store.migrateDraft(input);
+  expect(f.read('a.css')).toBe(css);
+  await f.store.migrateDraft({ ...input, review });
+  expect(f.read('a.css')).toBe('.a{background:var(--surface, #fff)}\n.b{color:#fff}\n');
+  expect(f.store.organizeTokens().draft).toEqual([]);
+  expect(() => f.store.scanTokenMigration(revision, variables)).toThrow(/Reopen Discover/);
+});
+
+test('saves a changed recommendation and clears it when it is restored', () => {
+  const f = fixture();
+  f.write('a.css', '.a{gap:14px}.b{gap:14px}');
+  expect(f.store.saveTriage('spacing:14px', 'ignore').candidates[0].action).toBe('ignore');
+  expect(f.store.discoverTokens().candidates[0].action).toBe('ignore');
+  expect(f.store.saveTriage('spacing:14px', 'create').candidates[0]).toMatchObject({
+    action: 'create',
+    recommended: 'create',
+  });
+  expect(() => f.store.saveTriage('spacing:14px', 'reuse')).toThrow(/Reopen Discover/);
+  expect(() => f.store.saveTriage('spacing:15px', 'ignore')).toThrow(/Reopen Discover/);
+});

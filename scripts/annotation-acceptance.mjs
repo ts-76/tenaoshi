@@ -345,18 +345,22 @@ async function runAcceptance() {
 
   await tokens.getByLabel('Token category').selectOption('spacing');
   const search = tokens.getByRole('searchbox');
-  await tokens.getByLabel('Candidate type').selectOption('matched');
   await search.fill('--inset');
-  await tokens.locator('summary').filter({ hasText: '12px' }).click();
+  await tokens.getByRole('button', { name: '12px · Source locations' }).click();
   await tokens.getByText(':root · --space: 12px').waitFor();
   await tokens.getByText(':root · --inset: 12px').waitFor();
   await tokens.getByText('small · padding: 12px').waitFor();
-  await tokens.getByLabel('Candidate type').selectOption('new');
   await search.fill('absent.css');
   await tokens.getByText('No matching candidates.').waitFor();
   await search.fill('small');
-  await tokens.locator('summary').filter({ hasText: '7px' }).click();
+  await tokens.getByRole('button', { name: '7px · Source locations' }).click();
   assert.equal(await tokens.getByText('small · margin: 7px').count(), 2);
+  const nextStep = tokens.getByLabel('Next step · 7px', { exact: true });
+  const recommended = await nextStep.inputValue();
+  await nextStep.selectOption(recommended === 'decide' ? 'ignore' : 'decide');
+  await tokens.getByText('Changed by you').waitFor();
+  await nextStep.selectOption(recommended);
+  await tokens.getByText('Changed by you').waitFor({ state: 'hidden' });
   assert.equal(await tokens.getByRole('button', { name: 'Review change' }).count(), 0);
   await tokens.getByRole('button', { name: 'All tokens' }).click();
   await tokens.getByRole('button', { name: 'Analyze' }).click();

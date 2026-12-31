@@ -1341,10 +1341,6 @@ export const japanese: Readonly<Record<string, string>> = {
   'Corner radius': '角丸',
   'Font weight': '文字の太さ',
   'No token candidates found.': 'トークン候補がありません。',
-  'Candidate type': '候補の種類',
-  'All candidates': 'すべての候補',
-  'Matching variables': '既存変数と一致',
-  'Repeated literals': '繰り返し使われる固定値',
   'Same value · check scope': '同じ値の定義（適用範囲を要確認）',
   'Theme definitions': 'テーマの定義',
   'Source locations': '使用箇所',
@@ -1353,8 +1349,62 @@ export const japanese: Readonly<Record<string, string>> = {
   'Value, variable, selector or file': '値・変数・セレクター・ファイル名',
   'No matching candidates.': '一致する候補がありません。',
   '{0} occurrences': '{0}件',
-  'Repeated values and matches with existing definitions':
-    '繰り返し使われる値と既存の定義に一致する値',
+  'Repeated values sorted by what to do next': '繰り返し使われる値を、次の対応ごとに分けています',
+  'Use an existing variable': '既存の変数に置き換える',
+  'A variable already holds the same value.': '同じ値の変数がすでにあります。',
+  'Create a token': '新しくトークンにする',
+  'Used in several places without a matching variable. Check the names before adding.':
+    '複数の場所で使われ、対応する変数がありません。名前を確認して追加してください。',
+  'Align with a nearby value': '近い値にそろえる',
+  'Slightly different from another value. Select those without an intentional difference.':
+    '別の値とわずかに違います。意図した差でないものを選んでください。',
+  'Decide whether to keep': '残すか決める',
+  'The source alone does not show whether to keep these values.':
+    'ソースだけでは、残すべき値か判断できません。',
+  'No action needed': '対応しない',
+  'A token would add little for these values.': 'トークンにする利点が少ない値です。',
+  'Changed by you': '手動で変更',
+  '{0} of {1} uses are selected. Others serve another purpose or need manual editing.':
+    '{1}か所中{0}か所を選択します。残りは用途が違うか、手での編集が必要です。',
+  'Combined values such as “{0}” need manual editing. Variable: {1}':
+    '「{0}」のように組み合わせた指定は、手で編集してください。変数: {1}',
+  '{0} has the same value but may serve another purpose.':
+    '{0} と同じ値ですが、用途が違う可能性があります。',
+  '{0} has the same value but cannot be applied automatically.':
+    '{0} と同じ値ですが、自動では置き換えられません。',
+  'Close to sizes already in use: {0}': '近い段階の値: {0}',
+  'The size depends on where it is used.': '使う場所によって大きさが変わる単位です。',
+  'Already managed by Tailwind.': 'Tailwind で管理されています。',
+  'Only removes a value.': '値がないことを示す指定です。',
+  'Draws a circle or pill.': '円や丸い形を描くための指定です。',
+  'Used by one selector only.': '1つのセレクターだけで使われています。',
+  'Only the number matches {0}.': '{0} と数値が同じだけです。',
+  'Use variable': '変数に置き換える',
+  'Create token': 'トークンにする',
+  'Align to {0}': '{0} にそろえる',
+  'Decide later': 'あとで決める',
+  'No action': '対応しない',
+  'Next step': '対応',
+  '{0} uses': '{0}か所',
+  '{0} items': '{0}件',
+  'Review replacements': '置き換え箇所を確認',
+  'Add {0} to draft': '{0}件を下書きに追加',
+  'Use a different name starting with -- for each token.':
+    'トークンごとに、-- で始まる別々の名前を付けてください。',
+  'Source files stay unchanged until you apply them in Migrate.':
+    '「移行」で適用するまで、ソースは変わりません。',
+  'Draft · {0} tokens. Next, review the replacements in Migrate.':
+    '下書きは{0}件です。次は「移行」で置き換え箇所を確認します。',
+  'Edit in Organize': '整理で編集',
+  'Continue to Migrate': '移行へ進む',
+  'Back to candidates': '候補に戻る',
+  'Review the token proposal in Organize first.':
+    '先に「整理」でトークンの提案を確認してください。',
+  'Source changed. Reopen Discover.': 'ソースが更新されました。候補を読み込み直してください。',
+  'Uses that suit the variable are selected. The value stays the same, and the original remains as a fallback.':
+    '変数の用途に合う箇所を選択しています。値は同じで、元の値もフォールバックとして残ります。',
+  'Save a draft to use Audit, Migrate and Export.':
+    '監査・移行・書き出しは、下書きを保存すると使えます。',
   'Find duplicate CSS': 'CSSの重複を検索',
   'Only adjacent identical declarations can be removed.':
     '同じブロックで連続する同一の宣言だけを削除できます。',

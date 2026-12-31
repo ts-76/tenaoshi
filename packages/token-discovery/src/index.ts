@@ -106,6 +106,16 @@ export {
 } from './drift.js';
 import { auditRules, expand } from './export.js';
 import { planTokenMigration } from './migration.js';
+import { triage, type TriageChoice } from './triage.js';
+export {
+  addTriagedTokens,
+  tokenSuitsProperty,
+  variableTokens,
+  type TriageAction,
+  type TriageChoice,
+  type TriagedCandidate,
+  type TriageReason,
+} from './triage.js';
 import { collectAudit } from './audit.js';
 import type { AuditRules } from './export.js';
 export { auditRules, type AuditRules } from './export.js';
@@ -184,13 +194,8 @@ function definitionValue(raw: string) {
   return length.test(value) || /^(?:\d+|\d*\.\d+)$/.test(value) ? value : normalizeColor(value);
 }
 
-/** Collect authored values and match definitions independently of file order. */
-export function discoverTokens(
-  sources: Iterable<DiscoverySource>,
-  options?: { maxOccurrences?: number },
-) {
-  const { groups, limited, skipped } = scan(sources, options);
-  const candidates = [...groups.values()]
+function repeatedCandidates(groups: Map<string, Candidate>) {
+  return [...groups.values()]
     .filter(
       (group) =>
         group.definitions.length > 0 ||
@@ -202,7 +207,42 @@ export function discoverTokens(
         a.category.localeCompare(b.category) ||
         a.value.localeCompare(b.value),
     );
-  return { candidates, skipped, limited };
+}
+
+/** Collect authored values and match definitions independently of file order. */
+export function discoverTokens(
+  sources: Iterable<DiscoverySource>,
+  options?: { maxOccurrences?: number },
+) {
+  const { groups, limited, skipped } = scan(sources, options);
+  return { candidates: repeatedCandidates(groups), skipped, limited };
+}
+
+/** Recommend one next step for each candidate. Source and draft stay unchanged. */
+export function triageTokens(
+  sources: CssSource[],
+  options?: {
+    maxOccurrences?: number;
+    plan?: TokenPlan;
+    draft?: DraftToken[];
+    choices?: Record<string, TriageChoice>;
+  },
+) {
+  const { groups, limited, skipped } = scan(sources, options);
+  const plan = options?.plan ?? organizeTokens(sources, options);
+  const candidates = repeatedCandidates(groups);
+  return {
+    candidates: triage(
+      sources,
+      groups.values(),
+      candidates,
+      plan,
+      options?.draft ?? [],
+      options?.choices ?? {},
+    ),
+    limited: limited || plan.limited,
+    skipped: Math.max(skipped, plan.skipped),
+  };
 }
 
 export function analyzeTokens(

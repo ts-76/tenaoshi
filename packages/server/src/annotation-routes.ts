@@ -21,6 +21,10 @@ import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import type { AnnotationBatch, AnnotationStore } from './annotation-store.js';
 
+const variableNames = z
+  .array(z.string().regex(/^--[A-Za-z_][\w-]{0,61}$/))
+  .min(1)
+  .max(200);
 const editorPath = '/__tenaoshi/api/annotations';
 const mcpPath = '/__tenaoshi/mcp';
 const variantAxis = z.strictObject({
@@ -158,11 +162,16 @@ const action = z.discriminatedUnion('action', [
       }),
     ]),
   }),
-  z.strictObject({ action: z.literal('scan-token-migration'), revision: tokenRevision }),
+  z.strictObject({
+    action: z.literal('scan-token-migration'),
+    revision: tokenRevision,
+    variables: variableNames.optional(),
+  }),
   z.strictObject({
     action: z.literal('migrate-draft'),
     revision: tokenRevision,
     snapshot: tokenRevision,
+    variables: variableNames.optional(),
     destination: z.string().min(1).max(4096),
     choices: z
       .array(z.tuple([z.int().nonnegative(), z.int().nonnegative()]))
@@ -272,6 +281,11 @@ const action = z.discriminatedUnion('action', [
   }),
   z.strictObject({ action: z.literal('analyze-tokens') }),
   z.strictObject({ action: z.literal('discover-tokens') }),
+  z.strictObject({
+    action: z.literal('save-triage'),
+    key: z.string().min(1).max(200),
+    choice: z.enum(['reuse', 'create', 'merge', 'decide', 'ignore']),
+  }),
   z.strictObject({ action: z.literal('scan-duplicates') }),
   z.strictObject({
     action: z.literal('remove-duplicate'),
@@ -446,7 +460,7 @@ export function createAnnotationRoutes(options: {
           case 'migrate-references':
             return c.json(await store.migrateReferences(command));
           case 'scan-token-migration':
-            return c.json(store.scanTokenMigration(command.revision));
+            return c.json(store.scanTokenMigration(command.revision, command.variables));
           case 'writeback-tokens':
             return c.json(await store.writebackTokens(command));
           case 'migrate-draft':
@@ -498,6 +512,8 @@ export function createAnnotationRoutes(options: {
             return c.json(store.analyzeTokens());
           case 'discover-tokens':
             return c.json(store.discoverTokens());
+          case 'save-triage':
+            return c.json(store.saveTriage(command.key, command.choice));
           case 'scan-duplicates':
             return c.json(store.cssDuplicates());
           case 'remove-duplicate':

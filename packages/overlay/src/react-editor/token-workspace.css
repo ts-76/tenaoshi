@@ -66,6 +66,11 @@
 .workspace-nav button[aria-current='page'] svg {
   color: var(--color-accent);
 }
+.workspace-nav p {
+  margin: 8px 10px 0;
+  color: var(--editor-muted);
+  font-size: 12px;
+}
 .token-workspace:has(.analysis-highlight) .workspace-nav {
   display: none;
 }
@@ -84,7 +89,7 @@
     border-inline-end: none;
     border-bottom: 1px solid var(--editor-border);
   }
-  .workspace-nav strong {
+  .workspace-nav :is(strong, p) {
     display: none;
   }
   .workspace-nav button {
