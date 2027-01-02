@@ -1,7 +1,7 @@
 import { CoverageBar } from './token-audit.js';
 import { useEffect, useRef, useState } from 'react';
 import {
-  type Coverage,
+  type compareMigrationCoverage,
   type MigrationPatch,
   type planTokenMigration,
 } from '@tenaoshi/design-system';
@@ -14,7 +14,10 @@ import { SourceDiff } from './staged-controls.js';
 import { startingSelection, type TokenPick } from './token-picks.js';
 import { detailError, useMessages } from './language.js';
 
-type Scan = Omit<ReturnType<typeof planTokenMigration>, 'preview'> & { snapshot: string };
+type Scan = Omit<ReturnType<typeof planTokenMigration>, 'preview'> & {
+  snapshot: string;
+  advice: { index: number; name: string; reason: string }[];
+};
 function Exclusions({ counts }: { counts: Scan['excluded'] }) {
   const t = useMessages();
   const reasons = [
@@ -74,8 +77,7 @@ function CompareTargets({ rows }: { rows: Scan['targets'] }) {
     </details>
   );
 }
-type Review = {
-  coverage: { before: Coverage; after: Coverage };
+type Review = ReturnType<typeof compareMigrationCoverage> & {
   review: string;
   files: SourcePreviewFile[];
   patch: MigrationPatch;
@@ -125,7 +127,9 @@ export function LiteralMigration({
       .then((result: Scan) => {
         if (controller.signal.aborted) return;
         setScan(result);
-        setSelection(startingSelection(result, chosen));
+        const initial = startingSelection(result, chosen);
+        setSelection(initial);
+        if (result.advice.length) setSitesOpen(true);
       })
       .catch((reason) => {
         if (!controller.signal.aborted) setError(reason.message);
@@ -183,6 +187,18 @@ export function LiteralMigration({
         {exclusions}
       </>
     );
+  const suggestions = new Map(scan.advice.map((item) => [item.index, item]));
+  async function refreshAdvice(snapshot: string) {
+    try {
+      const next: Scan = await post(config, { action: 'scan-token-migration', revision });
+      if (next.snapshot !== snapshot) throw new Error('Source changed. Reopen Migrate.');
+      setScan((old) => (old?.snapshot === snapshot ? next : old));
+      setSitesOpen(true);
+      setError('');
+    } catch (reason) {
+      setError(String(reason));
+    }
+  }
   const targets = new Map(scan.targets.map((row) => [row.name, row]));
   const groups = new Map<string, number[]>();
   scan.sites.forEach(({ file }, i) => {
@@ -219,7 +235,7 @@ export function LiteralMigration({
     <div className="token-migration">
       <p>
         {t(
-          'Replacing {0} declarations in {1} files. Original values remain as fallbacks.',
+          'Replacing {0} values in {1} files. Original values remain as fallbacks.',
           selection.size,
           files.size,
         )}
@@ -242,6 +258,18 @@ export function LiteralMigration({
         </label>
       )}
       {exclusions}
+      {!chosen && !variables && direct.length < scan.sites.length && (
+        <div className="organize-actions">
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => void refreshAdvice(scan.snapshot)}
+          >
+            {t('Refresh AI suggestions')}
+          </button>
+          <span role="status">{t('AI suggestions · {0}', suggestions.size)}</span>
+        </div>
+      )}
       <details className="migration-sites" open={sitesOpen || !selection.size}>
         <summary
           onClick={(e) => {
@@ -287,11 +315,13 @@ export function LiteralMigration({
               )}
               {indices.map((i) => {
                 const site = scan.sites[i];
+                const suggestion = suggestions.get(i);
                 return (
                   <div key={i}>
                     <label>
                       <span>
-                        {site.line} · {site.selector} · {site.property}: {site.before}
+                        {site.line} · {site.selector} · {site.property}:{' '}
+                        {site.compound ? site.compound + ' → ' + site.before : site.before}
                       </span>
                       <select
                         value={selection.get(i) ?? -1}
@@ -305,6 +335,18 @@ export function LiteralMigration({
                         ))}
                       </select>
                     </label>
+                    {suggestion && (
+                      <div>
+                        <p>{t('AI suggests {0} · {1}', suggestion.name, suggestion.reason)}</p>
+                        <button
+                          type="button"
+                          disabled={site.options[selection.get(i) ?? -1] === suggestion.name}
+                          onClick={() => select([i], site.options.indexOf(suggestion.name))}
+                        >
+                          {t('Use {0}', suggestion.name)}
+                        </button>
+                      </div>
+                    )}
                     {site.options.length > 1 && (
                       <CompareTargets rows={site.options.map((name) => targets.get(name)!)} />
                     )}
@@ -324,11 +366,27 @@ export function LiteralMigration({
               <h3>{t('Projected token coverage')}</h3>
               <CoverageBar label={t('Before')} data={current.coverage.before} />
               <CoverageBar label={t('After')} data={current.coverage.after} />
+              {current.comparison && (
+                <p>
+                  {t(
+                    'Covered among {0} shared declarations · {1} → {2}',
+                    current.comparison.common,
+                    current.comparison.previouslyCovered,
+                    current.comparison.projectedCovered,
+                  )}
+                  <br />
+                  {t(
+                    'Entered the audit · {0} / Left the audit · {1}',
+                    current.comparison.added,
+                    current.comparison.removed,
+                  )}
+                </p>
+              )}
             </>
           )}
           <SourceDiff files={current.files} />
           {current.patch.replacements.some((r) => r.contextual) ? (
-            <p>{t('Review nested or conditional styles in the source diff.')}</p>
+            <p>{t('Review shorthand, nested or conditional styles in the source diff.')}</p>
           ) : current.patch.replacements.every((r) => /\.css$/i.test(r.file)) ? (
             <CssComparison
               key={current.review}
@@ -347,7 +405,7 @@ export function LiteralMigration({
         </>
       )}
       <div className="migration-submit">
-        <p>{t('Replace {0} declarations · Undo as one change', selection.size)}</p>
+        <p>{t('Replace {0} values · Undo as one change', selection.size)}</p>
         <Button
           size="sm"
           variant="primary"

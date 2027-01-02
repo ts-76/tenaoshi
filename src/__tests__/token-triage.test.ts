@@ -187,7 +187,7 @@ test('reports how many uses a new token can replace', () => {
   ];
   const { candidates } = triageTokens(sources);
   const find = (key: string) => candidates.find((item) => item.key === key);
-  // Combined values still deserve a token, but only a person can edit them.
+  // Discover counts only whole declarations. Migrate can review shorthand components.
   for (const [key, count] of [
     ['spacing:12px', 0],
     ['spacing:16px', 0],

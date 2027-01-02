@@ -13,6 +13,8 @@ export type MigrationSite = {
   selector: string;
   property: string;
   before: string;
+  /** Full shorthand containing this literal. Equal components are selected together. */
+  compound?: string;
   important: boolean;
   options: string[];
   /** The source rule cannot be reproduced by a flat CSS preview. */
@@ -37,7 +39,12 @@ const light = ':root, [data-theme="light"]';
 const dark = '[data-theme="dark"]';
 type Definition = { selector: string; value: string; file: string };
 
-export function planTokenMigration(sources: CssSource[], plan: TokenPlan, tokens: DraftToken[]) {
+export function planTokenMigration(
+  sources: CssSource[],
+  plan: TokenPlan,
+  tokens: DraftToken[],
+  { compound = true } = {},
+) {
   if (plan.skipped || plan.limited) throw new Error('Migration requires a complete scan.');
   const rows = expand(plan, tokens);
   const byName = new Map(rows.map((row) => [row.name, row]));
@@ -139,7 +146,7 @@ export function planTokenMigration(sources: CssSource[], plan: TokenPlan, tokens
   }
   const sites: MigrationSite[] = [];
   type Span = { start: number; end: number; kind: 'css' | 'style' | 'utility' };
-  const spans: Span[] = [];
+  const spans: Span[][] = [];
   function optionsFor(property: string, raw: string, utility?: string) {
     const category = categoryOf(property);
     if (!category || (category !== 'color' && /\s/.test(raw))) return;
@@ -178,7 +185,7 @@ export function planTokenMigration(sources: CssSource[], plan: TokenPlan, tokens
         before: raw,
         important: false,
       });
-      spans.push(span);
+      spans.push([span]);
     });
   }
   // Count exclusions only for supported stylesheet properties. Module styles
@@ -241,37 +248,64 @@ export function planTokenMigration(sources: CssSource[], plan: TokenPlan, tokens
       }
       const start =
         decl.source!.start!.offset + decl.prop.length + (decl.raws.between ?? ':').length + bom;
-      const end = start + decl.value.length;
+      const shorthand = category !== 'color' && /\s/.test(decl.value);
+      const maxParts = /^(padding|margin|border-radius)$/.test(prop)
+        ? 4
+        : /^(gap|(?:margin|padding)-(inline|block)|border-(top|bottom)-(left|right)-radius)$/.test(
+              prop,
+            )
+          ? 2
+          : 1;
       if (
         decl.raws.value ||
         decl.value.length > 128 ||
         decl.prop !== prop ||
-        source.slice(start, end) !== decl.value ||
-        (category !== 'color' && /\s/.test(decl.value)) ||
+        !source.startsWith(decl.value, start) ||
+        (shorthand &&
+          (!compound ||
+            /[^\S \t\n\f\r]/.test(decl.value) ||
+            decl.value.split(/\s+/).length > maxParts)) ||
         !values(category, decl.value).length
       ) {
         excluded.dynamic++;
         return;
       }
-      const match = optionsFor(prop, decl.value);
-      if (!match) {
-        excluded.unmatched++;
-        return;
+      // values() above accepts only static lengths for these shorthands. Do not
+      // split functions, substitutions, comments or previously migrated values.
+      const parts = new Map<string, Span[]>();
+      if (shorthand) {
+        for (const part of decl.value.matchAll(/\S+/g)) {
+          const offset = start + part.index;
+          const list = parts.get(part[0]) ?? [];
+          list.push({ start: offset, end: offset + part[0].length, kind: 'css' });
+          parts.set(part[0], list);
+        }
+      } else {
+        parts.set(decl.value, [{ start, end: start + decl.value.length, kind: 'css' }]);
       }
       const contextual =
+        shorthand ||
         path.length > 1 ||
         parent.nodes!.some((node) => node.type !== 'decl' && node.type !== 'comment');
-      sites.push({
-        ...match,
-        file,
-        line: decl.source!.start!.line,
-        selector: path.reverse().join(' > '),
-        property: prop,
-        before: decl.value,
-        important: !!decl.important,
-        ...(contextual ? { contextual: true } : {}),
-      });
-      spans.push({ start, end, kind: 'css' });
+      const label = path.reverse().join(' > ');
+      const count = sites.length;
+      for (const [before, ranges] of parts) {
+        const match = optionsFor(prop, before);
+        if (!match) continue;
+        sites.push({
+          ...match,
+          file,
+          line: decl.source!.start!.line,
+          selector: label,
+          property: prop,
+          before,
+          ...(shorthand ? { compound: decl.value } : {}),
+          important: !!decl.important,
+          ...(contextual ? { contextual: true } : {}),
+        });
+        spans.push(ranges);
+      }
+      if (sites.length === count) excluded.unmatched++;
     });
   }
 
@@ -308,7 +342,7 @@ export function planTokenMigration(sources: CssSource[], plan: TokenPlan, tokens
       if (after.length > 128) throw new Error('Token reference is too long.');
       const { key: _key, options: _options, ...target } = site;
       patch.replacements.push({ ...target, after });
-      const span = spans[index];
+      const [span] = spans[index];
       const text =
         span.kind === 'style'
           ? JSON.stringify(after)
@@ -321,7 +355,7 @@ export function planTokenMigration(sources: CssSource[], plan: TokenPlan, tokens
               ')]'
             : after;
       const list = edits.get(site.file) ?? [];
-      list.push({ ...span, text });
+      for (const range of spans[index]) list.push({ ...range, text });
       edits.set(site.file, list);
       changed.add(site.file);
     }

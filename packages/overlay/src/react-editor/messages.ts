@@ -1247,6 +1247,11 @@ export const japanese: Readonly<Record<string, string>> = {
   'Pick color': '色を選択',
   'Custom value': 'カスタム値',
   'Use value': '値を反映',
+  'Unresolved contrast checks': 'コントラストの判定不能箇所',
+  'Cannot resolve the text color': '文字色を特定できません',
+  'Cannot resolve the background color': '背景色を特定できません',
+  'No background in this block': '同じブロックに背景の指定がありません',
+  'Background image requires a rendered check': '背景画像があるため実際の表示を確認してください',
   'Accessibility audit': 'アクセシビリティ監査',
   'Contrast pairs checked: {0} · unresolved: {1}': 'コントラスト判定済み {0} 件 · 判定不能 {1} 件',
   Contrast: 'コントラスト比',
@@ -1301,6 +1306,8 @@ export const japanese: Readonly<Record<string, string>> = {
   'Unregistered variable': '未登録の変数',
   'Wrong token category': 'トークンの用途違い',
   'Token coverage': 'トークン適用率',
+  'Covered among {0} shared declarations · {1} → {2}': '前後共通の{0}宣言に適用 · {1}件 → {2}件',
+  'Entered the audit · {0} / Left the audit · {1}': '集計対象に追加 · {0}件 / 対象外に変化 · {1}件',
   'Projected token coverage': '移行後の適用率予測',
   'Registered references with the right category / static declarations':
     '用途が一致する登録済み変数の参照数 / 静的に判定できる宣言数',
@@ -1330,10 +1337,10 @@ export const japanese: Readonly<Record<string, string>> = {
   'Why some styles were skipped': '移行対象外の理由',
   'Compare {0} targets': '移行先の候補を比較（{0} 件）',
   'Choose individually · {0}': '個別に選択が必要な箇所 · {0} 件',
-  'Review nested or conditional styles in the source diff.':
-    'ネストや条件付きのスタイルはソースの差分で確認してください。',
+  'Review shorthand, nested or conditional styles in the source diff.':
+    '複合値、ネスト、条件付きのスタイルはソースの差分で確認してください。',
   'Keep original': '変更しない',
-  'Replace {0} declarations · Undo as one change': '{0} 件を置換 · 一度の操作で元に戻せます',
+  'Replace {0} values · Undo as one change': '{0} 件を置換 · 一度の操作で元に戻せます',
   'Choose a shared stylesheet. Original values remain as fallbacks.':
     '共通の CSS を選択してください。変数が未定義の場合は元の値が使われます。',
   'Scanning CSS…': 'CSS を検索中…',
@@ -1463,7 +1470,7 @@ export const japanese: Readonly<Record<string, string>> = {
   'Apply to all {0}': '{0}件にまとめて適用',
   'Save draft only': '下書きだけ保存',
   'Review its replacements': '置き換え箇所を確認',
-  'Replacing {0} declarations in {1} files. Original values remain as fallbacks.':
+  'Replacing {0} values in {1} files. Original values remain as fallbacks.':
     '{1}ファイルの{0}か所を置き換えます。元の値もフォールバックとして残ります。',
   'Choose what to replace · {0} of {1}': '置き換える箇所を選ぶ（{1}か所中{0}か所）',
   'Preparing the diff…': '差分を作成中…',
@@ -1524,9 +1531,13 @@ export const japanese: Readonly<Record<string, string>> = {
   'Ask AI to explain the findings': '指摘の原因と優先順位を説明してもらう',
   'Groups the findings by cause and suggests what to fix first.':
     '指摘を原因ごとにまとめ、先に直すべきものを提案します。',
-  'Ask AI to replace the remaining values': '残った値の置き換えをAIに任せる',
-  'Handles combined values such as “padding: 12px 14px” that this screen cannot replace.':
-    '「padding: 12px 14px」のように、この画面で置き換えられない指定を扱います。',
+  'Ask AI to suggest migration targets': '移行先の候補をAIに提案してもらう',
+  'Review each suggestion in Migrate after refreshing AI suggestions.':
+    '「AIの提案を更新」を押して、移行先と理由を個別に確認できます。',
+  'Refresh AI suggestions': 'AIの提案を更新',
+  'AI suggestions · {0}': 'AIの提案 · {0} 件',
+  'Use {0}': '{0} を選択',
+  'AI suggests {0} · {1}': 'AIの提案 {0} · {1}',
   'Nothing changes until you accept it.': '採用するまで何も変わりません。',
   'Connect a coding agent first. Setup takes three steps.':
     '先にコーディングエージェントを接続してください。設定は3ステップです。',

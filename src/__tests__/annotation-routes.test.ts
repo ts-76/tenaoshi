@@ -155,6 +155,8 @@ test('advertises the annotation tools over authenticated MCP', async () => {
     'compare_design_brands',
     'review_token_candidates',
     'propose_token_choices',
+    'review_migration_targets',
+    'propose_migration_targets',
     'propose_design_tokens',
     'search_components',
     'get_editor_context',
@@ -2347,4 +2349,36 @@ test('an agent lists open token decisions and suggests choices for review', asyn
     adopted.candidates.find((item: { key: string }) => item.key === 'spacing:2em').action,
   ).toBe('ignore');
   expect(fs.readFileSync(css, 'utf8')).toBe(source);
+});
+
+test('MCP migration advice is scoped to the reviewed source and never selects or writes a token', async () => {
+  const f = fixture();
+  const css = path.join(path.dirname(f.filename), 'theme.css');
+  const source = '.primary{background:#078568}.chart{color:#078568}';
+  fs.writeFileSync(css, source);
+  const draft = await (await f.ui({ action: 'organize-tokens' })).json();
+  const tokens = [
+    { id: 'brand', name: '--brand', level: 'primitive', light: 'color:#078568' },
+    { id: 'action', name: '--action', level: 'semantic', light: 'brand' },
+  ];
+  await f.ui({ action: 'save-token-draft', revision: draft.revision, tokens });
+  const { revision, snapshot, sites } = (await f.tool('review_migration_targets', {})).result
+    .structuredContent;
+  expect(sites).toHaveLength(2);
+  const choice = { index: sites[0].index, name: '--action', reason: 'Primary action' };
+  const propose = (choices: (typeof choice)[]) =>
+    f.tool('propose_migration_targets', { revision, snapshot, choices });
+  expect((await propose([choice, choice])).result.isError).toBe(true);
+  expect((await propose([{ ...choice, name: '--other' }])).result.isError).toBe(true);
+  expect((await propose([choice])).result.structuredContent).toEqual({ pending: 1 });
+  const scan = async () => (await f.ui({ action: 'scan-token-migration', revision })).json();
+  expect((await scan()).advice).toEqual([choice]);
+  expect(fs.readFileSync(css, 'utf8')).toBe(source);
+  fs.writeFileSync(css, source + '/* changed */');
+  expect((await propose([choice])).result.isError).toBe(true);
+  const updated = await (await f.ui({ action: 'organize-tokens' })).json();
+  expect(
+    (await (await f.ui({ action: 'scan-token-migration', revision: updated.revision })).json())
+      .advice,
+  ).toEqual([]);
 });

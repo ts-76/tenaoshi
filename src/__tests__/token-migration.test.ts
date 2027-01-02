@@ -70,6 +70,7 @@ test('rejects ambiguous definitions, duplicate declarations and partial scans', 
   expect(planTokenMigration(sources, plan, draft).sites.map((s) => s.selector)).toEqual([
     '.a',
     '@media print > .a',
+    '.c',
   ]);
   expect(() => planTokenMigration(sources, { ...plan, limited: true }, draft)).toThrow(/complete/);
   const unsupported = [
@@ -178,8 +179,8 @@ test('counts excluded declarations without offering dynamic scopes or Sass prope
     '.#{$card}{gap:8px} @if $test {.x{gap:8px}} @media #{$query}{.x{gap:8px}}' +
     '@keyframes pulse{to{gap:8px}} .x{font:{gap:8px}}';
   const plan = migrate(css);
-  expect(plan.sites).toEqual([]);
-  expect(plan.excluded).toEqual({ context: 5, duplicate: 2, dynamic: 2, unmatched: 1, modules: 0 });
+  expect(plan.sites.map((s) => s.compound)).toEqual(['8px 8px']);
+  expect(plan.excluded).toEqual({ context: 5, duplicate: 2, dynamic: 1, unmatched: 1, modules: 0 });
   expect(migrate('.a{gap:8px}', 'card.module.scss').excluded.modules).toBe(1);
 });
 

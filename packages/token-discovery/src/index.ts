@@ -118,6 +118,7 @@ export {
   type TriagedCandidate,
   type TriageReason,
 } from './triage.js';
+import { migrationSites, compareMigrationSites } from './migration-coverage.js';
 import { collectAudit } from './audit.js';
 import type { AuditRules } from './export.js';
 export { auditRules, type AuditRules } from './export.js';
@@ -294,6 +295,28 @@ export function auditTokens(
 }
 export type TokenAudit = ReturnType<typeof auditTokens>;
 
+/** Compare value-only edits. Migration preserves declaration order and appends definitions. */
+export function compareMigrationCoverage(
+  before: CssSource[],
+  after: CssSource[],
+  rules: AuditRules,
+  maxOccurrences = 2000,
+) {
+  function measure(sources: CssSource[]) {
+    const sites = migrationSites();
+    const audit = collectAudit(rules, maxOccurrences, sites);
+    const { limited, skipped } = scan(sources, { maxOccurrences }, undefined, undefined, audit);
+    if (limited || skipped) throw new Error('Migration requires a complete scan.');
+    return { coverage: audit.finish().coverage, sites: sites.entries };
+  }
+  const original = measure(before);
+  const projected = measure(after);
+  return {
+    coverage: { before: original.coverage, after: projected.coverage },
+    comparison: compareMigrationSites(original.sites, projected.sites),
+  };
+}
+
 export function auditAccessibility(
   sources: Iterable<DiscoverySource>,
   options?: { maxOccurrences?: number },
@@ -321,6 +344,7 @@ function scan(
 
   function add(site: Occurrence, raw: string, utility?: string, block?: number) {
     const definition = site.property.startsWith('--') || site.property.startsWith('$');
+    if (!definition && !utility) audit?.visit?.(site);
     if (raw.length > 128) {
       if (definition) scales?.reserve(site.property, undefined);
       return;

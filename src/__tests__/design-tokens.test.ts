@@ -278,7 +278,7 @@ test('reviews a saved draft against all sources and undoes the entire selection 
     { id: 's', level: 'semantic', name: '--inset', light: 'p' },
   ]);
   const { snapshot, sites } = f.store.scanTokenMigration(revision);
-  expect(sites).toHaveLength(2);
+  expect(sites).toHaveLength(3);
   const input = {
     revision,
     snapshot,
@@ -298,7 +298,7 @@ test('reviews a saved draft against all sources and undoes the entire selection 
   expect(f.read('theme.css')).toBe(theme);
   f.write('b.css', b);
   await f.store.migrateDraft(apply);
-  expect(f.read('a.css')).toBe(a.replace('8px', 'var(--inset, 8px)'));
+  expect(f.read('a.css')).toBe(a.replaceAll('8px', 'var(--inset, 8px)'));
   expect(f.read('b.css')).toBe(b.replace('8px', 'var(--inset, 8px)'));
   expect(f.read('theme.css')).toContain(theme + '\r\n:root');
   expect(f.read('theme.css')).toContain('--inset: var(--base);');

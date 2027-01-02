@@ -2,6 +2,10 @@ import { normalizeColor } from './colors.js';
 import { contrastRatio } from './generate.js';
 import type { Occurrence } from './index.js';
 
+// Accept a literal fallback (including a color function), not a nested token expression.
+const reference =
+  /^var\(\s*(--[\w-]+)\s*(?:,\s*(?:[^()]*|(?:rgba?|hsla?|oklch)\([^()]*\)\s*))?\)$/i;
+
 export function accessibilityCollector(limit = Infinity) {
   const blocks = new Map<string, Map<string, Occurrence>>();
   const definitions = new Map<string, string | null>();
@@ -24,14 +28,38 @@ export function accessibilityCollector(limit = Infinity) {
     props.set(name === 'background-color' ? 'background' : name, { ...site, value: raw });
     blocks.set(id, props);
   }
-  function resolve(site?: Occurrence) {
-    const raw = site?.value.trim() ?? '';
-    const ref = /^var\(\s*(--[\w-]+)\s*(?:,.*)?\)$/.exec(raw);
-    return ref ? (definitions.get(ref[1]) ?? '') : raw;
-  }
   function report() {
-    let checked = 0,
-      unresolved = 0;
+    // Share resolved tails across declarations. Stop cycles without recursive calls.
+    const resolved = new Map<string, string>();
+    function resolve(site?: Occurrence) {
+      let raw = site?.value.trim() ?? '';
+      const path = new Set<string>();
+      while (true) {
+        const ref = reference.exec(raw)?.[1];
+        if (!ref) break;
+        if (resolved.has(ref) || path.has(ref)) {
+          raw = resolved.get(ref) ?? '';
+          break;
+        }
+        path.add(ref);
+        raw = definitions.get(ref)?.trim() ?? '';
+      }
+      for (const name of path) resolved.set(name, raw);
+      return raw;
+    }
+
+    let checked = 0;
+    type UnresolvedReason = 'foreground' | 'background' | 'missing-background' | 'background-image';
+    const unresolvedSites: {
+      site: Omit<Occurrence, 'value'>;
+      reason: UnresolvedReason;
+    }[] = [];
+    function unresolved(
+      { file, line, column, selector, property }: Occurrence,
+      reason: UnresolvedReason,
+    ) {
+      unresolvedSites.push({ site: { file, line, column, selector, property }, reason });
+    }
     const findings: {
       site: Occurrence;
       issue: 'contrast' | 'small-text';
@@ -46,16 +74,21 @@ export function accessibilityCollector(limit = Infinity) {
         findings.push({ site: font, issue: 'small-text', actual: px, threshold: 12 });
       const text = props.get('color');
       if (!text) continue;
-      const fg = normalizeColor(resolve(text)),
-        bg = normalizeColor(resolve(props.get('background')));
-      if (
-        fg?.length !== 7 ||
-        bg?.length !== 7 ||
-        !fg.startsWith('#') ||
-        !bg.startsWith('#') ||
-        props.has('background-image')
-      ) {
-        unresolved++;
+      const background = props.get('background');
+      const image = props.get('background-image');
+      const fg = normalizeColor(resolve(text));
+      const bg = normalizeColor(resolve(background));
+      if (image) {
+        unresolved(image, 'background-image');
+        continue;
+      }
+      if (fg?.length !== 7 || !fg.startsWith('#')) {
+        unresolved(text, 'foreground');
+        continue;
+      }
+      if (!background || bg?.length !== 7 || !bg.startsWith('#')) {
+        if (background) unresolved(background, 'background');
+        else unresolved(text, 'missing-background');
         continue;
       }
       checked++;
@@ -65,7 +98,7 @@ export function accessibilityCollector(limit = Infinity) {
       const actual = contrastRatio(fg, bg);
       if (actual < threshold) findings.push({ site: text, issue: 'contrast', actual, threshold });
     }
-    return { checked, unresolved, findings };
+    return { checked, unresolved: unresolvedSites.length, unresolvedSites, findings };
   }
   return { record, report };
 }

@@ -9,7 +9,14 @@ function coverage(total = 0, covered = 0): Coverage {
   return { covered, total, percent: total ? Math.round((100 * covered) / total) : null };
 }
 
-export function collectAudit(rules: AuditRules, maxPatterns = Infinity) {
+export function collectAudit(
+  rules: AuditRules,
+  maxPatterns = Infinity,
+  track?: {
+    visit: (site: Occurrence) => void;
+    count: (covered: boolean) => void;
+  },
+) {
   const registered = new Map<string, TokenCategory>();
   const matches = new Map<string, string[]>();
   if (rules.version !== 1 || !Array.isArray(rules.tokens) || !rules.tokens.length)
@@ -53,6 +60,7 @@ export function collectAudit(rules: AuditRules, maxPatterns = Infinity) {
   function record(site: Occurrence, category: TokenCategory, values: string[], reference: boolean) {
     const ref = reference ? values[0] : undefined;
     const valid = ref !== undefined && registered.get(ref) === category;
+    track?.count(valid);
     total++;
     if (valid) covered++;
     function increment<K>(map: Map<K, Coverage>, key: K) {
@@ -145,5 +153,5 @@ export function collectAudit(rules: AuditRules, maxPatterns = Infinity) {
         .sort((a, b) => b.sites.length - a.sites.length),
     };
   }
-  return { record, component, finish };
+  return { record, component, finish, visit: track?.visit };
 }

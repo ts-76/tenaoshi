@@ -10,7 +10,11 @@ export function startingSelection({ sites, targets }: Scan, chosen?: TokenPick[]
   // Values that share a token are separate picks. Aligning 13px must not touch 12px.
   const picked = new Set(chosen?.map(({ key, name }) => key + '\n' + name));
   return new Map(
-    sites.flatMap(({ key, options, property }, i): [number, number][] => {
+    sites.flatMap(({ key, options, property, compound }, i): [number, number][] => {
+      // Discover counts only whole declarations. Partial edits require a Migrate review.
+      if (chosen && compound) return [];
+      // Never infer consent for an ambiguous site, even before AI advice arrives.
+      if (!chosen && options.length > 1) return [];
       const suited = options.filter(
         (name) =>
           (!chosen || picked.has(key + '\n' + name)) &&

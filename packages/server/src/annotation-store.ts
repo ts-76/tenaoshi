@@ -42,6 +42,7 @@ import {
   type TokenSnapshot,
   summarizeTokens,
   auditTokens,
+  compareMigrationCoverage,
   auditRules,
   triageTokens,
   variableTokens,
@@ -1035,12 +1036,48 @@ export class AnnotationStore {
     };
   }
 
+  // Advice is session-only and valid for one exact set of files and draft tokens.
+  private migrationAdvice?: {
+    snapshot: string;
+    choices: { index: number; name: string; reason: string }[];
+  };
+
+  reviewMigrationTargets() {
+    const revision = this.organizeTokens().revision;
+    const { snapshot, sites } = this.migrationSnapshot(revision);
+    return {
+      revision,
+      snapshot,
+      sites: sites.flatMap((site, index) => (site.options.length > 1 ? [{ index, ...site }] : [])),
+    };
+  }
+
+  proposeMigrationTargets(
+    revision: string,
+    snapshot: string,
+    choices: { index: number; name: string; reason: string }[],
+  ) {
+    const current = this.migrationSnapshot(revision);
+    if (current.snapshot !== snapshot)
+      throw new Error('Source changed. Review migration targets again.');
+    const seen = new Set<number>();
+    for (const { index, name } of choices) {
+      const site = current.sites[index];
+      if (!site || seen.has(index) || site.options.length < 2 || !site.options.includes(name))
+        throw new Error('Choose one listed target per ambiguous site.');
+      seen.add(index);
+    }
+    this.migrationAdvice = { snapshot, choices };
+    return choices.length;
+  }
+
   scanTokenMigration(revision: string, variables?: string[]) {
     const { snapshot, sites, home, destinations, excluded, targets } = this.migrationSnapshot(
       revision,
       variables,
     );
-    return { snapshot, sites, home, destinations, excluded, targets };
+    const advice = this.migrationAdvice?.snapshot === snapshot ? this.migrationAdvice.choices : [];
+    return { snapshot, sites, home, destinations, excluded, targets, advice };
   }
 
   async migrateDraft(input: {
@@ -1069,12 +1106,7 @@ export class AnnotationStore {
           file: s.file,
           css: updated.get(s.file) ?? s.css,
         }));
-        const audit = (sources: typeof after) =>
-          auditTokens(sources, current.rules, { maxOccurrences: 2000 });
-        const projected = audit(after);
-        if (projected.limited || projected.skipped)
-          throw new Error('Migration requires a complete scan.');
-        return { before: audit(current.sources).coverage, after: projected.coverage };
+        return compareMigrationCoverage(current.sources, after, current.rules);
       };
       return { replacements, patch, review, coverage };
     };
@@ -1082,7 +1114,7 @@ export class AnnotationStore {
     if (input.review === undefined) {
       const preview = await this.mutations.previewReplacements(replacements);
       if (!preview.success) throw new Error(preview.error);
-      return { files: preview.files, patch, review, coverage: coverage() };
+      return { files: preview.files, patch, review, ...coverage() };
     }
     const result = await this.mutations.applyReplacements(
       randomUUID(),
