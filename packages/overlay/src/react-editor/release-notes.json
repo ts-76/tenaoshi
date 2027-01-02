@@ -23,6 +23,31 @@
   },
   "releases": [
     {
+      "version": "0.6.0",
+      "date": "2027-01-02",
+      "notes": {
+        "features": [
+          {
+            "en": "In Migrate, review AI suggestions for individual CSS values. Compare the reasons and select which tokens to use before applying the diff.",
+            "ja": "「移行」で、CSSの値ごとにAIが提案したトークンと理由を確認できます。使いたい候補を選び、差分を確認してから適用できます。",
+            "prs": [458]
+          }
+        ],
+        "improvements": [
+          {
+            "en": "Replace individual spacing and corner radius values while keeping other values such as auto. Compare token coverage for the same declarations and see which counts changed as the audit scope shifted.",
+            "ja": "余白や角丸の値を部分的に置換し、auto などの指定を残せます。移行前後で共通する宣言への適用状況と、集計対象に加わった件数・外れた件数も確認できます。",
+            "prs": [458]
+          },
+          {
+            "en": "The contrast audit follows CSS variable chains, including root definitions in cascade layers. When a color cannot be determined, the dashboard shows the source location and reason.",
+            "ja": "コントラスト監査でCSS変数の多段参照や @layer 内の :root 定義をたどれるようになりました。判定できない場合は該当箇所と理由を表示します。",
+            "prs": [458]
+          }
+        ]
+      }
+    },
+    {
       "version": "0.5.1",
       "date": "2027-01-01",
       "notes": {
