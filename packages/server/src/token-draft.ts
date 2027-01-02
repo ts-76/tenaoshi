@@ -74,6 +74,19 @@ export const systemAuditOutput = z.object({
     ...scanState,
     checked: count,
     unresolved: count,
+    unresolvedSites: z
+      .array(
+        z.object({
+          site: z.object({
+            ...location,
+            column: count,
+            selector: z.string(),
+            property: z.string(),
+          }),
+          reason: z.enum(['foreground', 'background', 'missing-background', 'background-image']),
+        }),
+      )
+      .max(25),
     total: count,
     findings: z.array(
       z.object({

@@ -260,6 +260,7 @@ Tools・Resources・Prompts の件数は診断用クライアントが取得し�
 デザインシステムの確認には、次の読み取り専用ツールを使えます。
 
 - `review_token_candidates` は、繰り返し使われる値ごとに、おすすめの対応、その理由、使用例を返します。`action` に `decide` などを渡すと絞り込めます。`propose_token_choices` には同じ `revision` と、`key` ごとの対応、理由、必要なら名前を渡します。提案は **デザインシステム → 候補を探す** で採用するか見送るかを選びます。ソースと保存済みの下書きは変わりません。
+- 保存後に `review_migration_targets` で移行先が複数ある箇所を25件ずつ読みます。同じ `revision` と `snapshot` を使い、`propose_migration_targets` の `choices` に `index`、候補名 `name`、理由 `reason` をまとめて送ります（最大200件）。不明な箇所は保留します。**移行 → AIの提案を更新** で個別に選択し、差分を確認して適用します。提案はサーバーの再起動や次の提案で失われます。
 - `suggest_design_tokens` は `minUses`（既定2）で下書きを提案します。代わりに `brand` に `#365acf` のような色を渡すとテーマを追加した案を返します。送信時は `revision` と `tokens` を `propose_design_tokens` に渡します。
 - `audit_design_system` でカバレッジ、健全性、アクセシビリティの指摘を取得できます。
 - `list_design_versions` で保存済みバージョンを新しい順に取得し、現在のブランド名も確認できます。`compare_design_versions` には保存済みのバージョンを、`compare_design_brands` には現在のブランド名を `from` と `to` で指定します。どちらも読み取り専用で、破壊的変更の総数と `offset` から25件の差分を返します。ポリシーの詳細は含みません。ブランド比較の途中でリビジョンが変わったら最初から取得してください。

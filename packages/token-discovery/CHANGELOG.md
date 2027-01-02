@@ -1,5 +1,19 @@
 # @tenaoshi/design-system
 
+## 0.3.0
+
+### English
+
+- `planTokenMigration` now offers individual values in static spacing and radius shorthands. Pass `{ compound: false }` as the fourth argument to keep whole-value matching.
+- Use `compareMigrationCoverage` to compare the same declarations before and after value replacements and count entries that join or leave the audit.
+- `auditAccessibility` follows CSS variable chains and reports the location and reason for unresolved contrast checks in `unresolvedSites`.
+
+### 日本語
+
+- `planTokenMigration` で余白や角丸の複合値を部分的に置換できます。第4引数に `{ compound: false }` を渡すと従来どおり値全体で照合します。
+- `compareMigrationCoverage` で値の置換前後に共通する宣言の適用状況と、集計対象に加わった件数・外れた件数を確認できます。
+- `auditAccessibility` がCSS変数の多段参照をたどり、コントラストを判定できない箇所と理由を `unresolvedSites` に返します。
+
 ## 0.2.0
 
 ### English

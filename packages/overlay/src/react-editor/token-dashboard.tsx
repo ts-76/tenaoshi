@@ -41,6 +41,13 @@ const labels: Record<TokenCategory, string> = {
   'line-height': 'Line height',
 };
 
+const unresolvedReasons = {
+  foreground: 'Cannot resolve the text color',
+  background: 'Cannot resolve the background color',
+  'missing-background': 'No background in this block',
+  'background-image': 'Background image requires a rendered check',
+} as const;
+
 export function Dashboard({
   compositionGuard,
   pending,
@@ -175,6 +182,21 @@ export function Dashboard({
             s.accessibility.unresolved,
           )}
         </p>
+        {s.accessibility.unresolved > 0 && (
+          <details>
+            <summary>
+              {t('Unresolved contrast checks')} · {s.accessibility.unresolved}
+            </summary>
+            {s.accessibility.unresolvedSites.map(({ site, reason }, i) => (
+              <p key={i}>
+                <code>
+                  {site.file}:{site.line}:{site.column} · {site.selector} · {site.property}
+                </code>{' '}
+                {t(unresolvedReasons[reason])}
+              </p>
+            ))}
+          </details>
+        )}
         <RenderedAudit editor={editor} />
         {s.accessibility.limited && (
           <p role="alert">{t('Accessibility scan reached its limit.')}</p>

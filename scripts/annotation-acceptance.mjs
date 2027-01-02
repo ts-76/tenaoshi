@@ -1733,6 +1733,7 @@ async function runAcceptance() {
   assert.match(await readFile(join(root, 'Portable.tsx'), 'utf8'), /tone="danger"/);
   console.log('PASS: review JSX reference and prop migrations and invalidate stale choices');
   // Exercise both ambiguous and empty results without changing the saved fixture draft.
+  let showAdvice = false;
   let emptyScan = false;
   const migrationFixture = async (route) => {
     if (!route.request().postData()?.includes('"scan-token-migration"')) return route.fallback();
@@ -1750,6 +1751,7 @@ async function runAcceptance() {
     return route.fulfill({
       json: {
         snapshot: 'fixture',
+        advice: showAdvice ? [{ index: 1, name: '--inset', reason: 'Panel padding' }] : [],
         destinations: ['choices.css'],
         sites: emptyScan ? [] : [site, { ...site, line: 2, options: ['--space', '--inset'] }],
         targets: [
@@ -1778,7 +1780,12 @@ async function runAcceptance() {
   assert.equal(await inputs.last().inputValue(), '-1');
   await choices.getByText('Compare 2 targets').click();
   await choices.getByText('--space → 12px', { exact: true }).waitFor();
-  await inputs.last().selectOption('1');
+  showAdvice = true;
+  await tokens.getByText('Refresh AI suggestions').click();
+  await choices.getByText(/Panel padding/).waitFor();
+  assert.equal(await inputs.last().inputValue(), '-1');
+  await choices.getByRole('button', { name: 'Use --inset' }).click();
+  showAdvice = false;
   await choices.getByRole('checkbox').uncheck();
   assert.equal(await inputs.last().inputValue(), '1');
   await migrationType.selectOption('variable');

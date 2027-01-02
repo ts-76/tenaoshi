@@ -1,6 +1,6 @@
 {
   "name": "@tenaoshi/design-system",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Discover design tokens, audit components and plan design system migrations across CSS, SCSS, JSX, Vue, Svelte and Astro",
   "keywords": [
     "css",

@@ -715,6 +715,7 @@ export function createAnnotationRoutes(options: {
             accessibility: {
               ...accessibility,
               total: accessibility.findings.length,
+              unresolvedSites: accessibility.unresolvedSites.slice(offset, offset + 25),
               findings: accessibility.findings.slice(offset, offset + 25),
             },
           });

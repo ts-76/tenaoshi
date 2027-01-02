@@ -163,6 +163,7 @@ function reusableVariables(sources: CssSource[], plan: TokenPlan) {
     sources,
     plan,
     variableTokens(plan, [...names.values()]),
+    { compound: false },
   );
   const usable = new Map(targets.map((row) => [row.name, row.category]));
   for (const { options, property } of sites)
@@ -199,7 +200,9 @@ function replaceableUses(sources: CssSource[], plan: TokenPlan, keys: string[]) 
       return { id: 'probe' + i, name: '--tenaoshi-probe-' + i, level: 'primitive', light };
     });
   if (probes.length)
-    for (const { key, property, before } of planTokenMigration(sources, plan, probes).sites)
+    for (const { key, property, before } of planTokenMigration(sources, plan, probes, {
+      compound: false,
+    }).sites)
       uses.set(key, [...(uses.get(key) ?? []), { property, before }]);
   return uses;
 }
