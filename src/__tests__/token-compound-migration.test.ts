@@ -57,3 +57,22 @@ test('keeps unmatched lengths and skips dynamic, invalid and ambiguous shorthand
       .changes[0].content.startsWith(css.replace('20px', 'var(--space, 20px)')),
   ).toBe(true);
 });
+
+test('keeps auto in margins while migrating only the static length', () => {
+  const css = '.a{margin:8px auto}.b{padding:8px auto}.c{margin-inline:auto 8px}';
+  const plan = migrate(css, [
+    { id: 'p', name: '--space', level: 'primitive', light: 'spacing:8px' },
+  ]);
+  expect(plan.sites.map((s) => s.selector)).toEqual(['.a', '.c']);
+  expect(
+    plan.preview(
+      [
+        [0, 0],
+        [1, 0],
+      ],
+      'app.css',
+    ).changes[0].content,
+  ).toContain(
+    '.a{margin:var(--space, 8px) auto}.b{padding:8px auto}.c{margin-inline:auto var(--space, 8px)}',
+  );
+});

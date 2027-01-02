@@ -2,13 +2,23 @@ import { normalizeColor } from './colors.js';
 import { contrastRatio } from './generate.js';
 import type { Occurrence } from './index.js';
 
-// Accept a literal fallback (including a color function), not a nested token expression.
-const reference =
-  /^var\(\s*(--[\w-]+)\s*(?:,\s*(?:[^()]*|(?:rgba?|hsla?|oklch)\([^()]*\)\s*))?\)$/i;
+// A known primary value makes the fallback irrelevant. Require a single var()
+// expression so a trailing background layer cannot be mistaken for a color.
+function reference(raw: string) {
+  const match = /^var\(\s*(--[\w-]+)\s*([,)])/i.exec(raw);
+  if (!match) return;
+  if (match[2] === ')') return match[0] === raw ? match[1] : undefined;
+  let depth = 1;
+  for (let i = match[0].length; i < raw.length; i++) {
+    if (raw[i] === '(') depth++;
+    if (raw[i] === ')' && --depth === 0) return i === raw.length - 1 ? match[1] : undefined;
+  }
+}
 
 export function accessibilityCollector(limit = Infinity) {
   const blocks = new Map<string, Map<string, Occurrence>>();
   const definitions = new Map<string, string | null>();
+  const globals = new Set<string>();
   let count = 0;
   function record(site: Occurrence, raw: string, block?: number) {
     const name = site.property;
@@ -35,14 +45,14 @@ export function accessibilityCollector(limit = Infinity) {
       let raw = site?.value.trim() ?? '';
       const path = new Set<string>();
       while (true) {
-        const ref = reference.exec(raw)?.[1];
+        const ref = reference(raw);
         if (!ref) break;
         if (resolved.has(ref) || path.has(ref)) {
           raw = resolved.get(ref) ?? '';
           break;
         }
         path.add(ref);
-        raw = definitions.get(ref)?.trim() ?? '';
+        raw = globals.has(ref) ? (definitions.get(ref)?.trim() ?? '') : '';
       }
       for (const name of path) resolved.set(name, raw);
       return raw;
@@ -100,5 +110,11 @@ export function accessibilityCollector(limit = Infinity) {
     }
     return { checked, unresolved: unresolvedSites.length, unresolvedSites, findings };
   }
-  return { record, report };
+  return {
+    record,
+    report,
+    markGlobal(name: string) {
+      globals.add(name);
+    },
+  };
 }

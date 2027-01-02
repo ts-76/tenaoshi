@@ -403,7 +403,7 @@ function scan(
       if (size) return;
     }
     if (!category) return;
-    const normalized = utility ? [utility] : values(category, raw);
+    const normalized = utility ? [utility] : values(category, raw, site.property.toLowerCase());
     if ((analysis || audit) && normalized.length) {
       if (count + normalized.length > maxOccurrences) {
         count = maxOccurrences + 1;
@@ -432,6 +432,7 @@ function scan(
     }
   }
 
+  add.duplicate = audit?.visit;
   for (const source of sources) {
     const { file } = source;
     const code = 'code' in source ? source.code : source.css;
@@ -471,6 +472,15 @@ function scan(
                   ? ('@theme ' + rule.params).trim()
                   : undefined;
           if (!selector) return;
+          if (
+            accessibility &&
+            decl.prop.startsWith('--') &&
+            decl.parent?.type === 'rule' &&
+            decl.parent.parent?.type === 'root' &&
+            decl.parent.selectors.includes(':root')
+          ) {
+            accessibility.markGlobal(decl.prop);
+          }
           return add(
             {
               file,

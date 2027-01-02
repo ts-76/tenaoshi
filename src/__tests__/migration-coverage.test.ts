@@ -49,3 +49,19 @@ test('rejects incomplete scans on either side', () => {
   expect(() => compareMigrationCoverage(valid, invalid, rules)).toThrow(/complete scan/);
   expect(() => compareMigrationCoverage(valid, valid, rules, 0)).toThrow(/complete scan/);
 });
+
+test('a deduplicated Tailwind class does not displace the next utility', () => {
+  const jsx = (middle: string) => [
+    source(
+      '<div className="p-[var(--space,8px)] ' + middle + ' px-[var(--other,12px)]"/>',
+      'App.tsx',
+    ),
+  ];
+  const both: AuditRules = {
+    version: 1,
+    tokens: [...rules.tokens, { name: '--other', category: 'spacing', values: ['12px'] }],
+  };
+  expect(
+    compareMigrationCoverage(jsx('p-[8px]'), jsx('p-[var(--space,8px)]'), both).comparison,
+  ).toEqual({ common: 2, previouslyCovered: 2, projectedCovered: 2, added: 0, removed: 1 });
+});

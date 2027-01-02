@@ -43,3 +43,28 @@ test('cycles, undefined targets and conflicting definitions remain unresolved at
   ]);
   expect(JSON.stringify(audit.unresolvedSites)).not.toContain('private.png');
 });
+
+test('does not borrow theme-only or conditional values for an alias outside that scope', () => {
+  for (const definition of [
+    '.dark{--theme-text:#000}',
+    '@media screen{:root{--theme-text:#000}}',
+  ]) {
+    const css =
+      ':root{--text:var(--theme-text,#777)}' +
+      definition +
+      '.card{color:var(--text);background:white}';
+    expect(auditAccessibility([{ file: 'app.css', css }])).toMatchObject({
+      checked: 0,
+      unresolved: 1,
+    });
+  }
+});
+
+test('a defined primary color wins over nested fallback functions', () => {
+  const css = ':root{--text:#777}.card{color:var(--text, var(--fallback));background:white}';
+  expect(auditAccessibility([{ file: 'app.css', css }])).toMatchObject({
+    checked: 1,
+    unresolved: 0,
+    findings: [{ issue: 'contrast' }],
+  });
+});

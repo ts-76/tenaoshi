@@ -265,12 +265,12 @@ export function planTokenMigration(
           (!compound ||
             /[^\S \t\n\f\r]/.test(decl.value) ||
             decl.value.split(/\s+/).length > maxParts)) ||
-        !values(category, decl.value).length
+        !values(category, decl.value, prop).length
       ) {
         excluded.dynamic++;
         return;
       }
-      // values() above accepts only static lengths for these shorthands. Do not
+      // values() above accepts only static lengths and margin auto for these shorthands. Do not
       // split functions, substitutions, comments or previously migrated values.
       const parts = new Map<string, Span[]>();
       if (shorthand) {

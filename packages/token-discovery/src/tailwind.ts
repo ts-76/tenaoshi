@@ -1,11 +1,14 @@
 import type { Occurrence } from './index.js';
-export type AddOccurrence = (
-  site: Occurrence,
-  raw: string,
-  utility?: string,
-  block?: number,
-  span?: { start: number; end: number; kind: 'style' | 'utility' },
-) => false | undefined;
+export type AddOccurrence = {
+  duplicate?: ((site: Occurrence) => void) | undefined;
+  (
+    site: Occurrence,
+    raw: string,
+    utility?: string,
+    block?: number,
+    span?: { start: number; end: number; kind: 'style' | 'utility' },
+  ): false | undefined;
+};
 
 // Keep named scale keys separate from literal values. A project's theme can
 // override defaults, so p-4 cannot safely be treated as 1rem.
@@ -79,12 +82,17 @@ export function scanUtilities(
   const seen = new Set<string>();
   for (const match of classes.matchAll(/\S+/g)) {
     const token = match[0];
-    if (seen.has(token)) continue;
-    seen.add(token);
+    if (seen.has(token) && !add.duplicate) continue;
     if (token.length > 128) continue;
     const utility = tailwind(token);
     if (!utility) continue;
     const site = { ...location, property: utility.property, value: token };
+    // Preserve the position of a repeated utility for before/after matching only.
+    if (seen.has(token)) {
+      add.duplicate?.(site);
+      continue;
+    }
+    seen.add(token);
     const offset = start === undefined ? undefined : start + match.index;
     if (
       add(

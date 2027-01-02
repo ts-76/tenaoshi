@@ -19,7 +19,7 @@ export function categoryOf(prop: string): TokenCategory | undefined {
 }
 
 export const length = /^(?:0|(?:\d+(?:\.\d+)?|\.\d+)(?:px|rem|em|%|vh|vw|ch))$/;
-export function values(category: TokenCategory, raw: string): string[] {
+export function values(category: TokenCategory, raw: string, property?: string): string[] {
   const value = raw.trim().toLowerCase();
   if (category === 'color') {
     const color = normalizeColor(value);
@@ -30,6 +30,16 @@ export function values(category: TokenCategory, raw: string): string[] {
   if (category === 'line-height' && /^(?:\d+|\d*\.\d+)$/.test(value)) return [value];
   const parts = value.split(/\s+/);
   const max = category === 'spacing' || category === 'radius' ? 4 : 1;
+  if (
+    category === 'spacing' &&
+    property &&
+    /^margin(?:-inline|-block)?$/.test(property) &&
+    parts.includes('auto')
+  ) {
+    if (parts.length > (property === 'margin' ? 4 : 2)) return [];
+    const lengths = parts.filter((part) => part !== 'auto');
+    return lengths.every((part) => length.test(part)) ? [...new Set(lengths)] : [];
+  }
   if (parts.length > max || !parts.every((part) => length.test(part))) return [];
   // A shorthand contributes at most one site per value.
   return [...new Set(parts)];
