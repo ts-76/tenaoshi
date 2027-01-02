@@ -476,10 +476,13 @@ function scan(
             accessibility &&
             decl.prop.startsWith('--') &&
             decl.parent?.type === 'rule' &&
-            decl.parent.parent?.type === 'root' &&
             decl.parent.selectors.includes(':root')
           ) {
-            accessibility.markGlobal(decl.prop);
+            // Layers affect precedence, not whether the rule applies.
+            let ancestor = decl.parent.parent;
+            while (ancestor?.type === 'atrule' && ancestor.name.toLowerCase() === 'layer')
+              ancestor = ancestor.parent;
+            if (ancestor?.type === 'root') accessibility.markGlobal(decl.prop);
           }
           return add(
             {

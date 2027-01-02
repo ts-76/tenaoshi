@@ -68,3 +68,27 @@ test('a defined primary color wins over nested fallback functions', () => {
     findings: [{ issue: 'contrast' }],
   });
 });
+
+test('unconditional layers preserve root contrast checks, conditional layers do not', () => {
+  const root = ':root{--text:#777}';
+  const card = '.card{color:var(--text);background:white}';
+  const audit = (css: string) => auditAccessibility([{ file: 'app.css', css: css + card }]);
+  for (const css of [
+    `@layer base{${root}}`,
+    `@layer outer{@layer inner{${root}}}`,
+    `@layer{${root}}`,
+  ]) {
+    expect(audit(css)).toMatchObject({
+      checked: 1,
+      unresolved: 0,
+      findings: [{ issue: 'contrast' }],
+    });
+  }
+  for (const css of [
+    `@media screen{@layer base{${root}}}`,
+    `@layer base{@supports (color:red){${root}}}`,
+    `@layer base{${root}}@layer theme{:root{--text:black}}`,
+  ]) {
+    expect(audit(css)).toMatchObject({ checked: 0, unresolved: 1, findings: [] });
+  }
+});
